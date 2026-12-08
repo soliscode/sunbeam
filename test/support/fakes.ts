@@ -38,7 +38,13 @@ export class ScriptedBroker implements InteractionBroker {
     }
     return new Promise((resolve) => {
       if (signal.aborted) resolve({ outcome: 'cancelled' });
-      signal.addEventListener('abort', () => { resolve({ outcome: 'cancelled' }); }, { once: true });
+      signal.addEventListener(
+        'abort',
+        () => {
+          resolve({ outcome: 'cancelled' });
+        },
+        { once: true },
+      );
     });
   }
 
@@ -81,7 +87,11 @@ export class MemoryLogger implements Logger {
 }
 
 /** Polls until `predicate` is true or the timeout elapses. */
-export async function waitFor(predicate: () => boolean, timeoutMs = 5000, what = 'condition'): Promise<void> {
+export async function waitFor(
+  predicate: () => boolean,
+  timeoutMs = 5000,
+  what = 'condition',
+): Promise<void> {
   const start = Date.now();
   while (!predicate()) {
     if (Date.now() - start > timeoutMs) throw new Error(`Timed out waiting for ${what}`);

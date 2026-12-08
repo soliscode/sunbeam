@@ -3,7 +3,11 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ensureBinaryInstalled, resolveInside, sha256Hex } from '../../src/harness/binaryInstaller';
-import { REGISTRY_MAX_AGE_MS, RegistryCache, type FetchLike } from '../../src/harness/registryCache';
+import {
+  REGISTRY_MAX_AGE_MS,
+  RegistryCache,
+  type FetchLike,
+} from '../../src/harness/registryCache';
 import {
   buildHarnessDefinitions,
   describeLaunch,
@@ -71,7 +75,11 @@ suite('harness resolution', () => {
 
   test('npx is preferred, then binary, then uvx; unknown kinds are reported', () => {
     const npx = resolveRegistryLaunch(
-      { id: 'n', name: 'N', distribution: { npx: { package: 'some-agent@1.0.0', args: ['--acp'] } } },
+      {
+        id: 'n',
+        name: 'N',
+        distribution: { npx: { package: 'some-agent@1.0.0', args: ['--acp'] } },
+      },
       'darwin-aarch64',
     );
     assert.equal(npx.kind, 'npx');
@@ -101,7 +109,10 @@ suite('harness resolution', () => {
     );
     assert.deepEqual(uvx.launch && [uvx.launch.command, ...uvx.launch.args], ['uvx', 'u==1', '-x']);
 
-    const weird = resolveRegistryLaunch({ id: 'w', name: 'W', distribution: { docker: {} } }, undefined);
+    const weird = resolveRegistryLaunch(
+      { id: 'w', name: 'W', distribution: { docker: {} } },
+      undefined,
+    );
     assert.match(weird.error!, /Unsupported distribution kind\(s\) for W: docker/);
   });
 
@@ -116,7 +127,11 @@ suite('harness resolution', () => {
       ],
     );
     assert.equal(defs[0]!.launch?.command, 'npx');
-    assert.equal(defs[2]!.launch, undefined, 'Antigravity is binary-only: installed on first launch');
+    assert.equal(
+      defs[2]!.launch,
+      undefined,
+      'Antigravity is binary-only: installed on first launch',
+    );
     assert.equal(defs[2]!.install?.cmd, './agy_acp_server.par');
     const linux = buildHarnessDefinitions(REGISTRY, [], 'linux-x86_64');
     assert.deepEqual(linux[2]!.install?.args, ['--uid='], 'per-platform args are kept');
@@ -184,7 +199,10 @@ suite('harness resolution', () => {
   test('templates expand env, home, workspace and cwd', () => {
     const vars = { userHome: '/home/u', workspaceFolder: '/ws', cwd: '/ws/sub', env: { KEY: 'v' } };
     assert.equal(
-      expandTemplate('${env:KEY}|${env:MISSING}|${userHome}|${workspaceFolder}|${cwd}|${other}', vars),
+      expandTemplate(
+        '${env:KEY}|${env:MISSING}|${userHome}|${workspaceFolder}|${cwd}|${other}',
+        vars,
+      ),
       'v||/home/u|/ws|/ws/sub|${other}',
     );
     assert.deepEqual(
@@ -211,7 +229,12 @@ suite('harness resolution', () => {
       id: 'x',
       displayName: 'X',
       source: 'custom',
-      launch: { command: 'agent', args: ['acp'], env: { API_KEY: 'secret-value' }, cwdPolicy: 'session' },
+      launch: {
+        command: 'agent',
+        args: ['acp'],
+        env: { API_KEY: 'secret-value' },
+        cwdPolicy: 'session',
+      },
     });
     assert.equal(text, 'agent acp [env: API_KEY]');
   });
@@ -324,7 +347,9 @@ suite('binary installer', () => {
         status: 200,
         text: () => Promise.resolve(''),
         arrayBuffer: () =>
-          Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+          Promise.resolve(
+            bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+          ),
       });
     };
     const install = {

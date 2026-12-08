@@ -22,5 +22,9 @@ export async function assertGolden(name: string, actual: unknown): Promise<void>
     return;
   }
   const expected: unknown = JSON.parse(await fs.readFile(file, 'utf8'));
-  assert.deepEqual(actual, expected, `store dump differs from ${file} (run with UPDATE_GOLDEN=1 to accept)`);
+  assert.deepEqual(
+    actual,
+    expected,
+    `store dump differs from ${file} (run with UPDATE_GOLDEN=1 to accept)`,
+  );
 }

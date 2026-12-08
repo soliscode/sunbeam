@@ -78,12 +78,14 @@ export class ConnectionManager implements vscode.Disposable {
     if (!def) throw new Error(`Unknown harness "${harnessId}"`);
     const launch = await this.options.registry.prepareLaunch(def, sessionCwd);
     const preferV2 =
-      vscode.workspace.getConfiguration('soliscodeAiCoder').get<boolean>('experimental.protocolV2', false) &&
-      def.protocolPreference !== 1;
+      vscode.workspace
+        .getConfiguration('soliscodeAiCoder')
+        .get<boolean>('experimental.protocolV2', false) && def.protocolPreference !== 1;
     const trafficLog = new TrafficLog(
       def.displayName,
       ++this.logSequence,
-      this.options.sinkFactory ?? ((name) => vscode.window.createOutputChannel(name, { log: true })),
+      this.options.sinkFactory ??
+        ((name) => vscode.window.createOutputChannel(name, { log: true })),
       () => normalizeLevel(vscode.workspace.getConfiguration('soliscodeAiCoder').get('log.level')),
     );
     this.logs.add(trafficLog);
@@ -114,7 +116,10 @@ export class ConnectionManager implements vscode.Disposable {
   async showProtocolLog(sessionId?: string): Promise<void> {
     if (sessionId) {
       const c = this.findBySession(sessionId);
-      if (c) { c.trafficLog.show(); return; }
+      if (c) {
+        c.trafficLog.show();
+        return;
+      }
     }
     const items = this.all.flatMap((c) => {
       const ids = c.sessionIds;

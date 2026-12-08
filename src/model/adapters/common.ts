@@ -51,13 +51,23 @@ export function blockText(block: unknown): { text: string; attachment?: unknown 
 }
 
 export function blocksText(blocks: unknown): { text: string; attachments?: unknown[] } {
-  const list = Array.isArray(blocks) ? blocks : blocks === undefined || blocks === null ? [] : [blocks];
+  const list = Array.isArray(blocks)
+    ? blocks
+    : blocks === undefined || blocks === null
+      ? []
+      : [blocks];
   const parts = list.map(blockText);
   const attachments = parts.flatMap((p) => (p.attachment === undefined ? [] : [p.attachment]));
-  return { text: parts.map((p) => p.text).join(''), ...(attachments.length ? { attachments } : {}) };
+  return {
+    text: parts.map((p) => p.text).join(''),
+    ...(attachments.length ? { attachments } : {}),
+  };
 }
 
-function normalizeCategory(raw: unknown, logger: Logger): { category: ConfigCategory; rawCategory?: string } {
+function normalizeCategory(
+  raw: unknown,
+  logger: Logger,
+): { category: ConfigCategory; rawCategory?: string } {
   if (raw === undefined || raw === null) return { category: 'other' };
   const value = toText(raw);
   if ((KNOWN_CONFIG_CATEGORIES as readonly string[]).includes(value))
@@ -135,13 +145,11 @@ export function normalizeModes(raw: unknown): ModesState | undefined {
 
 function entries(raw: unknown): PlanEntry[] {
   return Array.isArray(raw)
-    ? raw
-        .filter(isRecord)
-        .map((e) => ({
-          content: str(e['content']) ?? '',
-          priority: str(e['priority']),
-          status: str(e['status']),
-        }))
+    ? raw.filter(isRecord).map((e) => ({
+        content: str(e['content']) ?? '',
+        priority: str(e['priority']),
+        status: str(e['status']),
+      }))
     : [];
 }
 

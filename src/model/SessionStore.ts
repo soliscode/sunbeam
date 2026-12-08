@@ -152,8 +152,10 @@ export class SessionStore {
   /** "Unseen result" (§6.4): the last turn ended with `end_turn` after the user last viewed it. */
   isUnseen(id: string): boolean {
     const node = this.nodes.get(id);
-    if (!node?.lastTurnEndedAt || node.stopReason !== 'end_turn' || node.state !== 'idle') return false;
-    const viewed = node.kind === 'session' ? node.record.lastViewedTurnAt : this.viewedSubagents.get(id);
+    if (!node?.lastTurnEndedAt || node.stopReason !== 'end_turn' || node.state !== 'idle')
+      return false;
+    const viewed =
+      node.kind === 'session' ? node.record.lastViewedTurnAt : this.viewedSubagents.get(id);
     return !viewed || viewed < node.lastTurnEndedAt;
   }
 
@@ -278,7 +280,9 @@ export class SessionStore {
   apply(sessionId: string, events: InternalEvent[]): void {
     const node = this.nodes.get(sessionId);
     if (!node) {
-      this.options.logger.info(`Ignoring ${events.length} update(s) for unknown session ${sessionId}`);
+      this.options.logger.info(
+        `Ignoring ${events.length} update(s) for unknown session ${sessionId}`,
+      );
       return;
     }
     if (node.kind === 'session') node.record.lastSeenAt = this.now().toISOString();
@@ -310,7 +314,8 @@ export class SessionStore {
             ...(e.attachments ? { attachments: e.attachments } : {}),
           });
         }
-        this.changed(id, 'transcript'); return;
+        this.changed(id, 'transcript');
+        return;
       }
       case 'MessageUpsert': {
         const target = this.findMessage(node, e.role, e.messageId, false);
@@ -326,7 +331,8 @@ export class SessionStore {
             ...(e.attachments ? { attachments: e.attachments } : {}),
           });
         }
-        this.changed(id, 'transcript'); return;
+        this.changed(id, 'transcript');
+        return;
       }
       case 'ToolCallUpsert': {
         const existing = node.toolCalls.get(e.toolCallId);
@@ -353,34 +359,57 @@ export class SessionStore {
         if (!node.plans.has(e.plan.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
         node.plans.set(e.plan.planId, e.plan);
-        { this.changed(id, 'plans', 'transcript'); return; }
+        {
+          this.changed(id, 'plans', 'transcript');
+          return;
+        }
       case 'PlanRemoved':
         if (node.plans.delete(e.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.planId, removed: true });
-        { this.changed(id, 'plans', 'transcript'); return; }
+        {
+          this.changed(id, 'plans', 'transcript');
+          return;
+        }
       case 'ConfigOptionsReplaced':
         node.configOptions = e.options;
-        { this.changed(id, 'config'); return; }
+        {
+          this.changed(id, 'config');
+          return;
+        }
       case 'ModesReplaced':
         node.modes = e.modes;
-        { this.changed(id, 'modes'); return; }
+        {
+          this.changed(id, 'modes');
+          return;
+        }
       case 'ModeChanged':
         node.modes = { current: e.modeId, available: node.modes?.available ?? [] };
-        { this.changed(id, 'modes'); return; }
+        {
+          this.changed(id, 'modes');
+          return;
+        }
       case 'TitleChanged':
         if (e.title !== undefined) {
           node.title = e.title ?? undefined;
           if (node.kind === 'session') this.updateRecord(id, { title: node.title });
         }
-        { this.changed(id, 'title'); return; }
+        {
+          this.changed(id, 'title');
+          return;
+        }
       case 'UsageChanged':
         {
           const cost = applyPatch(node.usage?.cost, e.cost);
           node.usage = { used: e.used, size: e.size, ...(cost ? { cost } : {}) };
         }
-        { this.changed(id, 'usage'); return; }
-      case 'SubagentUpsert':
-        { this.upsertSubagent(node, e.childId, e.patch); return; }
+        {
+          this.changed(id, 'usage');
+          return;
+        }
+      case 'SubagentUpsert': {
+        this.upsertSubagent(node, e.childId, e.patch);
+        return;
+      }
       case 'SessionMessage': {
         const existing = e.chunk
           ? node.transcript
@@ -400,7 +429,8 @@ export class SessionStore {
             text: e.text,
           });
         }
-        this.changed(id, 'transcript'); return;
+        this.changed(id, 'transcript');
+        return;
       }
       case 'StateChanged': {
         const wasActive = node.state === 'running' || node.state === 'requires_action';
@@ -414,7 +444,8 @@ export class SessionStore {
           }
         }
         this.recompute(id);
-        this.changedWithAncestors(id, 'state', 'transcript'); return;
+        this.changedWithAncestors(id, 'state', 'transcript');
+        return;
       }
       case 'Notice':
         this.pushTranscript(node, {
@@ -423,7 +454,10 @@ export class SessionStore {
           title: e.title,
           ...(e.description ? { description: e.description } : {}),
         });
-        { this.changed(id, 'transcript'); return; }
+        {
+          this.changed(id, 'transcript');
+          return;
+        }
       case 'Compaction':
         this.pushTranscript(node, {
           kind: 'compaction',
@@ -431,15 +465,24 @@ export class SessionStore {
           ...(e.status ? { status: e.status } : {}),
           ...(e.error ? { error: e.error } : {}),
         });
-        { this.changed(id, 'transcript'); return; }
+        {
+          this.changed(id, 'transcript');
+          return;
+        }
       case 'CommandsChanged':
         node.commands = e.commands;
-        { this.changed(id, 'commands'); return; }
+        {
+          this.changed(id, 'commands');
+          return;
+        }
       case 'ReplayComplete':
         return;
       case 'Unknown':
         this.pushTranscript(node, { kind: 'unknown', variant: e.variant, raw: e.raw });
-        { this.changed(id, 'transcript'); return; }
+        {
+          this.changed(id, 'transcript');
+          return;
+        }
     }
   }
 
@@ -523,7 +566,8 @@ export class SessionStore {
       .isWorktreeRoot(cwd)
       .then((isRoot) => {
         // Ignore stale answers when the cwd changed meanwhile.
-        if (this.nodes.get(child.id) !== child || this.effectiveRoots(child.id)?.cwd !== cwd) return;
+        if (this.nodes.get(child.id) !== child || this.effectiveRoots(child.id)?.cwd !== cwd)
+          return;
         if (child.isWorktree !== isRoot) {
           child.isWorktree = isRoot;
           this.changed(child.id, 'worktree');
@@ -606,7 +650,9 @@ export class SessionStore {
 
   private schedule(): void {
     if (this.timer) return;
-    this.timer = setTimeout(() => { this.flush(); }, this.debounceMs);
+    this.timer = setTimeout(() => {
+      this.flush();
+    }, this.debounceMs);
     this.timer.unref();
   }
 
@@ -641,7 +687,11 @@ function applyPatch<T>(prev: T | undefined, patch: Patch<T>): T | undefined {
 }
 
 /** Tool-call merge: omitted = unchanged, `null` = cleared, value = replaced (content/locations replaced whole). */
-export function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p: ToolCallPatch): ToolCall {
+export function mergeToolCall(
+  prev: ToolCall | undefined,
+  toolCallId: string,
+  p: ToolCallPatch,
+): ToolCall {
   const base: ToolCall = prev ? { ...prev } : { toolCallId, content: [], locations: [] };
   const tc: ToolCall = {
     ...base,
@@ -656,5 +706,7 @@ export function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p:
   if ('rawInput' in p) tc.rawInput = p.rawInput ?? undefined;
   if ('rawOutput' in p) tc.rawOutput = p.rawOutput ?? undefined;
   // Drop unset fields so dumps and comparisons only show what the agent reported.
-  return Object.fromEntries(Object.entries(tc).filter(([, v]) => v !== undefined)) as unknown as ToolCall;
+  return Object.fromEntries(
+    Object.entries(tc).filter(([, v]) => v !== undefined),
+  ) as unknown as ToolCall;
 }

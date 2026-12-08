@@ -23,7 +23,12 @@ const record = (id: string, cwd = '/repo'): SessionRecord => ({
 function newStore(extra: Partial<ConstructorParameters<typeof SessionStore>[0]> = {}) {
   const logger = new MemoryLogger();
   let clock = Date.parse('2026-12-08T10:00:00.000Z');
-  const store = new SessionStore({ logger, debounceMs: 5, now: () => new Date((clock += 1000)), ...extra });
+  const store = new SessionStore({
+    logger,
+    debounceMs: 5,
+    now: () => new Date((clock += 1000)),
+    ...extra,
+  });
   return { store, logger };
 }
 
@@ -39,17 +44,28 @@ suite('StateDeriver', () => {
     // v1 derivation
     assert.equal(deriveState({ ...top }), 'idle');
     assert.equal(deriveState({ ...top, promptInFlight: true }), 'running');
-    assert.equal(deriveState({ ...top, promptInFlight: true, pendingRequests: 1 }), 'requires_action');
+    assert.equal(
+      deriveState({ ...top, promptInFlight: true, pendingRequests: 1 }),
+      'requires_action',
+    );
     // v2 reported state wins; unknown reported values fall back to v1 derivation
     assert.equal(deriveState({ ...top, reportedState: { state: 'running' } }), 'running');
-    assert.equal(deriveState({ ...top, reportedState: { state: 'idle' }, promptInFlight: true }), 'idle');
+    assert.equal(
+      deriveState({ ...top, reportedState: { state: 'idle' }, promptInFlight: true }),
+      'idle',
+    );
     assert.equal(
       deriveState({ ...top, reportedState: { state: '_paused' }, promptInFlight: true }),
       'running',
     );
     // disconnect beats everything
     assert.equal(
-      deriveState({ ...top, connected: false, pendingRequests: 2, reportedState: { state: 'running' } }),
+      deriveState({
+        ...top,
+        connected: false,
+        pendingRequests: 2,
+        reportedState: { state: 'running' },
+      }),
       'unknown',
     );
     // subagents: reported only; nothing reported = undefined ("—", not running)
@@ -87,7 +103,10 @@ suite('SessionStore', () => {
     assert.deepEqual(store.subtree('root'), ['root', 'a', 'b']);
     assert.equal(store.rootOf('b')?.id, 'root');
     // b inherits a's cwd and root's additional directories (separately)
-    assert.deepEqual(store.effectiveRoots('b'), { cwd: '/repo/.wt/a', additionalDirectories: ['/extra'] });
+    assert.deepEqual(store.effectiveRoots('b'), {
+      cwd: '/repo/.wt/a',
+      additionalDirectories: ['/extra'],
+    });
     assert.equal(b.state, undefined, 'no state reported → undefined');
 
     // omitted = unchanged
@@ -143,16 +162,29 @@ suite('SessionStore', () => {
     assert.equal(store.get('root')?.state, 'idle');
     store.setPromptInFlight('root', true);
     assert.equal(store.get('root')?.state, 'running');
-    store.addPending({ key: 'p1', sessionId: 'a', kind: 'permission', title: 'Run', createdAt: '' });
+    store.addPending({
+      key: 'p1',
+      sessionId: 'a',
+      kind: 'permission',
+      title: 'Run',
+      createdAt: '',
+    });
     assert.equal(store.get('a')?.state, 'requires_action');
     assert.equal(store.get('root')?.state, 'running', 'own state unaffected by the child');
-    assert.equal(store.aggregateState('root'), 'requires_action', 'aggregate shows the child needing action');
+    assert.equal(
+      store.aggregateState('root'),
+      'requires_action',
+      'aggregate shows the child needing action',
+    );
     store.removePending('p1');
     assert.equal(store.get('a')?.state, 'idle');
     store.setConnected('root', false);
     assert.equal(store.get('root')?.state, 'unknown');
     assert.equal(store.get('a')?.state, 'unknown');
-    assert.equal(store.get('root')?.kind === 'session' && store.getSession('root')?.promptInFlight, false);
+    assert.equal(
+      store.get('root')?.kind === 'session' && store.getSession('root')?.promptInFlight,
+      false,
+    );
   });
 
   test('state: v2 state_update and fallback before the first one', () => {
@@ -162,7 +194,9 @@ suite('SessionStore', () => {
     assert.equal(store.get('root')?.state, 'running', 'no state_update yet → v1 derivation');
     store.apply('root', [{ type: 'StateChanged', state: { state: 'requires_action' } }]);
     assert.equal(store.get('root')?.state, 'requires_action');
-    store.apply('root', [{ type: 'StateChanged', state: { state: 'idle', stopReason: 'end_turn' } }]);
+    store.apply('root', [
+      { type: 'StateChanged', state: { state: 'idle', stopReason: 'end_turn' } },
+    ]);
     assert.equal(store.get('root')?.state, 'idle');
     assert.equal(store.get('root')?.stopReason, 'end_turn');
     assert.ok(store.isUnseen('root'), 'finished turn is unseen until viewed');
@@ -178,7 +212,9 @@ suite('SessionStore', () => {
     store.apply('root', [
       { type: 'UsageChanged', used: 10, size: 100, cost: { amount: 1, currency: 'USD' } },
     ]);
-    store.apply('a', [{ type: 'UsageChanged', used: 5, size: 100, cost: { amount: 0.25, currency: 'USD' } }]);
+    store.apply('a', [
+      { type: 'UsageChanged', used: 5, size: 100, cost: { amount: 0.25, currency: 'USD' } },
+    ]);
     assert.deepEqual(
       store.get('root')?.usage,
       { used: 10, size: 100, cost: { amount: 1, currency: 'USD' } },
@@ -255,7 +291,10 @@ suite('SessionStore', () => {
     await new Promise((r) => setTimeout(r, 60));
     assert.equal(changes.length, 1);
     assert.equal(trees, 1);
-    assert.deepEqual(new Set(changes[0]!.keys), new Set(['record', 'connection', 'state', 'transcript']));
+    assert.deepEqual(
+      new Set(changes[0]!.keys),
+      new Set(['record', 'connection', 'state', 'transcript']),
+    );
   });
 
   test('updates for unknown sessions are ignored and logged', () => {

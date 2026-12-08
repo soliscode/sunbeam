@@ -37,7 +37,10 @@ export interface DisconnectEvent {
 }
 
 /** Called when the agent requires authentication. Returns true when the user authenticated (retry), else false. */
-export type AuthHandler = (connection: AcpConnection, methods: AuthMethodInfo[]) => Promise<boolean>;
+export type AuthHandler = (
+  connection: AcpConnection,
+  methods: AuthMethodInfo[],
+) => Promise<boolean>;
 
 export interface AcpConnectionOptions {
   harnessId: string;
@@ -120,16 +123,24 @@ export class AcpConnection {
     log.note(
       `Spawning ${launch.command} ${launch.args.join(' ')} (cwd ${processCwd}), requesting ACP v${version}`,
     );
-    const proc = spawnAgent(launch, processCwd, (line) => { log.stderr(line); });
+    const proc = spawnAgent(launch, processCwd, (line) => {
+      log.stderr(line);
+    });
     this.process = proc;
     const driverOptions = {
       bytes: proc.bytes,
       services: this.handlers,
       clientInfo: this.options.clientInfo,
-      onUpdate: (e: SessionUpdateEvent) => { this.handleUpdate(e); },
+      onUpdate: (e: SessionUpdateEvent) => {
+        this.handleUpdate(e);
+      },
       observer: {
-        inbound: (m: unknown) => { log.message('in', m); },
-        outbound: (m: unknown) => { log.message('out', m); },
+        inbound: (m: unknown) => {
+          log.message('in', m);
+        },
+        outbound: (m: unknown) => {
+          log.message('out', m);
+        },
       },
       logger: this.options.logger,
     };
@@ -161,7 +172,9 @@ export class AcpConnection {
       `Negotiated ACP v${this.init.protocolVersion} with ${this.init.agentInfo?.title ?? this.init.agentInfo?.name ?? 'agent'}` +
         (this.init.agentInfo?.version ? ` ${this.init.agentInfo.version}` : ''),
     );
-    void proc.exited.then((exit) => { this.handleExit(proc, exit); });
+    void proc.exited.then((exit) => {
+      this.handleExit(proc, exit);
+    });
   }
 
   private handleExit(proc: AgentProcess, exit: ProcessExit): void {
@@ -257,13 +270,20 @@ export class AcpConnection {
           : u['additionalDirectories'] === null
             ? (parent?.additionalDirectories ?? [])
             : (u['additionalDirectories'] as string[]);
-      this.sessions.set(u['sessionId'], { cwd, additionalDirectories: dirs, parentId: event.sessionId });
+      this.sessions.set(u['sessionId'], {
+        cwd,
+        additionalDirectories: dirs,
+        parentId: event.sessionId,
+      });
     }
     this.updateEmitter.fire(event);
   }
 
   private registerSession(sessionId: string, roots: SessionRoots): void {
-    this.sessions.set(sessionId, { cwd: roots.cwd, additionalDirectories: roots.additionalDirectories });
+    this.sessions.set(sessionId, {
+      cwd: roots.cwd,
+      additionalDirectories: roots.additionalDirectories,
+    });
     this.options.trafficLog.bindSession(sessionId);
   }
 
@@ -385,7 +405,8 @@ export class AcpConnection {
 
   private forgetSession(sessionId: string): void {
     this.terminals.releaseAll(sessionId);
-    for (const [id, entry] of this.sessions) if (entry.parentId === sessionId) this.sessions.delete(id);
+    for (const [id, entry] of this.sessions)
+      if (entry.parentId === sessionId) this.sessions.delete(id);
     this.sessions.delete(sessionId);
   }
 
@@ -394,7 +415,9 @@ export class AcpConnection {
     if (this.isConnected && this.capabilities.closeSession) {
       const closes = this.sessionIds.map((id) =>
         Promise.race([
-          this.driver().closeSession(id).catch(() => undefined),
+          this.driver()
+            .closeSession(id)
+            .catch(() => undefined),
           new Promise((r) => setTimeout(r, CLOSE_TIMEOUT_MS)),
         ]),
       );

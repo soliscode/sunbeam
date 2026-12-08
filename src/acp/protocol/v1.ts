@@ -11,7 +11,13 @@ import {
   type SessionRoots,
   type SessionSetupResult,
 } from '../types';
-import { present, toAgentInfo, toContentBlocks, type DriverOptions, type ProtocolDriver } from './driver';
+import {
+  present,
+  toAgentInfo,
+  toContentBlocks,
+  type DriverOptions,
+  type ProtocolDriver,
+} from './driver';
 
 /** `session/update` variants known to the stable v1 schema of the SDK version we ship. */
 export const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
@@ -65,7 +71,9 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
     writable: tapped.writable,
     readable: tapped.readable.pipeThrough(
       new TransformStream<acp.AnyMessage, acp.AnyMessage>({
-        transform: (m, c) => { c.enqueue(rewriteUnknownUpdate(m) as acp.AnyMessage); },
+        transform: (m, c) => {
+          c.enqueue(rewriteUnknownUpdate(m) as acp.AnyMessage);
+        },
       }),
     ),
   };
@@ -79,7 +87,11 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           sessionId: params.sessionId,
           title: params.toolCall.title ?? params.toolCall.toolCallId,
           toolCallId: params.toolCall.toolCallId,
-          options: params.options.map((p) => ({ optionId: p.optionId, name: p.name, kind: p.kind })),
+          options: params.options.map((p) => ({
+            optionId: p.optionId,
+            name: p.name,
+            kind: p.kind,
+          })),
           raw: params,
         },
         signal,
@@ -131,21 +143,30 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       );
       return result;
     })
-    .onNotification(acp.methods.client.elicitation.complete, ({ params }) => { s.elicitationComplete(params.elicitationId); },
-    )
-    .onNotification(acp.methods.client.session.update, ({ params }) => { o.onUpdate({
+    .onNotification(acp.methods.client.elicitation.complete, ({ params }) => {
+      s.elicitationComplete(params.elicitationId);
+    })
+    .onNotification(acp.methods.client.session.update, ({ params }) => {
+      o.onUpdate({
         sessionId: params.sessionId,
         protocolVersion: 1,
         update: params.update,
         known: true,
-      }); },
-    )
+      });
+    })
     .onNotification('*', ({ method, params }) => {
       if (method === UNKNOWN_UPDATE_METHOD) {
         const p = params as { sessionId?: unknown; update?: RawSessionUpdate } | undefined;
         if (typeof p?.sessionId === 'string' && p.update && typeof p.update === 'object') {
-          o.logger.info(`Passing through unknown session/update variant "${p.update.sessionUpdate}"`);
-          o.onUpdate({ sessionId: p.sessionId, protocolVersion: 1, update: p.update, known: false });
+          o.logger.info(
+            `Passing through unknown session/update variant "${p.update.sessionUpdate}"`,
+          );
+          o.onUpdate({
+            sessionId: p.sessionId,
+            protocolVersion: 1,
+            update: p.update,
+            known: false,
+          });
         }
         return;
       }
@@ -157,12 +178,14 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
 
   let capabilities: acp.AgentCapabilities = {};
 
-  const setup = (
-    sessionId: string,
-    res: unknown,
-  ): SessionSetupResult => {
+  const setup = (sessionId: string, res: unknown): SessionSetupResult => {
     const r = (res ?? {}) as { configOptions?: unknown[] | null; modes?: unknown };
-    return { sessionId, configOptions: r.configOptions ?? undefined, modes: r.modes ?? undefined, raw: res };
+    return {
+      sessionId,
+      configOptions: r.configOptions ?? undefined,
+      modes: r.modes ?? undefined,
+      raw: res,
+    };
   };
 
   const additional = (dirs: string[] | undefined) =>
@@ -199,7 +222,10 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           description: typeof a['description'] === 'string' ? a['description'] : undefined,
           type: typeof a['type'] === 'string' ? a['type'] : 'agent',
           args: Array.isArray(a['args']) ? (a['args'] as string[]) : undefined,
-          env: a['env'] && typeof a['env'] === 'object' ? (a['env'] as Record<string, string>) : undefined,
+          env:
+            a['env'] && typeof a['env'] === 'object'
+              ? (a['env'] as Record<string, string>)
+              : undefined,
         };
       });
       return {

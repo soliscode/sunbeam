@@ -15,7 +15,11 @@ suite('redaction', () => {
         nested: { password: 'p', Authorization: 'Bearer x', ok: 'visible' },
         env: { HOME: '/home/u', PATH: '/bin' },
         mcpServers: [
-          { name: 'm', env: [{ name: 'A', value: 'secret' }], headers: [{ name: 'X', value: 'h' }] },
+          {
+            name: 'm',
+            env: [{ name: 'A', value: 'secret' }],
+            headers: [{ name: 'X', value: 'h' }],
+          },
         ],
         idempotencyKey: 'not-a-secret',
         clientSecret: null,
@@ -144,7 +148,10 @@ suite('TrafficLog', () => {
       params: { sessionId: 's', path: '/a' },
     });
     log.message('out', { jsonrpc: '2.0', id: 9, result: { content: 'x' } });
-    assert.deepEqual(sink.lines, ['info ← #9 fs/read_text_file (sess s)', 'info → #9 fs/read_text_file ok']);
+    assert.deepEqual(sink.lines, [
+      'info ← #9 fs/read_text_file (sess s)',
+      'info → #9 fs/read_text_file ok',
+    ]);
     level = 'trace';
     log.message('out', { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's' } });
     assert.match(sink.lines[2]!, /^info → session\/cancel \(sess s\)\n\{\n {2}"jsonrpc"/);

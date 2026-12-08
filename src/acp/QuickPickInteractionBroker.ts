@@ -36,9 +36,15 @@ function pick<T extends vscode.QuickPickItem>(
       resolve(value);
       qp.dispose();
     };
-    qp.onDidAccept(() => { finish(qp.selectedItems[0]); });
-    qp.onDidHide(() => { finish(undefined); });
-    void whenAborted(signal).then(() => { finish(undefined); });
+    qp.onDidAccept(() => {
+      finish(qp.selectedItems[0]);
+    });
+    qp.onDidHide(() => {
+      finish(undefined);
+    });
+    void whenAborted(signal).then(() => {
+      finish(undefined);
+    });
     qp.show();
   });
 }
@@ -70,8 +76,12 @@ function input(
       if (options.validate?.(box.value)) return;
       finish(box.value);
     });
-    box.onDidHide(() => { finish(undefined); });
-    void whenAborted(signal).then(() => { finish(undefined); });
+    box.onDidHide(() => {
+      finish(undefined);
+    });
+    void whenAborted(signal).then(() => {
+      finish(undefined);
+    });
     box.show();
   });
 }
@@ -80,7 +90,10 @@ function input(
 export class QuickPickInteractionBroker implements InteractionBroker {
   constructor(private readonly sessionLabel: (sessionId: string) => string) {}
 
-  async requestPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionOutcome> {
+  async requestPermission(
+    request: PermissionRequest,
+    signal: AbortSignal,
+  ): Promise<PermissionOutcome> {
     const items = request.options.map((o) => ({
       label: `${KIND_ICON[o.kind] ?? ''} ${o.name}`.trim(),
       description: o.kind,
@@ -90,7 +103,9 @@ export class QuickPickInteractionBroker implements InteractionBroker {
       items,
       {
         title: `Permission requested — ${this.sessionLabel(request.sessionId)}`,
-        placeholder: request.description ? `${request.title}: ${request.description}` : request.title,
+        placeholder: request.description
+          ? `${request.title}: ${request.description}`
+          : request.title,
       },
       signal,
     );
@@ -132,9 +147,12 @@ export class QuickPickInteractionBroker implements InteractionBroker {
     isRequired: boolean,
     signal: AbortSignal,
   ): Promise<unknown> {
-    const description = typeof schema['description'] === 'string' ? schema['description'] : undefined;
+    const description =
+      typeof schema['description'] === 'string' ? schema['description'] : undefined;
     const type = schema['type'];
-    const enumValues = Array.isArray(schema['enum']) ? (schema['enum'] as unknown[]).map(String) : undefined;
+    const enumValues = Array.isArray(schema['enum'])
+      ? (schema['enum'] as unknown[]).map(String)
+      : undefined;
     const oneOf = Array.isArray(schema['oneOf'])
       ? (schema['oneOf'] as { const?: unknown; title?: string | undefined }[]).map((o) => ({
           value: String(o.const),

@@ -10,7 +10,11 @@ function serializeNode(store: SessionStore, node: SessionNode): Record<string, u
   for (const c of CATEGORIES) {
     const v = getConfig(node, c);
     if (v)
-      config[c] = { id: v.option.id, label: v.currentLabel, ...(v.legacyMode ? { legacyMode: true } : {}) };
+      config[c] = {
+        id: v.option.id,
+        label: v.currentLabel,
+        ...(v.legacyMode ? { legacyMode: true } : {}),
+      };
   }
   const other = getOtherConfig(node).map((v) => ({
     id: v.option.id,

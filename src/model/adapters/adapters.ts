@@ -78,11 +78,18 @@ function adaptShared(u: Raw, logger: Logger): InternalEvent[] | undefined {
     case 'plan_removed':
       return typeof u['planId'] === 'string' ? [{ type: 'PlanRemoved', planId: u['planId'] }] : [];
     case 'config_option_update':
-      return [{ type: 'ConfigOptionsReplaced', options: normalizeConfigOptions(u['configOptions'], logger) }];
+      return [
+        {
+          type: 'ConfigOptionsReplaced',
+          options: normalizeConfigOptions(u['configOptions'], logger),
+        },
+      ];
     case 'available_commands_update':
       return [{ type: 'CommandsChanged', commands: normalizeCommands(u['availableCommands']) }];
     case 'session_info_update':
-      return [{ type: 'TitleChanged', title: patchStr(u['title']), updatedAt: patchStr(u['updatedAt']) }];
+      return [
+        { type: 'TitleChanged', title: patchStr(u['title']), updatedAt: patchStr(u['updatedAt']) },
+      ];
     case 'subagent_update': {
       if (typeof u['sessionId'] !== 'string') return [];
       return [
@@ -154,7 +161,12 @@ export function createV1Adapter(logger: Logger): ProtocolAdapter {
           case 'tool_call':
             if (typeof u['toolCallId'] !== 'string') return [];
             return [
-              { type: 'ToolCallUpsert', toolCallId: u['toolCallId'], patch: toolCallPatch(u), replace: true },
+              {
+                type: 'ToolCallUpsert',
+                toolCallId: u['toolCallId'],
+                patch: toolCallPatch(u),
+                replace: true,
+              },
             ];
           case 'tool_call_update':
             if (typeof u['toolCallId'] !== 'string') return [];
@@ -226,7 +238,9 @@ export function createV2Adapter(logger: Logger): ProtocolAdapter {
             ];
           case 'tool_call_content_chunk':
             if (typeof u['toolCallId'] !== 'string') return [];
-            return [{ type: 'ToolCallContentChunk', toolCallId: u['toolCallId'], content: u['content'] }];
+            return [
+              { type: 'ToolCallContentChunk', toolCallId: u['toolCallId'], content: u['content'] },
+            ];
           case 'state_update': {
             const state = normalizeState(u);
             return state ? [{ type: 'StateChanged', state }] : [];
@@ -242,7 +256,10 @@ export function createV2Adapter(logger: Logger): ProtocolAdapter {
                   u['cost'] === undefined
                     ? undefined
                     : isRecord(u['cost'])
-                      ? { amount: Number(u['cost']['amount']), currency: String(u['cost']['currency']) }
+                      ? {
+                          amount: Number(u['cost']['amount']),
+                          currency: String(u['cost']['currency']),
+                        }
                       : null,
               },
             ];

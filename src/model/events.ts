@@ -60,7 +60,11 @@ export type InternalEvent =
   | { type: 'ConfigOptionsReplaced'; options: ConfigOption[] }
   | { type: 'ModesReplaced'; modes: ModesState }
   | { type: 'ModeChanged'; modeId: string }
-  | { type: 'TitleChanged'; title?: string | null | undefined; updatedAt?: string | null | undefined }
+  | {
+      type: 'TitleChanged';
+      title?: string | null | undefined;
+      updatedAt?: string | null | undefined;
+    }
   | { type: 'UsageChanged'; used: number; size: number; cost: Patch<Cost> }
   | { type: 'SubagentUpsert'; childId: string; patch: SubagentPatch }
   | {
@@ -73,7 +77,12 @@ export type InternalEvent =
     }
   | { type: 'StateChanged'; state: ReportedState }
   | { type: 'Notice'; severity: string; title: string; description?: string | undefined }
-  | { type: 'Compaction'; compactionId: string; status?: string | undefined; error?: string | undefined }
+  | {
+      type: 'Compaction';
+      compactionId: string;
+      status?: string | undefined;
+      error?: string | undefined;
+    }
   | { type: 'CommandsChanged'; commands: AvailableCommand[] }
   | { type: 'ReplayComplete' }
   | { type: 'Unknown'; variant: string; raw: unknown };

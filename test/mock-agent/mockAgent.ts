@@ -48,7 +48,12 @@ export interface Scenario {
   /** When true, session/new fails with -32000 until `authenticate` / `auth/login` succeeded. */
   requireAuth?: boolean | undefined;
   listSessions?:
-    | { sessionId: string; cwd: string; title?: string | undefined; updatedAt?: string | undefined }[]
+    | {
+        sessionId: string;
+        cwd: string;
+        title?: string | undefined;
+        updatedAt?: string | undefined;
+      }[]
     | undefined;
   /** Steps per protocol version, run on each `session/prompt`. */
   prompt: { v1?: Step[] | undefined; v2?: Step[] | undefined };
@@ -105,7 +110,12 @@ interface Peer {
   notify(method: string, params: unknown): Promise<void>;
 }
 
-async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: AbortSignal): Promise<void> {
+async function runSteps(
+  version: 1 | 2,
+  peer: Peer,
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<void> {
   const session = sessions.get(sessionId)!;
   const vars = { cwd: session.cwd, sessionId };
   const steps = expand((version === 1 ? scenario.prompt.v1 : scenario.prompt.v2) ?? [], vars);
@@ -126,9 +136,15 @@ async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: A
     if (signal.aborted) return;
     try {
       if ('update' in step) {
-        await peer.notify('session/update', { sessionId: step.sessionId ?? sessionId, update: step.update });
+        await peer.notify('session/update', {
+          sessionId: step.sessionId ?? sessionId,
+          update: step.update,
+        });
       } else if ('permission' in step) {
-        const res = (await peer.request('session/request_permission', { sessionId, ...step.permission })) as {
+        const res = (await peer.request('session/request_permission', {
+          sessionId,
+          ...step.permission,
+        })) as {
           outcome: { outcome: string; optionId?: string | undefined };
         };
         await say(
@@ -143,7 +159,10 @@ async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: A
         await peer.request('fs/write_text_file', { sessionId, ...step.writeFile });
         await say(`wrote:${step.writeFile.path}`);
       } else if ('terminal' in step) {
-        const { terminalId } = (await peer.request('terminal/create', { sessionId, ...step.terminal })) as {
+        const { terminalId } = (await peer.request('terminal/create', {
+          sessionId,
+          ...step.terminal,
+        })) as {
           terminalId: string;
         };
         const exit = (await peer.request('terminal/wait_for_exit', { sessionId, terminalId })) as {
@@ -154,16 +173,27 @@ async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: A
           truncated: boolean;
         };
         await peer.request('terminal/release', { sessionId, terminalId });
-        await say(`terminal:${exit.exitCode}:${out.truncated ? 'truncated:' : ''}${out.output.trim()}`);
+        await say(
+          `terminal:${exit.exitCode}:${out.truncated ? 'truncated:' : ''}${out.output.trim()}`,
+        );
       } else if ('elicit' in step) {
-        const res = (await peer.request('elicitation/create', { sessionId, ...step.elicit })) as Json;
+        const res = (await peer.request('elicitation/create', {
+          sessionId,
+          ...step.elicit,
+        })) as Json;
         await say(`elicit:${JSON.stringify(res)}`);
       } else if ('sleep' in step) {
         await sleep(step.sleep);
       } else if ('waitForCancel' in step) {
         await new Promise<void>((resolve) => {
           if (signal.aborted) resolve();
-          signal.addEventListener('abort', () => { resolve(); }, { once: true });
+          signal.addEventListener(
+            'abort',
+            () => {
+              resolve();
+            },
+            { once: true },
+          );
         });
       }
     } catch (err) {
@@ -177,7 +207,13 @@ function v1Capabilities(): Json {
     scenario.agentCapabilities ?? {
       loadSession: true,
       promptCapabilities: { image: false, embeddedContext: true },
-      sessionCapabilities: { list: {}, resume: {}, close: {}, delete: {}, additionalDirectories: {} },
+      sessionCapabilities: {
+        list: {},
+        resume: {},
+        close: {},
+        delete: {},
+        additionalDirectories: {},
+      },
     }
   );
 }
@@ -258,7 +294,9 @@ const v1Agent = v1
     const session = sessions.get(params.sessionId);
     if (!session) throw v1.RequestError.sessionNotFound(params.sessionId);
     const controller = new AbortController();
-    session.cancel = () => { controller.abort(); };
+    session.cancel = () => {
+      controller.abort();
+    };
     await runSteps(1, client, params.sessionId, controller.signal);
     session.cancel = undefined;
     return {
@@ -335,11 +373,16 @@ const v2Agent = v2
     if (!session) throw v2.RequestError.sessionNotFound(params.sessionId);
     const messageId = `user-${nextMessage++}`;
     const controller = new AbortController();
-    session.cancel = () => { controller.abort(); };
+    session.cancel = () => {
+      controller.abort();
+    };
     // v2: respond on insertion; the turn runs afterwards and ends with an idle state_update.
     void (async () => {
       const notify = (update: Json) =>
-        client.notify('session/update', { sessionId: params.sessionId, update: update as v2.SessionUpdate });
+        client.notify('session/update', {
+          sessionId: params.sessionId,
+          update: update as v2.SessionUpdate,
+        });
       await notify({ sessionUpdate: 'user_message', messageId, content: params.prompt });
       await notify({ sessionUpdate: 'state_update', state: 'running' });
       await runSteps(2, client, params.sessionId, controller.signal);

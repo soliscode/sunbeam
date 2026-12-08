@@ -41,7 +41,10 @@ interface Terminal {
 const DEFAULT_LIMIT = 1024 * 1024;
 
 /** Keeps the last `limit` bytes of `text`, cutting on a character boundary. */
-export function truncateFromStart(text: string, limit: number): { text: string; truncated: boolean } {
+export function truncateFromStart(
+  text: string,
+  limit: number,
+): { text: string; truncated: boolean } {
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= limit) return { text, truncated: false };
   const buf = Buffer.from(text, 'utf8');
@@ -79,7 +82,13 @@ export class TerminalManager {
       : isWin
         ? [process.env['ComSpec'] ?? 'cmd.exe', ['/d', '/s', '/c', params.command]]
         : [process.env['SHELL'] || '/bin/sh', ['-c', params.command]];
-    const child = spawn(file, argv, { cwd, env, shell: false, windowsHide: true, detached: !isWin });
+    const child = spawn(file, argv, {
+      cwd,
+      env,
+      shell: false,
+      windowsHide: true,
+      detached: !isWin,
+    });
 
     let resolveExit!: (e: TerminalExit) => void;
     const exited = new Promise<TerminalExit>((r) => (resolveExit = r));
@@ -111,7 +120,9 @@ export class TerminalManager {
       onData(Buffer.from(`${err.message}${os.EOL}`));
       finish({ exitCode: 127, signal: null });
     });
-    child.on('close', (code, signal) => { finish({ exitCode: code, signal }); });
+    child.on('close', (code, signal) => {
+      finish({ exitCode: code, signal });
+    });
     this.terminals.set(id, term);
     return { terminalId: id };
   }
@@ -130,12 +141,25 @@ export class TerminalManager {
     return { output: t.output, truncated: t.truncated, ...(t.exit ? { exitStatus: t.exit } : {}) };
   }
 
-  async waitForExit(sessionId: string, terminalId: string, signal?: AbortSignal): Promise<TerminalExit> {
+  async waitForExit(
+    sessionId: string,
+    terminalId: string,
+    signal?: AbortSignal,
+  ): Promise<TerminalExit> {
     const t = this.get(sessionId, terminalId);
     if (!signal) return t.exited;
     return new Promise((resolve, reject) => {
-      if (signal.aborted) { reject(new Error('cancelled')); return; }
-      signal.addEventListener('abort', () => { reject(new Error('cancelled')); }, { once: true });
+      if (signal.aborted) {
+        reject(new Error('cancelled'));
+        return;
+      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          reject(new Error('cancelled'));
+        },
+        { once: true },
+      );
       void t.exited.then(resolve);
     });
   }

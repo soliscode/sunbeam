@@ -42,7 +42,11 @@ export interface ProtocolDriver {
   authenticate(methodId: string): Promise<void>;
   newSession(params: NewSessionParams): Promise<SessionSetupResult>;
   loadSession(sessionId: string, roots: SessionRoots): Promise<SessionSetupResult>;
-  resumeSession(sessionId: string, roots: SessionRoots, replay: boolean): Promise<SessionSetupResult>;
+  resumeSession(
+    sessionId: string,
+    roots: SessionRoots,
+    replay: boolean,
+  ): Promise<SessionSetupResult>;
   listSessions(cwd?: string, cursor?: string): Promise<ListSessionsResult>;
   closeSession(sessionId: string): Promise<void>;
   deleteSession(sessionId: string): Promise<void>;

@@ -107,14 +107,20 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
         | null
         | undefined;
       const toolCallId =
-        subject?.type === 'tool_call' ? subject.toolCall?.toolCallId : (subject?.toolCallId ?? undefined);
+        subject?.type === 'tool_call'
+          ? subject.toolCall?.toolCallId
+          : (subject?.toolCallId ?? undefined);
       const outcome = await s.requestPermission(
         {
           sessionId: params.sessionId,
           title: params.title,
           description: params.description ?? undefined,
           toolCallId,
-          options: params.options.map((p) => ({ optionId: p.optionId, name: p.name, kind: p.kind })),
+          options: params.options.map((p) => ({
+            optionId: p.optionId,
+            name: p.name,
+            kind: p.kind,
+          })),
           raw: params,
         },
         signal,
@@ -137,12 +143,14 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       );
       return result;
     })
-    .onNotification(acp.methods.client.elicitation.complete, ({ params }) => { s.elicitationComplete(params.elicitationId); },
-    )
+    .onNotification(acp.methods.client.elicitation.complete, ({ params }) => {
+      s.elicitationComplete(params.elicitationId);
+    })
     .onNotification(acp.methods.client.session.update, ({ params }) => {
       const update = params.update as unknown as RawSessionUpdate;
       const known = V2_KNOWN_UPDATES.has(update.sessionUpdate);
-      if (!known) o.logger.info(`Passing through unknown session/update variant "${update.sessionUpdate}"`);
+      if (!known)
+        o.logger.info(`Passing through unknown session/update variant "${update.sessionUpdate}"`);
       o.onUpdate({ sessionId: params.sessionId, protocolVersion: 2, update, known });
       if (update.sessionUpdate === 'state_update' && update['state'] === 'idle') {
         settleIdle(params.sessionId, {
@@ -151,7 +159,9 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
         });
       }
     })
-    .onNotification('*', ({ method }) => { o.logger.debug(`Ignoring unhandled agent notification ${method}`); });
+    .onNotification('*', ({ method }) => {
+      o.logger.debug(`Ignoring unhandled agent notification ${method}`);
+    });
 
   const conn = app.connect(tapped as acp.Stream);
   const agent = conn.agent;
@@ -262,7 +272,10 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
     resumeSession: (sessionId, roots, replay) => resume(sessionId, roots, replay),
 
     async listSessions(cwd, cursor): Promise<ListSessionsResult> {
-      const params: acp.ListSessionsRequest = { ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) };
+      const params: acp.ListSessionsRequest = {
+        ...(cwd ? { cwd } : {}),
+        ...(cursor ? { cursor } : {}),
+      };
       const res = await agent.request(acp.methods.agent.session.list, params);
       return {
         sessions: res.sessions.map((x) => ({

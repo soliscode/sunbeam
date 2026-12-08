@@ -52,7 +52,8 @@ export class ModifiedFilesTracker {
       file.firstToolCallId ??= evidence.toolCallId;
       file.lastToolCallId = evidence.toolCallId;
     }
-    if (evidence.kind && !(evidence.keepKind && file.kind)) file.kind = mergeKind(file.kind, evidence.kind);
+    if (evidence.kind && !(evidence.keepKind && file.kind))
+      file.kind = mergeKind(file.kind, evidence.kind);
     if (!file.sources.includes(evidence.source)) file.sources.push(evidence.source);
     Object.assign(file, extra);
     this.files.set(p, file);

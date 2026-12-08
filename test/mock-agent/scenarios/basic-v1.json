@@ -5,8 +5,14 @@
   "listSessions": [{ "sessionId": "old-session-1", "cwd": "/tmp/old", "title": "Earlier work" }],
   "replay": {
     "v1": [
-      { "sessionUpdate": "user_message_chunk", "content": { "type": "text", "text": "earlier prompt" } },
-      { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "earlier answer" } }
+      {
+        "sessionUpdate": "user_message_chunk",
+        "content": { "type": "text", "text": "earlier prompt" }
+      },
+      {
+        "sessionUpdate": "agent_message_chunk",
+        "content": { "type": "text", "text": "earlier answer" }
+      }
     ]
   },
   "prompt": {
@@ -33,7 +39,12 @@
           "kind": "edit",
           "status": "pending",
           "content": [
-            { "type": "diff", "path": "${cwd}/a.txt", "oldText": "line1\n", "newText": "line1 changed\n" }
+            {
+              "type": "diff",
+              "path": "${cwd}/a.txt",
+              "oldText": "line1\n",
+              "newText": "line1 changed\n"
+            }
           ],
           "locations": [{ "path": "${cwd}/a.txt", "line": 1 }],
           "rawInput": { "file": "a.txt" }
@@ -52,7 +63,13 @@
       { "writeFile": { "path": "${cwd}/out/b.txt", "content": "written by mock\n" } },
       { "readFile": { "path": "/etc/hosts" } },
       { "terminal": { "command": "/bin/sh", "args": ["-c", "echo hello-terminal"] } },
-      { "update": { "sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed" } },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-1",
+          "status": "completed"
+        }
+      },
       {
         "update": {
           "sessionUpdate": "plan",
@@ -126,7 +143,13 @@
               "currentValue": "1m",
               "options": [{ "value": "1m", "name": "1M context" }]
             },
-            { "id": "fast", "name": "Speed", "category": "speed", "type": "boolean", "currentValue": false },
+            {
+              "id": "fast",
+              "name": "Speed",
+              "category": "speed",
+              "type": "boolean",
+              "currentValue": false
+            },
             {
               "id": "thinking",
               "name": "Thought level",
@@ -183,7 +206,13 @@
         }
       },
       { "update": { "sessionUpdate": "notice", "severity": "info", "title": "Heads up" } },
-      { "update": { "sessionUpdate": "compaction_update", "compactionId": "c-1", "status": "completed" } },
+      {
+        "update": {
+          "sessionUpdate": "compaction_update",
+          "compactionId": "c-1",
+          "status": "completed"
+        }
+      },
       { "update": { "sessionUpdate": "future_variant", "payload": 42 } },
       {
         "elicit": {

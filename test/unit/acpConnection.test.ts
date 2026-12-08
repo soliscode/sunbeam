@@ -6,7 +6,13 @@ import { AcpConnection, type AcpConnectionOptions } from '../../src/acp/AcpConne
 import { TrafficLog } from '../../src/acp/TrafficLog';
 import { type TrafficLevel } from '../../src/acp/trafficFormat';
 import { type SessionUpdateEvent } from '../../src/acp/types';
-import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
+import {
+  MemoryLogger,
+  MemorySink,
+  NodeFileAccess,
+  ScriptedBroker,
+  waitFor,
+} from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
 interface Harness {
@@ -88,7 +94,9 @@ suite('AcpConnection against the mock agent', function () {
     const result = await h.connection.prompt(sessionId, 'do the thing');
     assert.equal(result.stopReason, 'end_turn');
 
-    const top = h.updates.filter((u) => u.sessionId === sessionId).map((u) => u.update.sessionUpdate);
+    const top = h.updates
+      .filter((u) => u.sessionId === sessionId)
+      .map((u) => u.update.sessionUpdate);
     const expectedOrder = [
       'agent_thought_chunk',
       'agent_message_chunk',
@@ -132,7 +140,14 @@ suite('AcpConnection against the mock agent', function () {
     const categories = (config?.update['configOptions'] as { category: string }[]).map(
       (o) => o.category,
     );
-    assert.deepEqual(categories, ['mode', 'model', 'model_config', 'speed', 'thought_level', 'other']);
+    assert.deepEqual(categories, [
+      'mode',
+      'model',
+      'model_config',
+      'speed',
+      'thought_level',
+      'other',
+    ]);
 
     const texts = agentTexts(h.updates);
     assert.ok(texts.includes('permission:allow'));
@@ -198,7 +213,9 @@ suite('AcpConnection against the mock agent', function () {
     assert.equal(result.stopReason, 'end_turn');
     assert.ok(result.messageId?.startsWith('user-'));
 
-    const kinds = h.updates.filter((u) => u.sessionId === sessionId).map((u) => u.update.sessionUpdate);
+    const kinds = h.updates
+      .filter((u) => u.sessionId === sessionId)
+      .map((u) => u.update.sessionUpdate);
     assert.deepEqual(kinds, [
       'user_message',
       'state_update',
@@ -229,7 +246,9 @@ suite('AcpConnection against the mock agent', function () {
 
     // v2 load = resume with replay.
     await h.connection.loadSession('old', { cwd: dir, additionalDirectories: [] });
-    const replay = h.updates.filter((u) => u.sessionId === 'old').map((u) => u.update.sessionUpdate);
+    const replay = h.updates
+      .filter((u) => u.sessionId === 'old')
+      .map((u) => u.update.sessionUpdate);
     assert.deepEqual(replay, ['user_message', 'agent_message', 'replay_complete', 'state_update']);
     await h.connection.closeSession(sessionId);
   });
@@ -300,7 +319,11 @@ suite('AcpConnection against the mock agent', function () {
     open.push(h.connection);
     const { sessionId } = await h.connection.newSession({ cwd: dir });
     const turn = h.connection.prompt(sessionId, 'go');
-    await waitFor(() => h.updates.some((u) => u.update['state'] === 'running'), 5000, 'running state');
+    await waitFor(
+      () => h.updates.some((u) => u.update['state'] === 'running'),
+      5000,
+      'running state',
+    );
     await h.connection.cancel(sessionId);
     assert.equal((await turn).stopReason, 'cancelled');
   });
@@ -357,7 +380,10 @@ suite('AcpConnection against the mock agent', function () {
     const h = await start('basic-v1', dir);
     const { sessionId } = await h.connection.newSession({ cwd: dir });
     await h.connection.shutdown();
-    assert.match(h.sink.text, new RegExp(`→ #\\d+ session/close \\(sess ${sessionId.slice(0, 8)}\\)`));
+    assert.match(
+      h.sink.text,
+      new RegExp(`→ #\\d+ session/close \\(sess ${sessionId.slice(0, 8)}\\)`),
+    );
     assert.equal(h.connection.isConnected, false);
   });
 });

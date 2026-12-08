@@ -17,7 +17,9 @@ export function currentLabel(option: ConfigOption): string {
   const value = option.currentValue;
   const choice = option.choices.find((c) => c.value === toText(value));
   if (choice)
-    return choice.groupName && option.grouped ? `${choice.name} (${choice.groupName})` : choice.name;
+    return choice.groupName && option.grouped
+      ? `${choice.name} (${choice.groupName})`
+      : choice.name;
   return value === undefined || value === null ? '—' : toText(value);
 }
 
@@ -29,7 +31,11 @@ function legacyModeOption(node: SessionNode): ConfigOption | undefined {
     category: 'mode',
     type: 'select',
     currentValue: node.modes.current,
-    choices: node.modes.available.map((m) => ({ value: m.id, name: m.name, description: m.description })),
+    choices: node.modes.available.map((m) => ({
+      value: m.id,
+      name: m.name,
+      description: m.description,
+    })),
     grouped: false,
   };
 }

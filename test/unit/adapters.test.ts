@@ -64,16 +64,23 @@ suite('ProtocolAdapterV1', () => {
   });
 
   test('legacy plan, plan_update (items + markdown), plan_removed', () => {
-    assert.deepEqual(one(u('plan', { entries: [{ content: 'x', priority: 'high', status: 'pending' }] })), {
-      type: 'PlanUpsert',
-      plan: {
-        planId: '__legacy',
-        type: 'items',
-        entries: [{ content: 'x', priority: 'high', status: 'pending' }],
-      },
-    });
     assert.deepEqual(
-      one(u('plan_update', { plan: { type: 'markdown', planId: 'p', content: '# P', path: '/p.md' } })),
+      one(u('plan', { entries: [{ content: 'x', priority: 'high', status: 'pending' }] })),
+      {
+        type: 'PlanUpsert',
+        plan: {
+          planId: '__legacy',
+          type: 'items',
+          entries: [{ content: 'x', priority: 'high', status: 'pending' }],
+        },
+      },
+    );
+    assert.deepEqual(
+      one(
+        u('plan_update', {
+          plan: { type: 'markdown', planId: 'p', content: '# P', path: '/p.md' },
+        }),
+      ),
       {
         type: 'PlanUpsert',
         plan: { planId: 'p', type: 'markdown', content: '# P', path: '/p.md' },
@@ -153,12 +160,15 @@ suite('ProtocolAdapterV1', () => {
   });
 
   test('usage: v1 is a snapshot — omitted cost means unknown', () => {
-    assert.deepEqual(one(u('usage_update', { used: 1, size: 10, cost: { amount: 0.5, currency: 'USD' } })), {
-      type: 'UsageChanged',
-      used: 1,
-      size: 10,
-      cost: { amount: 0.5, currency: 'USD' },
-    });
+    assert.deepEqual(
+      one(u('usage_update', { used: 1, size: 10, cost: { amount: 0.5, currency: 'USD' } })),
+      {
+        type: 'UsageChanged',
+        used: 1,
+        size: 10,
+        cost: { amount: 0.5, currency: 'USD' },
+      },
+    );
     assert.deepEqual(one(u('usage_update', { used: 2, size: 10 })), {
       type: 'UsageChanged',
       used: 2,
@@ -199,7 +209,9 @@ suite('ProtocolAdapterV1', () => {
 
   test('session messages, notices, compaction', () => {
     assert.deepEqual(
-      one(u('session_message', { messageId: 'sm', senderSessionId: 'c', content: [text('hello')] })),
+      one(
+        u('session_message', { messageId: 'sm', senderSessionId: 'c', content: [text('hello')] }),
+      ),
       {
         type: 'SessionMessage',
         messageId: 'sm',
@@ -225,12 +237,19 @@ suite('ProtocolAdapterV1', () => {
       status: 'completed',
       error: undefined,
     });
-    assert.deepEqual(a.adapt(u('compaction_summary_chunk', { compactionId: 'c1', content: text('s') })), []);
+    assert.deepEqual(
+      a.adapt(u('compaction_summary_chunk', { compactionId: 'c1', content: text('s') })),
+      [],
+    );
   });
 
   test('unknown variants are kept raw; failing mappings never throw', () => {
     assert.deepEqual(a.adapt(u('future_variant', { x: 1 })), [
-      { type: 'Unknown', variant: 'future_variant', raw: { sessionUpdate: 'future_variant', x: 1 } },
+      {
+        type: 'Unknown',
+        variant: 'future_variant',
+        raw: { sessionUpdate: 'future_variant', x: 1 },
+      },
     ]);
     // A getter that throws while being mapped still yields an Unknown event.
     const hostile = u('usage_update');
@@ -285,7 +304,10 @@ suite('ProtocolAdapterV2', () => {
       text: 'ab',
       attachments: undefined,
     });
-    assert.equal(one(u('agent_message', { messageId: 'a1', content: [text('x')] })).type, 'MessageUpsert');
+    assert.equal(
+      one(u('agent_message', { messageId: 'a1', content: [text('x')] })).type,
+      'MessageUpsert',
+    );
     assert.equal(one(u('agent_thought', { messageId: 't1' })).type, 'MessageUpsert');
   });
 
@@ -304,7 +326,10 @@ suite('ProtocolAdapterV2', () => {
     assert.equal(e.type === 'ToolCallUpsert' && e.patch.canCancel, true);
     assert.deepEqual(
       one(
-        u('tool_call_content_chunk', { toolCallId: 't', content: { type: 'content', content: text('x') } }),
+        u('tool_call_content_chunk', {
+          toolCallId: 't',
+          content: { type: 'content', content: text('x') },
+        }),
       ),
       {
         type: 'ToolCallContentChunk',
@@ -316,7 +341,13 @@ suite('ProtocolAdapterV2', () => {
 
   test('state_update', () => {
     assert.deepEqual(
-      one(u('state_update', { state: 'idle', stopReason: 'error', error: { code: -1, message: 'x' } })),
+      one(
+        u('state_update', {
+          state: 'idle',
+          stopReason: 'error',
+          error: { code: -1, message: 'x' },
+        }),
+      ),
       {
         type: 'StateChanged',
         state: { state: 'idle', stopReason: 'error', error: { code: -1, message: 'x' } },

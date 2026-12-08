@@ -48,7 +48,12 @@ export async function ensureBinaryInstalled(
   install: BinaryInstall,
   fetchFn: FetchLike = fetch,
 ): Promise<LaunchSpec> {
-  const dir = path.join(storageDir, 'agents', safeSegment(agentId), safeSegment(version ?? 'latest'));
+  const dir = path.join(
+    storageDir,
+    'agents',
+    safeSegment(agentId),
+    safeSegment(version ?? 'latest'),
+  );
   const marker = path.join(dir, '.installed');
   const command = resolveInside(dir, install.cmd);
   const spec: LaunchSpec = { command, args: install.args, env: install.env, cwdPolicy: 'session' };

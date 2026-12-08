@@ -76,7 +76,9 @@ export function resolveRegistryLaunch(
   }
   const kinds = Object.keys(dist);
   if (dist.binary && !binary) {
-    return { error: `No ${agent.name} binary is published for this platform (${platform ?? 'unknown'}).` };
+    return {
+      error: `No ${agent.name} binary is published for this platform (${platform ?? 'unknown'}).`,
+    };
   }
   return {
     error: kinds.length
@@ -85,7 +87,10 @@ export function resolveRegistryLaunch(
   };
 }
 
-function findRegistryAgent(registry: RegistryDocument | undefined, ids: string[]): RegistryAgent | undefined {
+function findRegistryAgent(
+  registry: RegistryDocument | undefined,
+  ids: string[],
+): RegistryAgent | undefined {
   if (!registry) return undefined;
   for (const id of ids) {
     const found = registry.agents.find((a) => a.id === id);
@@ -154,7 +159,12 @@ export function buildHarnessDefinitions(
 
   for (const b of BUILTIN_HARNESSES) {
     const agent = findRegistryAgent(registry, b.registryIds);
-    let def: HarnessDefinition = { id: b.id, displayName: b.displayName, icon: b.icon, source: 'registry' };
+    let def: HarnessDefinition = {
+      id: b.id,
+      displayName: b.displayName,
+      icon: b.icon,
+      source: 'registry',
+    };
     if (agent) {
       const r = resolveRegistryLaunch(agent, platform);
       def = {

@@ -45,7 +45,9 @@ export class TrafficLog {
     private readonly sinkFactory: LogSinkFactory,
     private readonly level: () => TrafficLevel,
   ) {
-    this.timer = setTimeout(() => { this.open(); }, BIND_TIMEOUT_MS);
+    this.timer = setTimeout(() => {
+      this.open();
+    }, BIND_TIMEOUT_MS);
     this.timer.unref();
   }
 

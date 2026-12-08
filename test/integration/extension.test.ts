@@ -40,7 +40,13 @@ suite('Extension (integration)', () => {
     });
     const harness = (id: string, scenario: string) => {
       const launch = mockLaunch(scenario);
-      return { id, displayName: `Mock ${id}`, command: launch.command, args: launch.args, env: launch.env };
+      return {
+        id,
+        displayName: `Mock ${id}`,
+        command: launch.command,
+        args: launch.args,
+        env: launch.env,
+      };
     };
     await config().update(
       'harnesses',
@@ -86,7 +92,9 @@ suite('Extension (integration)', () => {
     // Unsaved editor content must be what the agent reads.
     const aDoc = await vscode.workspace.openTextDocument(path.join(workspace, 'a.txt'));
     const aEditor = await vscode.window.showTextDocument(aDoc);
-    await aEditor.edit((e) => { e.replace(new vscode.Range(1, 0, 1, 5), 'UNSAVED'); });
+    await aEditor.edit((e) => {
+      e.replace(new vscode.Range(1, 0, 1, 5), 'UNSAVED');
+    });
     assert.ok(aDoc.isDirty);
 
     // An open target document is edited through WorkspaceEdit (undo works) and saved.
@@ -137,7 +145,11 @@ suite('Extension (integration)', () => {
     const { sessionId } = await on.newSession({ cwd: workspace });
     const result = await on.prompt(sessionId, 'go');
     assert.equal(result.stopReason, 'end_turn');
-    assert.ok(updates.some((u) => u.update.sessionUpdate === 'state_update' && u.update['state'] === 'idle'));
+    assert.ok(
+      updates.some(
+        (u) => u.update.sessionUpdate === 'state_update' && u.update['state'] === 'idle',
+      ),
+    );
   });
 
   test('traffic log: named per session, redacted, level changes apply live', async () => {

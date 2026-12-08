@@ -114,7 +114,8 @@ export interface PermissionRequest {
   raw: unknown;
 }
 
-export type PermissionOutcome = { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' };
+export type PermissionOutcome =
+  { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' };
 
 export interface ElicitationRequest {
   sessionId?: string | undefined;
@@ -134,4 +135,6 @@ export interface ElicitationRequest {
 }
 
 export type ElicitationResult =
-  { action: 'accept'; content?: Record<string, unknown> } | { action: 'decline' } | { action: 'cancel' };
+  | { action: 'accept'; content?: Record<string, unknown> }
+  | { action: 'decline' }
+  | { action: 'cancel' };

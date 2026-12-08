@@ -24,7 +24,10 @@ const builds = [{ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/e
 
 if (!production) {
   rmSync('out', { recursive: true, force: true });
-  const testEntries = [...globSync('test/unit/**/*.test.ts'), ...globSync('test/integration/**/*.ts')];
+  const testEntries = [
+    ...globSync('test/unit/**/*.test.ts'),
+    ...globSync('test/integration/**/*.ts'),
+  ];
   builds.push({
     ...common,
     entryPoints: testEntries,

@@ -120,7 +120,9 @@ export class TranscriptCache {
 
   async load(sessionId: string): Promise<{ savedAt: string; items: TranscriptItem[] } | undefined> {
     try {
-      const data = JSON.parse(await fs.readFile(this.file(sessionId), 'utf8')) as Partial<CacheFile> | null;
+      const data = JSON.parse(
+        await fs.readFile(this.file(sessionId), 'utf8'),
+      ) as Partial<CacheFile> | null;
       return data?.version === 1 && typeof data.savedAt === 'string' && Array.isArray(data.items)
         ? { savedAt: data.savedAt, items: data.items }
         : undefined;

@@ -3,7 +3,9 @@ import { type FileAccess } from './ClientHandlers';
 
 function openDocument(absPath: string): vscode.TextDocument | undefined {
   const target = vscode.Uri.file(absPath).toString();
-  return vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && d.uri.toString() === target);
+  return vscode.workspace.textDocuments.find(
+    (d) => d.uri.scheme === 'file' && d.uri.toString() === target,
+  );
 }
 
 /**
@@ -24,7 +26,8 @@ export class VscodeFileAccess implements FileAccess {
       const edit = new vscode.WorkspaceEdit();
       const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
       edit.replace(doc.uri, fullRange, content);
-      if (!(await vscode.workspace.applyEdit(edit))) throw new Error(`Could not apply edit to ${absPath}`);
+      if (!(await vscode.workspace.applyEdit(edit)))
+        throw new Error(`Could not apply edit to ${absPath}`);
       // The agent expects the content on disk (it may run tools next), so persist the edit.
       await doc.save();
       return;

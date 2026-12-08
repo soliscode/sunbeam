@@ -13,7 +13,9 @@ function isSecretKey(key: string): boolean {
 function redactEnv(env: unknown): unknown {
   if (Array.isArray(env)) {
     return env.map((e) =>
-      e && typeof e === 'object' ? { ...(e as Record<string, unknown>), value: REDACTED } : REDACTED,
+      e && typeof e === 'object'
+        ? { ...(e as Record<string, unknown>), value: REDACTED }
+        : REDACTED,
     );
   }
   if (env && typeof env === 'object') {
@@ -44,5 +46,8 @@ const SECRET_ASSIGNMENT =
 
 /** Redacts `name=value` / `name: value` / `"name": "value"` secrets in free text such as agent stderr. */
 export function redactText(text: string): string {
-  return text.replace(SECRET_ASSIGNMENT, (_m, name: string, sep: string) => `${name}${sep}${REDACTED}`);
+  return text.replace(
+    SECRET_ASSIGNMENT,
+    (_m, name: string, sep: string) => `${name}${sep}${REDACTED}`,
+  );
 }

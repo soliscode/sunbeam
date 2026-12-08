@@ -16,7 +16,9 @@ interface JsonRpcLike {
 }
 
 function asRecord(v: unknown): Record<string, unknown> | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  return v && typeof v === 'object' && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 }
 
 /** One-line summary of a JSON-RPC message, e.g. `→ #3 session/prompt (sess 1a2b3c4d)`. */

@@ -85,7 +85,9 @@ export class RegistryCache {
     }
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => { controller.abort(); }, FETCH_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        controller.abort();
+      }, FETCH_TIMEOUT_MS);
       let text: string;
       try {
         const res = await this.fetchFn(url, { signal: controller.signal });

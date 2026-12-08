@@ -50,7 +50,10 @@ async function runAuthMethod(connection: AcpConnection, method: AuthMethodInfo):
   }
   try {
     await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Signing in to ${connection.displayName}…` },
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: `Signing in to ${connection.displayName}…`,
+      },
       () => connection.authenticate(method.id),
     );
     return true;

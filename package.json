@@ -189,7 +189,8 @@
     "test:unit": "mocha --ui tdd \"out/test/unit/**/*.test.js\"",
     "test:integration": "node scripts/run-integration.mjs",
     "package": "npm run build -- --production && vsce package --no-dependencies",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.13.2",

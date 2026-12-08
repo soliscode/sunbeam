@@ -25,7 +25,8 @@ export interface SessionRecord {
   lastViewedTurnAt?: string | undefined;
 }
 
-export type ConfigCategory = 'mode' | 'model' | 'model_config' | 'speed' | 'thought_level' | 'other';
+export type ConfigCategory =
+  'mode' | 'model' | 'model_config' | 'speed' | 'thought_level' | 'other';
 export const KNOWN_CONFIG_CATEGORIES: readonly ConfigCategory[] = [
   'mode',
   'model',
@@ -167,7 +168,12 @@ export type TranscriptItem =
       text: string;
     }
   | { kind: 'notice'; severity: string; title: string; description?: string | undefined }
-  | { kind: 'compaction'; compactionId: string; status?: string | undefined; error?: string | undefined }
+  | {
+      kind: 'compaction';
+      compactionId: string;
+      status?: string | undefined;
+      error?: string | undefined;
+    }
   | { kind: 'turnEnd'; stopReason?: string | undefined }
   | { kind: 'unknown'; variant: string; raw: unknown };
 
@@ -207,7 +213,8 @@ export interface SessionLive extends SessionData {
   kind: 'session';
   record: SessionRecord;
   protocolVersion?: 1 | 2 | undefined;
-  agentInfo?: { name: string; title?: string | undefined; version?: string | undefined } | undefined;
+  agentInfo?:
+    { name: string; title?: string | undefined; version?: string | undefined } | undefined;
   connected: boolean;
   promptInFlight: boolean;
   branch?: string | undefined;

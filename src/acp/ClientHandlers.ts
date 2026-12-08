@@ -3,7 +3,11 @@ import { Emitter } from '../util/emitter';
 import { type Logger } from '../util/logger';
 import { type InteractionBroker } from './InteractionBroker';
 import { isAllowedPath, sliceLines } from './roots';
-import { type CreateTerminalParams, type TerminalExit, type TerminalManager } from './TerminalManager';
+import {
+  type CreateTerminalParams,
+  type TerminalExit,
+  type TerminalManager,
+} from './TerminalManager';
 import {
   type ElicitationRequest,
   type ElicitationResult,
@@ -28,7 +32,12 @@ export interface FileWriteEvent {
  * One instance per connection.
  */
 export interface ClientServices {
-  readTextFile(p: { sessionId: string; path: string; line?: number | null; limit?: number | null }): Promise<{
+  readTextFile(p: {
+    sessionId: string;
+    path: string;
+    line?: number | null;
+    limit?: number | null;
+  }): Promise<{
     content: string;
   }>;
   writeTextFile(p: { sessionId: string; path: string; content: string }): Promise<void>;
@@ -37,7 +46,11 @@ export interface ClientServices {
     sessionId: string,
     terminalId: string,
   ): { output: string; truncated: boolean; exitStatus?: TerminalExit };
-  waitForTerminalExit(sessionId: string, terminalId: string, signal: AbortSignal): Promise<TerminalExit>;
+  waitForTerminalExit(
+    sessionId: string,
+    terminalId: string,
+    signal: AbortSignal,
+  ): Promise<TerminalExit>;
   killTerminal(sessionId: string, terminalId: string): void;
   releaseTerminal(sessionId: string, terminalId: string): void;
   requestPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionOutcome>;
@@ -66,12 +79,22 @@ export class ClientHandlers implements ClientServices {
     if (!roots) throw RequestError.sessionNotFound(sessionId);
     const allowed = await isAllowedPath(target, [roots.cwd, ...roots.additionalDirectories]);
     if (!allowed) {
-      this.logger.warn(`Rejected fs access outside session roots: ${target} (session ${sessionId})`);
-      throw RequestError.invalidParams({ path: target }, 'Path is outside the session working directories');
+      this.logger.warn(
+        `Rejected fs access outside session roots: ${target} (session ${sessionId})`,
+      );
+      throw RequestError.invalidParams(
+        { path: target },
+        'Path is outside the session working directories',
+      );
     }
   }
 
-  async readTextFile(p: { sessionId: string; path: string; line?: number | null; limit?: number | null }) {
+  async readTextFile(p: {
+    sessionId: string;
+    path: string;
+    line?: number | null;
+    limit?: number | null;
+  }) {
     await this.checkPath(p.sessionId, p.path);
     let text: string;
     try {
@@ -103,11 +126,15 @@ export class ClientHandlers implements ClientServices {
   }
 
   killTerminal(sessionId: string, terminalId: string): void {
-    this.wrap(() => { this.terminals.kill(sessionId, terminalId); });
+    this.wrap(() => {
+      this.terminals.kill(sessionId, terminalId);
+    });
   }
 
   releaseTerminal(sessionId: string, terminalId: string): void {
-    this.wrap(() => { this.terminals.release(sessionId, terminalId); });
+    this.wrap(() => {
+      this.terminals.release(sessionId, terminalId);
+    });
   }
 
   private wrap<T>(fn: () => T): T {
@@ -125,7 +152,9 @@ export class ClientHandlers implements ClientServices {
     run: (s: AbortSignal) => Promise<T>,
   ): Promise<T> {
     const controller = new AbortController();
-    const onAbort = () => { controller.abort(); };
+    const onAbort = () => {
+      controller.abort();
+    };
     signal.addEventListener('abort', onAbort, { once: true });
     if (signal.aborted) controller.abort();
     const key = sessionId ?? '';
