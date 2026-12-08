@@ -207,6 +207,8 @@ export interface SessionData {
   /** IDs of direct children (subagents). */
   children: string[];
   reportedState?: ReportedState | undefined;
+  /** The agent has sent at least one plan for this session (even if all were removed since). */
+  hasHadPlan?: boolean | undefined;
 }
 
 interface SessionCapabilities {

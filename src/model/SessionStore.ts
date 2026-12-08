@@ -32,7 +32,8 @@ export type ChangeKey =
   | 'commands'
   | 'record'
   | 'connection'
-  | 'worktree';
+  | 'worktree'
+  | 'branch';
 
 export interface SessionChange {
   sessionId: string;
@@ -189,14 +190,30 @@ export class SessionStore {
     return node;
   }
 
-  /** Removes a session and all its subagents from the store (the persisted record is handled by the caller). */
+  /** Removes a session (or a subagent) and all its descendants; the persisted record is the caller's job. */
   removeSession(id: string): void {
+    const node = this.nodes.get(id);
+    if (node?.kind === 'subagent') {
+      const parent = this.nodes.get(node.parentId);
+      if (parent) {
+        parent.children = parent.children.filter((c) => c !== id);
+        this.changed(parent.id, 'subagents');
+      }
+    }
     for (const n of this.subtree(id)) {
       this.nodes.delete(n);
       this.trackers.delete(n);
       this.pendingKeys.delete(n);
     }
     this.schedule();
+  }
+
+  /** Current branch of a top-level session (from `GitService`; phase 5). */
+  setBranch(id: string, branch: string | undefined): void {
+    const s = this.getSession(id);
+    if (!s || s.branch === branch) return;
+    s.branch = branch;
+    this.changed(id, 'branch');
   }
 
   updateRecord(id: string, patch: Partial<Omit<SessionRecord, 'id'>>): SessionRecord | undefined {
@@ -362,6 +379,7 @@ export class SessionStore {
         if (!node.plans.has(e.plan.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
         node.plans.set(e.plan.planId, e.plan);
+        node.hasHadPlan = true;
         {
           this.changed(id, 'plans', 'transcript');
           return;
