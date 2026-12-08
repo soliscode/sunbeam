@@ -1,0 +1,652 @@
+import { type SessionRoots } from '../acp/types';
+import { Emitter } from '../util/emitter';
+import { type Logger } from '../util/logger';
+import { type InternalEvent, type Patch, type SubagentPatch, type ToolCallPatch } from './events';
+import { ModifiedFilesTracker } from './ModifiedFilesTracker';
+import { deriveState, mostUrgent } from './stateDeriver';
+import {
+  emptySessionData,
+  type PendingRequest,
+  type RunState,
+  type SessionLive,
+  type SessionNode,
+  type SessionRecord,
+  type SubagentNode,
+  type ToolCall,
+  type TranscriptItem,
+} from './types';
+import { type WorktreeProbe } from './worktreeProbe';
+
+export type ChangeKey =
+  | 'title'
+  | 'state'
+  | 'config'
+  | 'modes'
+  | 'usage'
+  | 'plans'
+  | 'toolCalls'
+  | 'files'
+  | 'subagents'
+  | 'pending'
+  | 'transcript'
+  | 'commands'
+  | 'record'
+  | 'connection'
+  | 'worktree';
+
+export interface SessionChange {
+  sessionId: string;
+  keys: ChangeKey[];
+}
+
+export interface SessionStoreOptions {
+  logger: Logger;
+  /** UI-facing change events are coalesced for this long (default 50 ms). */
+  debounceMs?: number;
+  worktreeProbe?: WorktreeProbe;
+  /** Max transcript items kept in memory per session (oldest dropped). */
+  maxTranscript?: number;
+  now?: () => Date;
+}
+
+/** Maximum number of recent transcript items searched when merging message chunks. */
+const MERGE_WINDOW = 50;
+
+/**
+ * The single source of truth for every top-level session and every subagent (any depth). Fed by protocol
+ * adapters (`apply`) and by `SessionService` (connection, prompts, pending interactions, fs writes).
+ * Views read from here only.
+ */
+export class SessionStore {
+  private readonly nodes = new Map<string, SessionNode>();
+  private readonly trackers = new Map<string, ModifiedFilesTracker>();
+  private readonly pendingKeys = new Map<string, Set<ChangeKey>>();
+  private timer?: ReturnType<typeof setTimeout>;
+  private fsWriteSeq = 0;
+  private readonly probes = new Set<Promise<void>>();
+
+  private readonly sessionEmitter = new Emitter<SessionChange>();
+  private readonly treeEmitter = new Emitter<void>();
+  private readonly recordEmitter = new Emitter<SessionRecord>();
+  /** Debounced, per-session change keys. */
+  readonly onDidChangeSession = this.sessionEmitter.event;
+  /** Debounced: something in the session tree changed. */
+  readonly onDidChangeTree = this.treeEmitter.event;
+  /** Immediate: a persisted record changed (persistence debounces its own writes). */
+  readonly onDidChangeRecord = this.recordEmitter.event;
+
+  private readonly debounceMs: number;
+  private readonly maxTranscript: number;
+  private readonly now: () => Date;
+
+  constructor(private readonly options: SessionStoreOptions) {
+    this.debounceMs = options.debounceMs ?? 50;
+    this.maxTranscript = options.maxTranscript ?? 2000;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  // ---------------- queries ----------------
+
+  get(id: string): SessionNode | undefined {
+    return this.nodes.get(id);
+  }
+
+  getSession(id: string): SessionLive | undefined {
+    const n = this.nodes.get(id);
+    return n?.kind === 'session' ? n : undefined;
+  }
+
+  topLevel(): SessionLive[] {
+    return [...this.nodes.values()].filter((n): n is SessionLive => n.kind === 'session');
+  }
+
+  children(id: string): SubagentNode[] {
+    return (this.nodes.get(id)?.children ?? [])
+      .map((c) => this.nodes.get(c))
+      .filter((n): n is SubagentNode => n?.kind === 'subagent');
+  }
+
+  /** The top-level session owning `id` (itself for a top-level session). */
+  rootOf(id: string): SessionLive | undefined {
+    let node = this.nodes.get(id);
+    for (let i = 0; node && i < 1000; i++) {
+      if (node.kind === 'session') return node;
+      node = this.nodes.get(node.parentId);
+    }
+    return undefined;
+  }
+
+  /** IDs of `id` and all its descendants. */
+  subtree(id: string): string[] {
+    const out: string[] = [];
+    const visit = (n: string) => {
+      if (out.includes(n)) return;
+      out.push(n);
+      for (const c of this.nodes.get(n)?.children ?? []) visit(c);
+    };
+    if (this.nodes.has(id)) visit(id);
+    return out;
+  }
+
+  /** Effective cwd/additionalDirectories; subagents inherit each field separately from their parent's effective value. */
+  effectiveRoots(id: string): SessionRoots | undefined {
+    const node = this.nodes.get(id);
+    if (!node) return undefined;
+    if (node.kind === 'session') {
+      return { cwd: node.record.cwd, additionalDirectories: node.record.additionalDirectories };
+    }
+    const parent = this.effectiveRoots(node.parentId);
+    return {
+      cwd: node.cwd ?? parent?.cwd ?? '',
+      additionalDirectories: node.additionalDirectories ?? parent?.additionalDirectories ?? [],
+    };
+  }
+
+  /** Most urgent state of the session and its descendants (badges, parent icons). */
+  aggregateState(id: string): RunState | undefined {
+    return mostUrgent(this.subtree(id).map((n) => this.nodes.get(n)?.state));
+  }
+
+  /** "Unseen result" (§6.4): the last turn ended with `end_turn` after the user last viewed it. */
+  isUnseen(id: string): boolean {
+    const node = this.nodes.get(id);
+    if (!node?.lastTurnEndedAt || node.stopReason !== 'end_turn' || node.state !== 'idle') return false;
+    const viewed = node.kind === 'session' ? node.record.lastViewedTurnAt : this.viewedSubagents.get(id);
+    return !viewed || viewed < node.lastTurnEndedAt;
+  }
+
+  private readonly viewedSubagents = new Map<string, string>();
+
+  // ---------------- lifecycle ----------------
+
+  addSession(
+    record: SessionRecord,
+    info: Partial<Pick<SessionLive, 'protocolVersion' | 'agentInfo'>> & { connected: boolean },
+  ): SessionLive {
+    const existing = this.getSession(record.id);
+    const node: SessionLive = existing ?? {
+      ...emptySessionData(record.id),
+      kind: 'session',
+      record: { ...record },
+      connected: false,
+      promptInFlight: false,
+    };
+    node.record = { ...record };
+    node.title ??= record.title;
+    node.protocolVersion = info.protocolVersion ?? node.protocolVersion;
+    node.agentInfo = info.agentInfo ?? node.agentInfo;
+    node.connected = info.connected;
+    this.nodes.set(record.id, node);
+    this.recompute(record.id);
+    this.changed(record.id, 'record', 'connection', 'state');
+    return node;
+  }
+
+  /** Removes a session and all its subagents from the store (the persisted record is handled by the caller). */
+  removeSession(id: string): void {
+    for (const n of this.subtree(id)) {
+      this.nodes.delete(n);
+      this.trackers.delete(n);
+      this.pendingKeys.delete(n);
+    }
+    this.schedule();
+  }
+
+  updateRecord(id: string, patch: Partial<Omit<SessionRecord, 'id'>>): SessionRecord | undefined {
+    const s = this.getSession(id);
+    if (!s) return undefined;
+    s.record = { ...s.record, ...patch };
+    this.recordEmitter.fire({ ...s.record });
+    this.changed(id, 'record');
+    return s.record;
+  }
+
+  markViewed(id: string): void {
+    const at = this.now().toISOString();
+    const node = this.nodes.get(id);
+    if (!node) return;
+    if (node.kind === 'session') this.updateRecord(id, { lastViewedTurnAt: at });
+    else this.viewedSubagents.set(id, at);
+    this.changed(id, 'state');
+  }
+
+  /** Connection up/down for a top-level session's whole tree. Down → every session in the tree is `unknown`. */
+  setConnected(rootId: string, connected: boolean): void {
+    const root = this.getSession(rootId);
+    if (!root) return;
+    root.connected = connected;
+    if (!connected) root.promptInFlight = false;
+    for (const id of this.subtree(rootId)) {
+      this.recompute(id);
+      this.changed(id, 'connection', 'state');
+    }
+  }
+
+  setPromptInFlight(id: string, inFlight: boolean): void {
+    const s = this.getSession(id);
+    if (!s) return;
+    s.promptInFlight = inFlight;
+    this.recompute(id);
+    this.changed(id, 'state');
+  }
+
+  /** v1 prompt response (or any locally known turn end). */
+  recordTurnEnd(id: string, stopReason: string | undefined, error?: unknown): void {
+    const node = this.nodes.get(id);
+    if (!node) return;
+    node.stopReason = stopReason;
+    node.error = error;
+    node.lastTurnEndedAt = this.now().toISOString();
+    this.pushTranscript(node, { kind: 'turnEnd', stopReason });
+    this.recompute(id);
+    this.changed(id, 'state', 'transcript');
+  }
+
+  addPending(request: PendingRequest): void {
+    const node = this.nodes.get(request.sessionId);
+    if (!node) {
+      this.options.logger.warn(`Pending ${request.kind} for unknown session ${request.sessionId}`);
+      return;
+    }
+    node.pendingRequests.push(request);
+    this.recompute(node.id);
+    this.changedWithAncestors(node.id, 'pending', 'state');
+  }
+
+  removePending(key: string): void {
+    for (const node of this.nodes.values()) {
+      const idx = node.pendingRequests.findIndex((r) => r.key === key);
+      if (idx >= 0) {
+        node.pendingRequests.splice(idx, 1);
+        this.recompute(node.id);
+        this.changedWithAncestors(node.id, 'pending', 'state');
+        return;
+      }
+    }
+  }
+
+  /** `fs/write_text_file` evidence (v1). */
+  recordFileWrite(sessionId: string, filePath: string): void {
+    const tracker = this.tracker(sessionId);
+    if (tracker?.onFsWrite(filePath, ++this.fsWriteSeq)) this.changed(sessionId, 'files');
+  }
+
+  // ---------------- events from adapters ----------------
+
+  apply(sessionId: string, events: InternalEvent[]): void {
+    const node = this.nodes.get(sessionId);
+    if (!node) {
+      this.options.logger.info(`Ignoring ${events.length} update(s) for unknown session ${sessionId}`);
+      return;
+    }
+    if (node.kind === 'session') node.record.lastSeenAt = this.now().toISOString();
+    for (const event of events) {
+      try {
+        this.applyOne(node, event);
+      } catch (err) {
+        this.options.logger.warn(
+          `Failed to apply ${event.type} to ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
+
+  private applyOne(node: SessionNode, e: InternalEvent): void {
+    const id = node.id;
+    switch (e.type) {
+      case 'MessageChunk': {
+        const target = this.findMessage(node, e.role, e.messageId, true);
+        if (target) {
+          target.text += e.text;
+          if (e.attachments) target.attachments = [...(target.attachments ?? []), ...e.attachments];
+        } else {
+          this.pushTranscript(node, {
+            kind: 'message',
+            role: e.role,
+            ...(e.messageId ? { messageId: e.messageId } : {}),
+            text: e.text,
+            ...(e.attachments ? { attachments: e.attachments } : {}),
+          });
+        }
+        return this.changed(id, 'transcript');
+      }
+      case 'MessageUpsert': {
+        const target = this.findMessage(node, e.role, e.messageId, false);
+        if (target) {
+          target.text = e.text;
+          target.attachments = e.attachments;
+        } else {
+          this.pushTranscript(node, {
+            kind: 'message',
+            role: e.role,
+            messageId: e.messageId,
+            text: e.text,
+            ...(e.attachments ? { attachments: e.attachments } : {}),
+          });
+        }
+        return this.changed(id, 'transcript');
+      }
+      case 'ToolCallUpsert': {
+        const existing = node.toolCalls.get(e.toolCallId);
+        const tc = mergeToolCall(e.replace ? undefined : existing, e.toolCallId, e.patch);
+        node.toolCalls.set(e.toolCallId, tc);
+        if (!existing) this.pushTranscript(node, { kind: 'toolCall', toolCallId: e.toolCallId });
+        const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
+        return filesChanged
+          ? this.changed(id, 'toolCalls', 'transcript', 'files')
+          : this.changed(id, 'toolCalls', 'transcript');
+      }
+      case 'ToolCallContentChunk': {
+        const tc = node.toolCalls.get(e.toolCallId) ?? mergeToolCall(undefined, e.toolCallId, {});
+        if (!node.toolCalls.has(e.toolCallId))
+          this.pushTranscript(node, { kind: 'toolCall', toolCallId: e.toolCallId });
+        tc.content = [...tc.content, e.content];
+        node.toolCalls.set(e.toolCallId, tc);
+        const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
+        return filesChanged ? this.changed(id, 'toolCalls', 'files') : this.changed(id, 'toolCalls');
+      }
+      case 'PlanUpsert':
+        if (!node.plans.has(e.plan.planId))
+          this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
+        node.plans.set(e.plan.planId, e.plan);
+        return this.changed(id, 'plans', 'transcript');
+      case 'PlanRemoved':
+        if (node.plans.delete(e.planId))
+          this.pushTranscript(node, { kind: 'plan', planId: e.planId, removed: true });
+        return this.changed(id, 'plans', 'transcript');
+      case 'ConfigOptionsReplaced':
+        node.configOptions = e.options;
+        return this.changed(id, 'config');
+      case 'ModesReplaced':
+        node.modes = e.modes;
+        return this.changed(id, 'modes');
+      case 'ModeChanged':
+        node.modes = { current: e.modeId, available: node.modes?.available ?? [] };
+        return this.changed(id, 'modes');
+      case 'TitleChanged':
+        if (e.title !== undefined) {
+          node.title = e.title ?? undefined;
+          if (node.kind === 'session') this.updateRecord(id, { title: node.title });
+        }
+        return this.changed(id, 'title');
+      case 'UsageChanged':
+        {
+          const cost = applyPatch(node.usage?.cost, e.cost);
+          node.usage = { used: e.used, size: e.size, ...(cost ? { cost } : {}) };
+        }
+        return this.changed(id, 'usage');
+      case 'SubagentUpsert':
+        return this.upsertSubagent(node, e.childId, e.patch);
+      case 'SessionMessage': {
+        const existing = e.chunk
+          ? node.transcript
+              .slice(-MERGE_WINDOW)
+              .find(
+                (t): t is Extract<TranscriptItem, { kind: 'sessionMessage' }> =>
+                  t.kind === 'sessionMessage' && t.messageId === e.messageId,
+              )
+          : undefined;
+        if (existing) existing.text += e.text;
+        else {
+          this.pushTranscript(node, {
+            kind: 'sessionMessage',
+            messageId: e.messageId,
+            ...(e.senderSessionId ? { senderSessionId: e.senderSessionId } : {}),
+            ...(e.recipientSessionId ? { recipientSessionId: e.recipientSessionId } : {}),
+            text: e.text,
+          });
+        }
+        return this.changed(id, 'transcript');
+      }
+      case 'StateChanged': {
+        const wasActive = node.state === 'running' || node.state === 'requires_action';
+        node.reportedState = e.state;
+        if (e.state.state === 'idle') {
+          node.stopReason = e.state.stopReason;
+          node.error = e.state.error;
+          if (wasActive || e.state.stopReason) {
+            node.lastTurnEndedAt = this.now().toISOString();
+            this.pushTranscript(node, { kind: 'turnEnd', stopReason: e.state.stopReason });
+          }
+        }
+        this.recompute(id);
+        return this.changedWithAncestors(id, 'state', 'transcript');
+      }
+      case 'Notice':
+        this.pushTranscript(node, {
+          kind: 'notice',
+          severity: e.severity,
+          title: e.title,
+          ...(e.description ? { description: e.description } : {}),
+        });
+        return this.changed(id, 'transcript');
+      case 'Compaction':
+        this.pushTranscript(node, {
+          kind: 'compaction',
+          compactionId: e.compactionId,
+          ...(e.status ? { status: e.status } : {}),
+          ...(e.error ? { error: e.error } : {}),
+        });
+        return this.changed(id, 'transcript');
+      case 'CommandsChanged':
+        node.commands = e.commands;
+        return this.changed(id, 'commands');
+      case 'ReplayComplete':
+        return;
+      case 'Unknown':
+        this.pushTranscript(node, { kind: 'unknown', variant: e.variant, raw: e.raw });
+        return this.changed(id, 'transcript');
+    }
+  }
+
+  private upsertSubagent(parent: SessionNode, childId: string, patch: SubagentPatch): void {
+    const log = this.options.logger;
+    let child = this.nodes.get(childId);
+    if (child?.kind === 'session' || childId === parent.id) {
+      log.warn(`Rejected subagent_update: ${childId} cannot become a child of ${parent.id}`);
+      return;
+    }
+    if (child && child.parentId !== parent.id) {
+      log.warn(
+        `Rejected subagent_update: ${childId} already belongs to ${child.parentId}, not ${parent.id} (no reparenting)`,
+      );
+      return;
+    }
+    if (!child) {
+      if (this.isAncestor(childId, parent.id)) {
+        log.warn(`Rejected subagent_update: ${childId} under ${parent.id} would create a cycle`);
+        return;
+      }
+      child = {
+        ...emptySessionData(childId),
+        kind: 'subagent',
+        parentId: parent.id,
+        canCancel: false,
+        isWorktree: false,
+      };
+      this.nodes.set(childId, child);
+      parent.children.push(childId);
+    }
+    const before = this.effectiveRoots(childId)?.cwd;
+    if (patch.title !== undefined) child.title = patch.title ?? undefined;
+    if (patch.description !== undefined) child.description = patch.description ?? undefined;
+    if (patch.cwd !== undefined) child.cwd = patch.cwd ?? undefined;
+    if (patch.additionalDirectories !== undefined)
+      child.additionalDirectories = patch.additionalDirectories ?? undefined;
+    if (patch.canCancel !== undefined) child.canCancel = patch.canCancel === true;
+    if (patch.state !== undefined) {
+      const wasActive = child.state === 'running' || child.state === 'requires_action';
+      child.reportedState = patch.state ?? undefined;
+      if (patch.state?.state === 'idle') {
+        child.stopReason = patch.state.stopReason;
+        child.error = patch.state.error;
+        if (wasActive || patch.state.stopReason) child.lastTurnEndedAt = this.now().toISOString();
+      }
+    }
+    this.recompute(childId);
+    if (patch.cwd !== undefined || before === undefined) this.probeWorktree(child);
+    this.changed(parent.id, 'subagents');
+    this.changedWithAncestors(childId, 'state', 'title');
+    // Children inheriting this child's roots may have moved too.
+    for (const d of this.subtree(childId).slice(1)) {
+      const n = this.nodes.get(d);
+      if (n?.kind === 'subagent' && n.cwd === undefined) this.probeWorktree(n);
+    }
+  }
+
+  private isAncestor(candidate: string, of: string): boolean {
+    let node = this.nodes.get(of);
+    for (let i = 0; node && i < 1000; i++) {
+      if (node.id === candidate) return true;
+      node = node.kind === 'subagent' ? this.nodes.get(node.parentId) : undefined;
+    }
+    return false;
+  }
+
+  /** `isWorktree`: effective cwd differs from the parent's effective cwd AND is a git worktree root. */
+  private probeWorktree(child: SubagentNode): void {
+    const cwd = this.effectiveRoots(child.id)?.cwd;
+    const parentCwd = this.effectiveRoots(child.parentId)?.cwd;
+    const probe = this.options.worktreeProbe;
+    if (!cwd || cwd === parentCwd || !probe) {
+      if (child.isWorktree) {
+        child.isWorktree = false;
+        this.changed(child.id, 'worktree');
+      }
+      return;
+    }
+    const p = probe
+      .isWorktreeRoot(cwd)
+      .then((isRoot) => {
+        // Ignore stale answers when the cwd changed meanwhile.
+        if (this.nodes.get(child.id) !== child || this.effectiveRoots(child.id)?.cwd !== cwd) return;
+        if (child.isWorktree !== isRoot) {
+          child.isWorktree = isRoot;
+          this.changed(child.id, 'worktree');
+          this.changed(child.parentId, 'subagents');
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => this.probes.delete(p));
+    this.probes.add(p);
+  }
+
+  // ---------------- helpers ----------------
+
+  private tracker(id: string): ModifiedFilesTracker | undefined {
+    const node = this.nodes.get(id);
+    if (!node) return undefined;
+    let t = this.trackers.get(id);
+    if (!t) {
+      t = new ModifiedFilesTracker(node.modifiedFiles, () => this.effectiveRoots(id)?.cwd);
+      this.trackers.set(id, t);
+    }
+    return t;
+  }
+
+  private findMessage(node: SessionNode, role: string, messageId: string | undefined, chunk: boolean) {
+    type Msg = Extract<TranscriptItem, { kind: 'message' }>;
+    if (messageId) {
+      for (let i = node.transcript.length - 1, n = 0; i >= 0 && n < MERGE_WINDOW; i--, n++) {
+        const t = node.transcript[i]!;
+        if (t.kind === 'message' && t.messageId === messageId && t.role === role) return t as Msg;
+      }
+      return undefined;
+    }
+    // Chunks without message IDs (older v1 agents) continue the last item when it is the same role.
+    const last = node.transcript[node.transcript.length - 1];
+    return chunk && last?.kind === 'message' && last.role === role && !last.messageId
+      ? (last as Msg)
+      : undefined;
+  }
+
+  private pushTranscript(node: SessionNode, item: TranscriptItem): void {
+    node.transcript.push(item);
+    if (node.transcript.length > this.maxTranscript)
+      node.transcript.splice(0, node.transcript.length - this.maxTranscript);
+  }
+
+  private recompute(id: string): void {
+    const node = this.nodes.get(id);
+    if (!node) return;
+    const root = this.rootOf(id);
+    node.state = deriveState({
+      kind: node.kind,
+      connected: root?.connected ?? false,
+      pendingRequests: node.pendingRequests.length,
+      promptInFlight: node.kind === 'session' ? node.promptInFlight : undefined,
+      reportedState: node.reportedState,
+    });
+  }
+
+  private changed(id: string, ...keys: ChangeKey[]): void {
+    let set = this.pendingKeys.get(id);
+    if (!set) this.pendingKeys.set(id, (set = new Set()));
+    for (const k of keys) set.add(k);
+    this.schedule();
+  }
+
+  /** Aggregate state of every ancestor may change with a descendant's state. */
+  private changedWithAncestors(id: string, ...keys: ChangeKey[]): void {
+    this.changed(id, ...keys);
+    let node = this.nodes.get(id);
+    while (node?.kind === 'subagent') {
+      this.changed(node.parentId, 'subagents');
+      node = this.nodes.get(node.parentId);
+    }
+  }
+
+  private schedule(): void {
+    if (this.timer) return;
+    this.timer = setTimeout(() => this.flush(), this.debounceMs);
+    this.timer.unref?.();
+  }
+
+  /** Emits all pending (debounced) change events now. */
+  flush(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    const pending = [...this.pendingKeys.entries()];
+    this.pendingKeys.clear();
+    for (const [sessionId, keys] of pending) {
+      if (this.nodes.has(sessionId)) this.sessionEmitter.fire({ sessionId, keys: [...keys] });
+    }
+    this.treeEmitter.fire();
+  }
+
+  /** Resolves when all pending worktree probes have finished (tests, dumps). */
+  async settled(): Promise<void> {
+    while (this.probes.size) await Promise.all([...this.probes]);
+  }
+
+  dispose(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.sessionEmitter.dispose();
+    this.treeEmitter.dispose();
+    this.recordEmitter.dispose();
+  }
+}
+
+function applyPatch<T>(prev: T | undefined, patch: Patch<T>): T | undefined {
+  if (patch === undefined) return prev;
+  return patch ?? undefined;
+}
+
+/** Tool-call merge: omitted = unchanged, `null` = cleared, value = replaced (content/locations replaced whole). */
+export function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p: ToolCallPatch): ToolCall {
+  const base: ToolCall = prev ? { ...prev } : { toolCallId, content: [], locations: [] };
+  const tc: ToolCall = {
+    ...base,
+    title: applyPatch(base.title, p.title),
+    name: applyPatch(base.name, p.name),
+    kind: applyPatch(base.kind, p.kind),
+    status: applyPatch(base.status, p.status),
+    content: p.content === undefined ? base.content : (p.content ?? []),
+    locations: p.locations === undefined ? base.locations : (p.locations ?? []),
+    canCancel: applyPatch(base.canCancel, p.canCancel),
+  };
+  if ('rawInput' in p) tc.rawInput = p.rawInput ?? undefined;
+  if ('rawOutput' in p) tc.rawOutput = p.rawOutput ?? undefined;
+  for (const k of Object.keys(tc) as Array<keyof ToolCall>) if (tc[k] === undefined) delete tc[k];
+  return tc;
+}
