@@ -86,6 +86,45 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #28 — Session start options: defaults, presets, startup commands ✅
+
+Branch: `feature/28-session-start-options`. User decisions (2026-12-08): per-harness defaults plus named presets
+picked in New Session; startup commands carry a per-command "re-run on reconnect" flag.
+
+### What was built
+
+| Area | Files |
+| --- | --- |
+| Settings | `soliscodeAiCoder.harnesses[].startOptions` and `.presets` (`package.json` schema). `src/harness/startOptions.ts` (pure): parse and validate (invalid parts are logged as "Invalid setting: …" and left out), merge defaults with a preset (an overridden config option keeps its place, `_meta` is deep-merged, commands are appended), presets by id (settings replace built-ins). Built-in preset for Claude Agent: **Remote Control** (`/remote-control`, re-run on reconnect). |
+| Protocol | `NormalizedAgentCapabilities.sessionOptions` (v1 `sessionCapabilities.options`, v2 `capabilities.session.options`). `session/new` carries `configOptions` (v1: `type` only for booleans; v2: `type` always) when advertised, and `_meta`. `session/load` and `session/resume` carry `_meta` again (the agent starts a new process; Claude Code reads its options then). |
+| Session | `SessionService.startSession(…, { presetId })` records `startPresetId`. Without the capability, options are set one by one with `set_config_option` (`set_mode` for a `mode` option on agents with legacy modes only); options the agent lacks are skipped and logged. `runStartup(id, { initialPrompt })` sends the startup commands in order, then the initial prompt; a failing command adds a warning notice and the rest still run. A reconnect re-sends `_meta` and re-runs the `rerunOnReconnect` commands in the background. |
+| New Session | Step **Start Options** after the harness, only for harnesses with presets: "Defaults" first, each preset with a one-line summary (`newSessionPresentation.presetItems`). Changing the harness clears the choice. |
+| Tests | `test/unit/startOptions.test.ts` (8: parsing, merging, definitions, step items; v1 with and without the capability, v2 entry types, reconnect), `test/integration/startOptions.test.ts` (1: New Session with a preset). Mock agent: `sessionOptions` (advertise and apply initial options) and `commandReplies` (commands the agent serves itself); scenarios `start-v1`, `start-v1-plain`, `start-v2`. |
+
+`npm run check:full` passes: 201 unit tests, 51 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
+
+### Decisions and deviations
+
+1. **ACP status (checked 2026-12-08):** initial `configOptions` are the RFD "Session options" (Preview since
+   2026-12-07), behind `unstable_session_options`. SDK 2.13.2 has them only in its unstable schemas. Claude Agent ACP
+   ≥ 0.109.1 and codex-acp ≥ 2.11.0 advertise `options`.
+2. **SDK entry points:** the v1 client sends params unparsed, so it stays on the stable entry with the unstable
+   `configOptions` type added. The v2 client parses the `initialize` response and would strip `session.options`, so
+   the v2 driver now uses `@agentclientprotocol/sdk/experimental/v2/unstable` (a superset; v2 is already behind
+   `experimental.protocolV2`). The mock agent uses the unstable entries too, because the stable request schemas strip
+   `configOptions`.
+3. **Config options are not re-applied on reconnect:** the session keeps whatever the user changed since; only
+   `_meta` and the marked commands are sent again.
+4. **Remote Control preset:** Claude Agent ACP 0.115.1 serves `/remote-control` itself (it is not a Claude Code
+   command) and answers with the session URL. Not yet tried against the real agent (#9). An older adapter would pass
+   the text to the model as a normal prompt.
+5. **`_meta` keys belong to each adapter** (Claude Agent: `claudeCode.options` = Agent SDK options; `cwd`,
+   `permissionMode` and `canUseTool` are managed by the adapter). The spec has no convention for them, so `meta` is
+   passed through unchanged and not validated beyond "an object".
+6. **Order of the startup:** commands run after the session is set up and before the initial prompt, each as its own
+   turn. Permission requests from them go to the user as usual.
+
 ## #26 — Unhandled `spawn /usr/bin/git ENOENT` in the integration run ✅
 
 Branch: `fix/26-git-enoent-rejection`.
