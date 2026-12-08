@@ -6,6 +6,7 @@ import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
 import { errorMessage } from '../util/logger';
 import { DeferredClicks } from './ClickRouter';
+import { InfoFileDecorations } from './FileDecorations';
 import { breadcrumb } from './infoPresentation';
 import {
   INFO_CLICK,
@@ -43,12 +44,25 @@ type NodeArg = InfoElement | string | undefined;
 export class InfoPanel implements vscode.Disposable {
   readonly provider: InfoTreeProvider;
   readonly treeView: vscode.TreeView<InfoElement>;
+  /** Git status letters on Modified Files rows. */
+  readonly decorations = new InfoFileDecorations();
   private readonly clicks: DeferredClicks;
   private readonly disposables: { dispose(): void }[] = [];
 
   constructor(private readonly deps: InfoPanelDeps) {
     const { store, selection, git } = deps;
-    this.provider = new InfoTreeProvider(store, selection, git);
+    const decorations = this.decorations;
+    this.disposables.push(decorations);
+    this.provider = new InfoTreeProvider(
+      store,
+      selection,
+      git,
+      decorations,
+      () =>
+        vscode.workspace
+          .getConfiguration('soliscodeAiCoder')
+          .get<string>('modifiedFiles.defaultView', 'agent') === 'branch',
+    );
     this.treeView = vscode.window.createTreeView(INFO_VIEW_ID, { treeDataProvider: this.provider });
     this.clicks = new DeferredClicks(() =>
       vscode.workspace.getConfiguration('soliscodeAiCoder').get<number>('doubleClickMs', 400),
@@ -59,6 +73,11 @@ export class InfoPanel implements vscode.Disposable {
       this.clicks,
       selection.onDidChange(() => {
         this.updateTitle();
+        void vscode.commands.executeCommand(
+          'setContext',
+          BRANCH_CHANGES_KEY,
+          this.provider.showsBranchChanges,
+        );
       }),
       store.onDidChangeTree(() => {
         this.prune();
@@ -172,6 +191,36 @@ export class InfoPanel implements vscode.Disposable {
       links.openFileDiff(nodeId, filePath),
     );
     register(INFO_OPEN_BRANCH, (nodeId: string) => links.openBranchGraph(nodeId));
+
+    // Branch row menu.
+    const branchNode = (arg: InfoElement | string | undefined) =>
+      typeof arg === 'string' ? arg : arg?.nodeId;
+    const branchCommands: [string, (nodeId: string) => Promise<void>][] = [
+      ['soliscodeAiCoder.info.openAllChanges', (id) => links.openAllChanges(id)],
+      ['soliscodeAiCoder.info.openInBuiltInGraph', (id) => links.openInBuiltInGraph(id)],
+      ['soliscodeAiCoder.info.copyBranchName', (id) => links.copyBranchName(id)],
+    ];
+    for (const [id, run] of branchCommands) {
+      register(id, async (arg: InfoElement | string | undefined) => {
+        const nodeId = branchNode(arg);
+        if (nodeId) await run(nodeId);
+      });
+    }
+
+    // File row menu (and the inline Open File action).
+    const fileCommands: [string, (nodeId: string, file: string) => Promise<void>][] = [
+      ['soliscodeAiCoder.info.openFileOnly', (_n, f) => links.openFile(f)],
+      ['soliscodeAiCoder.info.openChangesVsHead', (_n, f) => links.openChangesVsHead(f)],
+      ['soliscodeAiCoder.info.revealFileInExplorer', (_n, f) => links.revealInExplorer(f)],
+      ['soliscodeAiCoder.info.revealFileInScm', (_n, f) => links.revealInScm(f)],
+      ['soliscodeAiCoder.info.copyFilePath', (_n, f) => links.copyPath(f)],
+      ['soliscodeAiCoder.info.copyRelativeFilePath', (n, f) => links.copyRelativePath(n, f)],
+    ];
+    for (const [id, run] of fileCommands) {
+      register(id, async (arg: InfoElement | undefined) => {
+        if (arg?.type === 'file') await run(arg.nodeId, arg.path);
+      });
+    }
     for (const [id, show] of [
       ['soliscodeAiCoder.info.showBranchChanges', true],
       ['soliscodeAiCoder.info.showAgentChanges', false],

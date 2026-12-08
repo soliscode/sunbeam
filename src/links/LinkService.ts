@@ -1,17 +1,28 @@
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { type GitService } from '../git/GitService';
 import { type SessionStore } from '../model/SessionStore';
+import { openBranchGraph, type GraphDeps } from './branchGraph';
 
 const PLAN_SCHEME = 'soliscode-plan';
+/** Virtual documents for diffs: empty sides (added/deleted files) and the agent's previous text. */
+const EDIT_SCHEME = 'soliscode-edit';
 
-/** Opens things the panels and the chat link to (overview §4 `links/`). */
+/** Opens things the panels and the chat link to (overview §4 `links/`, §7). */
 export interface LinkService {
-  /** Markdown plan: its `path` if given, else the content as a read-only `soliscode-plan:` document. */
   openPlan(nodeId: string, planId: string): Promise<void>;
-  /** Modified file → diff against the merge-base (phase 5). */
   openFileDiff(nodeId: string, filePath: string): Promise<void>;
-  /** Branch → GitLens Commit Graph or the built-in Source Control Graph (phase 5). */
   openBranchGraph(nodeId: string): Promise<void>;
+  openInBuiltInGraph(nodeId: string): Promise<void>;
+  openAllChanges(nodeId: string): Promise<void>;
+  copyBranchName(nodeId: string): Promise<void>;
+  openFile(filePath: string): Promise<void>;
+  openChangesVsHead(filePath: string): Promise<void>;
+  revealInExplorer(filePath: string): Promise<void>;
+  revealInScm(filePath: string): Promise<void>;
+  copyPath(filePath: string): Promise<void>;
+  copyRelativePath(nodeId: string, filePath: string): Promise<void>;
 }
 
 function planUri(nodeId: string, planId: string): vscode.Uri {
@@ -21,21 +32,51 @@ function planUri(nodeId: string, planId: string): vscode.Uri {
   });
 }
 
-/** Serves markdown plans as read-only documents and refreshes them when the plan changes. */
-class PlanDocuments implements vscode.TextDocumentContentProvider {
+function emptyUri(name: string): vscode.Uri {
+  return vscode.Uri.from({ scheme: EDIT_SCHEME, path: `/empty/${name}` });
+}
+
+function oldTextUri(nodeId: string, filePath: string): vscode.Uri {
+  return vscode.Uri.from({
+    scheme: EDIT_SCHEME,
+    path: `/old/${encodeURIComponent(nodeId)}/${path.basename(filePath)}`,
+    query: encodeURIComponent(filePath),
+  });
+}
+
+async function exists(p: string): Promise<boolean> {
+  try {
+    await fs.stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Read-only virtual documents: markdown plans and diff sides. */
+class VirtualDocuments implements vscode.TextDocumentContentProvider {
   private readonly emitter = new vscode.EventEmitter<vscode.Uri>();
   readonly onDidChange = this.emitter.event;
 
   constructor(private readonly store: SessionStore) {}
 
   provideTextDocumentContent(uri: vscode.Uri): string {
-    const [, nodeId = '', file = ''] = uri.path.split('/');
-    const plan = this.store
-      .get(decodeURIComponent(nodeId))
-      ?.plans.get(decodeURIComponent(file.replace(/\.md$/, '')));
-    if (plan?.type !== 'markdown' || !('content' in plan))
-      return '_This plan is no longer available._';
-    return plan.content;
+    const [, first = '', second = ''] = uri.path.split('/');
+    if (uri.scheme === PLAN_SCHEME) {
+      const plan = this.store
+        .get(decodeURIComponent(first))
+        ?.plans.get(decodeURIComponent(second.replace(/\.md$/, '')));
+      if (plan?.type !== 'markdown' || !('content' in plan))
+        return '_This plan is no longer available._';
+      return plan.content;
+    }
+    if (first === 'old') {
+      const file = this.store
+        .get(decodeURIComponent(second))
+        ?.modifiedFiles.get(decodeURIComponent(uri.query));
+      return file?.lastOldText ?? '';
+    }
+    return '';
   }
 
   refresh(nodeId: string): void {
@@ -54,28 +95,33 @@ class PlanDocuments implements vscode.TextDocumentContentProvider {
   }
 }
 
-/**
- * Phase-4 `LinkService`: plans open for real; file and branch links are placeholders until phase 5
- * (the file opens without a diff).
- */
+/** `LinkService` on VS Code's own views (overview §7): diff, multi-diff, graphs, Explorer, SCM. */
 export class DefaultLinkService implements LinkService, vscode.Disposable {
-  private readonly plans: PlanDocuments;
+  private readonly docs: VirtualDocuments;
   private readonly disposables: { dispose(): void }[] = [];
 
   constructor(
     private readonly store: SessionStore,
-    private readonly log: { info(message: string): void },
+    private readonly git: GitService,
+    private readonly log: { info(message: string): void; warn(message: string): void },
+    private readonly graphDeps: GraphDeps = {
+      getExtension: (id) => vscode.extensions.getExtension(id),
+      executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+      getCommands: () => vscode.commands.getCommands(true),
+    },
   ) {
-    this.plans = new PlanDocuments(store);
+    this.docs = new VirtualDocuments(store);
     this.disposables.push(
-      this.plans,
-      vscode.workspace.registerTextDocumentContentProvider(PLAN_SCHEME, this.plans),
+      this.docs,
+      vscode.workspace.registerTextDocumentContentProvider(PLAN_SCHEME, this.docs),
+      vscode.workspace.registerTextDocumentContentProvider(EDIT_SCHEME, this.docs),
       store.onDidChangeSession((c) => {
-        if (c.keys.includes('plans')) this.plans.refresh(c.sessionId);
+        if (c.keys.includes('plans')) this.docs.refresh(c.sessionId);
       }),
     );
   }
 
+  /** Markdown plan: its `path` if given, else a read-only document shown in the Markdown preview. */
   async openPlan(nodeId: string, planId: string): Promise<void> {
     const plan = this.store.get(nodeId)?.plans.get(planId);
     if (plan?.type !== 'markdown' || !('content' in plan)) return;
@@ -85,20 +131,164 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
       await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file));
       return;
     }
-    const doc = await vscode.workspace.openTextDocument(planUri(nodeId, planId));
-    await vscode.window.showTextDocument(doc, { preview: true });
+    const uri = planUri(nodeId, planId);
+    try {
+      // Runs even before the Markdown extension is active (it activates on the command).
+      await vscode.commands.executeCommand('markdown.showPreview', uri);
+    } catch {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), {
+        preview: true,
+      });
+    }
   }
 
-  async openFileDiff(_nodeId: string, filePath: string): Promise<void> {
-    this.log.info(
-      `openFileDiff(${filePath}): diff vs merge-base arrives in phase 5; opening the file`,
+  /**
+   * Diff of a modified file against the merge-base. Added → empty left side; deleted → empty right side.
+   * Outside a repository: the agent's last previous text vs the current file, else just the file.
+   */
+  async openFileDiff(nodeId: string, filePath: string): Promise<void> {
+    const name = path.basename(filePath);
+    const [base, root, inTree] = await Promise.all([
+      this.git.mergeBase(nodeId),
+      this.git.repositoryRoot(filePath),
+      exists(filePath),
+    ]);
+    if (base && root && !path.relative(root, filePath).startsWith('..')) {
+      const atBase = await this.git.existsAt(filePath, base.sha);
+      const left = atBase ? this.git.toGitUri(filePath, base.sha) : emptyUri(name);
+      const right = inTree ? vscode.Uri.file(filePath) : emptyUri(name);
+      await vscode.commands.executeCommand(
+        'vscode.diff',
+        left,
+        right,
+        `${name} (merge-base ↔ working tree)`,
+      );
+      return;
+    }
+    const old = this.store.get(nodeId)?.modifiedFiles.get(filePath)?.lastOldText;
+    if (typeof old === 'string') {
+      const right = inTree ? vscode.Uri.file(filePath) : emptyUri(name);
+      await vscode.commands.executeCommand(
+        'vscode.diff',
+        oldTextUri(nodeId, filePath),
+        right,
+        `${name} (agent's previous text ↔ working tree)`,
+      );
+      return;
+    }
+    if (inTree) await this.openFile(filePath);
+  }
+
+  /** Multi-diff of every change on the branch vs the merge-base (`vscode.changes`). */
+  async openAllChanges(nodeId: string): Promise<void> {
+    const [changes, base, info] = await Promise.all([
+      this.git.branchChanges(nodeId),
+      this.git.mergeBase(nodeId),
+      this.git.branchInfo(nodeId),
+    ]);
+    if (!changes || !base) {
+      void vscode.window.showInformationMessage('No git changes are available for this session.');
+      return;
+    }
+    const resources = changes.map((c) => {
+      const file = vscode.Uri.file(c.path);
+      const original =
+        c.status === 'A' || c.status === 'U'
+          ? undefined
+          : this.git.toGitUri(c.originalPath ?? c.path, base.sha);
+      const modified = c.status === 'D' ? undefined : file;
+      return [file, original, modified] as const;
+    });
+    const branch = info?.branch ?? info?.detachedSha ?? 'HEAD';
+    await vscode.commands.executeCommand(
+      'vscode.changes',
+      `${branch} vs merge-base (${base.sha.slice(0, 7)})`,
+      resources,
     );
-    await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(filePath));
   }
 
-  async openBranchGraph(nodeId: string): Promise<void> {
-    this.log.info(`openBranchGraph(${nodeId}): arrives in phase 5`);
-    await vscode.window.showInformationMessage('Opening the branch graph arrives in phase 5.');
+  private async graphTarget(
+    nodeId: string,
+  ): Promise<{ branch?: string | undefined; repoRoot: string } | undefined> {
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const repoRoot = cwd ? await this.git.repositoryRoot(cwd) : undefined;
+    if (!repoRoot) return undefined;
+    const info = await this.git.branchInfo(nodeId);
+    return { branch: info?.branch, repoRoot };
+  }
+
+  private async graph(nodeId: string, builtInOnly: boolean): Promise<void> {
+    const target = await this.graphTarget(nodeId);
+    if (!target) {
+      void vscode.window.showInformationMessage('This session is not in a git repository.');
+      return;
+    }
+    const outcome = await openBranchGraph(target, this.graphDeps, { builtInOnly });
+    this.log.info(
+      `Branch graph for ${target.branch ?? 'detached HEAD'} (${target.repoRoot}): ${outcome}`,
+    );
+    if (outcome === 'unavailable') {
+      const copy = 'Copy Branch Name';
+      const choice = await vscode.window.showWarningMessage(
+        'No commit graph is available (GitLens is not installed and the Source Control Graph command was not found).',
+        copy,
+      );
+      if (choice === copy) await this.copyBranchName(nodeId);
+    }
+  }
+
+  openBranchGraph(nodeId: string): Promise<void> {
+    return this.graph(nodeId, false);
+  }
+
+  openInBuiltInGraph(nodeId: string): Promise<void> {
+    return this.graph(nodeId, true);
+  }
+
+  async copyBranchName(nodeId: string): Promise<void> {
+    const info = await this.git.branchInfo(nodeId);
+    const name = info?.branch ?? info?.detachedSha;
+    if (!name) return;
+    await vscode.env.clipboard.writeText(name);
+    vscode.window.setStatusBarMessage('Copied', 2000);
+  }
+
+  async openFile(filePath: string): Promise<void> {
+    await vscode.window.showTextDocument(vscode.Uri.file(filePath), { preview: true });
+  }
+
+  async openChangesVsHead(filePath: string): Promise<void> {
+    const name = path.basename(filePath);
+    const right = (await exists(filePath)) ? vscode.Uri.file(filePath) : emptyUri(name);
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      this.git.toGitUri(filePath, 'HEAD'),
+      right,
+      `${name} (HEAD ↔ working tree)`,
+    );
+  }
+
+  async revealInExplorer(filePath: string): Promise<void> {
+    await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(filePath));
+  }
+
+  /** Opens the file's repository in SCM and focuses the Source Control view (VS Code has no "reveal resource"). */
+  async revealInScm(filePath: string): Promise<void> {
+    await this.git.repositoryRoot(filePath);
+    await vscode.commands.executeCommand('workbench.view.scm');
+  }
+
+  async copyPath(filePath: string): Promise<void> {
+    await vscode.env.clipboard.writeText(filePath);
+    vscode.window.setStatusBarMessage('Copied', 2000);
+  }
+
+  /** Path relative to the file's repository root (else to the session's cwd). */
+  async copyRelativePath(nodeId: string, filePath: string): Promise<void> {
+    const root =
+      (await this.git.repositoryRoot(filePath)) ?? this.store.effectiveRoots(nodeId)?.cwd;
+    await vscode.env.clipboard.writeText(root ? path.relative(root, filePath) : filePath);
+    vscode.window.setStatusBarMessage('Copied', 2000);
   }
 
   dispose(): void {
