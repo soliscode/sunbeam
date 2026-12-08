@@ -6,6 +6,7 @@ import { VscodeFileAccess } from './acp/VscodeFileAccess';
 import { registerDevCommands } from './devCommands';
 import { HarnessIconCache } from './harness/harnessIcons';
 import { HarnessRegistry } from './harness/HarnessRegistry';
+import { resolveStartOptions } from './harness/startOptions';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { SessionService } from './model/SessionService';
 import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
@@ -119,6 +120,8 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     logger: log,
     cacheItems: () => settings().get<number>('transcript.cacheItems', 500),
     reconnectConcurrency: () => settings().get<number>('reconnectConcurrency', 3),
+    startOptions: (harnessId, presetId) =>
+      resolveStartOptions(registry.get(harnessId) ?? {}, presetId),
   });
   const errors = new ErrorNotifier({
     log,

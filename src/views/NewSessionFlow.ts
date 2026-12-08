@@ -9,10 +9,12 @@ import { type KeyValueStore } from '../model/persistence';
 import { type SessionStore } from '../model/SessionStore';
 import {
   BROWSE_VALUE,
+  DEFAULTS_PRESET,
   folderItems,
   harnessItems,
   ISOLATION_WORKTREE,
   isolationItems,
+  presetItems,
   recentCwds,
   sourceItems,
 } from './newSessionPresentation';
@@ -29,9 +31,12 @@ export interface NewSessionPlan {
   worktree?: { repoRoot: string; branch: string; source: string; path: string } | undefined;
   /** Empty = just create the session. */
   prompt: string;
+  /** Start preset (#28); undefined = the harness defaults only. */
+  presetId?: string | undefined;
 }
 
-type Step = 'harness' | 'folder' | 'isolation' | 'branch' | 'source' | 'location' | 'prompt';
+type Step =
+  'harness' | 'preset' | 'folder' | 'isolation' | 'branch' | 'source' | 'location' | 'prompt';
 
 export interface NewSessionFlowDeps {
   registry: HarnessRegistry;
@@ -54,9 +59,9 @@ async function isDirectory(p: string): Promise<boolean> {
 const TITLE = 'New Session';
 
 /**
- * The multi-step New Session QuickPick (phase 7 §1) with a Back button: harness → folder → isolation (git
- * folders only) → [branch → source → location] → initial prompt. Only collects answers; `SessionsPanel` runs
- * the plan.
+ * The multi-step New Session QuickPick (phase 7 §1) with a Back button: harness → [start options, #28] →
+ * folder → isolation (git folders only) → [branch → source → location] → initial prompt. Only collects answers;
+ * `SessionsPanel` runs the plan.
  */
 export class NewSessionFlow {
   private harnessId: string | undefined;
@@ -70,12 +75,18 @@ export class NewSessionFlow {
   private location: string | undefined;
   private locationError: string | undefined;
   private prompt = '';
+  private presetId: string | undefined;
 
   constructor(private readonly deps: NewSessionFlowDeps) {}
 
   private steps(): Step[] {
+    const presets = this.harnessId
+      ? (this.deps.registry.get(this.harnessId)?.startPresets ?? [])
+      : [];
     return [
       'harness',
+      // Only for harnesses with presets (#28).
+      ...(presets.length ? (['preset'] as const) : []),
       'folder',
       ...(this.repo ? (['isolation'] as const) : []),
       ...(this.repo && this.isolation === ISOLATION_WORKTREE
@@ -117,6 +128,7 @@ export class NewSessionFlow {
       folder: this.folder,
       worktree,
       prompt: this.prompt.trim(),
+      presetId: this.presetId,
     };
   }
 
@@ -146,8 +158,25 @@ export class NewSessionFlow {
         );
         if (picked === undefined || picked === BACK) return picked;
         if (typeof picked.value !== 'string') return 'again';
+        // Presets belong to a harness.
+        if (picked.value !== this.harnessId) this.presetId = undefined;
         this.harnessId = picked.value;
         this.harnessName = picked.label;
+        return 'next';
+      }
+      case 'preset': {
+        const harness = this.harnessId ? this.deps.registry.get(this.harnessId) : undefined;
+        if (!harness) return 'next';
+        const picked = await prompter.stepPick(presetItems(harness, this.presetId), {
+          ...base,
+          title: `${TITLE} — Start Options`,
+          placeholder: `How should the ${this.harnessName} session start?`,
+        });
+        if (picked === undefined || picked === BACK) return picked;
+        this.presetId =
+          typeof picked.value === 'string' && picked.value !== DEFAULTS_PRESET
+            ? picked.value
+            : undefined;
         return 'next';
       }
       case 'folder': {
