@@ -47,6 +47,8 @@ export interface Scenario {
   stopReason?: string;
   /** Exit the process (code 3) when a prompt arrives — simulates a crash. */
   crashOnPrompt?: boolean;
+  /** v1 agent that echoes `protocolVersion: 2` with a v1-shaped body (seen in Google Antigravity ACP 1.5.2). */
+  misreportVersion?: boolean;
   /** Write this line to stderr at startup (traffic log test). */
   stderr?: string;
 }
@@ -186,7 +188,7 @@ function listResponse() {
 const v1Agent = v1
   .agent({ name: 'mock-agent-v1' })
   .onRequest(v1.methods.agent.initialize, () => ({
-    protocolVersion: 1,
+    protocolVersion: scenario.misreportVersion ? 2 : 1,
     agentInfo: scenario.agentInfo ?? { name: 'mock-agent', title: 'Mock Agent', version: '1.0.0' },
     agentCapabilities: v1Capabilities() as v1.AgentCapabilities,
     authMethods: (scenario.authMethods ?? []) as v1.AuthMethod[],

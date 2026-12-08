@@ -1,0 +1,47 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Agent",
+    "version": "1.0.0"
+  },
+  "listSessions": [
+    {
+      "sessionId": "old-session-1",
+      "cwd": "/tmp/old",
+      "title": "Earlier work"
+    }
+  ],
+  "replay": {
+    "v1": [
+      {
+        "sessionUpdate": "user_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "earlier prompt"
+        }
+      },
+      {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "earlier answer"
+        }
+      }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "v1 fallback works"
+          }
+        }
+      }
+    ]
+  },
+  "misreportVersion": true
+}

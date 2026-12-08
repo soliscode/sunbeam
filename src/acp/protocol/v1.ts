@@ -202,7 +202,8 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
         };
       });
       return {
-        protocolVersion: res.protocolVersion === 1 ? 1 : (res.protocolVersion as 1),
+        // This driver speaks v1 shapes regardless of what number the agent echoes.
+        protocolVersion: 1,
         agentInfo: toAgentInfo(res.agentInfo),
         agentCapabilities: res.agentCapabilities,
         capabilities: {

@@ -238,6 +238,15 @@ suite('AcpConnection against the mock agent', function () {
     assert.match(h.sink.text, /Agent selected ACP v1/);
   });
 
+  test('agent echoing v2 with a v1-shaped response → reconnects with v1', async () => {
+    const h = await start('misreport-v2', dir, { preferV2: true });
+    open.push(h.connection);
+    assert.equal(h.connection.protocolVersion, 1);
+    const { sessionId } = await h.connection.newSession({ cwd: dir });
+    await h.connection.prompt(sessionId, 'x');
+    assert.ok(agentTexts(h.updates).includes('v1 fallback works'));
+  });
+
   for (const preferV2 of [false, true]) {
     test(`auth required (v${preferV2 ? 2 : 1}) → auth handler → retry`, async () => {
       let asked = 0;

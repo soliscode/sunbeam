@@ -61,8 +61,22 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
   const tapped = tapStream<acp.AnyMessage>(acp.ndJsonStream(o.bytes.output, o.bytes.input), {
     inbound: (m) => {
       if (initializing) {
-        const result = (m as { result?: { protocolVersion?: unknown } }).result;
-        if (result && typeof result.protocolVersion === 'number') selectedVersion = result.protocolVersion;
+        const result = (m as { result?: Record<string, unknown> }).result;
+        if (result && typeof result.protocolVersion === 'number') {
+          selectedVersion = result.protocolVersion;
+          // Some agents (e.g. Google Antigravity ACP 1.5.2) echo `protocolVersion: 2` but answer with the v1 shape
+          // (`agentCapabilities`/`agentInfo`, no `info`). Treat that as the agent selecting v1.
+          if (
+            selectedVersion === 2 &&
+            !('info' in result) &&
+            ('agentCapabilities' in result || 'agentInfo' in result)
+          ) {
+            o.logger.warn(
+              'Agent reported ACP v2 but sent a v1-shaped initialize response; falling back to v1',
+            );
+            selectedVersion = 1;
+          }
+        }
       }
       o.observer.inbound?.(m);
     },
