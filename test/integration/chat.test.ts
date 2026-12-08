@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { chatHtml, CHAT_VIEW_TYPE } from '../../src/chat/ChatPanels';
+import { type SolisCodeApi } from '../../src/extension';
+import { waitFor } from '../support/fakes';
+import { mockLaunch } from '../support/mockAgent';
+
+const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+
+suite('Chat view (integration)', function () {
+  this.timeout(60_000);
+  let api: SolisCodeApi;
+  let workspace: string;
+  let sessionId: string;
+  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const helper = () => `helper-${sessionId}`;
+  const rendered = (id = sessionId) => api.chat.rendered(id);
+  const items = (id = sessionId) => rendered(id)?.items ?? [];
+  const text = (id = sessionId) =>
+    items(id)
+      .map((i) => i.text)
+      .join('\n');
+  const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+
+  /** Clicks in the webview and waits for the webview to have rendered `ready` first. */
+  async function click(selector: string, id = sessionId): Promise<void> {
+    await waitFor(() => rendered(id) !== undefined, 10_000, `chat of ${id} rendered`);
+    api.chat.testClick(id, selector);
+  }
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    await fs.writeFile(path.join(workspace, 'chat.txt'), 'alpha\nBETA\ngamma\n');
+    // Requests are answered through the chat cards, not a scripted broker.
+    api.setInteractionBroker(undefined);
+    const launch = mockLaunch('chat-v1');
+    await config().update(
+      'harnesses',
+      [
+        {
+          id: 'mock-chat',
+          displayName: 'Mock chat',
+          command: launch.command,
+          args: launch.args,
+          env: launch.env,
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    await waitFor(() => !!api.registry.get('mock-chat'), 5000, 'chat harness');
+    sessionId = (await api.sessions.startSession('mock-chat', workspace)).id;
+  });
+
+  suiteTeardown(async () => {
+    for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  });
+
+  test('the chat HTML has a strict nonce-based CSP (#19)', () => {
+    const fakeWebview = {
+      cspSource: 'https://webview.test',
+      asWebviewUri: (uri: vscode.Uri) => uri.with({ scheme: 'https', authority: 'webview.test' }),
+    } as unknown as vscode.Webview;
+    const html = chatHtml(fakeWebview, vscode.Uri.file('/ext/dist'), 'NONCE123');
+    const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1] ?? '';
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /script-src 'nonce-NONCE123'(;|$)/, 'scripts only by nonce');
+    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/);
+    assert.doesNotMatch(csp.replaceAll('https://webview.test', ''), /https?:/, 'no remote sources');
+    const scripts = html.match(/<script[^>]*>/g) ?? [];
+    assert.ok(scripts.length > 0);
+    for (const s of scripts) assert.match(s, /nonce="NONCE123"/);
+  });
+
+  test('double click opens the chat tab; a second double click reveals the same tab', async () => {
+    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
+    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
+    assert.ok(api.chat.isOpen(sessionId));
+    const panel = api.chat.panelFor(sessionId);
+    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
+    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
+    assert.equal(api.chat.panelFor(sessionId), panel, 'same panel');
+    const chatTabs = () =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .filter(
+          (t) =>
+            t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith(CHAT_VIEW_TYPE),
+        );
+    await waitFor(() => chatTabs().length > 0, 5000, 'chat tab in the tab model');
+    assert.equal(chatTabs().length, 1, 'one tab');
+    await waitFor(() => rendered() !== undefined, 10_000, 'first snapshot rendered');
+    assert.match(rendered()?.title ?? '', /\S/);
+    assert.equal(rendered()?.composerVisible, true, 'top-level sessions have an input');
+  });
+
+  test('a prompt from the composer: chunks in order, tool status transitions, streamed terminal', async () => {
+    const statuses: string[] = [];
+    const watch = setInterval(() => {
+      const s = items().find((i) => i.kind === 'tool' && i.text.includes('Edit chat.txt'))?.status;
+      if (s && statuses.at(-1) !== s) statuses.push(s);
+    }, 20);
+    try {
+      api.chat.testInput(sessionId, 'please edit');
+      await click('.send');
+      await waitFor(() => text().includes('please edit'), 10_000, 'user message rendered');
+      await waitFor(
+        () => text().includes('First chunk, then more.'),
+        10_000,
+        'streamed agent message',
+      );
+      await waitFor(() => statuses.includes('completed'), 10_000, 'tool call completed');
+      await waitFor(() => /green line[\s\S]*second line/.test(text()), 10_000, 'terminal output');
+    } finally {
+      clearInterval(watch);
+    }
+    const kinds = items().map((i) => i.kind);
+    assert.ok(kinds.indexOf('user') < kinds.indexOf('agent'), 'user message first');
+    assert.ok(
+      kinds.indexOf('agent') < kinds.indexOf('tool'),
+      'then the agent text, then the tool call',
+    );
+    assert.deepEqual(
+      statuses.filter((s) => s !== 'pending'),
+      ['in_progress', 'completed'],
+      `status transitions (saw ${statuses.join(' → ')})`,
+    );
+    const terminal = items().find((i) => i.kind === 'tool' && i.text.includes('Run node'));
+    assert.match(terminal?.text ?? '', /exit 0/);
+  });
+
+  test('a location link opens the file at the line', async () => {
+    await click(`[data-kind="tool"] [data-action="open-location"]`);
+    await waitFor(
+      () =>
+        vscode.window.activeTextEditor?.document.uri.fsPath === path.join(workspace, 'chat.txt'),
+      5000,
+      'file opened',
+    );
+    assert.equal(vscode.window.activeTextEditor?.selection.active.line, 1, 'line 2 (1-based)');
+  });
+
+  test('the edit-diff link opens a diff of the single edit on virtual documents', async () => {
+    await api.sessionsPanel.select(sessionId);
+    api.chat.open(sessionId);
+    await click(`[data-kind="tool"] [data-action="open-diff"]`);
+    await waitFor(() => activeTab()?.input instanceof vscode.TabInputTextDiff, 5000, 'diff tab');
+    const input = activeTab()?.input as vscode.TabInputTextDiff;
+    assert.equal(input.original.scheme, 'soliscode-edit');
+    assert.equal(input.modified.scheme, 'soliscode-edit');
+    const [left, right] = await Promise.all([
+      vscode.workspace.openTextDocument(input.original),
+      vscode.workspace.openTextDocument(input.modified),
+    ]);
+    assert.equal(left.getText(), 'alpha\nbeta\ngamma\n');
+    assert.equal(right.getText(), 'alpha\nBETA\ngamma\n');
+    assert.match(activeTab()?.label ?? '', /^chat\.txt \(edit/);
+  });
+
+  test('the permission card answers with the chosen optionId', async () => {
+    api.chat.open(sessionId);
+    await waitFor(() => items().some((i) => i.kind === 'permission'), 10_000, 'permission card');
+    assert.equal(api.store.get(sessionId)?.state, 'requires_action');
+    await click('[data-kind="permission"] [data-option="allow-always"]');
+    await waitFor(() => text().includes('permission:allow-always'), 10_000, 'agent got the answer');
+    const card = items().find((i) => i.kind === 'permission');
+    assert.match(card?.text ?? '', /Always allow/, 'the card shows the chosen option');
+    assert.doesNotMatch(card?.text ?? '', /Reject/, 'buttons are gone');
+  });
+
+  test('elicitation round trip (form defaults → accept)', async () => {
+    await waitFor(() => items().some((i) => i.kind === 'elicitation'), 10_000, 'elicitation card');
+    await click('[data-kind="elicitation"] [data-action="accept"]');
+    await waitFor(() => text().includes('elicit:'), 10_000, 'agent got the answer');
+    const answer = /elicit:(\{.*?\}\})/.exec(text())?.[1];
+    assert.deepEqual(JSON.parse(answer ?? '{}'), {
+      action: 'accept',
+      content: { color: 'blue', count: 3, loud: true },
+    });
+    await waitFor(() => text().includes('All done.'), 10_000, 'turn finished');
+    await waitFor(
+      () => rendered()?.composerEnabled === true,
+      10_000,
+      'composer enabled after the turn',
+    );
+  });
+
+  test('the subagent link opens the child tab: read-only, no input', async () => {
+    api.chat.open(sessionId);
+    await click('[data-action="open-subagent"]');
+    await waitFor(() => api.chat.isOpen(helper()), 5000, 'child tab');
+    await waitFor(() => rendered(helper()) !== undefined, 10_000, 'child rendered');
+    assert.equal(rendered(helper())?.composerVisible, false, 'no input box');
+    assert.match(rendered(helper())?.banner ?? '', /Subagent of .* — read-only/);
+    assert.match(text(helper()), /helper reporting/);
+  });
+
+  test('the serializer restores a chat tab from its webview state', async () => {
+    api.chat.panelFor(helper())?.dispose();
+    await waitFor(() => !api.chat.isOpen(helper()), 5000, 'child tab closed');
+    const panel = vscode.window.createWebviewPanel(
+      CHAT_VIEW_TYPE,
+      'restored',
+      vscode.ViewColumn.Active,
+      {
+        enableScripts: true,
+      },
+    );
+    assert.equal(api.chat.restore(panel, { sessionId: helper() }), true);
+    assert.ok(api.chat.isOpen(helper()));
+    await waitFor(
+      () => text(helper()).includes('helper reporting'),
+      10_000,
+      'restored tab rendered',
+    );
+    const stale = vscode.window.createWebviewPanel(
+      CHAT_VIEW_TYPE,
+      'stale',
+      vscode.ViewColumn.Active,
+      {},
+    );
+    assert.equal(
+      api.chat.restore(stale, { sessionId: 'no-such-session' }),
+      false,
+      'unknown session closed',
+    );
+  });
+});
