@@ -36,7 +36,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
   | Codex (`@agentclientprotocol/codex-acp@2.13.0`) | ✅ session created | ✅ negotiates v2 | auth methods: 3 × `agent` |
   | Antigravity (`antigravity-acp` 1.5.2, registry **binary**) | ✅ after `authenticate("oauth-personal")` (re-used the stored Antigravity CLI credentials silently) | ✅ falls back to v1 (see deviation 15) | first real use of the binary installer: download, sha256, unzip and launch all worked; auth methods are 4 × `agent` |
 
-  **Still to do by a reviewer:** F5 → "Dev: Start Session" / "Dev: Send Prompt" with each agent through the UI.
+  **Still to do by a reviewer:** F5 → "Dev: Start Session" / "Dev: Send Prompt" with each agent through the UI (#9).
 
 ### Deviations from the spec (reality wins)
 
@@ -114,22 +114,23 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 ### Findings for later phases
 
 - Codex sends a non-standard config option category `collaboration_mode`. Phase 2 should map unknown categories
-  to `other` and log them. Claude sends `model_config` (`ultracode`).
+  to `other` and log them (#10). Claude sends `model_config` (`ultracode`).
 - Claude and Codex advertise list/resume/close/delete/additionalDirectories on v1.
-
 - Antigravity ACP (v1): load/list/resume, no close/delete; config categories `model`, `thought_level`, `mode`.
   It reads `~/.gemini/antigravity-acp/settings.json`, not the CLI's. Its stored login is only used once the client
   calls `authenticate`, so the auth QuickPick will appear once per new connection until we remember the chosen
-  method (phase 8 candidate).
+  method (#13).
+- v2 has no `fs/write_text_file`, so modified files on v2 come from tool-call evidence only (#11).
 
 ### Open questions
 
+Follow-ups are tracked as GitLab work items (see CLAUDE.md, "Work tracking"); this list keeps the context.
 
-1. **v2 single-edit diff** (overview §6.3, phase 6): v2 diffs carry a git patch instead of `oldText`/`newText`.
+1. **v2 single-edit diff** (#12) (overview §6.3, phase 6): v2 diffs carry a git patch instead of `oldText`/`newText`.
    Proposal: reconstruct the old text by reverse-applying the patch to the current file. Fallback: show the patch
    as a virtual document.
-2. **Windows**: registry `npx` resolves to `npx.cmd`, which Node refuses to spawn without a shell. Options:
+2. **Windows** (#14): registry `npx` resolves to `npx.cmd`, which Node refuses to spawn without a shell. Options:
    resolve `npx-cli.js` and run it with `node`, or prefer the `binary` distribution on Windows. Proposed for
    phase 8.
-3. `npm audit` reports vulnerabilities in dev-only test tooling (mocha's `glob`/`diff`/`serialize-javascript`).
+3. `npm audit` (#15) reports vulnerabilities in dev-only test tooling (mocha's `glob`/`diff`/`serialize-javascript`).
    They are not shipped in the VSIX.
