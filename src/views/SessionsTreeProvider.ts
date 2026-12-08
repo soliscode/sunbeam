@@ -13,8 +13,18 @@ import {
   statusOf,
   type FieldKind,
 } from './sessionPresentation';
+import {
+  containingFolder,
+  defaultViewState,
+  groupOf,
+  groupSessions,
+  matchesFilter,
+  type SessionGroup,
+  type SessionsViewState,
+} from './sessionFilters';
 
 export type SessionsElement =
+  | { type: 'group'; key: string }
   | { type: 'session'; sessionId: string }
   | { type: 'field'; sessionId: string; field: FieldKind }
   | { type: 'otherOption'; sessionId: string; optionId: string };
@@ -45,6 +55,7 @@ export class SessionsTreeProvider
   private readonly elements = new Map<string, SessionsElement>();
   private readonly disposables: { dispose(): void }[] = [this.changeEmitter];
   private showArchived = false;
+  private viewState: SessionsViewState = defaultViewState();
   private rootDirty = false;
   private readonly dirtySessions = new Set<string>();
   private lastRootIds = '';
@@ -67,9 +78,7 @@ export class SessionsTreeProvider
   }
 
   private flush(): void {
-    const rootIds = this.visibleSessions()
-      .map((s) => s.id)
-      .join('\n');
+    const rootIds = this.rootSignature();
     if (this.rootDirty || rootIds !== this.lastRootIds) {
       this.changeEmitter.fire(undefined);
     } else {
@@ -80,6 +89,24 @@ export class SessionsTreeProvider
     this.lastRootIds = rootIds;
     this.rootDirty = false;
     this.dirtySessions.clear();
+  }
+
+  /** Order, visibility and grouping of rows: a change needs a root refresh. */
+  private rootSignature(): string {
+    const sessions = this.visibleSessions();
+    if (this.viewState.groupBy === 'none') return sessions.map((s) => s.id).join('\n');
+    return this.groups(sessions)
+      .map((g) => `${g.key}:${g.sessions.map((s) => s.id).join(',')}`)
+      .join('\n');
+  }
+
+  setViewState(state: SessionsViewState): void {
+    this.viewState = state;
+    this.refresh();
+  }
+
+  get state(): SessionsViewState {
+    return this.viewState;
   }
 
   setShowArchived(show: boolean): void {
@@ -104,6 +131,10 @@ export class SessionsTreeProvider
     return e;
   }
 
+  groupElement(key: string): SessionsElement {
+    return this.element(`g:${key}`, () => ({ type: 'group', key }));
+  }
+
   sessionElement(sessionId: string): SessionsElement {
     return this.element(`s:${sessionId}`, () => ({ type: 'session', sessionId }));
   }
@@ -120,9 +151,39 @@ export class SessionsTreeProvider
     }));
   }
 
-  private visibleSessions(): SessionLive[] {
-    const all = this.store.topLevel().filter((s) => this.showArchived || !s.record.archived);
+  /** Top-level sessions after the archived toggle and the filter, sorted. */
+  visibleSessions(): SessionLive[] {
+    const all = this.store
+      .topLevel()
+      .filter(
+        (s) =>
+          (this.showArchived || !s.record.archived) &&
+          matchesFilter(this.store, s, this.viewState.filter),
+      );
     return sortSessions(this.store, all);
+  }
+
+  private groupContext() {
+    const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => ({
+      name: f.name,
+      path: f.uri.fsPath,
+    }));
+    return {
+      folderOf: (p: string) => containingFolder(folders, p),
+      harnessName: (id: string) => this.harnessDisplayName(id) ?? id,
+    };
+  }
+
+  private groups(sessions: SessionLive[]): SessionGroup[] {
+    const groupBy = this.viewState.groupBy;
+    if (groupBy === 'none') return [];
+    return groupSessions(this.store, sessions, groupBy, this.groupContext());
+  }
+
+  private groupKeyOf(session: SessionLive): string | undefined {
+    const groupBy = this.viewState.groupBy;
+    if (groupBy === 'none') return undefined;
+    return groupOf(this.store, session, groupBy, this.groupContext()).key;
   }
 
   private harness(session: SessionLive): string {
@@ -132,8 +193,13 @@ export class SessionsTreeProvider
   getChildren(element?: SessionsElement): SessionsElement[] {
     if (!element) {
       const sessions = this.visibleSessions();
-      this.lastRootIds = sessions.map((s) => s.id).join('\n');
-      return sessions.map((s) => this.sessionElement(s.id));
+      this.lastRootIds = this.rootSignature();
+      if (this.viewState.groupBy === 'none') return sessions.map((s) => this.sessionElement(s.id));
+      return this.groups(sessions).map((g) => this.groupElement(g.key));
+    }
+    if (element.type === 'group') {
+      const group = this.groups(this.visibleSessions()).find((g) => g.key === element.key);
+      return (group?.sessions ?? []).map((s) => this.sessionElement(s.id));
     }
     const session = this.store.getSession(element.sessionId);
     if (!session) return [];
@@ -147,12 +213,18 @@ export class SessionsTreeProvider
   }
 
   getParent(element: SessionsElement): SessionsElement | undefined {
-    if (element.type === 'session') return undefined;
+    if (element.type === 'group') return undefined;
+    if (element.type === 'session') {
+      const session = this.store.getSession(element.sessionId);
+      const key = session ? this.groupKeyOf(session) : undefined;
+      return key ? this.groupElement(key) : undefined;
+    }
     if (element.type === 'field') return this.sessionElement(element.sessionId);
     return this.fieldElement(element.sessionId, 'other');
   }
 
   getTreeItem(element: SessionsElement): vscode.TreeItem {
+    if (element.type === 'group') return this.groupItem(element.key);
     const session = this.store.getSession(element.sessionId);
     if (!session) return new vscode.TreeItem('(removed)');
     switch (element.type) {
@@ -163,6 +235,26 @@ export class SessionsTreeProvider
       case 'otherOption':
         return this.optionItem(session, element.optionId);
     }
+  }
+
+  private groupItem(key: string): vscode.TreeItem {
+    const group = this.groups(this.visibleSessions()).find((g) => g.key === key);
+    const item = new vscode.TreeItem(
+      group?.label ?? '(empty)',
+      vscode.TreeItemCollapsibleState.Expanded,
+    );
+    const count = group?.sessions.length ?? 0;
+    item.id = `group:${key}`;
+    item.description = String(count);
+    item.tooltip = `${group?.label ?? ''}: ${count} session${count === 1 ? '' : 's'}`;
+    item.contextValue =
+      key.startsWith('custom:') && key !== 'custom:'
+        ? 'soliscodeAiCoder.group custom'
+        : 'soliscodeAiCoder.group';
+    item.iconPath = new vscode.ThemeIcon(
+      key.startsWith('harness:') ? 'hubot' : key.startsWith('state:') ? 'pulse' : 'folder',
+    );
+    return item;
   }
 
   private sessionItem(session: SessionLive): vscode.TreeItem {

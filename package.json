@@ -313,6 +313,98 @@
         "title": "Add Selection to Chat",
         "category": "SolisCode AI Coder",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "soliscodeAiCoder.cleanupWorktrees",
+        "title": "Clean Up Session Worktrees\u2026",
+        "category": "SolisCode AI Coder",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "soliscodeAiCoder.moveToGroup",
+        "title": "Move to Group\u2026",
+        "category": "SolisCode AI Coder",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "soliscodeAiCoder.archiveAllIdle",
+        "title": "Archive All Idle Sessions",
+        "category": "SolisCode AI Coder",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "soliscodeAiCoder.closeAll",
+        "title": "Close All Sessions",
+        "category": "SolisCode AI Coder",
+        "icon": "$(close-all)"
+      },
+      {
+        "command": "soliscodeAiCoder.focusAttention",
+        "title": "Show Session Needing Attention",
+        "category": "SolisCode AI Coder",
+        "icon": "$(bell-dot)"
+      },
+      {
+        "command": "soliscodeAiCoder.groupBy.none",
+        "title": "Group By: None",
+        "category": "SolisCode AI Coder",
+        "toggled": "soliscodeAiCoder.groupBy == none"
+      },
+      {
+        "command": "soliscodeAiCoder.groupBy.folder",
+        "title": "Group By: Workspace Folder",
+        "category": "SolisCode AI Coder",
+        "toggled": "soliscodeAiCoder.groupBy == folder"
+      },
+      {
+        "command": "soliscodeAiCoder.groupBy.harness",
+        "title": "Group By: Harness",
+        "category": "SolisCode AI Coder",
+        "toggled": "soliscodeAiCoder.groupBy == harness"
+      },
+      {
+        "command": "soliscodeAiCoder.groupBy.state",
+        "title": "Group By: State",
+        "category": "SolisCode AI Coder",
+        "toggled": "soliscodeAiCoder.groupBy == state"
+      },
+      {
+        "command": "soliscodeAiCoder.groupBy.custom",
+        "title": "Group By: Custom Group",
+        "category": "SolisCode AI Coder",
+        "toggled": "soliscodeAiCoder.groupBy == custom"
+      },
+      {
+        "command": "soliscodeAiCoder.filter.state",
+        "title": "Filter by State\u2026",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.filter.harness",
+        "title": "Filter by Harness\u2026",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.filter.needsAttention",
+        "title": "Show Only Sessions Needing Attention",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.filter.allSessions",
+        "title": "Show Sessions in Any State",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.filter.text",
+        "title": "Filter by Text\u2026",
+        "category": "SolisCode AI Coder",
+        "icon": "$(search)"
+      },
+      {
+        "command": "soliscodeAiCoder.filter.clear",
+        "title": "Clear Session Filter",
+        "category": "SolisCode AI Coder",
+        "icon": "$(clear-all)"
       }
     ],
     "menus": {
@@ -428,6 +520,22 @@
         {
           "command": "soliscodeAiCoder.addSelectionToChat",
           "when": "editorHasSelection"
+        },
+        {
+          "command": "soliscodeAiCoder.moveToGroup",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.needsAttention",
+          "when": "!soliscodeAiCoder.filter.needsAttention"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.allSessions",
+          "when": "soliscodeAiCoder.filter.needsAttention"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.clear",
+          "when": "soliscodeAiCoder.filtered"
         }
       ],
       "view/title": [
@@ -435,6 +543,21 @@
           "command": "soliscodeAiCoder.newSession",
           "when": "view == soliscodeAiCoder.sessions",
           "group": "navigation@1"
+        },
+        {
+          "submenu": "soliscodeAiCoder.groupByMenu",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "navigation@1.2"
+        },
+        {
+          "submenu": "soliscodeAiCoder.filterMenu",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "navigation@1.3"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.clear",
+          "when": "view == soliscodeAiCoder.sessions && soliscodeAiCoder.filtered",
+          "group": "navigation@1.4"
         },
         {
           "command": "soliscodeAiCoder.refreshSessions",
@@ -460,6 +583,21 @@
           "command": "soliscodeAiCoder.info.backToSession",
           "when": "view == soliscodeAiCoder.info && soliscodeAiCoder.info.drilled",
           "group": "navigation@2"
+        },
+        {
+          "command": "soliscodeAiCoder.archiveAllIdle",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "1_bulk@1"
+        },
+        {
+          "command": "soliscodeAiCoder.closeAll",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "1_bulk@2"
+        },
+        {
+          "command": "soliscodeAiCoder.cleanupWorktrees",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "2_worktrees@1"
         }
       ],
       "view/item/context": [
@@ -487,6 +625,11 @@
           "command": "soliscodeAiCoder.unpinSession",
           "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bpinned\\b/",
           "group": "2_edit@2"
+        },
+        {
+          "command": "soliscodeAiCoder.moveToGroup",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "group": "2_edit@4"
         },
         {
           "command": "soliscodeAiCoder.archiveSession",
@@ -650,6 +793,57 @@
           "when": "editorHasSelection",
           "group": "9_soliscode@1"
         }
+      ],
+      "soliscodeAiCoder.groupByMenu": [
+        {
+          "command": "soliscodeAiCoder.groupBy.none",
+          "group": "1_group@1"
+        },
+        {
+          "command": "soliscodeAiCoder.groupBy.folder",
+          "group": "1_group@2"
+        },
+        {
+          "command": "soliscodeAiCoder.groupBy.harness",
+          "group": "1_group@3"
+        },
+        {
+          "command": "soliscodeAiCoder.groupBy.state",
+          "group": "1_group@4"
+        },
+        {
+          "command": "soliscodeAiCoder.groupBy.custom",
+          "group": "1_group@5"
+        }
+      ],
+      "soliscodeAiCoder.filterMenu": [
+        {
+          "command": "soliscodeAiCoder.filter.state",
+          "group": "1_filter@1"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.harness",
+          "group": "1_filter@2"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.text",
+          "group": "1_filter@3"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.needsAttention",
+          "when": "!soliscodeAiCoder.filter.needsAttention",
+          "group": "2_attention@1"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.allSessions",
+          "when": "soliscodeAiCoder.filter.needsAttention",
+          "group": "2_attention@1"
+        },
+        {
+          "command": "soliscodeAiCoder.filter.clear",
+          "when": "soliscodeAiCoder.filtered",
+          "group": "3_clear@1"
+        }
       ]
     },
     "configuration": {
@@ -756,6 +950,31 @@
             "Every change on the branch since the merge-base, plus untracked files."
           ],
           "description": "What the Modified Files section of the Session Info panel shows by default (the toggle is remembered per session)."
+        },
+        "soliscodeAiCoder.worktrees.location": {
+          "type": "string",
+          "default": "${repoParent}/${repoName}.worktrees",
+          "markdownDescription": "Folder for worktrees created by **New Session \u2192 New worktree**. Each worktree goes into a subfolder named after its branch. Supports `${repoParent}`, `${repoName}` and `${userHome}`; a relative path is relative to the repository."
+        },
+        "soliscodeAiCoder.notifications": {
+          "type": "string",
+          "enum": [
+            "always",
+            "whenUnfocused",
+            "never"
+          ],
+          "default": "whenUnfocused",
+          "enumDescriptions": [
+            "Notify on every transition.",
+            "Notify when the window is not focused or the session\u2019s chat is not visible.",
+            "Never notify (the badge and status bar still show it)."
+          ],
+          "description": "When to show a notification because a session or subagent needs your input."
+        },
+        "soliscodeAiCoder.notifyOnTurnEnd": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also notify when a session finishes its turn while its chat is not visible (follows soliscodeAiCoder.notifications)."
         }
       }
     },
@@ -808,6 +1027,18 @@
         "command": "soliscodeAiCoder.openChat",
         "key": "enter",
         "when": "focusedView == soliscodeAiCoder.sessions && !inputFocus"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "soliscodeAiCoder.groupByMenu",
+        "label": "Group By",
+        "icon": "$(list-tree)"
+      },
+      {
+        "id": "soliscodeAiCoder.filterMenu",
+        "label": "Filter",
+        "icon": "$(filter)"
       }
     ]
   },

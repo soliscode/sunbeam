@@ -37,6 +37,10 @@ export function statusOf(
       label: self ? 'Needs your input' : 'A subagent needs your input',
     };
   }
+  // Archiving closes the session, so an archived session is normally disconnected: show it as archived.
+  if (node.kind === 'session' && node.record.archived && aggregate !== 'running') {
+    return { icon: 'archive', color: 'disabledForeground', label: 'Archived' };
+  }
   if (node.state === 'unknown') {
     return { icon: 'debug-disconnect', color: 'disabledForeground', label: 'Disconnected' };
   }
@@ -50,9 +54,6 @@ export function statusOf(
       color: 'charts.blue',
       label: self ? 'Running' : 'Idle — a subagent is running',
     };
-  }
-  if (node.kind === 'session' && node.record.archived) {
-    return { icon: 'archive', color: 'disabledForeground', label: 'Archived' };
   }
   if (node.stopReason === 'cancelled') {
     return { icon: 'circle-slash', color: 'descriptionForeground', label: 'Idle — cancelled' };
@@ -92,7 +93,9 @@ export function harnessName(session: SessionLive, harnessDisplayName: string | u
 /** Row description: `$(pinned)` prefix + `<harness> · <model>`, omitting unknown parts. */
 export function sessionDescription(session: SessionLive, harness: string): string {
   const model = getConfig(session, 'model')?.currentLabel;
-  const text = [harness, model].filter((p) => p !== undefined && p !== '').join(' · ');
+  const text = [session.record.archived ? 'archived' : undefined, harness, model]
+    .filter((p) => p !== undefined && p !== '')
+    .join(' · ');
   return session.record.pinned ? `$(pinned) ${text}` : text;
 }
 
@@ -270,6 +273,7 @@ export function sortSessions(store: SessionStore, sessions: SessionLive[]): Sess
 export interface PickItem {
   label: string;
   description?: string | undefined;
+  detail?: string | undefined;
   /** Separator rows carry no value. */
   separator?: boolean | undefined;
   value?: string | boolean | undefined;

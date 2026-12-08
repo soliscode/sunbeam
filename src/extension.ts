@@ -18,6 +18,8 @@ import { SessionsPanel } from './views/SessionsPanel';
 import { InfoPanel } from './views/InfoPanel';
 import { VscodeGitService, type GitService } from './git/GitService';
 import { DefaultLinkService, type LinkService } from './links/LinkService';
+import { WorktreeService } from './git/WorktreeService';
+import { AttentionService } from './attention/AttentionService';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
 export interface SolisCodeApi {
@@ -35,6 +37,10 @@ export interface SolisCodeApi {
   chat: ChatPanelManager;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
   setPrompter(prompter: Prompter): void;
+  worktrees: WorktreeService;
+  attention: AttentionService;
+  /** Where session records and the Sessions view state persist (tests check what survives a reload). */
+  workspaceState: vscode.Memento;
   log: vscode.LogOutputChannel;
 }
 
@@ -120,6 +126,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   let prompter: Prompter = new VscodePrompter();
+  const worktrees = new WorktreeService(gitService, log);
   const sessionsPanel = new SessionsPanel({
     store,
     sessions,
@@ -128,6 +135,16 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     selection,
     prompter: () => prompter,
     log,
+    worktrees,
+    workspaceState: context.workspaceState,
+    globalState: context.globalState,
+  });
+  const attention = new AttentionService({
+    store,
+    view: sessionsPanel.treeView,
+    chats: chat,
+    log,
+    focusSessionsView: () => vscode.commands.executeCommand('soliscodeAiCoder.sessions.focus'),
   });
   const infoPanel = new InfoPanel({
     store,
@@ -148,6 +165,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   };
   context.subscriptions.push(
     sessionsPanel,
+    attention,
     infoPanel,
     links,
     chat,
@@ -208,6 +226,9 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     setPrompter: (p) => {
       prompter = p;
     },
+    worktrees,
+    attention,
+    workspaceState: context.workspaceState,
     log,
   };
 }
