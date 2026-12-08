@@ -86,7 +86,7 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
-## Phase 8 — Reconnect after reload, resilience, packaging (in review)
+## Phase 8 — Reconnect after reload, resilience, packaging ✅
 
 Branch: `phase-8-reconnect-hardening` (#8; also closes #20). Live ACP docs re-checked on 2026-12-08: Session List,
 Session Resume / Load, Session Close, v2 Resume Replay and the `replay_complete` marker, Subagents (resuming).
