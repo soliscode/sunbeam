@@ -10,7 +10,8 @@ export interface LogSink {
   dispose(): void;
 }
 
-export type LogSinkFactory = (name: string) => LogSink;
+/** Creates the channel for a log; `sessionId` is the session the log is bound to, if any (#27 pools by it). */
+export type LogSinkFactory = (name: string, sessionId?: string) => LogSink;
 
 const MAX_BUFFERED = 500;
 const BIND_TIMEOUT_MS = 10_000;
@@ -25,7 +26,9 @@ interface Entry {
  *
  * The output channel is named `ACP: <harness> (<short session id>)`. Because the session ID is only known after
  * `session/new`, entries are buffered until a session is bound, the connection fails, or 10 s pass — then the
- * channel is created (falling back to `#<n>` instead of the session ID) and the buffer is flushed.
+ * channel is created (falling back to `#<n>` instead of the session ID) and the buffer is flushed. A reconnect
+ * knows the session up front (`sessionId` in the constructor), so even a failed attempt is named after it.
+ * Logs of the same session share one channel when the factory pools them (`SessionLogSinks`).
  *
  * Level (`soliscodeAiCoder.log.level`, read live on every message): `off` logs nothing; `info` logs one summary
  * line per message plus stderr; `trace` additionally logs the redacted, pretty-printed payload.
@@ -44,7 +47,9 @@ export class TrafficLog {
     private readonly sequence: number,
     private readonly sinkFactory: LogSinkFactory,
     private readonly level: () => TrafficLevel,
+    sessionId?: string,
   ) {
+    this.sessionId = sessionId;
     this.timer = setTimeout(() => {
       this.open();
     }, BIND_TIMEOUT_MS);
@@ -127,7 +132,7 @@ export class TrafficLog {
     if (this.sink || this.disposed) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    this.sink = this.sinkFactory(this.channelName);
+    this.sink = this.sinkFactory(this.channelName, this.sessionId);
     if (this.dropped) this.sink.warn(`… ${this.dropped} earlier entries dropped`);
     for (const e of this.buffer) this.sink[e.kind](e.text);
     this.buffer = [];

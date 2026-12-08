@@ -3,7 +3,9 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AcpConnection } from '../../src/acp/AcpConnection';
+import { SessionLogSinks } from '../../src/acp/SessionLogSinks';
 import { TrafficLog } from '../../src/acp/TrafficLog';
+import { type TrafficLevel } from '../../src/acp/trafficFormat';
 import { ErrorThrottle, statusBarText, summarize } from '../../src/attention/attentionModel';
 import { chatItems, chatView } from '../../src/chat/chatPresentation';
 import {
@@ -363,7 +365,12 @@ interface Rig {
 }
 
 /** A "window": store + service over shared persistence. The harness id is the mock scenario name. */
-function window(kv: Map<string, unknown>, cacheDir: string, concurrency = 3): Rig {
+function window(
+  kv: Map<string, unknown>,
+  cacheDir: string,
+  concurrency = 3,
+  log?: { sinks: SessionLogSinks; level: TrafficLevel },
+): Rig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
   const broker = new ScriptedBroker();
@@ -378,6 +385,7 @@ function window(kv: Map<string, unknown>, cacheDir: string, concurrency = 3): Ri
     service: undefined as unknown as SessionService,
   };
   let active = 0;
+  let logSequence = 0;
   rig.service = new SessionService({
     store,
     logger,
@@ -394,7 +402,7 @@ function window(kv: Map<string, unknown>, cacheDir: string, concurrency = 3): Ri
     ),
     transcripts: new TranscriptCache(cacheDir, logger, 1),
     connections: {
-      connect: async (harnessId, cwd) => {
+      connect: async (harnessId, cwd, forSession) => {
         rig.launches++;
         active++;
         rig.peak = Math.max(rig.peak, active);
@@ -408,9 +416,10 @@ function window(kv: Map<string, unknown>, cacheDir: string, concurrency = 3): Ri
             clientInfo: { name: 'test', title: 'Test', version: '0' },
             trafficLog: new TrafficLog(
               harnessId,
-              1,
-              () => new MemorySink(),
-              () => 'off',
+              ++logSequence,
+              log?.sinks.factory ?? (() => new MemorySink()),
+              () => log?.level ?? 'off',
+              forSession,
             ),
             files: new NodeFileAccess(),
             broker: () => tracking,
@@ -459,8 +468,12 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  const open = (kv: Map<string, unknown>, concurrency?: number) => {
-    const r = window(kv, cacheDir, concurrency);
+  const open = (
+    kv: Map<string, unknown>,
+    concurrency?: number,
+    log?: { sinks: SessionLogSinks; level: TrafficLevel },
+  ) => {
+    const r = window(kv, cacheDir, concurrency, log);
     rigs.push(r);
     return r;
   };
@@ -620,6 +633,49 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
       'in_progress',
       'kept after resume (no replay)',
     );
+  });
+
+  test('crash → reconnect → crash → reconnect: one protocol log channel with all three processes (#27)', async () => {
+    const channels: { name: string; sink: MemorySink }[] = [];
+    const sinks = new SessionLogSinks(() => (name) => {
+      const sink = new MemorySink();
+      channels.push({ name, sink });
+      return sink;
+    });
+    const r = open(new Map(), undefined, { sinks, level: 'info' });
+    const s = await r.service.startSession('crash', dir);
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(r.service.prompt(s.id, 'go'));
+      await waitFor(() => r.store.get(s.id)?.state === 'unknown', 3000, 'disconnected');
+      assert.equal(await r.service.reconnect(s.id), 'resumed');
+    }
+    assert.deepEqual(
+      channels.map((c) => c.name),
+      [`ACP: crash (${s.id.slice(0, 8)})`],
+      'one channel for the session',
+    );
+    const lines = channels[0]!.sink.lines;
+    const at = (re: RegExp) => lines.flatMap((l, i) => (re.test(l) ? [i] : []));
+    const spawns = at(/^info Spawning /);
+    const exits = at(/^error Agent process exited \(code 3\)/);
+    const separators = at(/Agent process \d \(reconnected\)/);
+    const resumes = at(/session\/resume ok/);
+    assert.equal(spawns.length, 3, 'three processes');
+    assert.equal(exits.length, 2, 'two crashes');
+    assert.deepEqual(
+      separators.map((i) => lines[i]),
+      [
+        'info ──── Agent process 2 (reconnected) ────',
+        'info ──── Agent process 3 (reconnected) ────',
+      ],
+    );
+    assert.equal(resumes.length, 2);
+    // In order: process 1 crashes, then process 2 starts (separator, spawn, resume) and crashes, then process 3.
+    assert.ok(
+      exits[0]! < separators[0]! && separators[0]! < spawns[1]! && spawns[1]! < resumes[0]!,
+    );
+    assert.ok(resumes[0]! < exits[1]! && exits[1]! < separators[1]! && separators[1]! < spawns[2]!);
+    assert.ok(spawns[2]! < resumes[1]!);
   });
 
   test('launch failure: failed issue, cache shown again; import adds a listed session', async () => {

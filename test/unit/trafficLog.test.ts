@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { REDACTED, redact, redactText } from '../../src/acp/redact';
 import { formatPayload, normalizeLevel, summarize } from '../../src/acp/trafficFormat';
+import { SessionLogSinks } from '../../src/acp/SessionLogSinks';
 import { TrafficLog } from '../../src/acp/TrafficLog';
 import { type TrafficLevel } from '../../src/acp/trafficFormat';
 import { MemorySink } from '../support/fakes';
@@ -160,5 +161,84 @@ suite('TrafficLog', () => {
     log.stderr('ignored');
     assert.equal(sink.lines.length, 3);
     log.dispose();
+  });
+
+  test('a log created for a known session is named after it before binding', () => {
+    let name = '';
+    const log = new TrafficLog(
+      'Codex',
+      4,
+      (n) => ((name = n), new MemorySink()),
+      () => 'info',
+      'abcdef0123456789',
+    );
+    log.note('spawn failed', 'error');
+    assert.equal(name, 'ACP: Codex (abcdef01)');
+    log.dispose();
+  });
+});
+
+suite('SessionLogSinks', () => {
+  const rig = () => {
+    const created: { name: string; sink: MemorySink }[] = [];
+    const sinks = new SessionLogSinks(() => (name) => {
+      const sink = new MemorySink();
+      created.push({ name, sink });
+      return sink;
+    });
+    const log = (seq: number, session?: string) =>
+      new TrafficLog('Mock', seq, sinks.factory, () => 'info', session);
+    return { created, sinks, log };
+  };
+
+  test('logs of one session share a channel, with a separator per later process', () => {
+    const { created, log } = rig();
+    const first = log(1);
+    first.note('process 1');
+    first.bindSession('sess-0001-aaaa');
+    const second = log(2, 'sess-0001-aaaa');
+    second.note('process 2');
+    second.flush();
+    const third = log(3);
+    third.note('process 3');
+    third.bindSession('sess-0001-aaaa');
+    assert.deepEqual(
+      created.map((c) => c.name),
+      ['ACP: Mock (sess-000)'],
+    );
+    assert.deepEqual(created[0]!.sink.lines, [
+      'info process 1',
+      'info ──── Agent process 2 (reconnected) ────',
+      'info process 2',
+      'info ──── Agent process 3 (reconnected) ────',
+      'info process 3',
+    ]);
+    first.dispose();
+    second.dispose();
+    assert.equal(created[0]!.sink.disposed, false, 'still used by the third log');
+    second.dispose();
+    assert.equal(
+      created[0]!.sink.disposed,
+      false,
+      'a second dispose of one log does not count twice',
+    );
+    third.dispose();
+    assert.equal(created[0]!.sink.disposed, true);
+  });
+
+  test('different sessions and unbound logs get channels of their own; a fresh pool starts at process 1', () => {
+    const { created, sinks, log } = rig();
+    log(1, 'aaaaaaaa-1').flush();
+    log(2, 'bbbbbbbb-2').flush();
+    log(3).flush();
+    log(4).flush();
+    assert.deepEqual(
+      created.map((c) => c.name),
+      ['ACP: Mock (aaaaaaaa)', 'ACP: Mock (bbbbbbbb)', 'ACP: Mock (#3)', 'ACP: Mock (#4)'],
+    );
+    sinks.reset();
+    log(5, 'aaaaaaaa-1').flush();
+    assert.equal(created.length, 5);
+    assert.deepEqual(created[4]!.sink.lines, []);
   });
 });
