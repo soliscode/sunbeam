@@ -15,7 +15,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 | Traffic log | `src/acp/TrafficLog.ts`, `trafficFormat.ts`, `redact.ts`; command `soliscodeAiCoder.showProtocolLog`; global `SolisCode AI Coder` log channel |
 | Dev commands | `src/devCommands.ts`: `dev.startSession`, `dev.prompt`, `dev.stopSession` (palette-visible only with context `soliscodeAiCoder.dev`, set when not running in Production mode) |
 | Mock agent | `test/mock-agent/mockAgent.ts` + `scenarios/*.json` (v1, v2, v1-only, auth, crash, cancel) |
-| Tests | `test/unit/*` (45 tests incl. full v1/v2 flows against the mock in plain Node), `test/integration/*` (7 tests in VS Code via `@vscode/test-electron`) |
+| Tests | `test/unit/*` (46 tests incl. full v1/v2 flows against the mock in plain Node), `test/integration/*` (7 tests in VS Code via `@vscode/test-electron`) |
 
 ### Acceptance criteria
 
@@ -35,6 +35,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
   | Claude Agent (`@agentclientprotocol/claude-agent-acp@0.115.1`) | ✅ session created | ✅ negotiates v2 | auth methods: 2 × `terminal` |
   | Codex (`@agentclientprotocol/codex-acp@2.13.0`) | ✅ session created | ✅ negotiates v2 | auth methods: 3 × `agent` |
   | Gemini CLI (`@google/gemini-cli@0.72.1 --acp`) | ⚠️ starts, `session/new` → `-32000` auth required | selects v1 → our v2→v1 reconnect works | not authenticated on this machine; the auth QuickPick path is triggered as designed |
+  | Google Antigravity (`antigravity-acp` 1.5.2, registry **binary**) — not a built-in, checked on request | ✅ after `authenticate("oauth-personal")` (re-used the stored Antigravity CLI credentials silently) | ✅ falls back to v1 (see deviation 15) | first real use of the binary installer: download, sha256, unzip and launch all worked; auth methods are 4 × `agent` |
 
   **Still to do by a reviewer:** F5 → "Dev: Start Session" / "Dev: Send Prompt" with each agent through the UI.
 
@@ -88,6 +89,11 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
     `agent` → `authenticate`/`auth/login`; `terminal` → a VS Code terminal runs the harness command plus the
     method's args/env, then the user confirms. Then the call is retried once.
 
+15. **Agents that misreport v2**: Google Antigravity ACP 1.5.2 answers a v2 `initialize` with
+    `protocolVersion: 2` but a v1-shaped body (`agentCapabilities`, no `info`), which the v2 SDK rejects. The v2
+    driver treats such a response as "agent selected v1" and reconnects with v1. The v1 driver always reports v1,
+    whatever number the agent echoes. Covered by the `misreport-v2` mock scenario.
+
 ### Small implementation choices
 
 - Root checks are lexical **and** symlink-resolved (`realpath`), so links inside a root cannot escape it.
@@ -107,7 +113,16 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
   `session/load` for it.
 - Claude and Codex advertise list/resume/close/delete/additionalDirectories on v1.
 
+- Antigravity ACP (v1): load/list/resume, no close/delete; config categories `model`, `thought_level`, `mode`.
+  It reads `~/.gemini/antigravity-acp/settings.json`, not the CLI's. Its stored login is only used once the client
+  calls `authenticate`, so the auth QuickPick will appear once per new connection until we remember the chosen
+  method (phase 8 candidate).
+
 ### Open questions
+
+0. **Antigravity as a harness**: it is in the ACP Registry (`antigravity-acp`, binary only) and works. D3 lists only
+   Claude Agent, Codex and Gemini CLI. Should Antigravity become a built-in (replace or join Gemini CLI)? Until
+   then it can be added as a custom harness in settings.
 
 1. **v2 single-edit diff** (overview §6.3, phase 6): v2 diffs carry a git patch instead of `oldText`/`newText`.
    Proposal: reconstruct the old text by reverse-applying the patch to the current file. Fallback: show the patch
