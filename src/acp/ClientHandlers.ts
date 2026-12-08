@@ -103,11 +103,11 @@ export class ClientHandlers implements ClientServices {
   }
 
   killTerminal(sessionId: string, terminalId: string): void {
-    this.wrap(() => this.terminals.kill(sessionId, terminalId));
+    this.wrap(() => { this.terminals.kill(sessionId, terminalId); });
   }
 
   releaseTerminal(sessionId: string, terminalId: string): void {
-    this.wrap(() => this.terminals.release(sessionId, terminalId));
+    this.wrap(() => { this.terminals.release(sessionId, terminalId); });
   }
 
   private wrap<T>(fn: () => T): T {
@@ -125,7 +125,7 @@ export class ClientHandlers implements ClientServices {
     run: (s: AbortSignal) => Promise<T>,
   ): Promise<T> {
     const controller = new AbortController();
-    const onAbort = () => controller.abort();
+    const onAbort = () => { controller.abort(); };
     signal.addEventListener('abort', onAbort, { once: true });
     if (signal.aborted) controller.abort();
     const key = sessionId ?? '';

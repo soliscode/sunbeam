@@ -5,7 +5,7 @@ import { type SessionRecord, type TranscriptItem } from './types';
 
 /** `vscode.Memento`-compatible key/value store (workspaceState). */
 export interface KeyValueStore {
-  get<T>(key: string): T | undefined;
+  get(key: string): unknown;
   update(key: string, value: unknown): Thenable<void> | Promise<void>;
 }
 
@@ -21,8 +21,13 @@ export class RecordPersistence {
     private readonly kv: KeyValueStore,
     private readonly debounceMs = 300,
   ) {
-    for (const r of kv.get<SessionRecord[]>(RECORDS_KEY) ?? []) {
-      if (r && typeof r.id === 'string') this.records.set(r.id, r);
+    // Stored data is untrusted (older versions, manual edits): keep entries that have an id.
+    const stored = kv.get(RECORDS_KEY);
+    for (const r of Array.isArray(stored) ? (stored as unknown[]) : []) {
+      if (r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string') {
+        const record = r as SessionRecord;
+        this.records.set(record.id, record);
+      }
     }
   }
 
@@ -47,7 +52,7 @@ export class RecordPersistence {
   private schedule(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), this.debounceMs);
-    this.timer.unref?.();
+    this.timer.unref();
   }
 
   async flush(): Promise<void> {
@@ -91,7 +96,7 @@ export class TranscriptCache {
     this.latest.set(sessionId, items.slice(-this.limit));
     if (this.timers.has(sessionId)) return;
     const t = setTimeout(() => void this.write(sessionId), this.debounceMs);
-    t.unref?.();
+    t.unref();
     this.timers.set(sessionId, t);
   }
 
@@ -115,8 +120,10 @@ export class TranscriptCache {
 
   async load(sessionId: string): Promise<{ savedAt: string; items: TranscriptItem[] } | undefined> {
     try {
-      const data = JSON.parse(await fs.readFile(this.file(sessionId), 'utf8')) as CacheFile;
-      return data.version === 1 ? { savedAt: data.savedAt, items: data.items } : undefined;
+      const data = JSON.parse(await fs.readFile(this.file(sessionId), 'utf8')) as Partial<CacheFile> | null;
+      return data?.version === 1 && typeof data.savedAt === 'string' && Array.isArray(data.items)
+        ? { savedAt: data.savedAt, items: data.items }
+        : undefined;
     } catch {
       return undefined;
     }
@@ -133,7 +140,7 @@ export class TranscriptCache {
   /** Writes every pending cache file now. */
   async flush(): Promise<void> {
     const ids = [...this.timers.keys()];
-    for (const id of ids) clearTimeout(this.timers.get(id)!);
+    for (const id of ids) clearTimeout(this.timers.get(id));
     await Promise.all(ids.map((id) => this.write(id)));
   }
 }

@@ -110,8 +110,8 @@ export interface ToolCall {
   /** Raw content items (version-specific shapes: v1 diff has old/new text, v2 diff has changes + patch). */
   content: unknown[];
   locations: ToolCallLocation[];
-  rawInput?: unknown | undefined;
-  rawOutput?: unknown | undefined;
+  rawInput?: unknown;
+  rawOutput?: unknown;
   /** v2 `capabilities.cancel`. */
   canCancel?: boolean | undefined;
 }
@@ -175,7 +175,7 @@ export type TranscriptItem =
 export interface ReportedState {
   state: string;
   stopReason?: string | undefined;
-  error?: unknown | undefined;
+  error?: unknown;
 }
 
 /** Live data every session — top-level or subagent — has (child updates arrive under the child's own id). */
@@ -186,7 +186,7 @@ export interface SessionData {
   state?: RunState | undefined;
   /** Last turn stop reason (v1 prompt response, v2 idle state, subagent idle state). */
   stopReason?: string | undefined;
-  error?: unknown | undefined;
+  error?: unknown;
   /** ISO time the last turn ended (for the "unseen result" icon). */
   lastTurnEndedAt?: string | undefined;
   configOptions: ConfigOption[];

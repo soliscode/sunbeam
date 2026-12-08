@@ -140,13 +140,16 @@ function applySetting(def: HarnessDefinition, s: HarnessSetting): HarnessDefinit
  */
 export function buildHarnessDefinitions(
   registry: RegistryDocument | undefined,
-  settings: readonly HarnessSetting[],
+  /** Raw `soliscodeAiCoder.harnesses` entries — user input, validated here. */
+  settings: readonly unknown[],
   platform: string | undefined,
 ): HarnessDefinition[] {
   const result: HarnessDefinition[] = [];
   const settingsById = new Map<string, HarnessSetting>();
   for (const s of settings) {
-    if (s && typeof s.id === 'string' && s.id.trim()) settingsById.set(s.id.trim(), s);
+    if (!s || typeof s !== 'object') continue;
+    const id = (s as { id?: unknown }).id;
+    if (typeof id === 'string' && id.trim()) settingsById.set(id.trim(), s as HarnessSetting);
   }
 
   for (const b of BUILTIN_HARNESSES) {

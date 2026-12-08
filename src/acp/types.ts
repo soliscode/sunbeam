@@ -70,7 +70,7 @@ export interface SessionSetupResult {
   sessionId: string;
   /** Raw config options / modes as returned (version-specific shapes; adapters normalize in phase 2). */
   configOptions?: unknown[] | undefined;
-  modes?: unknown | undefined;
+  modes?: unknown;
   raw: unknown;
 }
 
@@ -92,10 +92,10 @@ export interface PromptResult {
   /** v2: ID of the inserted user message. */
   messageId?: string | undefined;
   /** v2: error reported on the idle state update (stop reason `error`). */
-  error?: unknown | undefined;
+  error?: unknown;
 }
 
-export type PromptInput = string | Array<{ type: 'text'; text: string }>;
+export type PromptInput = string | { type: 'text'; text: string }[];
 
 // ---- Agent → client interactions (routed to the InteractionBroker) ----
 

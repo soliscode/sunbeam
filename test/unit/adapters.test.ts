@@ -54,8 +54,8 @@ suite('ProtocolAdapterV1', () => {
       }),
     );
     assert.equal(created.type, 'ToolCallUpsert');
-    assert.equal(created.type === 'ToolCallUpsert' && created.replace, true);
-    assert.deepEqual(created.type === 'ToolCallUpsert' && created.patch.locations, [{ path: '/a', line: 2 }]);
+    assert.equal(created.replace, true);
+    assert.deepEqual(created.patch.locations, [{ path: '/a', line: 2 }]);
     const upd = one(u('tool_call_update', { toolCallId: 't', status: 'completed', title: null }));
     assert.equal(upd.type === 'ToolCallUpsert' && upd.replace, false);
     assert.equal(upd.type === 'ToolCallUpsert' && upd.patch.status, 'completed');
@@ -122,7 +122,6 @@ suite('ProtocolAdapterV1', () => {
       }),
     );
     assert.equal(cfg.type, 'ConfigOptionsReplaced');
-    if (cfg.type !== 'ConfigOptionsReplaced') return;
     assert.equal(cfg.options[0]!.grouped, true);
     assert.deepEqual(cfg.options[0]!.choices[1], {
       value: 'b',

@@ -6,7 +6,7 @@ import path from 'node:path';
 export const GOLDEN_DIR = path.resolve(__dirname, '..', '..', '..', 'test', 'golden');
 
 /** Replaces run-specific values so dumps are comparable across runs and machines. */
-export function normalizeDump(dump: unknown, replacements: Array<[string, string]>): unknown {
+export function normalizeDump(dump: unknown, replacements: [string, string][]): unknown {
   let text = JSON.stringify(dump, null, 2);
   for (const [from, to] of replacements) text = text.split(from).join(to);
   text = text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, '<time>');
@@ -21,6 +21,6 @@ export async function assertGolden(name: string, actual: unknown): Promise<void>
     await fs.writeFile(file, `${JSON.stringify(actual, null, 2)}\n`, 'utf8');
     return;
   }
-  const expected = JSON.parse(await fs.readFile(file, 'utf8'));
+  const expected: unknown = JSON.parse(await fs.readFile(file, 'utf8'));
   assert.deepEqual(actual, expected, `store dump differs from ${file} (run with UPDATE_GOLDEN=1 to accept)`);
 }

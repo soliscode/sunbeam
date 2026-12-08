@@ -34,7 +34,7 @@ function processCwdFor(def: HarnessDefinition, sessionCwd: string): string {
       return os.homedir();
     case 'workspace':
       return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? sessionCwd;
-    default:
+    case 'session':
       return sessionCwd;
   }
 }
@@ -114,13 +114,13 @@ export class ConnectionManager implements vscode.Disposable {
   async showProtocolLog(sessionId?: string): Promise<void> {
     if (sessionId) {
       const c = this.findBySession(sessionId);
-      if (c) return c.trafficLog.show();
+      if (c) { c.trafficLog.show(); return; }
     }
     const items = this.all.flatMap((c) => {
       const ids = c.sessionIds;
       return (ids.length ? ids : [undefined]).map((id) => ({
         label: c.displayName,
-        description: id ? id : '(no session)',
+        description: id ?? '(no session)',
         detail: c.trafficLog.channelName,
         connection: c,
       }));

@@ -38,7 +38,7 @@ export class SessionService {
     this.now = options.now ?? (() => new Date());
     const { store, records, transcripts } = options;
     this.disposables.push(
-      store.onDidChangeRecord((r) => records.upsert(r)),
+      store.onDidChangeRecord((r) => { records.upsert(r); }),
       store.onDidChangeSession((c) => {
         const node = store.getSession(c.sessionId);
         if (node && transcripts && c.keys.includes('transcript'))
@@ -99,7 +99,7 @@ export class SessionService {
         if (store.rootOf(e.sessionId)?.id === id || e.sessionId === id)
           store.apply(e.sessionId, adapter.adapt(e.update));
       }),
-      connection.onDidWriteFile((e) => store.recordFileWrite(e.sessionId, e.path)),
+      connection.onDidWriteFile((e) => { store.recordFileWrite(e.sessionId, e.path); }),
       connection.onDisconnected((e) => {
         logger.info(`Session ${id} disconnected: ${e.reason}`);
         store.setConnected(id, false);

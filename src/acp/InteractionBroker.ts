@@ -21,6 +21,6 @@ export interface InteractionBroker {
 export function whenAborted(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) resolve();
-    else signal.addEventListener('abort', () => resolve(), { once: true });
+    else signal.addEventListener('abort', () => { resolve(); }, { once: true });
   });
 }

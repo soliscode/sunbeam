@@ -86,7 +86,7 @@ suite('Extension (integration)', () => {
     // Unsaved editor content must be what the agent reads.
     const aDoc = await vscode.workspace.openTextDocument(path.join(workspace, 'a.txt'));
     const aEditor = await vscode.window.showTextDocument(aDoc);
-    await aEditor.edit((e) => e.replace(new vscode.Range(1, 0, 1, 5), 'UNSAVED'));
+    await aEditor.edit((e) => { e.replace(new vscode.Range(1, 0, 1, 5), 'UNSAVED'); });
     assert.ok(aDoc.isDirty);
 
     // An open target document is edited through WorkspaceEdit (undo works) and saved.
@@ -218,7 +218,7 @@ suite('Extension (integration)', () => {
     await vscode.commands.executeCommand('soliscodeAiCoder.dev.dumpStore');
     const doc = vscode.window.activeTextEditor?.document;
     assert.equal(doc?.languageId, 'json');
-    assert.ok(doc?.getText().includes('"child-wt"'));
+    assert.ok(doc.getText().includes('"child-wt"'));
     await api.sessions.close(session.id);
     assert.equal(api.store.get(session.id)?.state, 'unknown');
   });

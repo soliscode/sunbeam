@@ -73,8 +73,8 @@ export class AcpConnection {
   private static sequence = 0;
 
   readonly id = ++AcpConnection.sequence;
-  private driver!: ProtocolDriver;
-  private process!: AgentProcess;
+  private driverRef: ProtocolDriver | undefined;
+  private process: AgentProcess | undefined;
   private init!: InitializeOutcome;
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly terminals = new TerminalManager();
@@ -120,21 +120,21 @@ export class AcpConnection {
     log.note(
       `Spawning ${launch.command} ${launch.args.join(' ')} (cwd ${processCwd}), requesting ACP v${version}`,
     );
-    const proc = spawnAgent(launch, processCwd, (line) => log.stderr(line));
+    const proc = spawnAgent(launch, processCwd, (line) => { log.stderr(line); });
     this.process = proc;
     const driverOptions = {
       bytes: proc.bytes,
       services: this.handlers,
       clientInfo: this.options.clientInfo,
-      onUpdate: (e: SessionUpdateEvent) => this.handleUpdate(e),
+      onUpdate: (e: SessionUpdateEvent) => { this.handleUpdate(e); },
       observer: {
-        inbound: (m: unknown) => log.message('in', m),
-        outbound: (m: unknown) => log.message('out', m),
+        inbound: (m: unknown) => { log.message('in', m); },
+        outbound: (m: unknown) => { log.message('out', m); },
       },
       logger: this.options.logger,
     };
     const driver = version === 2 ? createV2Driver(driverOptions) : createV1Driver(driverOptions);
-    this.driver = driver;
+    this.driverRef = driver;
 
     // Initialization races against the process exiting (e.g. command not found).
     const exitedEarly = proc.exited.then((exit) => {
@@ -159,9 +159,9 @@ export class AcpConnection {
     void exitedEarly.catch(() => undefined);
     log.note(
       `Negotiated ACP v${this.init.protocolVersion} with ${this.init.agentInfo?.title ?? this.init.agentInfo?.name ?? 'agent'}` +
-        `${this.init.agentInfo?.version ? ` ${this.init.agentInfo.version}` : ''}`,
+        (this.init.agentInfo?.version ? ` ${this.init.agentInfo.version}` : ''),
     );
-    void proc.exited.then((exit) => this.handleExit(proc, exit));
+    void proc.exited.then((exit) => { this.handleExit(proc, exit); });
   }
 
   private handleExit(proc: AgentProcess, exit: ProcessExit): void {
@@ -178,6 +178,12 @@ export class AcpConnection {
   }
 
   // ---- state ----
+
+  /** The protocol driver of the live connection (set by `connect`). */
+  private driver(): ProtocolDriver {
+    if (!this.driverRef) throw new Error(`${this.options.harnessName} is not connected`);
+    return this.driverRef;
+  }
 
   get protocolVersion(): ProtocolVersion {
     return this.init.protocolVersion;
@@ -238,7 +244,13 @@ export class AcpConnection {
         additionalDirectories: parent?.additionalDirectories ?? [],
       };
       const cwd =
-        u['cwd'] === undefined ? inherit.cwd : u['cwd'] === null ? (parent?.cwd ?? '') : String(u['cwd']);
+        u['cwd'] === undefined
+          ? inherit.cwd
+          : u['cwd'] === null
+            ? (parent?.cwd ?? '')
+            : typeof u['cwd'] === 'string'
+              ? u['cwd']
+              : inherit.cwd;
       const dirs =
         u['additionalDirectories'] === undefined
           ? inherit.additionalDirectories
@@ -277,12 +289,12 @@ export class AcpConnection {
 
   async authenticate(methodId: string): Promise<void> {
     this.assertConnected();
-    await this.driver.authenticate(methodId);
+    await this.driver().authenticate(methodId);
   }
 
   async newSession(params: NewSessionParams): Promise<SessionSetupResult> {
     this.assertConnected();
-    const res = await this.withAuth(() => this.driver.newSession(params));
+    const res = await this.withAuth(() => this.driver().newSession(params));
     this.registerSession(res.sessionId, {
       cwd: params.cwd,
       additionalDirectories: params.additionalDirectories ?? [],
@@ -296,7 +308,7 @@ export class AcpConnection {
     if (!this.capabilities.loadSession) throw new Error('Agent does not support session/load');
     // Register first: the agent replays history (and may issue fs requests) before responding.
     this.registerSession(sessionId, roots);
-    return this.withAuth(() => this.driver.loadSession(sessionId, roots));
+    return this.withAuth(() => this.driver().loadSession(sessionId, roots));
   }
 
   async resumeSession(
@@ -307,20 +319,20 @@ export class AcpConnection {
     this.assertConnected();
     if (!this.capabilities.resumeSession) throw new Error('Agent does not support session/resume');
     this.registerSession(sessionId, roots);
-    return this.withAuth(() => this.driver.resumeSession(sessionId, roots, !!options.replay));
+    return this.withAuth(() => this.driver().resumeSession(sessionId, roots, !!options.replay));
   }
 
   async listSessions(cwd?: string, cursor?: string): Promise<ListSessionsResult> {
     this.assertConnected();
     if (!this.capabilities.listSessions) throw new Error('Agent does not support session/list');
-    return this.withAuth(() => this.driver.listSessions(cwd, cursor));
+    return this.withAuth(() => this.driver().listSessions(cwd, cursor));
   }
 
   async closeSession(sessionId: string): Promise<void> {
     this.assertConnected();
     this.assertTopLevel(sessionId, 'session/close');
     if (!this.capabilities.closeSession) throw new Error('Agent does not support session/close');
-    await this.driver.closeSession(sessionId);
+    await this.driver().closeSession(sessionId);
     this.forgetSession(sessionId);
   }
 
@@ -328,14 +340,14 @@ export class AcpConnection {
     this.assertConnected();
     this.assertTopLevel(sessionId, 'session/delete');
     if (!this.capabilities.deleteSession) throw new Error('Agent does not support session/delete');
-    await this.driver.deleteSession(sessionId);
+    await this.driver().deleteSession(sessionId);
     this.forgetSession(sessionId);
   }
 
   async prompt(sessionId: string, prompt: PromptInput): Promise<PromptResult> {
     this.assertConnected();
     this.assertTopLevel(sessionId, 'session/prompt');
-    return this.driver.prompt(sessionId, prompt);
+    return this.driver().prompt(sessionId, prompt);
   }
 
   /** `session/cancel`. Allowed for subagents (the caller checks `capabilities.cancel`). */
@@ -345,13 +357,13 @@ export class AcpConnection {
       // v1: the client must answer pending permission requests of the turn with `cancelled`.
       this.handlers.cancelPendingInteractions(sessionId);
     }
-    await this.driver.cancel(sessionId);
+    await this.driver().cancel(sessionId);
   }
 
   async setMode(sessionId: string, modeId: string): Promise<void> {
     this.assertConnected();
     this.assertTopLevel(sessionId, 'session/set_mode');
-    await this.driver.setMode(sessionId, modeId);
+    await this.driver().setMode(sessionId, modeId);
   }
 
   async setConfigOption(
@@ -361,7 +373,7 @@ export class AcpConnection {
   ): Promise<unknown[] | undefined> {
     this.assertConnected();
     this.assertTopLevel(sessionId, 'session/set_config_option');
-    return this.driver.setConfigOption(sessionId, configId, value);
+    return this.driver().setConfigOption(sessionId, configId, value);
   }
 
   /** Overview §3.5: only `session/cancel` may be sent for a subagent session. */
@@ -382,7 +394,7 @@ export class AcpConnection {
     if (this.isConnected && this.capabilities.closeSession) {
       const closes = this.sessionIds.map((id) =>
         Promise.race([
-          this.driver.closeSession(id).catch(() => undefined),
+          this.driver().closeSession(id).catch(() => undefined),
           new Promise((r) => setTimeout(r, CLOSE_TIMEOUT_MS)),
         ]),
       );
@@ -393,7 +405,7 @@ export class AcpConnection {
 
   private teardownProcess(): void {
     try {
-      this.driver?.close();
+      this.driverRef?.close();
     } catch {
       // already closed
     }

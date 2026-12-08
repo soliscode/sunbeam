@@ -72,7 +72,7 @@ export class UnsupportedOperationError extends Error {
   }
 }
 
-export function toContentBlocks(prompt: PromptInput): Array<{ type: 'text'; text: string }> {
+export function toContentBlocks(prompt: PromptInput): { type: 'text'; text: string }[] {
   return typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt;
 }
 

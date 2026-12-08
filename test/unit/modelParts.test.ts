@@ -102,8 +102,8 @@ suite('config accessors', () => {
     };
     const legacy = getConfig(node({ modes }), 'mode');
     assert.equal(legacy?.legacyMode, true);
-    assert.equal(legacy?.option.id, LEGACY_MODE_OPTION_ID);
-    assert.equal(legacy?.currentLabel, 'Plan mode');
+    assert.equal(legacy.option.id, LEGACY_MODE_OPTION_ID);
+    assert.equal(legacy.currentLabel, 'Plan mode');
     const modeOption = normalizeConfigOptions(
       [
         {
@@ -119,7 +119,7 @@ suite('config accessors', () => {
     );
     const both = getConfig(node({ modes, configOptions: modeOption }), 'mode');
     assert.equal(both?.legacyMode, false);
-    assert.equal(both?.currentLabel, 'Auto');
+    assert.equal(both.currentLabel, 'Auto');
   });
 });
 
@@ -247,10 +247,11 @@ suite('persistence', () => {
     const data = new Map<string, unknown>([[RECORDS_KEY, [rec('a')]]]);
     let writes = 0;
     const kv = {
-      get: <T>(k: string) => data.get(k) as T | undefined,
-      update: async (k: string, v: unknown) => {
+      get: (k: string) => data.get(k),
+      update: (k: string, v: unknown) => {
         writes++;
         data.set(k, v);
+        return Promise.resolve();
       },
     };
     const p = new RecordPersistence(kv, 10);

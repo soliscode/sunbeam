@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { toText } from '../util/text';
 import { whenAborted, type InteractionBroker } from './InteractionBroker';
 import {
   type ElicitationRequest,
@@ -35,9 +36,9 @@ function pick<T extends vscode.QuickPickItem>(
       resolve(value);
       qp.dispose();
     };
-    qp.onDidAccept(() => finish(qp.selectedItems[0]));
-    qp.onDidHide(() => finish(undefined));
-    void whenAborted(signal).then(() => finish(undefined));
+    qp.onDidAccept(() => { finish(qp.selectedItems[0]); });
+    qp.onDidHide(() => { finish(undefined); });
+    void whenAborted(signal).then(() => { finish(undefined); });
     qp.show();
   });
 }
@@ -69,8 +70,8 @@ function input(
       if (options.validate?.(box.value)) return;
       finish(box.value);
     });
-    box.onDidHide(() => finish(undefined));
-    void whenAborted(signal).then(() => finish(undefined));
+    box.onDidHide(() => { finish(undefined); });
+    void whenAborted(signal).then(() => { finish(undefined); });
     box.show();
   });
 }
@@ -135,7 +136,7 @@ export class QuickPickInteractionBroker implements InteractionBroker {
     const type = schema['type'];
     const enumValues = Array.isArray(schema['enum']) ? (schema['enum'] as unknown[]).map(String) : undefined;
     const oneOf = Array.isArray(schema['oneOf'])
-      ? (schema['oneOf'] as Array<{ const?: unknown | undefined; title?: string | undefined }>).map((o) => ({
+      ? (schema['oneOf'] as { const?: unknown; title?: string | undefined }[]).map((o) => ({
           value: String(o.const),
           label: o.title ?? String(o.const),
         }))
@@ -152,14 +153,14 @@ export class QuickPickInteractionBroker implements InteractionBroker {
       return r ? r.v : CANCELLED;
     }
     if (type === 'string' && (enumValues || oneOf)) {
-      const items = oneOf ?? enumValues!.map((v) => ({ value: v, label: v }));
+      const items = oneOf ?? (enumValues ?? []).map((v) => ({ value: v, label: v }));
       const r = await pick(items, { title, placeholder: description }, signal);
       return r ? r.value : CANCELLED;
     }
     if (type === 'array') {
       const items = (schema['items'] ?? {}) as {
         enum?: unknown[] | undefined;
-        anyOf?: Array<{ const?: unknown | undefined; title?: string | undefined }>;
+        anyOf?: { const?: unknown; title?: string | undefined }[];
       };
       const choices = items.anyOf
         ? items.anyOf.map((o) => ({ label: o.title ?? String(o.const), value: String(o.const) }))
@@ -176,7 +177,7 @@ export class QuickPickInteractionBroker implements InteractionBroker {
       {
         title,
         prompt: description,
-        value: schema['default'] !== undefined ? String(schema['default']) : undefined,
+        value: schema['default'] !== undefined ? toText(schema['default']) : undefined,
         validate: (v) => {
           if (!v) return isRequired ? 'A value is required' : undefined;
           if (numeric && Number.isNaN(Number(v))) return 'Enter a number';

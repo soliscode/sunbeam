@@ -119,7 +119,7 @@ suite('AcpConnection against the mock agent', function () {
 
     const unknown = h.updates.find((u) => u.update.sessionUpdate === 'future_variant');
     assert.equal(unknown?.known, false, 'unknown variants are passed through, marked unknown');
-    assert.equal(unknown?.update['payload'], 42);
+    assert.equal(unknown.update['payload'], 42);
 
     const nested = h.updates.find((u) => u.sessionId === 'child-1');
     assert.equal(
@@ -129,7 +129,7 @@ suite('AcpConnection against the mock agent', function () {
     );
 
     const config = h.updates.find((u) => u.update.sessionUpdate === 'config_option_update');
-    const categories = (config?.update['configOptions'] as Array<{ category: string }>).map(
+    const categories = (config?.update['configOptions'] as { category: string }[]).map(
       (o) => o.category,
     );
     assert.deepEqual(categories, ['mode', 'model', 'model_config', 'speed', 'thought_level', 'other']);
@@ -175,7 +175,7 @@ suite('AcpConnection against the mock agent', function () {
     open.push(h.connection);
     const listed = await h.connection.listSessions();
     assert.equal(listed.sessions[0]?.sessionId, 'old-session-1');
-    assert.equal(listed.sessions[0]?.title, 'Earlier work');
+    assert.equal(listed.sessions[0].title, 'Earlier work');
 
     await h.connection.loadSession('old-session-1', { cwd: dir, additionalDirectories: [] });
     const replayed = h.updates
@@ -261,7 +261,7 @@ suite('AcpConnection against the mock agent', function () {
         authHandler: async (conn, methods) => {
           asked++;
           assert.equal(methods[0]?.id, 'mock-login');
-          await conn.authenticate(methods[0]!.id);
+          await conn.authenticate(methods[0].id);
           return true;
         },
       });
@@ -273,7 +273,7 @@ suite('AcpConnection against the mock agent', function () {
   }
 
   test('auth declined → the original error surfaces', async () => {
-    const h = await start('auth', dir, { authHandler: async () => false });
+    const h = await start('auth', dir, { authHandler: () => Promise.resolve(false) });
     open.push(h.connection);
     await assert.rejects(
       h.connection.newSession({ cwd: dir }),

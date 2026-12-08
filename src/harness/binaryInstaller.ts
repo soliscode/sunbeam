@@ -46,7 +46,7 @@ export async function ensureBinaryInstalled(
   agentId: string,
   version: string | undefined,
   install: BinaryInstall,
-  fetchFn: FetchLike = fetch as unknown as FetchLike,
+  fetchFn: FetchLike = fetch,
 ): Promise<LaunchSpec> {
   const dir = path.join(storageDir, 'agents', safeSegment(agentId), safeSegment(version ?? 'latest'));
   const marker = path.join(dir, '.installed');

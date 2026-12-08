@@ -51,7 +51,7 @@ export class RegistryCache {
 
   constructor(
     private readonly dir: string,
-    private readonly fetchFn: FetchLike = fetch as unknown as FetchLike,
+    private readonly fetchFn: FetchLike = fetch,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -79,13 +79,13 @@ export class RegistryCache {
   async get(url: string, options: { force?: boolean } = {}): Promise<RegistryResult> {
     const cached = await this.readCache();
     const fresh =
-      cached && cached.meta.url === url && this.now() - cached.meta.fetchedAt < REGISTRY_MAX_AGE_MS;
+      cached?.meta.url === url && this.now() - cached.meta.fetchedAt < REGISTRY_MAX_AGE_MS;
     if (cached && fresh && !options.force) {
       return { doc: cached.doc, fetchedAt: cached.meta.fetchedAt, fromCache: true };
     }
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      const timer = setTimeout(() => { controller.abort(); }, FETCH_TIMEOUT_MS);
       let text: string;
       try {
         const res = await this.fetchFn(url, { signal: controller.signal });

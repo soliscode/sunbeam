@@ -44,7 +44,10 @@ export const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
 export const UNKNOWN_UPDATE_METHOD = '_soliscode/unknown_session_update';
 
 function rewriteUnknownUpdate(message: unknown): unknown {
-  const m = message as { method?: unknown; id?: unknown; params?: { update?: { sessionUpdate?: unknown } } };
+  const m = message as
+    | { method?: unknown; id?: unknown; params?: { update?: { sessionUpdate?: unknown } } }
+    | null
+    | undefined;
   if (m?.method !== 'session/update' || m.id !== undefined) return message;
   const tag = m.params?.update?.sessionUpdate;
   if (typeof tag === 'string' && V1_KNOWN_UPDATES.has(tag)) return message;
@@ -62,7 +65,7 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
     writable: tapped.writable,
     readable: tapped.readable.pipeThrough(
       new TransformStream<acp.AnyMessage, acp.AnyMessage>({
-        transform: (m, c) => c.enqueue(rewriteUnknownUpdate(m) as acp.AnyMessage),
+        transform: (m, c) => { c.enqueue(rewriteUnknownUpdate(m) as acp.AnyMessage); },
       }),
     ),
   };
@@ -126,24 +129,22 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
         },
         signal,
       );
-      return result as acp.CreateElicitationResponse;
+      return result;
     })
-    .onNotification(acp.methods.client.elicitation.complete, ({ params }) =>
-      s.elicitationComplete(params.elicitationId),
+    .onNotification(acp.methods.client.elicitation.complete, ({ params }) => { s.elicitationComplete(params.elicitationId); },
     )
-    .onNotification(acp.methods.client.session.update, ({ params }) =>
-      o.onUpdate({
+    .onNotification(acp.methods.client.session.update, ({ params }) => { o.onUpdate({
         sessionId: params.sessionId,
         protocolVersion: 1,
-        update: params.update as unknown as RawSessionUpdate,
+        update: params.update,
         known: true,
-      }),
+      }); },
     )
     .onNotification('*', ({ method, params }) => {
       if (method === UNKNOWN_UPDATE_METHOD) {
         const p = params as { sessionId?: unknown; update?: RawSessionUpdate } | undefined;
         if (typeof p?.sessionId === 'string' && p.update && typeof p.update === 'object') {
-          o.logger.info(`Passing through unknown session/update variant "${String(p.update.sessionUpdate)}"`);
+          o.logger.info(`Passing through unknown session/update variant "${p.update.sessionUpdate}"`);
           o.onUpdate({ sessionId: p.sessionId, protocolVersion: 1, update: p.update, known: false });
         }
         return;
@@ -158,7 +159,7 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
 
   const setup = (
     sessionId: string,
-    res: acp.NewSessionResponse | acp.LoadSessionResponse | acp.ResumeSessionResponse | void | null,
+    res: unknown,
   ): SessionSetupResult => {
     const r = (res ?? {}) as { configOptions?: unknown[] | null; modes?: unknown };
     return { sessionId, configOptions: r.configOptions ?? undefined, modes: r.modes ?? undefined, raw: res };

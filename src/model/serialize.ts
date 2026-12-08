@@ -65,6 +65,6 @@ function serializeNode(store: SessionStore, node: SessionNode): Record<string, u
 }
 
 /** The whole store as JSON-serializable data (debug dump, golden tests). */
-export function dumpStore(store: SessionStore): { sessions: Array<Record<string, unknown>> } {
+export function dumpStore(store: SessionStore): { sessions: Record<string, unknown>[] } {
   return { sessions: store.topLevel().map((s) => serializeNode(store, s)) };
 }

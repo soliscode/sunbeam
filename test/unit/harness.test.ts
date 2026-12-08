@@ -218,15 +218,21 @@ suite('harness resolution', () => {
 });
 
 function fakeFetch(body: string | (() => never), status = 200): FetchLike & { calls: number } {
-  const fn = (async () => {
+  const fn = (() => {
     fn.calls++;
-    if (typeof body === 'function') body();
-    return {
+    if (typeof body === 'function') {
+      try {
+        body();
+      } catch (err) {
+        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+    return Promise.resolve({
       ok: status < 400,
       status,
-      text: async () => body as string,
-      arrayBuffer: async () => new TextEncoder().encode(body as string).buffer as ArrayBuffer,
-    };
+      text: () => Promise.resolve(body as string),
+      arrayBuffer: () => Promise.resolve(new TextEncoder().encode(body as string).buffer),
+    });
   }) as unknown as FetchLike & { calls: number };
   fn.calls = 0;
   return fn;
@@ -311,15 +317,15 @@ suite('binary installer', () => {
     execFileSync('tar', ['-czf', archivePath, '-C', src, 'agent']);
     const bytes = await fs.readFile(archivePath);
     let calls = 0;
-    const fetch: FetchLike = async () => {
+    const fetch: FetchLike = () => {
       calls++;
-      return {
+      return Promise.resolve({
         ok: true,
         status: 200,
-        text: async () => '',
-        arrayBuffer: async () =>
-          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
-      };
+        text: () => Promise.resolve(''),
+        arrayBuffer: () =>
+          Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+      });
     };
     const install = {
       archiveUrl: 'https://e/agent.tar.gz',

@@ -45,8 +45,8 @@ export class TrafficLog {
     private readonly sinkFactory: LogSinkFactory,
     private readonly level: () => TrafficLevel,
   ) {
-    this.timer = setTimeout(() => this.open(), BIND_TIMEOUT_MS);
-    this.timer.unref?.();
+    this.timer = setTimeout(() => { this.open(); }, BIND_TIMEOUT_MS);
+    this.timer.unref();
   }
 
   get channelName(): string {
@@ -60,7 +60,7 @@ export class TrafficLog {
 
   /** Names the channel after the session; opens it (flushing buffered entries). */
   bindSession(sessionId: string): void {
-    if (!this.sessionId) this.sessionId = sessionId;
+    this.sessionId ??= sessionId;
     this.open();
   }
 

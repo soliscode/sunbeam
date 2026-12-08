@@ -49,6 +49,8 @@ export interface SessionStoreOptions {
   now?: (() => Date) | undefined;
 }
 
+type MessageItem = Extract<TranscriptItem, { kind: 'message' }>;
+
 /** Maximum number of recent transcript items searched when merging message chunks. */
 const MERGE_WINDOW = 50;
 
@@ -308,7 +310,7 @@ export class SessionStore {
             ...(e.attachments ? { attachments: e.attachments } : {}),
           });
         }
-        return this.changed(id, 'transcript');
+        this.changed(id, 'transcript'); return;
       }
       case 'MessageUpsert': {
         const target = this.findMessage(node, e.role, e.messageId, false);
@@ -324,7 +326,7 @@ export class SessionStore {
             ...(e.attachments ? { attachments: e.attachments } : {}),
           });
         }
-        return this.changed(id, 'transcript');
+        this.changed(id, 'transcript'); return;
       }
       case 'ToolCallUpsert': {
         const existing = node.toolCalls.get(e.toolCallId);
@@ -332,9 +334,9 @@ export class SessionStore {
         node.toolCalls.set(e.toolCallId, tc);
         if (!existing) this.pushTranscript(node, { kind: 'toolCall', toolCallId: e.toolCallId });
         const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
-        return filesChanged
-          ? this.changed(id, 'toolCalls', 'transcript', 'files')
-          : this.changed(id, 'toolCalls', 'transcript');
+        if (filesChanged) this.changed(id, 'toolCalls', 'transcript', 'files');
+        else this.changed(id, 'toolCalls', 'transcript');
+        return;
       }
       case 'ToolCallContentChunk': {
         const tc = node.toolCalls.get(e.toolCallId) ?? mergeToolCall(undefined, e.toolCallId, {});
@@ -343,40 +345,42 @@ export class SessionStore {
         tc.content = [...tc.content, e.content];
         node.toolCalls.set(e.toolCallId, tc);
         const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
-        return filesChanged ? this.changed(id, 'toolCalls', 'files') : this.changed(id, 'toolCalls');
+        if (filesChanged) this.changed(id, 'toolCalls', 'files');
+        else this.changed(id, 'toolCalls');
+        return;
       }
       case 'PlanUpsert':
         if (!node.plans.has(e.plan.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
         node.plans.set(e.plan.planId, e.plan);
-        return this.changed(id, 'plans', 'transcript');
+        { this.changed(id, 'plans', 'transcript'); return; }
       case 'PlanRemoved':
         if (node.plans.delete(e.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.planId, removed: true });
-        return this.changed(id, 'plans', 'transcript');
+        { this.changed(id, 'plans', 'transcript'); return; }
       case 'ConfigOptionsReplaced':
         node.configOptions = e.options;
-        return this.changed(id, 'config');
+        { this.changed(id, 'config'); return; }
       case 'ModesReplaced':
         node.modes = e.modes;
-        return this.changed(id, 'modes');
+        { this.changed(id, 'modes'); return; }
       case 'ModeChanged':
         node.modes = { current: e.modeId, available: node.modes?.available ?? [] };
-        return this.changed(id, 'modes');
+        { this.changed(id, 'modes'); return; }
       case 'TitleChanged':
         if (e.title !== undefined) {
           node.title = e.title ?? undefined;
           if (node.kind === 'session') this.updateRecord(id, { title: node.title });
         }
-        return this.changed(id, 'title');
+        { this.changed(id, 'title'); return; }
       case 'UsageChanged':
         {
           const cost = applyPatch(node.usage?.cost, e.cost);
           node.usage = { used: e.used, size: e.size, ...(cost ? { cost } : {}) };
         }
-        return this.changed(id, 'usage');
+        { this.changed(id, 'usage'); return; }
       case 'SubagentUpsert':
-        return this.upsertSubagent(node, e.childId, e.patch);
+        { this.upsertSubagent(node, e.childId, e.patch); return; }
       case 'SessionMessage': {
         const existing = e.chunk
           ? node.transcript
@@ -396,7 +400,7 @@ export class SessionStore {
             text: e.text,
           });
         }
-        return this.changed(id, 'transcript');
+        this.changed(id, 'transcript'); return;
       }
       case 'StateChanged': {
         const wasActive = node.state === 'running' || node.state === 'requires_action';
@@ -410,7 +414,7 @@ export class SessionStore {
           }
         }
         this.recompute(id);
-        return this.changedWithAncestors(id, 'state', 'transcript');
+        this.changedWithAncestors(id, 'state', 'transcript'); return;
       }
       case 'Notice':
         this.pushTranscript(node, {
@@ -419,7 +423,7 @@ export class SessionStore {
           title: e.title,
           ...(e.description ? { description: e.description } : {}),
         });
-        return this.changed(id, 'transcript');
+        { this.changed(id, 'transcript'); return; }
       case 'Compaction':
         this.pushTranscript(node, {
           kind: 'compaction',
@@ -427,15 +431,15 @@ export class SessionStore {
           ...(e.status ? { status: e.status } : {}),
           ...(e.error ? { error: e.error } : {}),
         });
-        return this.changed(id, 'transcript');
+        { this.changed(id, 'transcript'); return; }
       case 'CommandsChanged':
         node.commands = e.commands;
-        return this.changed(id, 'commands');
+        { this.changed(id, 'commands'); return; }
       case 'ReplayComplete':
         return;
       case 'Unknown':
         this.pushTranscript(node, { kind: 'unknown', variant: e.variant, raw: e.raw });
-        return this.changed(id, 'transcript');
+        { this.changed(id, 'transcript'); return; }
     }
   }
 
@@ -544,19 +548,23 @@ export class SessionStore {
     return t;
   }
 
-  private findMessage(node: SessionNode, role: string, messageId: string | undefined, chunk: boolean) {
-    type Msg = Extract<TranscriptItem, { kind: 'message' }>;
+  private findMessage(
+    node: SessionNode,
+    role: string,
+    messageId: string | undefined,
+    chunk: boolean,
+  ): MessageItem | undefined {
     if (messageId) {
       for (let i = node.transcript.length - 1, n = 0; i >= 0 && n < MERGE_WINDOW; i--, n++) {
-        const t = node.transcript[i]!;
-        if (t.kind === 'message' && t.messageId === messageId && t.role === role) return t as Msg;
+        const t = node.transcript[i];
+        if (t?.kind === 'message' && t.messageId === messageId && t.role === role) return t;
       }
       return undefined;
     }
     // Chunks without message IDs (older v1 agents) continue the last item when it is the same role.
     const last = node.transcript[node.transcript.length - 1];
     return chunk && last?.kind === 'message' && last.role === role && !last.messageId
-      ? (last as Msg)
+      ? last
       : undefined;
   }
 
@@ -598,8 +606,8 @@ export class SessionStore {
 
   private schedule(): void {
     if (this.timer) return;
-    this.timer = setTimeout(() => this.flush(), this.debounceMs);
-    this.timer.unref?.();
+    this.timer = setTimeout(() => { this.flush(); }, this.debounceMs);
+    this.timer.unref();
   }
 
   /** Emits all pending (debounced) change events now. */
@@ -647,6 +655,6 @@ export function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p:
   };
   if ('rawInput' in p) tc.rawInput = p.rawInput ?? undefined;
   if ('rawOutput' in p) tc.rawOutput = p.rawOutput ?? undefined;
-  for (const k of Object.keys(tc) as Array<keyof ToolCall>) if (tc[k] === undefined) delete tc[k];
-  return tc;
+  // Drop unset fields so dumps and comparisons only show what the agent reported.
+  return Object.fromEntries(Object.entries(tc).filter(([, v]) => v !== undefined)) as unknown as ToolCall;
 }

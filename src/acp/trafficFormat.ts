@@ -27,7 +27,7 @@ export function summarize(direction: Direction, message: unknown, methodForId?: 
   const session =
     typeof params?.['sessionId'] === 'string' ? ` (sess ${params['sessionId'].slice(0, 8)})` : '';
   if (m.method !== undefined && m.id !== undefined && m.id !== null) {
-    return `${arrow} #${m.id} ${m.method}${session}`;
+    return `${arrow} #${String(m.id)} ${m.method}${session}`;
   }
   if (m.method !== undefined) {
     const update = asRecord(params?.['update']);
@@ -36,16 +36,16 @@ export function summarize(direction: Direction, message: unknown, methodForId?: 
   }
   const method = methodForId ? ` ${methodForId}` : '';
   if (m.error) {
-    return `${arrow} #${m.id}${method} error ${m.error.code ?? ''} ${m.error.message ?? ''}`.trimEnd();
+    return `${arrow} #${String(m.id)}${method} error ${m.error.code === undefined ? '' : String(m.error.code)} ${m.error.message ?? ''}`.trimEnd();
   }
-  return `${arrow} #${m.id}${method} ok`;
+  return `${arrow} #${String(m.id)}${method} ok`;
 }
 
 /** Pretty-printed, redacted payload, truncated past 8 KB with a marker. */
 export function formatPayload(message: unknown, maxBytes = MAX_PAYLOAD_BYTES): string {
   let text: string;
   try {
-    text = JSON.stringify(redact(message), null, 2) ?? String(message);
+    text = JSON.stringify(redact(message), null, 2);
   } catch {
     text = String(message);
   }

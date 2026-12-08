@@ -21,7 +21,7 @@ suite('redaction', () => {
         clientSecret: null,
       },
     };
-    const copy = JSON.parse(JSON.stringify(input));
+    const copy: unknown = JSON.parse(JSON.stringify(input));
     const out = redact(input) as typeof input;
     assert.deepEqual(input, copy, 'input untouched');
     assert.equal(out.params.sessionId, 's1');
@@ -91,7 +91,7 @@ suite('traffic formatting', () => {
 
 suite('TrafficLog', () => {
   test('buffers until a session is bound, then opens a channel named after it', () => {
-    const sinks: Array<{ name: string; sink: MemorySink }> = [];
+    const sinks: { name: string; sink: MemorySink }[] = [];
     const log = new TrafficLog(
       'Claude Agent',
       7,

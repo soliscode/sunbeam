@@ -27,12 +27,12 @@ export interface ProtocolAdapter {
   adaptSetup(result: SessionSetupResult): InternalEvent[];
 }
 
-const CHUNK_ROLES: Record<string, MessageRole> = {
+const CHUNK_ROLES: Partial<Record<string, MessageRole>> = {
   user_message_chunk: 'user',
   agent_message_chunk: 'agent',
   agent_thought_chunk: 'thought',
 };
-const UPSERT_ROLES: Record<string, MessageRole> = {
+const UPSERT_ROLES: Partial<Record<string, MessageRole>> = {
   user_message: 'user',
   agent_message: 'agent',
   agent_thought: 'thought',
@@ -57,12 +57,13 @@ function toolCallPatch(u: Raw): ToolCallPatch {
 /** Mappings identical in v1 and v2. Returns undefined for variants it does not handle. */
 function adaptShared(u: Raw, logger: Logger): InternalEvent[] | undefined {
   const variant = u['sessionUpdate'] as string;
-  if (variant in CHUNK_ROLES) {
+  const chunkRole = CHUNK_ROLES[variant];
+  if (chunkRole) {
     const { text, attachments } = blocksText(u['content']);
     return [
       {
         type: 'MessageChunk',
-        role: CHUNK_ROLES[variant]!,
+        role: chunkRole,
         messageId: str(u['messageId']),
         text,
         attachments,
@@ -197,13 +198,14 @@ export function createV2Adapter(logger: Logger): ProtocolAdapter {
     adapt: (update) =>
       safeAdapt(update, logger, (u) => {
         const variant = u['sessionUpdate'] as string;
-        if (variant in UPSERT_ROLES) {
+        const upsertRole = UPSERT_ROLES[variant];
+        if (upsertRole) {
           if (typeof u['messageId'] !== 'string') return [];
           const { text, attachments } = blocksText(u['content']);
           return [
             {
               type: 'MessageUpsert',
-              role: UPSERT_ROLES[variant]!,
+              role: upsertRole,
               messageId: u['messageId'],
               text,
               attachments,

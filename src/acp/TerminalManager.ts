@@ -6,7 +6,7 @@ export interface CreateTerminalParams {
   sessionId: string;
   command: string;
   args?: string[] | undefined;
-  env?: Array<{ name: string; value: string }> | undefined;
+  env?: { name: string; value: string }[] | undefined;
   cwd?: string | null | undefined;
   outputByteLimit?: number | null | undefined;
 }
@@ -47,7 +47,7 @@ export function truncateFromStart(text: string, limit: number): { text: string; 
   const buf = Buffer.from(text, 'utf8');
   let start = bytes - limit;
   // Skip UTF-8 continuation bytes so we never start mid-character.
-  while (start < buf.length && (buf[start]! & 0xc0) === 0x80) start++;
+  while (start < buf.length && ((buf[start] ?? 0) & 0xc0) === 0x80) start++;
   return { text: buf.subarray(start).toString('utf8'), truncated: true };
 }
 
@@ -75,7 +75,7 @@ export class TerminalManager {
     const hasArgs = (params.args?.length ?? 0) > 0;
     const isWin = process.platform === 'win32';
     const [file, argv] = hasArgs
-      ? [params.command, params.args!]
+      ? [params.command, params.args ?? []]
       : isWin
         ? [process.env['ComSpec'] ?? 'cmd.exe', ['/d', '/s', '/c', params.command]]
         : [process.env['SHELL'] || '/bin/sh', ['-c', params.command]];
@@ -99,8 +99,8 @@ export class TerminalManager {
       term.truncated ||= t.truncated;
       this.outputEmitter.fire({ sessionId: term.sessionId, terminalId: id, chunk });
     };
-    child.stdout?.on('data', onData);
-    child.stderr?.on('data', onData);
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
     const finish = (exit: TerminalExit) => {
       if (term.exit) return;
       term.exit = exit;
@@ -111,14 +111,14 @@ export class TerminalManager {
       onData(Buffer.from(`${err.message}${os.EOL}`));
       finish({ exitCode: 127, signal: null });
     });
-    child.on('close', (code, signal) => finish({ exitCode: code, signal }));
+    child.on('close', (code, signal) => { finish({ exitCode: code, signal }); });
     this.terminals.set(id, term);
     return { terminalId: id };
   }
 
   private get(sessionId: string, terminalId: string): Terminal {
     const t = this.terminals.get(terminalId);
-    if (!t || t.sessionId !== sessionId) throw new Error(`Unknown terminal ${terminalId}`);
+    if (t?.sessionId !== sessionId) throw new Error(`Unknown terminal ${terminalId}`);
     return t;
   }
 
@@ -134,8 +134,8 @@ export class TerminalManager {
     const t = this.get(sessionId, terminalId);
     if (!signal) return t.exited;
     return new Promise((resolve, reject) => {
-      if (signal.aborted) return reject(new Error('cancelled'));
-      signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+      if (signal.aborted) { reject(new Error('cancelled')); return; }
+      signal.addEventListener('abort', () => { reject(new Error('cancelled')); }, { once: true });
       void t.exited.then(resolve);
     });
   }

@@ -28,7 +28,7 @@ export function registerDevCommands(
       live.map((s) => ({
         label: s.record.titleOverride ?? s.title ?? s.record.cwd,
         description: s.id,
-        detail: `${s.agentInfo?.title ?? s.record.harnessId} · ${s.state}`,
+        detail: `${s.agentInfo?.title ?? s.record.harnessId} · ${s.state ?? '—'}`,
         s,
       })),
       { title: 'Pick a session' },
@@ -47,7 +47,7 @@ export function registerDevCommands(
       if (!harness) return;
       const folders = vscode.workspace.workspaceFolders ?? [];
       let cwd: string | undefined;
-      if (folders.length === 1) cwd = folders[0]!.uri.fsPath;
+      if (folders.length === 1) cwd = folders[0]?.uri.fsPath;
       else if (folders.length > 1) {
         cwd = (await vscode.window.showWorkspaceFolderPick({ placeHolder: 'Working directory' }))?.uri.fsPath;
       } else {
@@ -61,7 +61,7 @@ export function registerDevCommands(
           () => sessions.startSession(harness.h.id, cwd),
         );
         log.info(
-          `[dev] ${harness.h.displayName} session ${session.id} started in ${cwd} (ACP v${session.protocolVersion})`,
+          `[dev] ${harness.h.displayName} session ${session.id} started in ${cwd} (ACP v${String(session.protocolVersion)})`,
         );
         void vscode.window.showInformationMessage(`${harness.h.displayName} session started.`);
       } catch (err) {

@@ -35,7 +35,13 @@ function rig(dir: string, scenario: string, preferV2 = false): Rig {
     store,
     logger,
     records: new RecordPersistence(
-      { get: <T>(k: string) => kv.get(k) as T, update: async (k, v) => void kv.set(k, v) },
+      {
+        get: (k) => kv.get(k),
+        update: (k, v) => {
+          kv.set(k, v);
+          return Promise.resolve();
+        },
+      },
       1,
     ),
     transcripts: new TranscriptCache(path.join(dir, '.cache'), logger, 1),
@@ -127,13 +133,13 @@ suite('SessionService against the mock agent', function () {
     r.service.rename(session.id, 'Renamed');
     r.service.setPinned(session.id, true);
     await new Promise((res) => setTimeout(res, 20));
-    const saved = r.kv.get('soliscodeAiCoder.sessionRecords') as Array<{
+    const saved = r.kv.get('soliscodeAiCoder.sessionRecords') as {
       id: string;
       titleOverride?: string;
       pinned: boolean;
-    }>;
+    }[];
     assert.equal(saved[0]?.titleOverride, 'Renamed');
-    assert.equal(saved[0]?.pinned, true);
+    assert.equal(saved[0].pinned, true);
 
     r.connections[0]!.dispose();
     await waitFor(() => r!.store.get(session.id)?.state === 'unknown', 5000, 'unknown after disconnect');

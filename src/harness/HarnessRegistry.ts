@@ -4,7 +4,9 @@ import { errorMessage, type Logger } from '../util/logger';
 import { ensureBinaryInstalled } from './binaryInstaller';
 import { RegistryCache, type RegistryResult } from './registryCache';
 import { buildHarnessDefinitions, describeLaunch, expandLaunch, platformKey } from './resolve';
-import { type HarnessDefinition, type HarnessSetting, type LaunchSpec } from './types';
+import { type HarnessDefinition, type LaunchSpec } from './types';
+
+const DEFAULT_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 
 export const CONFIGURE_COMMAND_ACTION = 'Configure command…';
 
@@ -26,7 +28,7 @@ export class HarnessRegistry implements vscode.Disposable {
   private definitions: HarnessDefinition[] = [];
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChange = this.emitter.event;
-  private readonly disposables: vscode.Disposable[] = [this.emitter];
+  private readonly disposables: { dispose(): void }[] = [this.emitter];
 
   constructor(
     private readonly storageDir: string,
@@ -44,7 +46,7 @@ export class HarnessRegistry implements vscode.Disposable {
 
   /** Loads the registry (cache first, network at most daily). Never throws. */
   async refresh(force = false): Promise<RegistryResult> {
-    const url = vscode.workspace.getConfiguration('soliscodeAiCoder').get<string>('registryUrl')!;
+    const url = vscode.workspace.getConfiguration('soliscodeAiCoder').get<string>('registryUrl', DEFAULT_REGISTRY_URL);
     const result = await this.cache.get(url, { force });
     if (result.error) this.logger.warn(result.error + (result.doc ? ' (using cached copy)' : ''));
     else
@@ -63,7 +65,7 @@ export class HarnessRegistry implements vscode.Disposable {
   private rebuild(): void {
     const settings = vscode.workspace
       .getConfiguration('soliscodeAiCoder')
-      .get<HarnessSetting[]>('harnesses', []);
+      .get<unknown[]>('harnesses', []);
     this.definitions = buildHarnessDefinitions(
       this.registry?.doc,
       Array.isArray(settings) ? settings : [],
@@ -90,7 +92,8 @@ export class HarnessRegistry implements vscode.Disposable {
    */
   async prepareLaunch(def: HarnessDefinition, sessionCwd: string | undefined): Promise<LaunchSpec> {
     let spec = def.launch;
-    if (!spec && def.install) {
+    const install = def.install;
+    if (!spec && install) {
       try {
         spec = await vscode.window.withProgress(
           { location: vscode.ProgressLocation.Notification, title: `Installing ${def.displayName}…` },
@@ -99,7 +102,7 @@ export class HarnessRegistry implements vscode.Disposable {
               this.storageDir,
               def.registry?.agentId ?? def.id,
               def.registry?.version,
-              def.install!,
+              install,
             ),
         );
       } catch (err) {

@@ -21,8 +21,8 @@ export interface ToolCallPatch {
   status?: Patch<string> | undefined;
   content?: Patch<unknown[]> | undefined;
   locations?: Patch<ToolCallLocation[]> | undefined;
-  rawInput?: unknown | undefined;
-  rawOutput?: unknown | undefined;
+  rawInput?: unknown;
+  rawOutput?: unknown;
   canCancel?: Patch<boolean> | undefined;
 }
 

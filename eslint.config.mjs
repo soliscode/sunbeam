@@ -1,29 +1,124 @@
 // @ts-check
+import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import js from '@eslint/js';
-import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
+import nounsanitized from 'eslint-plugin-no-unsanitized';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
 
-export default tseslint.config(
-  { ignores: ['dist/**', 'out/**', '.vscode-test/**', 'node_modules/**', '*.vsix'] },
+/** Source folder of the chat webview UI (runs in the browser sandbox). */
+const WEBVIEW = 'src/chat/webview/**/*.ts';
+
+export default defineConfig(
+  globalIgnores(['dist/', 'out/', '.vscode-test/', 'node_modules/', '**/*.vsix']),
+  {
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+  },
+
   js.configs.recommended,
-  ...tseslint.configs.recommended,
-  prettier,
+  tseslint.configs.strictTypeChecked,
+  tseslint.configs.stylisticTypeChecked,
+  {
+    languageOptions: {
+      parserOptions: {
+        // Uses the nearest tsconfig.json per file: root (extension), test/, src/chat/webview/.
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
+
+  // Every eslint-disable must name its rules and explain why (this is how `any` is "allowed with a comment").
+  comments.recommended,
+  {
+    rules: {
+      '@eslint-community/eslint-comments/require-description': ['error', { ignore: [] }],
+      '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
+    },
+  },
+
   {
     files: ['**/*.ts'],
     rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': [
+        'error',
+        // A `default` is required only when the switch is not exhaustive (e.g. over `string`).
+        { allowDefaultCaseForExhaustiveSwitch: false, requireDefaultForNonUnion: true },
+      ],
+      '@typescript-eslint/no-unsafe-assignment': 'error',
+      '@typescript-eslint/no-unsafe-member-access': 'error',
+      '@typescript-eslint/no-unsafe-argument': 'error',
+      '@typescript-eslint/no-unsafe-return': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
+      // Numbers in template literals are safe; objects, null and undefined still need explicit handling.
+      '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
+      // `||` on strings deliberately treats '' as "not set" (cwd, env vars, titles).
+      '@typescript-eslint/prefer-nullish-coalescing': ['error', { ignorePrimitives: { string: true } }],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
       eqeqeq: ['error', 'smart'],
       'no-console': 'error',
     },
   },
+
+  // Only git/ may talk to the built-in Git extension or the git CLI (overview §4, §7).
   {
-    files: ['test/**/*.ts', 'scripts/**/*.mjs'],
-    rules: { 'no-console': 'off' },
+    files: ['src/**/*.ts'],
+    ignores: ['src/git/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "Literal[value='vscode.git']",
+          message: 'Only src/git/ may access the vscode.git extension API.',
+        },
+        {
+          selector:
+            "CallExpression[callee.name=/^(spawn|spawnSync|exec|execSync|execFile|execFileSync)$/][arguments.0.value='git']",
+          message: 'Only src/git/ may run the git CLI.',
+        },
+      ],
+    },
   },
+
+  // Chat webview: browser code that renders agent output — never inject unsanitized HTML.
   {
-    files: ['scripts/**/*.mjs'],
-    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+    files: [WEBVIEW],
+    ...nounsanitized.configs.recommended,
+    languageOptions: { globals: globals.browser },
+    rules: {
+      'no-unsanitized/method': 'error',
+      'no-unsanitized/property': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='document'][callee.property.name=/^(write|writeln)$/]",
+          message: 'document.write is not allowed in the webview.',
+        },
+      ],
+    },
   },
+
+  // Tests and the mock agent: console output is fine.
+  {
+    files: ['test/**/*.ts'],
+    rules: {
+      'no-console': 'off',
+      // In tests `!` states what the fixture guarantees; a wrong guess fails the test instead of misbehaving.
+      '@typescript-eslint/no-non-null-assertion': 'off',
+    },
+  },
+
+  // Plain JavaScript (build scripts, configs): no type information.
+  {
+    files: ['**/*.{js,mjs,cjs}'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: globals.node },
+  },
+
+  // Must be last: turns off rules that would fight Prettier.
+  prettier,
 );

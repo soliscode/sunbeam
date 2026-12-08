@@ -1,4 +1,5 @@
 import { type Logger } from '../../util/logger';
+import { toText } from '../../util/text';
 import { type InternalEvent } from '../events';
 import {
   KNOWN_CONFIG_CATEGORIES,
@@ -58,7 +59,7 @@ export function blocksText(blocks: unknown): { text: string; attachments?: unkno
 
 function normalizeCategory(raw: unknown, logger: Logger): { category: ConfigCategory; rawCategory?: string } {
   if (raw === undefined || raw === null) return { category: 'other' };
-  const value = String(raw);
+  const value = toText(raw);
   if ((KNOWN_CONFIG_CATEGORIES as readonly string[]).includes(value))
     return { category: value as ConfigCategory };
   logger.info(`Unknown config option category "${value}" shown under "other"`);
@@ -84,8 +85,8 @@ export function normalizeConfigOptions(raw: unknown, logger: Logger): ConfigOpti
           for (const c of entry['options']) {
             if (isRecord(c) && c['value'] !== undefined) {
               choices.push({
-                value: String(c['value']),
-                name: str(c['name']) ?? String(c['value']),
+                value: toText(c['value']),
+                name: str(c['name']) ?? toText(c['value']),
                 description: str(c['description']),
                 groupId,
                 groupName: str(entry['name']),
@@ -94,8 +95,8 @@ export function normalizeConfigOptions(raw: unknown, logger: Logger): ConfigOpti
           }
         } else if (entry['value'] !== undefined) {
           choices.push({
-            value: String(entry['value']),
-            name: str(entry['name']) ?? String(entry['value']),
+            value: toText(entry['value']),
+            name: str(entry['name']) ?? toText(entry['value']),
             description: str(entry['description']),
           });
         }

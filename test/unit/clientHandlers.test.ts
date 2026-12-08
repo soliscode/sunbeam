@@ -68,7 +68,7 @@ suite('ClientHandlers', () => {
     handlers.dispose();
     await fs.rm(dir, { recursive: true, force: true });
   });
-  suiteTeardown(() => terminals.dispose());
+  suiteTeardown(() => { terminals.dispose(); });
 
   test('reads with line/limit and rejects outside roots or unknown sessions', async () => {
     assert.deepEqual(
@@ -113,8 +113,7 @@ suite('ClientHandlers', () => {
   test('a request-level abort ($/cancel_request) cancels an elicitation', async () => {
     const controller = new AbortController();
     broker.elicit = (_req: unknown, signal?: AbortSignal) =>
-      new Promise((resolve) =>
-        signal!.addEventListener('abort', () => resolve({ action: 'accept', content: {} })),
+      new Promise((resolve) => { signal!.addEventListener('abort', () => { resolve({ action: 'accept', content: {} }); }); },
       );
     const pending = handlers.elicit(
       { sessionId: 's1', message: 'm', mode: 'form', raw: {} },
@@ -128,7 +127,7 @@ suite('ClientHandlers', () => {
 suite('TerminalManager', function () {
   this.timeout(10_000);
   const tm = new TerminalManager();
-  suiteTeardown(() => tm.dispose());
+  suiteTeardown(() => { tm.dispose(); });
 
   test('runs a command with args, env and cwd; captures output and exit', async function () {
     if (process.platform === 'win32') this.skip();
@@ -175,7 +174,7 @@ suite('TerminalManager', function () {
       { sessionId: 's', command: '/bin/sh', args: ['-c', 'sleep 30'] },
       os.tmpdir(),
     );
-    assert.throws(() => tm.kill('other', terminalId), /Unknown terminal/);
+    assert.throws(() => { tm.kill('other', terminalId); }, /Unknown terminal/);
     tm.kill('s', terminalId);
     const exit = await tm.waitForExit('s', terminalId);
     assert.equal(exit.signal, 'SIGTERM');
