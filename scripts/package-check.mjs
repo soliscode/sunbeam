@@ -20,6 +20,7 @@ const ALLOWLIST = [
   /^README\.md$/,
   /^CHANGELOG\.md$/,
   /^LICENSE(\.(md|txt))?$/,
+  /^THIRD_PARTY_NOTICES\.md$/,
   /^dist\/[^/]+\.js$/,
   /^media\//,
   /^(icon|logo)\.(png|svg)$/,

@@ -2,40 +2,17 @@
 import * as esbuild from 'esbuild';
 import { cpSync, globSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { nodeOptions, shippedBundles } from './bundles.mjs';
 
 const watch = process.argv.includes('--watch');
 const production = process.argv.includes('--production');
 
-/** @type {esbuild.BuildOptions} */
-const common = {
-  bundle: true,
-  platform: 'node',
-  format: 'cjs',
-  target: 'node20',
-  sourcemap: !production,
-  minify: production,
-  logLevel: 'info',
-  external: ['vscode'],
-  // The ACP SDK is ESM-only; esbuild converts it to CJS inside our bundle.
-  mainFields: ['module', 'main'],
-};
+const common = nodeOptions(production);
 
 // Start from an empty dist/ so stale files (e.g. source maps from a dev build) never reach the VSIX.
 rmSync('dist', { recursive: true, force: true });
 
-const builds = [
-  { ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js' },
-  {
-    // Chat webview UI: runs in the browser sandbox of a VS Code webview.
-    ...common,
-    platform: 'browser',
-    format: 'iife',
-    target: 'es2022',
-    external: [],
-    entryPoints: ['src/chat/webview/main.ts'],
-    outfile: 'dist/webview.js',
-  },
-];
+const builds = shippedBundles(production);
 
 if (!production) {
   rmSync('out', { recursive: true, force: true });

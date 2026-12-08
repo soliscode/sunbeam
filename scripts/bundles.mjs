@@ -1,0 +1,34 @@
+// esbuild options for the shipped bundles, shared by scripts/build.mjs and scripts/third-party-notices.mjs.
+
+/** @param {boolean} production @returns {import('esbuild').BuildOptions} */
+export function nodeOptions(production) {
+  return {
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node20',
+    sourcemap: !production,
+    minify: production,
+    logLevel: 'info',
+    external: ['vscode'],
+    // The ACP SDK is ESM-only; esbuild converts it to CJS inside our bundle.
+    mainFields: ['module', 'main'],
+  };
+}
+
+/** The bundles that ship in the VSIX. @param {boolean} production @returns {import('esbuild').BuildOptions[]} */
+export function shippedBundles(production) {
+  return [
+    { ...nodeOptions(production), entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js' },
+    {
+      // Chat webview UI: runs in the browser sandbox of a VS Code webview.
+      ...nodeOptions(production),
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      external: [],
+      entryPoints: ['src/chat/webview/main.ts'],
+      outfile: 'dist/webview.js',
+    },
+  ];
+}

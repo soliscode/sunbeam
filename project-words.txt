@@ -15,6 +15,7 @@ Graphviz
 hubot
 launchable
 lefthook
+licence
 llms
 markdownlint
 nounsanitized

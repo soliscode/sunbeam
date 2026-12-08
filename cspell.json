@@ -23,7 +23,9 @@
     "*.vsix",
     "test/golden/**",
     "docs/architecture.svg",
-    "project-words.txt"
+    "project-words.txt",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
   ],
   "ignoreRegExpList": ["/sha256\\s*[:=]\\s*['\"]?[0-9a-f]{16,}/gi"]
 }

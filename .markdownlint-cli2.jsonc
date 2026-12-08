@@ -1,7 +1,7 @@
 // markdownlint-cli2 — https://github.com/DavidAnson/markdownlint-cli2 (`npm run lint:md`)
 {
   "globs": ["**/*.md"],
-  "ignores": ["node_modules/**", "dist/**", "out/**", ".vscode-test/**"],
+  "ignores": ["node_modules/**", "dist/**", "out/**", ".vscode-test/**", "THIRD_PARTY_NOTICES.md"],
   "config": {
     "default": true,
     // Prose wraps at 120 (as in the specs); tables and code blocks may be wider.

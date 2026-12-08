@@ -13,7 +13,7 @@ No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `
 | Prettier 3 | `.prettierrc`, `.prettierignore` | `format`, `format:check` | Width 100, single quotes, trailing commas. Markdown is owned by markdownlint, golden files are generated |
 | dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
 | Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
-| Packaging gate | `scripts/package-check.mjs`, `.vscodeignore` | `package:check` | VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB — `BUDGETS` in the script), warning-free `vsce package` |
+| Packaging gate | `scripts/package-check.mjs`, `scripts/third-party-notices.mjs`, `scripts/bundles.mjs`, `.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB — `BUDGETS` in the script), warning-free `vsce package` |
 | markdownlint-cli2 | `.markdownlint-cli2.jsonc` | `lint:md` | Default rules; prose ≤ 120 columns (tables and code blocks exempt) |
 | cspell 10 | `cspell.json`, `project-words.txt` | `spell` | Code, config and docs spelling; project dictionary |
 | lefthook 2 | `lefthook.yml` | `prepare` (installs hooks) | pre-commit: Prettier (write + re-stage) then ESLint `--fix` on staged files; pre-push: `typecheck`, `arch` |
@@ -41,10 +41,14 @@ Decisions and deviations:
   `dist/webview.js` (browser IIFE) so that the webview tsconfig, `no-unsanitized`, the architecture rules and
   the budget are already in force. The extension does not load it yet.
 - **Build** now empties `dist/` first, so source maps from a dev build never reach the VSIX.
-- **`LICENSE`**: added because `vsce package` warns without one. It is a minimal "all rights reserved"
-  notice matching `"license": "UNLICENSED"` — replace it with the intended license text.
-- **`arch:graph`** needs Graphviz (`dot`), which is not installed on the development machine
-  (`brew install graphviz`). `docs/architecture.svg` has not been generated yet.
+- **License: MIT** (user decision, 2026-12-08), copyright "the SolisCode AI Coder contributors": the norm for
+  VS Code extensions, and compatible with the bundled dependencies.
+  - The VSIX ships `LICENSE` and `THIRD_PARTY_NOTICES.md`. The notices are generated from esbuild's metafile
+    (`npm run notices`), currently @agentclientprotocol/sdk (Apache-2.0) and zod (MIT), and `package:check` fails
+    when the file is out of date.
+  - `package.json` `repository` uses the HTTPS URL, so `vsce` can resolve README links.
+- **`arch:graph`** writes `docs/architecture.svg` (Graphviz `dot` required). Regenerate it after structural
+  changes.
 - **Markdown fixes**: whitespace and table style; angle-bracket placeholders in the specs (e.g.
   `"message from \<title>"`) were escaped because Markdown rendered them as invisible HTML tags.
 - **CLAUDE.md** had no CI section to replace; the "Quality gate" text was added as a new section.
