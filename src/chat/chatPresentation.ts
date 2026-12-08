@@ -463,7 +463,7 @@ export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
       visible: isSession,
       enabled: isSession && connected && !inFlight,
       disabledReason: !connected
-        ? 'Disconnected — reconnect the session to send prompts.'
+        ? 'Disconnected — the agent for this session is not running (it was started in an earlier window, or it exited). Reconnecting is not supported yet; start a New Session to chat.'
         : inFlight
           ? 'The agent is working on the current turn.'
           : undefined,
