@@ -1,0 +1,146 @@
+import os from 'node:os';
+import * as vscode from 'vscode';
+import { type HarnessRegistry } from '../harness/HarnessRegistry';
+import { type HarnessDefinition } from '../harness/types';
+import { Emitter } from '../util/emitter';
+import { type Logger } from '../util/logger';
+import { AcpConnection, type AuthHandler } from './AcpConnection';
+import { type FileAccess } from './ClientHandlers';
+import { type InteractionBroker } from './InteractionBroker';
+import { normalizeLevel } from './trafficFormat';
+import { TrafficLog, type LogSinkFactory } from './TrafficLog';
+
+export interface ConnectionManagerOptions {
+  registry: HarnessRegistry;
+  logger: Logger;
+  files: FileAccess;
+  broker: InteractionBroker;
+  authHandler?: AuthHandler;
+  clientInfo: { name: string; title: string; version: string };
+  sinkFactory?: LogSinkFactory;
+}
+
+/** Thrown when launching an agent is attempted in an untrusted workspace. */
+export class WorkspaceTrustError extends Error {
+  constructor() {
+    super('Launching agents requires a trusted workspace.');
+    this.name = 'WorkspaceTrustError';
+  }
+}
+
+function processCwdFor(def: HarnessDefinition, sessionCwd: string): string {
+  switch (def.launch?.cwdPolicy ?? 'session') {
+    case 'home':
+      return os.homedir();
+    case 'workspace':
+      return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? sessionCwd;
+    default:
+      return sessionCwd;
+  }
+}
+
+/** Starts agent processes and keeps track of live connections (for the protocol log picker and shutdown). */
+export class ConnectionManager implements vscode.Disposable {
+  private readonly connections = new Set<AcpConnection>();
+  /** Traffic logs outlive their connections so a crash can still be inspected; disposed on deactivate. */
+  private readonly logs = new Set<TrafficLog>();
+  private broker: InteractionBroker;
+  private logSequence = 0;
+  private readonly changeEmitter = new Emitter<void>();
+  readonly onDidChange = this.changeEmitter.event;
+
+  constructor(private readonly options: ConnectionManagerOptions) {
+    this.broker = options.broker;
+  }
+
+  /** Replaces how traffic-log channels are created (tests capture the log in memory). */
+  setLogSinkFactory(factory: LogSinkFactory | undefined): void {
+    this.options.sinkFactory = factory;
+  }
+
+  /** Replaces the interaction broker (phase 6 chat cards; tests). Applies to existing connections too. */
+  setInteractionBroker(broker: InteractionBroker): void {
+    this.broker = broker;
+  }
+
+  get all(): AcpConnection[] {
+    return [...this.connections];
+  }
+
+  findBySession(sessionId: string): AcpConnection | undefined {
+    return this.all.find((c) => c.effectiveRoots(sessionId) !== undefined);
+  }
+
+  /** Launches the harness and initializes ACP. Requires a trusted workspace. */
+  async connect(harnessId: string, sessionCwd: string): Promise<AcpConnection> {
+    if (!vscode.workspace.isTrusted) throw new WorkspaceTrustError();
+    const def = this.options.registry.get(harnessId);
+    if (!def) throw new Error(`Unknown harness "${harnessId}"`);
+    const launch = await this.options.registry.prepareLaunch(def, sessionCwd);
+    const preferV2 =
+      vscode.workspace.getConfiguration('soliscodeAiCoder').get<boolean>('experimental.protocolV2', false) &&
+      def.protocolPreference !== 1;
+    const trafficLog = new TrafficLog(
+      def.displayName,
+      ++this.logSequence,
+      this.options.sinkFactory ?? ((name) => vscode.window.createOutputChannel(name, { log: true })),
+      () => normalizeLevel(vscode.workspace.getConfiguration('soliscodeAiCoder').get('log.level')),
+    );
+    this.logs.add(trafficLog);
+    const connection = await AcpConnection.start({
+      harnessId: def.id,
+      harnessName: def.displayName,
+      launch,
+      processCwd: processCwdFor(def, sessionCwd),
+      preferV2,
+      clientInfo: this.options.clientInfo,
+      trafficLog,
+      files: this.options.files,
+      broker: () => this.broker,
+      logger: this.options.logger,
+      authHandler: this.options.authHandler,
+    });
+    this.connections.add(connection);
+    connection.onDisconnected((e) => {
+      this.options.logger[e.expected ? 'info' : 'warn'](`${def.displayName}: ${e.reason}`);
+      this.connections.delete(connection);
+      this.changeEmitter.fire();
+    });
+    this.changeEmitter.fire();
+    return connection;
+  }
+
+  /** Shows the traffic log of the session's connection, or asks which one when no session is given. */
+  async showProtocolLog(sessionId?: string): Promise<void> {
+    if (sessionId) {
+      const c = this.findBySession(sessionId);
+      if (c) return c.trafficLog.show();
+    }
+    const items = this.all.flatMap((c) => {
+      const ids = c.sessionIds;
+      return (ids.length ? ids : [undefined]).map((id) => ({
+        label: c.displayName,
+        description: id ? id : '(no session)',
+        detail: c.trafficLog.channelName,
+        connection: c,
+      }));
+    });
+    if (!items.length) {
+      void vscode.window.showInformationMessage('No agent connections are running.');
+      return;
+    }
+    const picked =
+      items.length === 1
+        ? items[0]
+        : await vscode.window.showQuickPick(items, { title: 'Show Protocol Log' });
+    picked?.connection.trafficLog.show();
+  }
+
+  async dispose(): Promise<void> {
+    await Promise.all(this.all.map((c) => c.shutdown()));
+    for (const log of this.logs) log.dispose();
+    this.logs.clear();
+    this.connections.clear();
+    this.changeEmitter.dispose();
+  }
+}

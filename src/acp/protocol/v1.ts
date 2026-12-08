@@ -1,0 +1,311 @@
+import * as acp from '@agentclientprotocol/sdk';
+import { tapStream } from '../streamTap';
+import {
+  type AuthMethodInfo,
+  type InitializeOutcome,
+  type ListSessionsResult,
+  type NewSessionParams,
+  type PromptInput,
+  type PromptResult,
+  type RawSessionUpdate,
+  type SessionRoots,
+  type SessionSetupResult,
+} from '../types';
+import { present, toAgentInfo, toContentBlocks, type DriverOptions, type ProtocolDriver } from './driver';
+
+/** `session/update` variants known to the stable v1 schema of the SDK version we ship. */
+export const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
+  'user_message_chunk',
+  'agent_message_chunk',
+  'agent_thought_chunk',
+  'tool_call',
+  'tool_call_update',
+  'plan',
+  'plan_update',
+  'plan_removed',
+  'available_commands_update',
+  'current_mode_update',
+  'config_option_update',
+  'session_info_update',
+  'usage_update',
+  'notice',
+  'compaction_update',
+  'compaction_summary_chunk',
+  'subagent_update',
+  'session_message',
+  'session_message_chunk',
+]);
+
+/**
+ * The v1 SDK rejects `session/update` variants it does not know before our handler runs. To pass them through
+ * (never throw, keep ordering), the stream tap renames such notifications to this extension method, which the
+ * SDK dispatches in order to our fallback handler.
+ */
+export const UNKNOWN_UPDATE_METHOD = '_soliscode/unknown_session_update';
+
+function rewriteUnknownUpdate(message: unknown): unknown {
+  const m = message as { method?: unknown; id?: unknown; params?: { update?: { sessionUpdate?: unknown } } };
+  if (m?.method !== 'session/update' || m.id !== undefined) return message;
+  const tag = m.params?.update?.sessionUpdate;
+  if (typeof tag === 'string' && V1_KNOWN_UPDATES.has(tag)) return message;
+  return { ...(message as object), method: UNKNOWN_UPDATE_METHOD };
+}
+
+export function createV1Driver(o: DriverOptions): ProtocolDriver {
+  const bytesStream = acp.ndJsonStream(o.bytes.output, o.bytes.input);
+  const tapped = tapStream<acp.AnyMessage>(bytesStream, {
+    inbound: (m) => o.observer.inbound?.(m),
+    outbound: (m) => o.observer.outbound?.(m),
+  });
+  // Rename unknown update variants after logging them unchanged.
+  const stream: acp.Stream = {
+    writable: tapped.writable,
+    readable: tapped.readable.pipeThrough(
+      new TransformStream<acp.AnyMessage, acp.AnyMessage>({
+        transform: (m, c) => c.enqueue(rewriteUnknownUpdate(m) as acp.AnyMessage),
+      }),
+    ),
+  };
+
+  const s = o.services;
+  const app = acp
+    .client({ name: o.clientInfo.name })
+    .onRequest(acp.methods.client.session.requestPermission, async ({ params, signal }) => {
+      const outcome = await s.requestPermission(
+        {
+          sessionId: params.sessionId,
+          title: params.toolCall.title ?? params.toolCall.toolCallId,
+          toolCallId: params.toolCall.toolCallId,
+          options: params.options.map((p) => ({ optionId: p.optionId, name: p.name, kind: p.kind })),
+          raw: params,
+        },
+        signal,
+      );
+      return { outcome };
+    })
+    .onRequest(acp.methods.client.fs.readTextFile, ({ params }) => s.readTextFile(params))
+    .onRequest(acp.methods.client.fs.writeTextFile, async ({ params }) => {
+      await s.writeTextFile(params);
+      return {};
+    })
+    .onRequest(acp.methods.client.terminal.create, ({ params }) =>
+      s.createTerminal({
+        sessionId: params.sessionId,
+        command: params.command,
+        args: params.args,
+        env: params.env,
+        cwd: params.cwd,
+        outputByteLimit: params.outputByteLimit,
+      }),
+    )
+    .onRequest(acp.methods.client.terminal.output, ({ params }) =>
+      s.terminalOutput(params.sessionId, params.terminalId),
+    )
+    .onRequest(acp.methods.client.terminal.waitForExit, ({ params, signal }) =>
+      s.waitForTerminalExit(params.sessionId, params.terminalId, signal),
+    )
+    .onRequest(acp.methods.client.terminal.kill, ({ params }) => {
+      s.killTerminal(params.sessionId, params.terminalId);
+      return {};
+    })
+    .onRequest(acp.methods.client.terminal.release, ({ params }) => {
+      s.releaseTerminal(params.sessionId, params.terminalId);
+      return {};
+    })
+    .onRequest(acp.methods.client.elicitation.create, async ({ params, signal }) => {
+      const p = params as acp.CreateElicitationRequest & Record<string, unknown>;
+      const result = await s.elicit(
+        {
+          sessionId: typeof p.sessionId === 'string' ? p.sessionId : undefined,
+          message: p.message,
+          mode: typeof p.mode === 'string' ? p.mode : 'unknown',
+          requestedSchema: p.requestedSchema as never,
+          url: typeof p.url === 'string' ? p.url : undefined,
+          elicitationId: typeof p.elicitationId === 'string' ? p.elicitationId : undefined,
+          raw: params,
+        },
+        signal,
+      );
+      return result as acp.CreateElicitationResponse;
+    })
+    .onNotification(acp.methods.client.elicitation.complete, ({ params }) =>
+      s.elicitationComplete(params.elicitationId),
+    )
+    .onNotification(acp.methods.client.session.update, ({ params }) =>
+      o.onUpdate({
+        sessionId: params.sessionId,
+        protocolVersion: 1,
+        update: params.update as unknown as RawSessionUpdate,
+        known: true,
+      }),
+    )
+    .onNotification('*', ({ method, params }) => {
+      if (method === UNKNOWN_UPDATE_METHOD) {
+        const p = params as { sessionId?: unknown; update?: RawSessionUpdate } | undefined;
+        if (typeof p?.sessionId === 'string' && p.update && typeof p.update === 'object') {
+          o.logger.info(`Passing through unknown session/update variant "${String(p.update.sessionUpdate)}"`);
+          o.onUpdate({ sessionId: p.sessionId, protocolVersion: 1, update: p.update, known: false });
+        }
+        return;
+      }
+      o.logger.debug(`Ignoring unhandled agent notification ${method}`);
+    });
+
+  const conn = app.connect(stream);
+  const agent = conn.agent;
+
+  let capabilities: acp.AgentCapabilities = {};
+
+  const setup = (
+    sessionId: string,
+    res: acp.NewSessionResponse | acp.LoadSessionResponse | acp.ResumeSessionResponse | void | null,
+  ): SessionSetupResult => {
+    const r = (res ?? {}) as { configOptions?: unknown[] | null; modes?: unknown };
+    return { sessionId, configOptions: r.configOptions ?? undefined, modes: r.modes ?? undefined, raw: res };
+  };
+
+  const additional = (dirs: string[] | undefined) =>
+    dirs?.length && present(capabilities.sessionCapabilities?.additionalDirectories)
+      ? { additionalDirectories: dirs }
+      : {};
+
+  return {
+    version: 1,
+    closed: conn.closed,
+
+    async initialize(): Promise<InitializeOutcome> {
+      const initParams: acp.InitializeRequest = {
+        protocolVersion: 1,
+        clientInfo: o.clientInfo,
+        clientCapabilities: {
+          fs: { readTextFile: true, writeTextFile: true },
+          terminal: true,
+          auth: { terminal: true },
+          elicitation: { form: {}, url: {} },
+          plan: {},
+          subagents: {},
+          session: { notices: {}, compaction: {}, configOptions: { boolean: {} } },
+        },
+      };
+      const res = await agent.request(acp.methods.agent.initialize, initParams);
+      capabilities = res.agentCapabilities ?? {};
+      const sc = capabilities.sessionCapabilities ?? {};
+      const authMethods: AuthMethodInfo[] = (res.authMethods ?? []).map((m) => {
+        const a = m as Record<string, unknown>;
+        return {
+          id: String(a.id),
+          name: String(a.name ?? a.id),
+          description: typeof a.description === 'string' ? a.description : undefined,
+          type: typeof a.type === 'string' ? a.type : 'agent',
+          args: Array.isArray(a.args) ? (a.args as string[]) : undefined,
+          env: a.env && typeof a.env === 'object' ? (a.env as Record<string, string>) : undefined,
+        };
+      });
+      return {
+        protocolVersion: res.protocolVersion === 1 ? 1 : (res.protocolVersion as 1),
+        agentInfo: toAgentInfo(res.agentInfo),
+        agentCapabilities: res.agentCapabilities,
+        capabilities: {
+          loadSession: !!capabilities.loadSession,
+          listSessions: present(sc.list),
+          resumeSession: present(sc.resume),
+          closeSession: present(sc.close),
+          deleteSession: present(sc.delete),
+          additionalDirectories: present(sc.additionalDirectories),
+          promptImage: !!capabilities.promptCapabilities?.image,
+          promptEmbeddedContext: !!capabilities.promptCapabilities?.embeddedContext,
+        },
+        authMethods,
+      };
+    },
+
+    async authenticate(methodId) {
+      await agent.request(acp.methods.agent.authenticate, { methodId });
+    },
+
+    async newSession(p: NewSessionParams) {
+      const res = await agent.request(acp.methods.agent.session.new, {
+        cwd: p.cwd,
+        mcpServers: [],
+        ...additional(p.additionalDirectories),
+      });
+      return setup(res.sessionId, res);
+    },
+
+    async loadSession(sessionId, roots: SessionRoots) {
+      const res = await agent.request(acp.methods.agent.session.load, {
+        sessionId,
+        cwd: roots.cwd,
+        mcpServers: [],
+        ...additional(roots.additionalDirectories),
+      });
+      return setup(sessionId, res);
+    },
+
+    async resumeSession(sessionId, roots: SessionRoots) {
+      const res = await agent.request(acp.methods.agent.session.resume, {
+        sessionId,
+        cwd: roots.cwd,
+        mcpServers: [],
+        ...additional(roots.additionalDirectories),
+      });
+      return setup(sessionId, res);
+    },
+
+    async listSessions(cwd, cursor): Promise<ListSessionsResult> {
+      const res = await agent.request(acp.methods.agent.session.list, {
+        ...(cwd ? { cwd } : {}),
+        ...(cursor ? { cursor } : {}),
+      });
+      return {
+        sessions: res.sessions.map((x) => ({
+          sessionId: x.sessionId,
+          cwd: x.cwd,
+          title: x.title ?? undefined,
+          updatedAt: x.updatedAt ?? undefined,
+          additionalDirectories: x.additionalDirectories ?? undefined,
+        })),
+        nextCursor: res.nextCursor ?? undefined,
+      };
+    },
+
+    async closeSession(sessionId) {
+      await agent.request(acp.methods.agent.session.close, { sessionId });
+    },
+
+    async deleteSession(sessionId) {
+      await agent.request(acp.methods.agent.session.delete, { sessionId });
+    },
+
+    async prompt(sessionId, prompt: PromptInput): Promise<PromptResult> {
+      const params: acp.PromptRequest = { sessionId, prompt: toContentBlocks(prompt) };
+      const res = await agent.request(acp.methods.agent.session.prompt, params);
+      return { stopReason: res.stopReason };
+    },
+
+    async cancel(sessionId) {
+      await agent.notify(acp.methods.agent.session.cancel, { sessionId });
+    },
+
+    async setMode(sessionId, modeId) {
+      await agent.request(acp.methods.agent.session.setMode, { sessionId, modeId });
+    },
+
+    async setConfigOption(sessionId, configId, value) {
+      const params: acp.SetSessionConfigOptionRequest =
+        typeof value === 'boolean'
+          ? { sessionId, configId, type: 'boolean', value }
+          : { sessionId, configId, value };
+      // The SDK's typed overload does not accept the union request type; the explicit generic keeps the response typed.
+      const res = await agent.request<acp.SetSessionConfigOptionResponse>(
+        acp.methods.agent.session.setConfigOption,
+        params,
+      );
+      return res.configOptions;
+    },
+
+    close() {
+      conn.close();
+    },
+  };
+}
