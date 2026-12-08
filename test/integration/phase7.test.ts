@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { closeRepositories } from '../support/gitClose';
 import { type AttentionNotification } from '../../src/attention/AttentionService';
 import { type SolisCodeApi } from '../../src/extension';
 import { RECORDS_KEY } from '../../src/model/persistence';
@@ -116,6 +117,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     } catch {
       // already gone
     }
+    await closeRepositories(base);
     await fs.rm(base, { recursive: true, force: true });
   });
 
