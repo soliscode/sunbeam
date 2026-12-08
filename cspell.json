@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/streetsidesoftware/cspell/main/cspell.schema.json",
+  "version": "0.2",
+  "language": "en",
+  "dictionaryDefinitions": [
+    { "name": "project-words", "path": "./project-words.txt", "addWords": true }
+  ],
+  "dictionaries": [
+    "project-words",
+    "typescript",
+    "node",
+    "npm",
+    "software-terms",
+    "fullstack",
+    "companies"
+  ],
+  "ignorePaths": [
+    "node_modules/**",
+    "dist/**",
+    "out/**",
+    ".vscode-test/**",
+    "package-lock.json",
+    "*.vsix",
+    "test/golden/**",
+    "docs/architecture.svg",
+    "project-words.txt"
+  ],
+  "ignoreRegExpList": ["/sha256\\s*[:=]\\s*['\"]?[0-9a-f]{16,}/gi"]
+}

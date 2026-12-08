@@ -31,7 +31,7 @@ export function patchStr(v: unknown): string | null | undefined {
   return typeof v === 'string' ? v : undefined;
 }
 
-/** Text of one ACP content block; non-text blocks are summarised and returned as attachments. */
+/** Text of one ACP content block; non-text blocks are summarized and returned as attachments. */
 function blockText(block: unknown): { text: string; attachment?: unknown } {
   if (!isRecord(block)) return { text: '' };
   switch (block['type']) {
