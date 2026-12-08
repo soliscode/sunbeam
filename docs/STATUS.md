@@ -95,6 +95,12 @@ Options, Session Modes, Session Usage RFD, v2 migration guide.
     differs from the parent's.
 12. **Persisted sessions are loaded at activation** as disconnected (`unknown`), ready for phase 8's reconnect.
 
+### Follow-ups
+
+- #17 (phase 5): replace `FsWorktreeProbe` with `GitService`.
+- #18 (phase 6): remaining transcript content (compaction summaries, v2 terminal display, deduplicating a v1
+  prompt the agent echoes).
+
 ## Phase 1 — Scaffold, harness registry, ACP connection, protocol traffic log ✅
 
 Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
