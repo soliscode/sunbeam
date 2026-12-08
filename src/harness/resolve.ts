@@ -1,0 +1,247 @@
+import { BUILTIN_HARNESSES } from './builtins';
+import {
+  type BinaryInstall,
+  type DistributionKind,
+  type HarnessDefinition,
+  type HarnessSetting,
+  type LaunchSpec,
+  type RegistryAgent,
+  type RegistryDocument,
+} from './types';
+
+/** Registry binary target key for the current machine, e.g. `darwin-aarch64`, `linux-x86_64`. */
+export function platformKey(platform: NodeJS.Platform, arch: string): string | undefined {
+  const os =
+    platform === 'darwin'
+      ? 'darwin'
+      : platform === 'linux'
+        ? 'linux'
+        : platform === 'win32'
+          ? 'windows'
+          : undefined;
+  const cpu = arch === 'arm64' ? 'aarch64' : arch === 'x64' ? 'x86_64' : undefined;
+  return os && cpu ? `${os}-${cpu}` : undefined;
+}
+
+export interface RegistryLaunchResolution {
+  kind?: DistributionKind;
+  launch?: LaunchSpec;
+  install?: BinaryInstall;
+  error?: string;
+}
+
+/**
+ * Picks a launchable distribution from a registry entry. Preference: npx, then binary for this platform,
+ * then uvx. Unknown distribution kinds are reported, never thrown on.
+ */
+export function resolveRegistryLaunch(
+  agent: RegistryAgent,
+  platform: string | undefined,
+): RegistryLaunchResolution {
+  const dist = agent.distribution ?? {};
+  if (dist.npx?.package) {
+    return {
+      kind: 'npx',
+      launch: {
+        command: 'npx',
+        args: ['--yes', dist.npx.package, ...(dist.npx.args ?? [])],
+        env: dist.npx.env,
+        cwdPolicy: 'session',
+      },
+    };
+  }
+  const binary = platform ? dist.binary?.[platform] : undefined;
+  if (binary?.archive && binary.cmd) {
+    return {
+      kind: 'binary',
+      install: {
+        archiveUrl: binary.archive,
+        sha256: binary.sha256,
+        cmd: binary.cmd,
+        args: binary.args ?? [],
+        env: binary.env,
+      },
+    };
+  }
+  if (dist.uvx?.package) {
+    return {
+      kind: 'uvx',
+      launch: {
+        command: 'uvx',
+        args: [dist.uvx.package, ...(dist.uvx.args ?? [])],
+        env: dist.uvx.env,
+        cwdPolicy: 'session',
+      },
+    };
+  }
+  const kinds = Object.keys(dist);
+  if (dist.binary && !binary) {
+    return { error: `No ${agent.name} binary is published for this platform (${platform ?? 'unknown'}).` };
+  }
+  return {
+    error: kinds.length
+      ? `Unsupported distribution kind(s) for ${agent.name}: ${kinds.join(', ')}.`
+      : `${agent.name} has no distribution in the ACP Registry.`,
+  };
+}
+
+function findRegistryAgent(registry: RegistryDocument | undefined, ids: string[]): RegistryAgent | undefined {
+  if (!registry) return undefined;
+  for (const id of ids) {
+    const found = registry.agents.find((a) => a.id === id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function applySetting(def: HarnessDefinition, s: HarnessSetting): HarnessDefinition {
+  const next: HarnessDefinition = {
+    ...def,
+    displayName: s.displayName ?? def.displayName,
+    icon: s.icon ?? def.icon,
+    protocolPreference: s.protocolPreference ?? def.protocolPreference,
+    modelProvider: s.modelProvider ?? def.modelProvider,
+  };
+  if (s.command) {
+    // A settings command replaces any registry launch (and any pending binary install).
+    next.launch = {
+      command: s.command,
+      args: s.args ?? [],
+      env: s.env,
+      cwdPolicy: s.cwdPolicy ?? 'session',
+    };
+    next.install = undefined;
+    next.launchError = undefined;
+    next.source = 'settings';
+  } else if (s.args || s.env || s.cwdPolicy) {
+    // Partial override of a registry launch: args replace, env merges.
+    if (next.launch) {
+      next.launch = {
+        ...next.launch,
+        args: s.args ?? next.launch.args,
+        env: s.env ? { ...next.launch.env, ...s.env } : next.launch.env,
+        cwdPolicy: s.cwdPolicy ?? next.launch.cwdPolicy,
+      };
+    } else if (next.install) {
+      next.install = {
+        ...next.install,
+        args: s.args ?? next.install.args,
+        env: s.env ? { ...next.install.env, ...s.env } : next.install.env,
+      };
+    }
+    next.source = 'settings';
+  }
+  return next;
+}
+
+/**
+ * Merges built-ins (resolved from the registry) with the `soliscodeAiCoder.harnesses` setting.
+ * Settings win over the registry. Settings entries with unknown IDs become Custom command harnesses.
+ */
+export function buildHarnessDefinitions(
+  registry: RegistryDocument | undefined,
+  settings: readonly HarnessSetting[],
+  platform: string | undefined,
+): HarnessDefinition[] {
+  const result: HarnessDefinition[] = [];
+  const settingsById = new Map<string, HarnessSetting>();
+  for (const s of settings) {
+    if (s && typeof s.id === 'string' && s.id.trim()) settingsById.set(s.id.trim(), s);
+  }
+
+  for (const b of BUILTIN_HARNESSES) {
+    const agent = findRegistryAgent(registry, b.registryIds);
+    let def: HarnessDefinition = { id: b.id, displayName: b.displayName, icon: b.icon, source: 'registry' };
+    if (agent) {
+      const r = resolveRegistryLaunch(agent, platform);
+      def = {
+        ...def,
+        launch: r.launch,
+        install: r.install,
+        launchError: r.error,
+        registry: {
+          agentId: agent.id,
+          version: agent.version,
+          description: agent.description,
+          iconUrl: agent.icon,
+          distributionKind: r.kind,
+        },
+      };
+    } else {
+      def.launchError = registry
+        ? `${b.displayName} is not listed in the ACP Registry.`
+        : 'The ACP Registry is not available yet (offline and no cached copy).';
+    }
+    const s = settingsById.get(b.id);
+    if (s) {
+      def = applySetting(def, s);
+      settingsById.delete(b.id);
+    }
+    result.push(def);
+  }
+
+  for (const s of settingsById.values()) {
+    const def: HarnessDefinition = {
+      id: s.id.trim(),
+      displayName: s.displayName ?? s.id,
+      icon: s.icon ?? 'terminal',
+      source: 'custom',
+      protocolPreference: s.protocolPreference,
+      modelProvider: s.modelProvider,
+    };
+    if (s.command) {
+      def.launch = {
+        command: s.command,
+        args: s.args ?? [],
+        env: s.env,
+        cwdPolicy: s.cwdPolicy ?? 'session',
+      };
+    } else {
+      def.launchError = `Custom harness "${s.id}" has no command configured.`;
+    }
+    result.push(def);
+  }
+  return result;
+}
+
+export interface TemplateVars {
+  userHome: string;
+  workspaceFolder?: string;
+  /** The session's working directory. */
+  cwd?: string;
+  env: Readonly<Record<string, string | undefined>>;
+}
+
+/** Expands `${env:NAME}`, `${userHome}`, `${workspaceFolder}` and `${cwd}`. Unknown variables are left as-is. */
+export function expandTemplate(value: string, vars: TemplateVars): string {
+  return value.replace(/\$\{([^}]+)\}/g, (match, name: string) => {
+    if (name.startsWith('env:')) return vars.env[name.slice(4)] ?? '';
+    if (name === 'userHome') return vars.userHome;
+    if (name === 'workspaceFolder') return vars.workspaceFolder ?? match;
+    if (name === 'cwd') return vars.cwd ?? match;
+    return match;
+  });
+}
+
+export function expandLaunch(spec: LaunchSpec, vars: TemplateVars): LaunchSpec {
+  const env = spec.env
+    ? Object.fromEntries(Object.entries(spec.env).map(([k, v]) => [k, expandTemplate(v, vars)]))
+    : undefined;
+  return {
+    command: expandTemplate(spec.command, vars),
+    args: spec.args.map((a) => expandTemplate(a, vars)),
+    env,
+    cwdPolicy: spec.cwdPolicy,
+  };
+}
+
+/** One-line description of how a harness is launched, for QuickPicks and logs (env values never shown). */
+export function describeLaunch(def: HarnessDefinition): string {
+  if (def.launch) {
+    const envKeys = def.launch.env ? Object.keys(def.launch.env) : [];
+    const env = envKeys.length ? ` [env: ${envKeys.join(', ')}]` : '';
+    return `${[def.launch.command, ...def.launch.args].join(' ')}${env}`;
+  }
+  if (def.install) return `binary ${def.install.cmd} (downloaded on first use)`;
+  return def.launchError ?? 'not launchable';
+}

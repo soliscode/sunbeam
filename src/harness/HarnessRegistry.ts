@@ -1,0 +1,132 @@
+import os from 'node:os';
+import * as vscode from 'vscode';
+import { errorMessage, type Logger } from '../util/logger';
+import { ensureBinaryInstalled } from './binaryInstaller';
+import { RegistryCache, type RegistryResult } from './registryCache';
+import { buildHarnessDefinitions, describeLaunch, expandLaunch, platformKey } from './resolve';
+import { type HarnessDefinition, type HarnessSetting, type LaunchSpec } from './types';
+
+export const CONFIGURE_COMMAND_ACTION = 'Configure command…';
+
+/** Thrown when a harness cannot be launched; callers show it with a "Configure command…" action. */
+export class HarnessLaunchError extends Error {
+  constructor(
+    readonly harnessId: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'HarnessLaunchError';
+  }
+}
+
+/** Built-in harnesses from the ACP Registry merged with the `soliscodeAiCoder.harnesses` setting. */
+export class HarnessRegistry implements vscode.Disposable {
+  private readonly cache: RegistryCache;
+  private registry?: RegistryResult;
+  private definitions: HarnessDefinition[] = [];
+  private readonly emitter = new vscode.EventEmitter<void>();
+  readonly onDidChange = this.emitter.event;
+  private readonly disposables: vscode.Disposable[] = [this.emitter];
+
+  constructor(
+    private readonly storageDir: string,
+    private readonly logger: Logger,
+  ) {
+    this.cache = new RegistryCache(storageDir);
+    this.rebuild();
+    this.disposables.push(
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('soliscodeAiCoder.harnesses')) this.rebuild();
+        if (e.affectsConfiguration('soliscodeAiCoder.registryUrl')) void this.refresh(true);
+      }),
+    );
+  }
+
+  /** Loads the registry (cache first, network at most daily). Never throws. */
+  async refresh(force = false): Promise<RegistryResult> {
+    const url = vscode.workspace.getConfiguration('soliscodeAiCoder').get<string>('registryUrl')!;
+    const result = await this.cache.get(url, { force });
+    if (result.error) this.logger.warn(result.error + (result.doc ? ' (using cached copy)' : ''));
+    else
+      this.logger.info(
+        `ACP Registry loaded${result.fromCache ? ' from cache' : ''} (${result.doc?.agents.length} agents)`,
+      );
+    this.registry = result;
+    this.rebuild();
+    return result;
+  }
+
+  get registryStatus(): RegistryResult | undefined {
+    return this.registry;
+  }
+
+  private rebuild(): void {
+    const settings = vscode.workspace
+      .getConfiguration('soliscodeAiCoder')
+      .get<HarnessSetting[]>('harnesses', []);
+    this.definitions = buildHarnessDefinitions(
+      this.registry?.doc,
+      Array.isArray(settings) ? settings : [],
+      platformKey(process.platform, process.arch),
+    );
+    this.emitter.fire();
+  }
+
+  getAll(): readonly HarnessDefinition[] {
+    return this.definitions;
+  }
+
+  get(id: string): HarnessDefinition | undefined {
+    return this.definitions.find((d) => d.id === id);
+  }
+
+  describe(def: HarnessDefinition): string {
+    return describeLaunch(def);
+  }
+
+  /**
+   * Returns a concrete, template-expanded launch spec, installing a registry binary first if needed.
+   * @throws HarnessLaunchError when the harness cannot be launched.
+   */
+  async prepareLaunch(def: HarnessDefinition, sessionCwd: string | undefined): Promise<LaunchSpec> {
+    let spec = def.launch;
+    if (!spec && def.install) {
+      try {
+        spec = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: `Installing ${def.displayName}…` },
+          () =>
+            ensureBinaryInstalled(
+              this.storageDir,
+              def.registry?.agentId ?? def.id,
+              def.registry?.version,
+              def.install!,
+            ),
+        );
+      } catch (err) {
+        throw new HarnessLaunchError(def.id, `Could not install ${def.displayName}: ${errorMessage(err)}`);
+      }
+    }
+    if (!spec) {
+      throw new HarnessLaunchError(def.id, def.launchError ?? `${def.displayName} has no launch command.`);
+    }
+    return expandLaunch(spec, {
+      userHome: os.homedir(),
+      workspaceFolder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      cwd: sessionCwd,
+      env: process.env,
+    });
+  }
+
+  dispose(): void {
+    for (const d of this.disposables) d.dispose();
+  }
+}
+
+/** Shows a launch error with a "Configure command…" action that opens the harness setting. */
+export async function showLaunchError(err: unknown): Promise<void> {
+  const message = errorMessage(err);
+  const choice = await vscode.window.showErrorMessage(message, CONFIGURE_COMMAND_ACTION);
+  if (choice === CONFIGURE_COMMAND_ACTION) {
+    await vscode.commands.executeCommand('workbench.action.openSettings', 'soliscodeAiCoder.harnesses');
+  }
+}

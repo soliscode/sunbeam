@@ -1,0 +1,304 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ensureBinaryInstalled, resolveInside, sha256Hex } from '../../src/harness/binaryInstaller';
+import { REGISTRY_MAX_AGE_MS, RegistryCache, type FetchLike } from '../../src/harness/registryCache';
+import {
+  buildHarnessDefinitions,
+  describeLaunch,
+  expandLaunch,
+  expandTemplate,
+  platformKey,
+  resolveRegistryLaunch,
+} from '../../src/harness/resolve';
+import { type RegistryDocument } from '../../src/harness/types';
+
+/** Shape copied from the live registry (2026-12-08), trimmed. */
+const REGISTRY: RegistryDocument = {
+  version: '1.0.0',
+  agents: [
+    {
+      id: 'claude-acp',
+      name: 'Claude Agent',
+      version: '0.115.1',
+      distribution: {
+        binary: {
+          'darwin-aarch64': {
+            archive: 'https://example.invalid/claude-agent-acp-darwin-arm64.zip',
+            cmd: './claude-agent-acp',
+            sha256: 'abc',
+          },
+        },
+        npx: { package: '@agentclientprotocol/claude-agent-acp@0.115.1' },
+      },
+    },
+    {
+      id: 'codex-acp',
+      name: 'Codex',
+      version: '2.13.0',
+      distribution: { npx: { package: '@agentclientprotocol/codex-acp@2.13.0' } },
+    },
+    {
+      id: 'gemini',
+      name: 'Gemini CLI',
+      version: '0.72.1',
+      distribution: { npx: { package: '@google/gemini-cli@0.72.1', args: ['--acp'] } },
+    },
+  ],
+};
+
+suite('harness resolution', () => {
+  test('platformKey maps Node platform/arch to registry keys', () => {
+    assert.equal(platformKey('darwin', 'arm64'), 'darwin-aarch64');
+    assert.equal(platformKey('linux', 'x64'), 'linux-x86_64');
+    assert.equal(platformKey('win32', 'x64'), 'windows-x86_64');
+    assert.equal(platformKey('aix', 'ppc64'), undefined);
+  });
+
+  test('npx is preferred, then binary, then uvx; unknown kinds are reported', () => {
+    const npx = resolveRegistryLaunch(REGISTRY.agents[2]!, 'darwin-aarch64');
+    assert.equal(npx.kind, 'npx');
+    assert.deepEqual(npx.launch?.args, ['--yes', '@google/gemini-cli@0.72.1', '--acp']);
+
+    const binOnly = resolveRegistryLaunch(
+      { id: 'b', name: 'B', distribution: { binary: REGISTRY.agents[0]!.distribution!.binary! } },
+      'darwin-aarch64',
+    );
+    assert.equal(binOnly.kind, 'binary');
+    assert.equal(binOnly.install?.cmd, './claude-agent-acp');
+
+    const wrongPlatform = resolveRegistryLaunch(
+      { id: 'b', name: 'B', distribution: { binary: REGISTRY.agents[0]!.distribution!.binary! } },
+      'linux-x86_64',
+    );
+    assert.match(wrongPlatform.error!, /no B binary/i);
+
+    const uvx = resolveRegistryLaunch(
+      { id: 'u', name: 'U', distribution: { uvx: { package: 'u==1', args: ['-x'] } } },
+      undefined,
+    );
+    assert.deepEqual(uvx.launch && [uvx.launch.command, ...uvx.launch.args], ['uvx', 'u==1', '-x']);
+
+    const weird = resolveRegistryLaunch({ id: 'w', name: 'W', distribution: { docker: {} } }, undefined);
+    assert.match(weird.error!, /Unsupported distribution kind\(s\) for W: docker/);
+  });
+
+  test('built-ins resolve from the registry under our own IDs', () => {
+    const defs = buildHarnessDefinitions(REGISTRY, [], 'darwin-aarch64');
+    assert.deepEqual(
+      defs.map((d) => [d.id, d.source, d.registry?.agentId]),
+      [
+        ['claude-agent', 'registry', 'claude-acp'],
+        ['codex', 'registry', 'codex-acp'],
+        ['gemini-cli', 'registry', 'gemini'],
+      ],
+    );
+    assert.equal(defs[0]!.launch?.command, 'npx');
+  });
+
+  test('settings override built-ins and add custom harnesses', () => {
+    const defs = buildHarnessDefinitions(
+      REGISTRY,
+      [
+        { id: 'codex', command: '/usr/local/bin/codex-acp', args: ['--x'], env: { A: '1' } },
+        { id: 'gemini-cli', env: { GEMINI_API_KEY: '${env:GEMINI_KEY}' } },
+        {
+          id: 'goose-ollama',
+          displayName: 'Goose (Ollama)',
+          command: 'goose',
+          args: ['acp'],
+          modelProvider: { kind: 'ollama', model: 'qwen' },
+        },
+        { id: 'broken' },
+      ],
+      'darwin-aarch64',
+    );
+    const byId = new Map(defs.map((d) => [d.id, d]));
+    assert.equal(byId.get('codex')!.source, 'settings');
+    assert.deepEqual(byId.get('codex')!.launch, {
+      command: '/usr/local/bin/codex-acp',
+      args: ['--x'],
+      env: { A: '1' },
+      cwdPolicy: 'session',
+    });
+    assert.equal(
+      byId.get('gemini-cli')!.launch?.command,
+      'npx',
+      'partial override keeps the registry command',
+    );
+    assert.deepEqual(byId.get('gemini-cli')!.launch?.env, { GEMINI_API_KEY: '${env:GEMINI_KEY}' });
+    assert.equal(byId.get('goose-ollama')!.source, 'custom');
+    assert.deepEqual(
+      byId.get('goose-ollama')!.modelProvider,
+      { kind: 'ollama', model: 'qwen' },
+      'passed through untouched',
+    );
+    assert.match(byId.get('broken')!.launchError!, /no command/);
+  });
+
+  test('without a registry, built-ins carry a launch error until configured', () => {
+    const defs = buildHarnessDefinitions(
+      undefined,
+      [{ id: 'claude-agent', command: 'claude-agent-acp' }],
+      undefined,
+    );
+    assert.equal(defs[0]!.launch?.command, 'claude-agent-acp');
+    assert.match(defs[1]!.launchError!, /Registry is not available/);
+  });
+
+  test('templates expand env, home, workspace and cwd', () => {
+    const vars = { userHome: '/home/u', workspaceFolder: '/ws', cwd: '/ws/sub', env: { KEY: 'v' } };
+    assert.equal(
+      expandTemplate('${env:KEY}|${env:MISSING}|${userHome}|${workspaceFolder}|${cwd}|${other}', vars),
+      'v||/home/u|/ws|/ws/sub|${other}',
+    );
+    assert.deepEqual(
+      expandLaunch(
+        {
+          command: '${userHome}/bin/a',
+          args: ['--dir=${cwd}'],
+          env: { T: '${env:KEY}' },
+          cwdPolicy: 'session',
+        },
+        vars,
+      ),
+      {
+        command: '/home/u/bin/a',
+        args: ['--dir=/ws/sub'],
+        env: { T: 'v' },
+        cwdPolicy: 'session',
+      },
+    );
+  });
+
+  test('describeLaunch never shows env values', () => {
+    const text = describeLaunch({
+      id: 'x',
+      displayName: 'X',
+      source: 'custom',
+      launch: { command: 'agent', args: ['acp'], env: { API_KEY: 'secret-value' }, cwdPolicy: 'session' },
+    });
+    assert.equal(text, 'agent acp [env: API_KEY]');
+  });
+});
+
+function fakeFetch(body: string | (() => never), status = 200): FetchLike & { calls: number } {
+  const fn = (async () => {
+    fn.calls++;
+    if (typeof body === 'function') body();
+    return {
+      ok: status < 400,
+      status,
+      text: async () => body as string,
+      arrayBuffer: async () => new TextEncoder().encode(body as string).buffer as ArrayBuffer,
+    };
+  }) as unknown as FetchLike & { calls: number };
+  fn.calls = 0;
+  return fn;
+}
+
+suite('registry cache', () => {
+  let dir: string;
+  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-reg-'))));
+  teardown(() => fs.rm(dir, { recursive: true, force: true }));
+
+  test('fetches once, then serves from cache for a day', async () => {
+    let now = 1_000_000;
+    const fetch = fakeFetch(JSON.stringify(REGISTRY));
+    const cache = new RegistryCache(dir, fetch, () => now);
+    const first = await cache.get('https://r');
+    assert.equal(first.fromCache, false);
+    assert.equal(first.doc?.agents.length, 3);
+    const second = await cache.get('https://r');
+    assert.equal(second.fromCache, true);
+    assert.equal(fetch.calls, 1);
+    now += REGISTRY_MAX_AGE_MS + 1;
+    await cache.get('https://r');
+    assert.equal(fetch.calls, 2, 'refreshes when older than a day');
+    await cache.get('https://r', { force: true });
+    assert.equal(fetch.calls, 3);
+  });
+
+  test('works offline from the on-disk cache', async () => {
+    await new RegistryCache(dir, fakeFetch(JSON.stringify(REGISTRY)), () => 0).get('https://r');
+    const offline = new RegistryCache(
+      dir,
+      fakeFetch(() => {
+        throw new Error('getaddrinfo ENOTFOUND');
+      }),
+      () => REGISTRY_MAX_AGE_MS * 5,
+    );
+    const result = await offline.get('https://r');
+    assert.equal(result.doc?.agents[0]?.id, 'claude-acp');
+    assert.equal(result.fromCache, true);
+    assert.match(result.error!, /ENOTFOUND/);
+  });
+
+  test('a changed registry URL bypasses the cache; invalid JSON is an error', async () => {
+    const cache = new RegistryCache(dir, fakeFetch('{"nope":1}'), () => 0);
+    const result = await cache.get('https://other');
+    assert.equal(result.doc, undefined);
+    assert.match(result.error!, /no "agents" array/);
+  });
+});
+
+suite('binary installer', () => {
+  let dir: string;
+  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-bin-'))));
+  teardown(() => fs.rm(dir, { recursive: true, force: true }));
+
+  test('refuses commands that escape the install directory', () => {
+    assert.throws(() => resolveInside('/x/y', '../../bin/sh'), /outside/);
+    assert.equal(resolveInside('/x/y', './agent'), path.resolve('/x/y/agent'));
+  });
+
+  test('verifies the sha256 checksum', async () => {
+    const fetch = fakeFetch('not the archive');
+    await assert.rejects(
+      ensureBinaryInstalled(
+        dir,
+        'a',
+        '1',
+        { archiveUrl: 'https://e/a.tar.gz', sha256: 'deadbeef', cmd: './a', args: [] },
+        fetch,
+      ),
+      /Checksum mismatch/,
+    );
+  });
+
+  test('downloads, extracts and marks installed (tar.gz)', async function () {
+    if (process.platform === 'win32') this.skip();
+    const src = path.join(dir, 'src');
+    await fs.mkdir(src);
+    await fs.writeFile(path.join(src, 'agent'), '#!/bin/sh\necho hi\n');
+    const { execFileSync } = await import('node:child_process');
+    const archivePath = path.join(dir, 'agent.tar.gz');
+    execFileSync('tar', ['-czf', archivePath, '-C', src, 'agent']);
+    const bytes = await fs.readFile(archivePath);
+    let calls = 0;
+    const fetch: FetchLike = async () => {
+      calls++;
+      return {
+        ok: true,
+        status: 200,
+        text: async () => '',
+        arrayBuffer: async () =>
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+      };
+    };
+    const install = {
+      archiveUrl: 'https://e/agent.tar.gz',
+      sha256: sha256Hex(bytes),
+      cmd: './agent',
+      args: ['acp'],
+    };
+    const storage = path.join(dir, 'storage');
+    const spec = await ensureBinaryInstalled(storage, 'agent', '1.0', install, fetch);
+    assert.equal(spec.command, path.join(storage, 'agents', 'agent', '1.0', 'agent'));
+    assert.deepEqual(spec.args, ['acp']);
+    await fs.access(spec.command);
+    await ensureBinaryInstalled(storage, 'agent', '1.0', install, fetch);
+    assert.equal(calls, 1, 'second call uses the installed copy');
+  });
+});
