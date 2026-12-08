@@ -1,0 +1,88 @@
+/** Git operations the resolution needs, for one working directory. */
+export interface MergeBaseOps {
+  /** Current branch name, undefined when detached. */
+  currentBranch(): string | undefined;
+  /** HEAD commit sha. */
+  head(): string | undefined;
+  refExists(ref: string): Promise<boolean>;
+  mergeBase(ref1: string, ref2: string): Promise<string | undefined>;
+  /** Repo default branch: `origin/HEAD`, else `main`, else `master` (first that exists). */
+  defaultBranch(): Promise<string | undefined>;
+}
+
+type MergeBaseSource = 'merge-base' | 'start-commit' | 'default-branch' | 'head';
+
+export interface MergeBaseResult {
+  sha: string;
+  source: MergeBaseSource;
+  /** The ref the merge-base was computed against (baseRef or the default branch). */
+  against?: string | undefined;
+}
+
+/**
+ * Merge-base resolution (overview §7):
+ * 1. working directly on the base branch (branch == baseRef) → `startCommit`;
+ * 2. `git merge-base <baseRef> HEAD`;
+ * 3. baseRef missing/deleted → merge-base with the repo default branch (`origin/HEAD` → `main` → `master`);
+ * 4. → `startCommit`; 5. → `HEAD`.
+ */
+export async function resolveMergeBase(
+  base: { baseRef?: string | undefined; startCommit?: string | undefined },
+  ops: MergeBaseOps,
+): Promise<MergeBaseResult | undefined> {
+  const branch = ops.currentBranch();
+  const { baseRef, startCommit } = base;
+  if (baseRef && branch === baseRef) {
+    if (startCommit && (await ops.refExists(startCommit))) {
+      return { sha: startCommit, source: 'start-commit' };
+    }
+    const head = ops.head();
+    return head ? { sha: head, source: 'head' } : undefined;
+  }
+  if (baseRef && (await ops.refExists(baseRef))) {
+    const sha = await ops.mergeBase(baseRef, 'HEAD');
+    if (sha) return { sha, source: 'merge-base', against: baseRef };
+  }
+  const fallback = await ops.defaultBranch();
+  if (fallback && fallback !== branch) {
+    const sha = await ops.mergeBase(fallback, 'HEAD');
+    if (sha) return { sha, source: 'default-branch', against: fallback };
+  }
+  if (startCommit && (await ops.refExists(startCommit))) {
+    return { sha: startCommit, source: 'start-commit' };
+  }
+  const head = ops.head();
+  return head ? { sha: head, source: 'head' } : undefined;
+}
+
+/** Git status letter for decorations: A/M/D/R/C/U. */
+export type StatusLetter = 'A' | 'M' | 'D' | 'R' | 'C' | 'U';
+
+/**
+ * Maps the Git extension's `Status` enum (numeric, see vendor/git.d.ts — const enums are not importable
+ * under `isolatedModules`) to a status letter.
+ */
+export function statusLetter(status: number): StatusLetter {
+  switch (status) {
+    case 1: // INDEX_ADDED
+    case 9: // INTENT_TO_ADD
+    case 13: // ADDED_BY_THEM
+    case 16: // BOTH_ADDED
+      return 'A';
+    case 2: // INDEX_DELETED
+    case 6: // DELETED
+    case 14: // DELETED_BY_US
+    case 15: // DELETED_BY_THEM
+    case 17: // BOTH_DELETED
+      return 'D';
+    case 3: // INDEX_RENAMED
+    case 10: // INTENT_TO_RENAME
+      return 'R';
+    case 4: // INDEX_COPIED
+      return 'C';
+    case 7: // UNTRACKED
+      return 'U';
+    default:
+      return 'M';
+  }
+}

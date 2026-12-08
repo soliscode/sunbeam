@@ -9,6 +9,7 @@ package-lock.json
 # Markdown is checked by markdownlint-cli2 (see .markdownlint-cli2.jsonc), not reformatted
 *.md
 
-# Generated files
+# Generated / vendored files
+src/git/vendor/
 test/golden/
 docs/architecture.svg
