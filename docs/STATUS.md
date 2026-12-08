@@ -84,6 +84,71 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## Phase 4 — Session Info Panel ✅
+
+Branch: `phase-4-session-info-panel` (#4).
+
+### What was built
+
+| Area | Files |
+| --- | --- |
+| Placement | `package.json`: `viewsContainers.secondarySidebar` → container `soliscodeAiCoderInfo` (`media/info.svg`) with TreeView `soliscodeAiCoder.info` ("Session Info"); welcome text when nothing is selected; Back / Back to Session title actions (context key `soliscodeAiCoder.info.drilled`); inline "agent ⇄ all branch changes" toggle on Modified Files; subagent context menu |
+| Presentation (pure) | `src/views/infoPresentation.ts`: plan entry icons (§6.4), visible plans / labels / "No plan" rule, modified-file rows relative to the focused cwd, subagent rows (worktree badge, "—" without state, `cancellable` token), breadcrumb |
+| Tree | `src/views/InfoTreeProvider.ts`: Branch, Plan, Modified Files and Subagents sections for the focused node; ids `<nodeId>/<section>/<key>`; refreshes only for changes in the focused subtree |
+| Panel | `src/views/InfoPanel.ts`: drill-in / Back / Back to Session, breadcrumb in the view description, pruning, subagent commands (Open Chat, Cancel, Copy ID, Focus Info); `DeferredClicks` in `ClickRouter.ts`; drill stack in `SelectionService` |
+| Seams for phase 5 | `src/git/GitService.ts` (`RecordGitService` stub: branch from the store, base/start commit from the record); `src/links/LinkService.ts` (`openPlan` complete with `soliscode-plan:` read-only documents; `openFileDiff` opens the file, `openBranchGraph` shows a notice) |
+| Model | `SessionData.hasHadPlan`, `SessionStore.setBranch`, `removeSession` for subagents, `SessionsPanel.select()` |
+| Tests | `test/unit/infoPanel.test.ts` (9), `test/integration/infoPanel.test.ts` (7), mock scenario `info-v1` |
+
+### Acceptance criteria
+
+- `npm run check:full` passes: 108 unit tests and 22 integration tests; the integration suite also passes on
+  VS Code 1.106.0.
+- Integration tests (mock agent):
+  - two plans (items + markdown) render, update live, and a removal hides one;
+  - modified files appear from diff content and from a completed `edit` tool call's locations;
+  - nested subagents render with their states, including no state ("—");
+  - drilling into a worktree subagent re-roots the panel (breadcrumb, Back), and Back restores the parent;
+  - selecting another session resets the stack;
+  - removing the drilled subagent pops to the nearest existing ancestor;
+  - Cancel is offered only with `capabilities.cancel` and sends `session/cancel` with the child's id.
+
+### Decisions and deviations
+
+1. **Secondary side bar**: contributed directly through `viewsContainers.secondarySidebar` (stable since
+   VS Code 1.106, our minimum engine). The spec's fallback, a second container plus a "move to secondary side
+   bar" offer and command, is not needed and was not built. Verified by the integration suite on 1.106.0.
+2. **Click timing on worktree subagents**: drilling in re-roots the tree, so a second click can never land on
+   the same row. The single-click drill-in therefore waits out `doubleClickMs` (`DeferredClicks`), and a second
+   click in that window cancels it and opens the chat instead. Rows of non-worktree subagents have no
+   single-click action (they only select).
+3. **Section visibility**:
+   - Branch only when `GitService` knows a branch or start commit (until phase 5, only through the record or
+     `setBranch`).
+   - Plan when a non-empty plan exists or the agent has sent one before ("No plan").
+   - Modified Files always.
+   - Subagents only when the node has children.
+4. **"All branch changes"** toggle is wired. Until phase 5's `GitService` it shows one placeholder row
+   ("needs the Git integration").
+5. **Drill-in** can skip levels (a worktree grandchild in the nested tree): the whole path is pushed, so Back
+   walks up one subagent at a time. Drilling in reveals the subagent's chat tab if one exists, and never
+   creates one.
+6. **Pruning**:
+   - a removed subagent pops to the nearest existing ancestor;
+   - a session that disconnects or closes pops to the session itself;
+   - a deleted session clears the selection.
+7. **`openPlan`** is implemented now (the spec only required a stub): the plan's `path` if given, else a
+   read-only `soliscode-plan:` document that refreshes when the plan changes.
+8. **Selecting a new session reliably**: `SessionsPanel.select()` sets the selection model first, then retries
+   the tree reveal briefly. A reveal right after creating a session could fail before VS Code re-fetched the
+   tree, and New Session would then have shown a bogus "failed to start" error.
+
+### Follow-ups
+
+- #20 (phase 8): session ID collisions across agent processes. The store keys nodes by ACP session ID; an
+  identical subagent ID from another process is rejected as reparenting (found with fixed IDs in two mock
+  scenarios, which now use per-session IDs).
+
 ## Phase 3 — Sessions Panel ✅
 
 Branch: `phase-3-sessions-panel` (#3).
