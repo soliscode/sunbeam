@@ -20,7 +20,86 @@
   `error`, `circle-slash`, `sync`, `debug-disconnect`, `ellipsis`, `archive`, `circle-large-outline`, `pinned`.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
-- Follow-up: the "seen" timestamp is not in the §5 data model yet (`lastSeenAt` exists but is ambiguous) → #16.
+- Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## Phase 2 — Session model, protocol adapters, state derivation ✅
+
+Branch: `phase-2-session-model` (#2). Live docs re-checked on 2026-12-08: Subagents, Agent Plan, Session Config
+Options, Session Modes, Session Usage RFD, v2 migration guide.
+
+### What was built
+
+| Area | Files |
+|---|---|
+| Data model | `src/model/types.ts` (overview §5: `SessionRecord`, `SessionLive`, `SubagentNode`, config/plan/tool-call/file/transcript types) |
+| Internal events | `src/model/events.ts` — `MessageChunk`, `MessageUpsert`, `ToolCallUpsert`, `ToolCallContentChunk`, `PlanUpsert`, `PlanRemoved`, `ConfigOptionsReplaced`, `ModesReplaced`, `ModeChanged`, `TitleChanged`, `UsageChanged`, `SubagentUpsert`, `SessionMessage`, `StateChanged`, `Notice`, `Compaction`, `CommandsChanged`, `ReplayComplete`, `Unknown` |
+| Adapters | `src/model/adapters/adapters.ts` (`ProtocolAdapterV1`, `ProtocolAdapterV2`), `common.ts` (normalizers, `safeAdapt`: a failing mapping becomes an `Unknown` event, never a throw) |
+| Store | `src/model/SessionStore.ts` — sessions and subagents at any depth, subagent patch rules, effective roots, debounced (50 ms) `onDidChangeSession(id, keys)` / `onDidChangeTree`, immediate `onDidChangeRecord`, `aggregateState`, `isUnseen` |
+| State | `src/model/stateDeriver.ts` |
+| Config | `src/model/config.ts` — `getConfig(node, category)`, `getOtherConfig`, `currentLabel`, legacy modes as "Mode" |
+| Modified files | `src/model/ModifiedFilesTracker.ts` (v1 + v2 diff evidence, completed edit/delete/move locations, fs writes) |
+| Persistence | `src/model/persistence.ts` — `RecordPersistence` (workspaceState, debounced), `TranscriptCache` (last 500 items per session in `storageUri/transcripts/*.json`, debounced; read by phase 8) |
+| Service | `src/model/SessionService.ts` (connections → store; prompt / cancel / setConfig / rename / pin / archive / close / markViewed), `TrackingBroker.ts` (pending requests → `requires_action`), `worktreeProbe.ts` |
+| Debug | `soliscodeAiCoder.dev.dumpStore` (`src/model/serialize.ts`) writes the store as JSON to an untitled document; dev start/prompt/stop now go through `SessionService` |
+| Tests | `test/unit/adapters.test.ts`, `sessionStore.test.ts`, `modelParts.test.ts`, `sessionService.test.ts`; golden `test/golden/store-v1.json` checked both in plain Node and inside VS Code (`UPDATE_GOLDEN=1` rewrites it) |
+
+### Acceptance criteria
+
+- `npm run build`, `npm run lint` and `npm test` pass: 89 unit tests and 8 integration tests (VS Code 1.106.0 and
+  stable).
+- Unit tests cover:
+  - both adapters for every variant in overview §3.3 (plus the v2-only variants);
+  - subagent patch / inherit / reparent / cycle rules;
+  - the state table (v1 and v2, disconnect, pending child permission, aggregate);
+  - config labels (grouped selects, booleans, legacy modes, unknown categories);
+  - the cost rule (v1 snapshot vs v2 patch, never summed);
+  - modified-file evidence rules (v1 and v2);
+  - unknown-variant resilience, including an adapter that throws.
+- Integration test (mock scenario `store-v1`): nested subagents, one of them in a worktree `cwd`; items and markdown
+  plans; a plan removal; usage with and without cost. The store dump matches the golden JSON snapshot.
+
+### Decisions and deviations
+
+1. **`SessionLive.connection` is not stored in the model.** The store keeps `connected` and the protocol version;
+   `SessionService` owns the connections. This keeps the store serializable and enforces "views never call ACP
+   connections".
+2. **Subagent and top-level sessions share one shape** (`SessionData`). Children are kept as ID lists plus a
+   flat node map rather than nested `Map<string, SubagentNode>`, so that any depth can be looked up in O(1).
+   The dump nests them.
+3. **Pending requests force `requires_action` for top-level sessions too**, not only for subagents. In v2 a
+   `state_update` might lag the permission request; the user must act either way.
+4. **Turn end**: v1 from the prompt response, v2 from an idle `state_update` (records `stopReason`, `error`,
+   `lastTurnEndedAt` and a `turnEnd` transcript item). Unknown v2 state values are ignored: the session falls back
+   to the v1 derivation for top-level sessions, and to "—" for subagents.
+5. **Usage cost** (verified in the docs): v1 `usage_update` is a full snapshot, so an omitted `cost` means unknown.
+   On v2 `cost` is a patch (omitted = unchanged, `null` = cleared).
+6. **"Seen" tracking (#16)**: `SessionRecord.lastViewedTurnAt` (persisted) plus `lastTurnEndedAt` (live). A
+   session is "unseen" when it is idle, the stop reason is `end_turn`, and `lastTurnEndedAt > lastViewedTurnAt`.
+   `lastSeenAt` means last activity. `SessionRecord.title` keeps the agent's last title for disconnected
+   sessions. Overview §5 is updated to match. Subagents track "viewed" in memory only.
+7. **Unknown config categories (#10)** become `other` with `rawCategory` kept, and are logged (e.g. Codex
+   `collaboration_mode`). Unknown option types are kept and are meant to be shown read-only.
+8. **Modified files on v2 (#11)**: from diff `changes[]` (`add`/`copy`/`move` → added at `path`, `move` →
+   deleted at `oldPath`, `delete` → deleted, `modify` → modified), plus the git `patch` as `lastPatch`.
+   - On v1, a diff without `oldText` means added.
+   - One tool call's diff and location evidence for the same file count as a single edit.
+   - "Added then modified" stays added; a deletion wins.
+9. **User prompt in the v1 transcript**: v1 agents do not echo the prompt during a live turn, so the service
+   records it locally under a `local-<n>` message ID. (v2 reports it with `user_message`.)
+10. **Transcript**: chunks merge by `messageId`, searched within the last 50 items. Chunks without an ID continue
+    the previous item of the same role. Memory is capped at 2000 items per session; the cache keeps 500.
+    `compaction_summary_chunk` is not modelled yet (phase 6). v2 `terminal_update` / `terminal_output_chunk` are
+    kept raw for the chat (phase 6).
+11. **`isWorktree` probe**: until phase 5's `GitService`, `FsWorktreeProbe` checks for `.git` in the child's
+    effective `cwd`: a directory, or a `gitdir:` file for a linked worktree. The check only runs when that cwd
+    differs from the parent's.
+12. **Persisted sessions are loaded at activation** as disconnected (`unknown`), ready for phase 8's reconnect.
+
+### Follow-ups
+
+- #17 (phase 5): replace `FsWorktreeProbe` with `GitService`.
+- #18 (phase 6): remaining transcript content (compaction summaries, v2 terminal display, deduplicating a v1
+  prompt the agent echoes).
 
 ## Phase 1 — Scaffold, harness registry, ACP connection, protocol traffic log ✅
 

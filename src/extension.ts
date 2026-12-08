@@ -5,15 +5,26 @@ import { QuickPickInteractionBroker } from './acp/QuickPickInteractionBroker';
 import { VscodeFileAccess } from './acp/VscodeFileAccess';
 import { registerDevCommands } from './devCommands';
 import { HarnessRegistry } from './harness/HarnessRegistry';
+import { RecordPersistence, TranscriptCache } from './model/persistence';
+import { SessionService } from './model/SessionService';
+import { SessionStore } from './model/SessionStore';
+import { TrackingBroker } from './model/TrackingBroker';
+import { FsWorktreeProbe } from './model/worktreeProbe';
+import { type InteractionBroker } from './acp/InteractionBroker';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
 export interface SolisCodeApi {
   registry: HarnessRegistry;
   connections: ConnectionManager;
+  store: SessionStore;
+  sessions: SessionService;
+  /** Replaces the user-facing broker; pending requests are still tracked in the store. */
+  setInteractionBroker(broker: InteractionBroker): void;
   log: vscode.LogOutputChannel;
 }
 
 let manager: ConnectionManager | undefined;
+let sessions: SessionService | undefined;
 
 export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   const log = vscode.window.createOutputChannel('SolisCode AI Coder', { log: true });
@@ -25,14 +36,32 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   context.subscriptions.push(registry);
   void registry.refresh();
 
+  const store = new SessionStore({ logger: log, worktreeProbe: new FsWorktreeProbe() });
+  context.subscriptions.push({ dispose: () => store.dispose() });
+  const records = new RecordPersistence(context.workspaceState);
+  const transcripts = new TranscriptCache(
+    vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'transcripts').fsPath,
+    log,
+  );
+  const broker = new TrackingBroker(
+    store,
+    new QuickPickInteractionBroker((sessionId) => {
+      const node = store.get(sessionId);
+      return node?.title ?? sessionId.slice(0, 8);
+    }),
+  );
+
   manager = new ConnectionManager({
     registry,
     logger: log,
     files: new VscodeFileAccess(),
-    broker: new QuickPickInteractionBroker((sessionId) => sessionId.slice(0, 8)),
+    broker,
     authHandler: quickPickAuthHandler,
     clientInfo: { name: 'soliscode-ai-coder', title: 'SolisCode AI Coder', version },
   });
+  sessions = new SessionService({ store, connections: manager, records, transcripts, logger: log });
+  // Persisted sessions appear disconnected (`unknown`) until reconnect (phase 8).
+  for (const record of records.load()) store.addSession(record, { connected: false });
 
   context.subscriptions.push(
     vscode.commands.registerCommand('soliscodeAiCoder.showHarnesses', async () => {
@@ -68,12 +97,21 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
 
   const devMode = context.extensionMode !== vscode.ExtensionMode.Production;
   void vscode.commands.executeCommand('setContext', 'soliscodeAiCoder.dev', devMode);
-  registerDevCommands(context, registry, manager, log);
+  registerDevCommands(context, registry, sessions, log);
 
-  return { registry, connections: manager, log };
+  return {
+    registry,
+    connections: manager,
+    store,
+    sessions,
+    setInteractionBroker: (b) => broker.setInner(b),
+    log,
+  };
 }
 
 export async function deactivate(): Promise<void> {
   await manager?.dispose();
+  await sessions?.dispose();
   manager = undefined;
+  sessions = undefined;
 }

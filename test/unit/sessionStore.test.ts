@@ -1,0 +1,310 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { type InternalEvent } from '../../src/model/events';
+import { SessionStore, type SessionChange } from '../../src/model/SessionStore';
+import { deriveState, mostUrgent } from '../../src/model/stateDeriver';
+import { type SessionRecord, type SubagentNode } from '../../src/model/types';
+import { FsWorktreeProbe } from '../../src/model/worktreeProbe';
+import { MemoryLogger } from '../support/fakes';
+
+const record = (id: string, cwd = '/repo'): SessionRecord => ({
+  id,
+  harnessId: 'h',
+  cwd,
+  additionalDirectories: ['/extra'],
+  pinned: false,
+  archived: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  lastSeenAt: '2026-01-01T00:00:00.000Z',
+});
+
+function newStore(extra: Partial<ConstructorParameters<typeof SessionStore>[0]> = {}) {
+  const logger = new MemoryLogger();
+  let clock = Date.parse('2026-12-08T10:00:00.000Z');
+  const store = new SessionStore({ logger, debounceMs: 5, now: () => new Date((clock += 1000)), ...extra });
+  return { store, logger };
+}
+
+const sub = (childId: string, patch: Record<string, unknown>): InternalEvent => ({
+  type: 'SubagentUpsert',
+  childId,
+  patch,
+});
+
+suite('StateDeriver', () => {
+  test('state table', () => {
+    const top = { kind: 'session' as const, connected: true, pendingRequests: 0 };
+    // v1 derivation
+    assert.equal(deriveState({ ...top }), 'idle');
+    assert.equal(deriveState({ ...top, promptInFlight: true }), 'running');
+    assert.equal(deriveState({ ...top, promptInFlight: true, pendingRequests: 1 }), 'requires_action');
+    // v2 reported state wins; unknown reported values fall back to v1 derivation
+    assert.equal(deriveState({ ...top, reportedState: { state: 'running' } }), 'running');
+    assert.equal(deriveState({ ...top, reportedState: { state: 'idle' }, promptInFlight: true }), 'idle');
+    assert.equal(
+      deriveState({ ...top, reportedState: { state: '_paused' }, promptInFlight: true }),
+      'running',
+    );
+    // disconnect beats everything
+    assert.equal(
+      deriveState({ ...top, connected: false, pendingRequests: 2, reportedState: { state: 'running' } }),
+      'unknown',
+    );
+    // subagents: reported only; nothing reported = undefined ("—", not running)
+    const child = { kind: 'subagent' as const, connected: true, pendingRequests: 0 };
+    assert.equal(deriveState({ ...child }), undefined);
+    assert.equal(deriveState({ ...child, reportedState: { state: 'running' } }), 'running');
+    assert.equal(
+      deriveState({ ...child, pendingRequests: 1 }),
+      'requires_action',
+      'pending child permission',
+    );
+    assert.equal(deriveState({ ...child, connected: false }), 'unknown');
+  });
+
+  test('most urgent wins; undefined ignored', () => {
+    assert.equal(mostUrgent(['idle', 'running', undefined, 'unknown']), 'running');
+    assert.equal(mostUrgent(['idle', 'requires_action', 'running']), 'requires_action');
+    assert.equal(mostUrgent(['unknown', 'idle']), 'idle');
+    assert.equal(mostUrgent([undefined]), undefined);
+  });
+});
+
+suite('SessionStore', () => {
+  test('subagents: nesting, patch semantics, separate inheritance of roots', () => {
+    const { store } = newStore();
+    store.addSession(record('root'), { connected: true });
+    store.apply('root', [
+      sub('a', { title: 'A', cwd: '/repo/.wt/a', state: { state: 'running' }, canCancel: true }),
+    ]);
+    store.apply('a', [sub('b', { title: 'B' })]);
+    const a = store.get('a') as SubagentNode;
+    const b = store.get('b') as SubagentNode;
+    assert.equal(a.parentId, 'root');
+    assert.equal(b.parentId, 'a');
+    assert.deepEqual(store.subtree('root'), ['root', 'a', 'b']);
+    assert.equal(store.rootOf('b')?.id, 'root');
+    // b inherits a's cwd and root's additional directories (separately)
+    assert.deepEqual(store.effectiveRoots('b'), { cwd: '/repo/.wt/a', additionalDirectories: ['/extra'] });
+    assert.equal(b.state, undefined, 'no state reported → undefined');
+
+    // omitted = unchanged
+    store.apply('root', [sub('a', { description: 'role' })]);
+    assert.equal(a.title, 'A');
+    assert.equal(a.canCancel, true);
+    // state replaced whole; null clears (unconfirmed, not idle)
+    store.apply('root', [sub('a', { state: { state: 'idle', stopReason: 'end_turn' } })]);
+    assert.equal(a.state, 'idle');
+    assert.equal(a.stopReason, 'end_turn');
+    store.apply('root', [sub('a', { state: null })]);
+    assert.equal(a.state, undefined);
+    // null cwd → inherit parent's effective cwd again; [] dirs replace
+    store.apply('root', [sub('a', { cwd: null, additionalDirectories: [] })]);
+    assert.deepEqual(store.effectiveRoots('a'), { cwd: '/repo', additionalDirectories: [] });
+    assert.deepEqual(store.effectiveRoots('b'), { cwd: '/repo', additionalDirectories: [] });
+    // capabilities replaced whole: null = nothing permitted
+    store.apply('root', [sub('a', { canCancel: null })]);
+    assert.equal(a.canCancel, false);
+  });
+
+  test('reparenting, cycles and self-parenting are rejected', () => {
+    const { store, logger } = newStore();
+    store.addSession(record('root'), { connected: true });
+    store.addSession(record('other'), { connected: true });
+    store.apply('root', [sub('a', {})]);
+    store.apply('a', [sub('b', {})]);
+    store.apply('other', [sub('a', { title: 'moved?' })]);
+    assert.equal((store.get('a') as SubagentNode).parentId, 'root');
+    assert.equal(store.get('a')?.title, undefined, 'rejected update is not applied');
+    store.apply('b', [sub('root', {})]);
+    store.apply('b', [sub('b', {})]);
+    store.apply('a', [sub('other', {})]);
+    assert.equal(store.get('root')?.kind, 'session');
+    assert.deepEqual(store.children('b'), []);
+    assert.equal(logger.lines.filter((l) => l.includes('Rejected subagent_update')).length, 4);
+  });
+
+  test('a subagent cannot be its own ancestor (cycle via a new child id)', () => {
+    const { store, logger } = newStore();
+    store.addSession(record('root'), { connected: true });
+    store.apply('root', [sub('a', {})]);
+    store.apply('a', [sub('b', {})]);
+    store.apply('b', [sub('a', {})]);
+    assert.ok(logger.lines.some((l) => l.includes('Rejected')));
+    assert.deepEqual(store.children('b'), []);
+  });
+
+  test('state: v1 prompt in flight, pending child permission, aggregate, disconnect', () => {
+    const { store } = newStore();
+    store.addSession(record('root'), { connected: true, protocolVersion: 1 });
+    store.apply('root', [sub('a', { state: { state: 'idle' } })]);
+    assert.equal(store.get('root')?.state, 'idle');
+    store.setPromptInFlight('root', true);
+    assert.equal(store.get('root')?.state, 'running');
+    store.addPending({ key: 'p1', sessionId: 'a', kind: 'permission', title: 'Run', createdAt: '' });
+    assert.equal(store.get('a')?.state, 'requires_action');
+    assert.equal(store.get('root')?.state, 'running', 'own state unaffected by the child');
+    assert.equal(store.aggregateState('root'), 'requires_action', 'aggregate shows the child needing action');
+    store.removePending('p1');
+    assert.equal(store.get('a')?.state, 'idle');
+    store.setConnected('root', false);
+    assert.equal(store.get('root')?.state, 'unknown');
+    assert.equal(store.get('a')?.state, 'unknown');
+    assert.equal(store.get('root')?.kind === 'session' && store.getSession('root')?.promptInFlight, false);
+  });
+
+  test('state: v2 state_update and fallback before the first one', () => {
+    const { store } = newStore();
+    store.addSession(record('root'), { connected: true, protocolVersion: 2 });
+    store.setPromptInFlight('root', true);
+    assert.equal(store.get('root')?.state, 'running', 'no state_update yet → v1 derivation');
+    store.apply('root', [{ type: 'StateChanged', state: { state: 'requires_action' } }]);
+    assert.equal(store.get('root')?.state, 'requires_action');
+    store.apply('root', [{ type: 'StateChanged', state: { state: 'idle', stopReason: 'end_turn' } }]);
+    assert.equal(store.get('root')?.state, 'idle');
+    assert.equal(store.get('root')?.stopReason, 'end_turn');
+    assert.ok(store.isUnseen('root'), 'finished turn is unseen until viewed');
+    store.markViewed('root');
+    assert.equal(store.isUnseen('root'), false);
+    assert.ok(store.getSession('root')?.record.lastViewedTurnAt);
+  });
+
+  test('cost rule: each session shows only its own cost; missing = unknown', () => {
+    const { store } = newStore();
+    store.addSession(record('root'), { connected: true });
+    store.apply('root', [sub('a', {})]);
+    store.apply('root', [
+      { type: 'UsageChanged', used: 10, size: 100, cost: { amount: 1, currency: 'USD' } },
+    ]);
+    store.apply('a', [{ type: 'UsageChanged', used: 5, size: 100, cost: { amount: 0.25, currency: 'USD' } }]);
+    assert.deepEqual(
+      store.get('root')?.usage,
+      { used: 10, size: 100, cost: { amount: 1, currency: 'USD' } },
+      'not summed',
+    );
+    // v2 patch: omitted cost keeps the previous value
+    store.apply('root', [{ type: 'UsageChanged', used: 11, size: 100, cost: undefined }]);
+    assert.deepEqual(store.get('root')?.usage?.cost, { amount: 1, currency: 'USD' });
+    // v1 snapshot without cost / v2 null: unknown, never 0
+    store.apply('root', [{ type: 'UsageChanged', used: 12, size: 100, cost: null }]);
+    assert.equal(store.get('root')?.usage?.cost, undefined);
+    assert.ok(!('cost' in store.get('root')!.usage!));
+  });
+
+  test('transcript: chunks merge by messageId (or consecutive role), upserts replace, tool calls merge', () => {
+    const { store } = newStore();
+    store.addSession(record('root'), { connected: true });
+    store.apply('root', [
+      { type: 'MessageChunk', role: 'agent', messageId: 'm1', text: 'Hel' },
+      { type: 'MessageChunk', role: 'thought', messageId: 't1', text: 'hmm' },
+      { type: 'MessageChunk', role: 'agent', messageId: 'm1', text: 'lo' },
+      { type: 'MessageChunk', role: 'user', text: 'a' },
+      { type: 'MessageChunk', role: 'user', text: 'b' },
+      { type: 'MessageUpsert', role: 'agent', messageId: 'm1', text: 'Hello!' },
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 't',
+        patch: { title: 'Edit', kind: 'edit', status: 'pending' },
+        replace: false,
+      },
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 't',
+        patch: { status: 'completed', title: null },
+        replace: false,
+      },
+      { type: 'Unknown', variant: 'future', raw: { sessionUpdate: 'future' } },
+    ]);
+    const t = store.get('root')!.transcript;
+    assert.deepEqual(
+      t.map((i) => (i.kind === 'message' ? `${i.role}:${i.text}` : i.kind)),
+      ['agent:Hello!', 'thought:hmm', 'user:ab', 'toolCall', 'unknown'],
+    );
+    assert.deepEqual(store.get('root')!.toolCalls.get('t'), {
+      toolCallId: 't',
+      kind: 'edit',
+      status: 'completed',
+      content: [],
+      locations: [],
+    });
+  });
+
+  test('plans: upsert, legacy, remove', () => {
+    const { store } = newStore();
+    store.addSession(record('root'), { connected: true });
+    store.apply('root', [
+      { type: 'PlanUpsert', plan: { planId: '__legacy', type: 'items', entries: [] } },
+      { type: 'PlanUpsert', plan: { planId: 'md', type: 'markdown', content: '# x' } },
+      { type: 'PlanRemoved', planId: '__legacy' },
+    ]);
+    assert.deepEqual([...store.get('root')!.plans.keys()], ['md']);
+  });
+
+  test('change events are debounced and coalesced per session', async () => {
+    const { store } = newStore({ debounceMs: 20 });
+    const changes: SessionChange[] = [];
+    let trees = 0;
+    store.onDidChangeSession((c) => changes.push(c));
+    store.onDidChangeTree(() => trees++);
+    store.addSession(record('root'), { connected: true });
+    for (let i = 0; i < 100; i++)
+      store.apply('root', [{ type: 'MessageChunk', role: 'agent', messageId: 'm', text: 'x' }]);
+    assert.equal(changes.length, 0, 'nothing fired synchronously');
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(changes.length, 1);
+    assert.equal(trees, 1);
+    assert.deepEqual(new Set(changes[0]!.keys), new Set(['record', 'connection', 'state', 'transcript']));
+  });
+
+  test('updates for unknown sessions are ignored and logged', () => {
+    const { store, logger } = newStore();
+    store.apply('ghost', [{ type: 'Notice', severity: 'info', title: 'x' }]);
+    assert.ok(logger.lines.some((l) => l.includes('unknown session ghost')));
+  });
+
+  test('isWorktree: different effective cwd that is a git worktree root', async () => {
+    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-wt-')));
+    const wt = path.join(base, 'wt');
+    const plain = path.join(base, 'plain');
+    await fs.mkdir(wt);
+    await fs.mkdir(plain);
+    await fs.writeFile(path.join(wt, '.git'), 'gitdir: /somewhere/.git/worktrees/wt\n');
+    await fs.mkdir(path.join(base, '.git'));
+    const { store } = newStore({ worktreeProbe: new FsWorktreeProbe() });
+    store.addSession(record('root', base), { connected: true });
+    store.apply('root', [sub('w', { cwd: wt }), sub('p', { cwd: plain }), sub('same', {})]);
+    await store.settled();
+    assert.equal((store.get('w') as SubagentNode).isWorktree, true);
+    assert.equal((store.get('p') as SubagentNode).isWorktree, false);
+    assert.equal(
+      (store.get('same') as SubagentNode).isWorktree,
+      false,
+      'inherits the parent cwd (a repo root) → not its own worktree',
+    );
+    store.apply('root', [sub('w', { cwd: null })]);
+    await store.settled();
+    assert.equal((store.get('w') as SubagentNode).isWorktree, false);
+    await fs.rm(base, { recursive: true, force: true });
+  });
+
+  test('records: title changes and user actions fire record events; removeSession drops the subtree', () => {
+    const { store } = newStore();
+    const saved: SessionRecord[] = [];
+    store.onDidChangeRecord((r) => saved.push(r));
+    store.addSession(record('root'), { connected: true });
+    store.apply('root', [{ type: 'TitleChanged', title: 'Agent title' }, sub('a', {})]);
+    store.updateRecord('root', { pinned: true });
+    assert.deepEqual(
+      saved.map((r) => [r.title, r.pinned]),
+      [
+        ['Agent title', false],
+        ['Agent title', true],
+      ],
+    );
+    store.removeSession('root');
+    assert.equal(store.get('a'), undefined);
+    assert.deepEqual(store.topLevel(), []);
+  });
+});

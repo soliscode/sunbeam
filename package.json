@@ -64,6 +64,11 @@
         "command": "soliscodeAiCoder.dev.stopSession",
         "title": "Dev: Stop Session",
         "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.dev.dumpStore",
+        "title": "Dev: Dump Session Store",
+        "category": "SolisCode AI Coder"
       }
     ],
     "menus": {
@@ -78,6 +83,10 @@
         },
         {
           "command": "soliscodeAiCoder.dev.stopSession",
+          "when": "soliscodeAiCoder.dev"
+        },
+        {
+          "command": "soliscodeAiCoder.dev.dumpStore",
           "when": "soliscodeAiCoder.dev"
         }
       ]

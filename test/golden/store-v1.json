@@ -1,0 +1,463 @@
+{
+  "sessions": [
+    {
+      "id": "<session>",
+      "kind": "session",
+      "title": "Store golden session",
+      "state": "idle",
+      "aggregateState": "running",
+      "stopReason": "end_turn",
+      "unseen": true,
+      "roots": {
+        "cwd": "<cwd>",
+        "additionalDirectories": []
+      },
+      "config": {
+        "mode": {
+          "id": "__legacy_mode",
+          "label": "Plan",
+          "legacyMode": true
+        },
+        "model": {
+          "id": "model",
+          "label": "Opus (Anthropic)"
+        },
+        "speed": {
+          "id": "fast",
+          "label": "Off"
+        },
+        "thought_level": {
+          "id": "effort",
+          "label": "High"
+        },
+        "other": [
+          {
+            "id": "collab",
+            "label": "Pair",
+            "rawCategory": "collaboration_mode"
+          }
+        ]
+      },
+      "configOptions": [
+        {
+          "id": "model",
+          "name": "Model",
+          "category": "model",
+          "type": "select",
+          "currentValue": "opus",
+          "choices": [
+            {
+              "value": "opus",
+              "name": "Opus",
+              "groupId": "anthropic",
+              "groupName": "Anthropic"
+            },
+            {
+              "value": "sonnet",
+              "name": "Sonnet",
+              "groupId": "anthropic",
+              "groupName": "Anthropic"
+            },
+            {
+              "value": "qwen",
+              "name": "Qwen",
+              "groupId": "local",
+              "groupName": "Local"
+            }
+          ],
+          "grouped": true
+        },
+        {
+          "id": "fast",
+          "name": "Fast mode",
+          "category": "speed",
+          "type": "boolean",
+          "currentValue": false,
+          "choices": [],
+          "grouped": false
+        },
+        {
+          "id": "effort",
+          "name": "Effort",
+          "category": "thought_level",
+          "type": "select",
+          "currentValue": "high",
+          "choices": [
+            {
+              "value": "high",
+              "name": "High"
+            },
+            {
+              "value": "low",
+              "name": "Low"
+            }
+          ],
+          "grouped": false
+        },
+        {
+          "id": "collab",
+          "name": "Collaboration",
+          "category": "other",
+          "rawCategory": "collaboration_mode",
+          "type": "select",
+          "currentValue": "pair",
+          "choices": [
+            {
+              "value": "pair",
+              "name": "Pair"
+            }
+          ],
+          "grouped": false
+        }
+      ],
+      "modes": {
+        "current": "plan",
+        "available": [
+          {
+            "id": "default",
+            "name": "Default"
+          },
+          {
+            "id": "plan",
+            "name": "Plan"
+          }
+        ]
+      },
+      "usage": {
+        "used": 54000,
+        "size": 200000
+      },
+      "plans": [
+        {
+          "planId": "plan-items",
+          "type": "items",
+          "entries": [
+            {
+              "content": "Write the model",
+              "priority": "high",
+              "status": "completed"
+            },
+            {
+              "content": "Write tests",
+              "priority": "medium",
+              "status": "in_progress"
+            }
+          ]
+        },
+        {
+          "planId": "plan-md",
+          "type": "markdown",
+          "content": "# Plan\n- ship it",
+          "path": "<cwd>/PLAN.md"
+        }
+      ],
+      "toolCalls": [
+        {
+          "toolCallId": "call-new",
+          "content": [
+            {
+              "path": "<cwd>/src/new.ts",
+              "oldText": null,
+              "newText": "export {};\n",
+              "type": "diff"
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/src/new.ts"
+            }
+          ],
+          "title": "Create src/new.ts",
+          "kind": "edit",
+          "status": "completed"
+        },
+        {
+          "toolCallId": "call-edit",
+          "content": [
+            {
+              "path": "<cwd>/a.txt",
+              "oldText": "line1\n",
+              "newText": "line1 changed\n",
+              "type": "diff"
+            }
+          ],
+          "locations": [
+            {
+              "path": "<cwd>/a.txt",
+              "line": 1
+            }
+          ],
+          "title": "Edit a.txt",
+          "kind": "edit",
+          "status": "completed"
+        }
+      ],
+      "modifiedFiles": [
+        {
+          "path": "<cwd>/src/new.ts",
+          "editCount": 1,
+          "sources": ["diff", "location"],
+          "firstToolCallId": "call-new",
+          "lastToolCallId": "call-new",
+          "kind": "added",
+          "lastOldText": null,
+          "lastNewText": "export {};\n"
+        },
+        {
+          "path": "<cwd>/a.txt",
+          "editCount": 1,
+          "sources": ["diff", "location"],
+          "firstToolCallId": "call-edit",
+          "lastToolCallId": "call-edit",
+          "kind": "modified",
+          "lastOldText": "line1\n",
+          "lastNewText": "line1 changed\n"
+        },
+        {
+          "path": "<cwd>/notes.txt",
+          "editCount": 1,
+          "sources": ["fs_write"],
+          "kind": "modified"
+        }
+      ],
+      "commands": [],
+      "pendingRequests": [],
+      "transcript": [
+        {
+          "kind": "message",
+          "role": "user",
+          "messageId": "local-1",
+          "text": "build the model"
+        },
+        {
+          "kind": "message",
+          "role": "agent",
+          "messageId": "m-1",
+          "text": "Hello world"
+        },
+        {
+          "kind": "message",
+          "role": "thought",
+          "messageId": "th-1",
+          "text": "planning"
+        },
+        {
+          "kind": "toolCall",
+          "toolCallId": "call-new"
+        },
+        {
+          "kind": "toolCall",
+          "toolCallId": "call-edit"
+        },
+        {
+          "kind": "message",
+          "role": "agent",
+          "text": "permission:allowwrote:<cwd>/notes.txt"
+        },
+        {
+          "kind": "plan",
+          "planId": "plan-items"
+        },
+        {
+          "kind": "plan",
+          "planId": "plan-md"
+        },
+        {
+          "kind": "plan",
+          "planId": "plan-temp"
+        },
+        {
+          "kind": "plan",
+          "planId": "plan-temp",
+          "removed": true
+        },
+        {
+          "kind": "unknown",
+          "variant": "future_variant",
+          "raw": {
+            "sessionUpdate": "future_variant",
+            "payload": 42
+          }
+        },
+        {
+          "kind": "message",
+          "role": "agent",
+          "messageId": "m-2",
+          "text": "Done."
+        },
+        {
+          "kind": "turnEnd",
+          "stopReason": "end_turn"
+        }
+      ],
+      "record": {
+        "id": "<session>",
+        "harnessId": "mock-store",
+        "cwd": "<cwd>",
+        "additionalDirectories": [],
+        "pinned": false,
+        "archived": false,
+        "createdAt": "<time>",
+        "lastSeenAt": "<time>",
+        "title": "Store golden session"
+      },
+      "protocolVersion": 1,
+      "agentInfo": {
+        "name": "mock-agent",
+        "title": "Mock Agent",
+        "version": "1.0.0"
+      },
+      "connected": true,
+      "promptInFlight": false,
+      "subagents": [
+        {
+          "id": "child-wt",
+          "kind": "subagent",
+          "title": "Worktree worker",
+          "state": "running",
+          "aggregateState": "running",
+          "unseen": false,
+          "roots": {
+            "cwd": "<cwd>/.worktrees/wt1",
+            "additionalDirectories": []
+          },
+          "config": {},
+          "configOptions": [],
+          "usage": {
+            "used": 1000,
+            "size": 100000,
+            "cost": {
+              "amount": 0.01,
+              "currency": "USD"
+            }
+          },
+          "plans": [
+            {
+              "planId": "child-plan",
+              "type": "items",
+              "entries": [
+                {
+                  "content": "child step",
+                  "priority": "low",
+                  "status": "pending"
+                }
+              ]
+            }
+          ],
+          "toolCalls": [
+            {
+              "toolCallId": "child-edit",
+              "content": [
+                {
+                  "path": "<cwd>/.worktrees/wt1/x.ts",
+                  "oldText": "a",
+                  "newText": "b",
+                  "type": "diff"
+                }
+              ],
+              "locations": [],
+              "title": "Edit wt file",
+              "kind": "edit",
+              "status": "completed"
+            }
+          ],
+          "modifiedFiles": [
+            {
+              "path": "<cwd>/.worktrees/wt1/x.ts",
+              "editCount": 1,
+              "sources": ["diff"],
+              "firstToolCallId": "child-edit",
+              "lastToolCallId": "child-edit",
+              "kind": "modified",
+              "lastOldText": "a",
+              "lastNewText": "b"
+            }
+          ],
+          "commands": [],
+          "pendingRequests": [],
+          "transcript": [
+            {
+              "kind": "message",
+              "role": "agent",
+              "messageId": "c-1",
+              "text": "working in worktree"
+            },
+            {
+              "kind": "plan",
+              "planId": "child-plan"
+            },
+            {
+              "kind": "toolCall",
+              "toolCallId": "child-edit"
+            }
+          ],
+          "parentId": "<session>",
+          "description": "Implements in its own worktree",
+          "cwd": "<cwd>/.worktrees/wt1",
+          "additionalDirectories": [],
+          "canCancel": true,
+          "isWorktree": true,
+          "reportedState": {
+            "state": "running"
+          },
+          "subagents": [
+            {
+              "id": "grandchild",
+              "kind": "subagent",
+              "title": "Test runner",
+              "state": "idle",
+              "aggregateState": "idle",
+              "stopReason": "end_turn",
+              "unseen": true,
+              "roots": {
+                "cwd": "<cwd>/.worktrees/wt1",
+                "additionalDirectories": []
+              },
+              "config": {},
+              "configOptions": [],
+              "plans": [],
+              "toolCalls": [],
+              "modifiedFiles": [],
+              "commands": [],
+              "pendingRequests": [],
+              "transcript": [],
+              "parentId": "child-wt",
+              "canCancel": false,
+              "isWorktree": false,
+              "reportedState": {
+                "state": "idle",
+                "stopReason": "end_turn"
+              },
+              "subagents": []
+            }
+          ]
+        },
+        {
+          "id": "child-plain",
+          "kind": "subagent",
+          "title": "Explorer",
+          "state": null,
+          "aggregateState": null,
+          "unseen": false,
+          "roots": {
+            "cwd": "<cwd>",
+            "additionalDirectories": []
+          },
+          "config": {},
+          "configOptions": [],
+          "plans": [],
+          "toolCalls": [],
+          "modifiedFiles": [],
+          "commands": [],
+          "pendingRequests": [],
+          "transcript": [],
+          "parentId": "<session>",
+          "description": "Reads code",
+          "canCancel": false,
+          "isWorktree": false,
+          "subagents": []
+        }
+      ]
+    }
+  ]
+}

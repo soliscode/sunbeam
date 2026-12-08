@@ -138,15 +138,19 @@ interface SessionRecord {            // persisted
   harnessId: string;
   cwd: string; additionalDirectories: string[];
   titleOverride?: string;            // user rename
+  title?: string;                    // last agent-reported title (kept for disconnected sessions)
   baseRef?: string; startCommit?: string; createdWorktree?: string;
   pinned: boolean; archived: boolean; group?: string;
-  createdAt: string; lastSeenAt: string;
+  createdAt: string;
+  lastSeenAt: string;                // last activity received from the session
+  lastViewedTurnAt?: string;         // last time the user viewed a finished turn (§6.4 "unseen")
 }
 interface SessionLive {              // runtime
   record: SessionRecord;
   connection?: AcpConnection; protocolVersion: 1 | 2;
   agentInfo?: { name: string; title?: string; version?: string };
   title?: string; state: RunState; stopReason?: string; error?: unknown;
+  lastTurnEndedAt?: string;          // unseen = idle, stopReason end_turn, lastTurnEndedAt > lastViewedTurnAt
   configOptions: ConfigOption[]; modes?: { current: string; available: Mode[] };
   usage?: { used: number; size: number; cost?: { amount: number; currency: string } };
   plans: Map<string, Plan>;          // legacy plan stored under planId "__legacy"
