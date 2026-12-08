@@ -86,6 +86,24 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #27 — One protocol log channel per session across reconnects ✅
+
+Branch: `fix/27-one-protocol-log-per-session`.
+
+- `src/acp/SessionLogSinks.ts` pools Output channels by session ID. A `TrafficLog` bound to a session writes to that
+  session's existing channel. Every process after the first adds a separator line,
+  `──── Agent process N (reconnected) ────`, so all processes' traffic is in one channel, in order. The channel is
+  disposed when the last log that uses it is disposed (on deactivate, as before).
+- `ConnectionManager.connect` takes an optional session ID (`SessionService` passes it when reconnecting), so a
+  reconnect that fails before `session/resume` is named after the session and logged to its channel, not to a
+  `#N` channel. Connections without a session (`session/list` discovery) still get a `#N` channel of their own.
+- Redaction, levels and buffering are unchanged. Buffered entries of a new process are flushed when it binds the
+  session, after the previous process's exit note. Late stderr lines of a dead process can still interleave.
+- Process numbers count per window: after a window reload the first process of a session is process 1 again.
+- Tests: `SessionLogSinks` unit tests, and crash → Reconnect → crash → Reconnect against the mock agent
+  (`test/unit/phase8.test.ts`). The test checks for one channel with three spawns, two exits, two separators and two
+  resumes, in order.
+
 ## Phase 8 — Reconnect after reload, resilience, packaging ✅
 
 Branch: `phase-8-reconnect-hardening` (#8; also closes #20). Live ACP docs re-checked on 2026-12-08: Session List,
@@ -162,13 +180,12 @@ The store's 50 ms coalescing holds: about 35 tree refreshes for about 3,600 upda
    from a test, so it closes all sessions, forgets them and runs the activation restore path.
 9. **VSIX smoke test** uses the installed extension folder as the development path, so VS Code runs exactly the
    packaged files (the test checks `extensionPath`). `check:full` now ends with `package:smoke`.
-10. **Each reconnect opens a new protocol log channel** with the same name; *Show Protocol Log* opens the newest.
-    Tracked in #27.
+10. **Each reconnect opened a new protocol log channel** with the same name; *Show Protocol Log* opened the newest.
+    Fixed by #27 (see below): one channel per session.
 11. **Workspace trust**: without trust, startup reconnect waits and runs when trust is granted.
 
 ### Follow-ups
 
-- #27: one protocol log channel per session across reconnects.
 - #9: the manual check with the real harnesses should include a window reload and *Import Sessions from Harness…*.
 - #13: remembering the auth method matters more now. Startup reconnect can ask once per session for agents that
   need `authenticate` on every new connection (Antigravity).
