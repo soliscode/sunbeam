@@ -1,0 +1,8 @@
+dist
+out
+.vscode-test
+node_modules
+docs
+package-lock.json
+*.vsix
+CLAUDE.md
