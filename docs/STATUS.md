@@ -84,7 +84,80 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
-## Phase 6 — Chat view (in review)
+## Phase 7 — New Session flow, worktrees, session management, attention (in review)
+
+Branch: `phase-7-new-session-worktrees` (#7).
+
+### What was built
+
+| Area | Files |
+| --- | --- |
+| New Session | `src/views/NewSessionFlow.ts`: multi-step QuickPick with a Back button (`createQuickPick` / `createInputBox`): Harness (last used first, remembered in `globalState`, launch errors shown) → Working Directory (workspace folders, recent session cwds, Browse…) → Isolation (git folders only: Current branch / New worktree) → New Branch (default `agent/<harness>-<yyyyMMdd-HHmm>`, validated, must not exist) → Source Branch (default current) → Worktree Location (from `soliscodeAiCoder.worktrees.location`) → Initial Prompt (empty = just create). Then: create the worktree, `session/new` in it, record `baseRef` = source branch, `startCommit`, `createdWorktree`, `createdBranch`, `worktreeRepo`, select the session, open its chat, send the prompt. A failed launch offers to remove the worktree just created. Pure item builders in `src/views/newSessionPresentation.ts`. |
+| Worktrees | `src/git/WorktreeService.ts`: repo info, create, status (exists, registered, uncommitted count, ahead/behind vs base), remove (refuses the main worktree and paths git does not list; prunes when the folder is gone), delete the created branch only if merged into its base. `src/git/cli/gitCli.ts` runs the git executable found by the Git extension (`API.git.path`) without a shell. Pure helpers (branch names, location template, `worktree list --porcelain`) in `src/git/worktrees.ts`. |
+| Cleanup | `src/views/WorktreeCleanup.ts` (`soliscodeAiCoder.cleanupWorktrees`): lists only worktrees recorded in session records, multi-select with default = session closed or archived AND no uncommitted changes, confirm listing what is removed ("Remove Worktrees" / "… and Merged Branches"), a second explicit confirm ("Include Worktrees with Uncommitted Changes" / "Skip Them") before `--force`. Archiving, and deleting, a session that owns a clean worktree asks "Remove its worktree too?". Rules in `src/views/cleanupPresentation.ts`. |
+| Management | `src/views/sessionFilters.ts` (pure) + `SessionsTreeProvider` / `SessionsPanel`: Group By submenu (None, Workspace Folder, Harness, State, Custom Group; check marks via `toggled`) with collapsible group rows and counts; Move to Group… (create new, remove); Filter submenu (State multi, Harness multi, Needs Attention Only, Text…, Clear) with the active filter in the view description and a Clear title action. Both persisted in `workspaceState`. Archive confirms when running, closes the connection and hides the row; archived rows say "archived" and use the `archive` icon. Bulk: Archive All Idle Sessions, Close All Sessions (both confirm). |
+| Attention | `src/attention/attentionModel.ts` (pure) + `AttentionService.ts`: badge on the Sessions view (sessions and subagents whose own state is `requires_action`, tooltip lists them, cleared at 0); status bar item `$(hubot) 3 running · 1 needs you` (warning background while anything needs you; click opens the oldest request's chat scrolled to its card, else focuses the Sessions view); notifications on entering `requires_action` and, opt-in, on turn end, by policy, coalesced to one per node per 10 s, with Open / Dismiss. Chat tabs get a "● " title prefix while their node needs action. |
+| Settings | `soliscodeAiCoder.worktrees.location`, `soliscodeAiCoder.notifications`, `soliscodeAiCoder.notifyOnTurnEnd` |
+| Tests | `test/unit/phase7.test.ts` (17), `test/integration/phase7.test.ts` (4, temporary repository), shared `test/support/prompter.ts` |
+
+### Acceptance criteria
+
+- `npm run check:full` passes: 154 unit tests and 44 integration tests on VS Code 1.149.1. On 1.106.0, 43 pass and 1
+  is pending (the outside-workspace test, #22). 1.106 has no worktree API, so that run covers the git CLI path.
+- Integration tests on a temporary repository (on `feature`, the worktree starts from `main`):
+  - New Session → New worktree creates the worktree and the branch from the source tip; the record has
+    `baseRef: "main"`, `cwd` = the worktree, and the merge-base equals the source tip; the initial prompt is sent;
+    the Back button returns to the previous step with the answers kept; the harness is then listed first;
+  - cleanup lists only worktrees recorded as ours (a foreign worktree and a record pointing at the main worktree are
+    never listed or removed); the default selection is closed/archived AND clean; a dirty worktree is refused
+    without `--force`, skipped at the second confirm, kept when that confirm is cancelled, and removed when included;
+    a merged branch is deleted and an unmerged one kept; archiving offers to remove a clean worktree.
+- Group, filter, pin and archive persist (records and view state in `workspaceState`) and render the same after
+  `restoreViewState()`, which is what activation runs after a reload.
+- Badge count, status bar text and the notification policy are covered with fake window focus: unit tests for the
+  pure model (policy table, 10 s coalescing, transitions for sessions and subagents), and an integration test with
+  the real view, status bar item and chat tab visibility.
+
+### Decisions and deviations
+
+1. **Worktree creation and removal**: the Git extension API gained `Repository.createWorktree` /
+   `deleteWorktree` after 1.106, so our vendored 1.106 typings do not have them. The service uses them when they
+   exist at runtime (feature check), else `git worktree add -b <branch> <path> <source>` / `git worktree remove`
+   through the git executable the Git extension found. Status, ahead/behind, ancestry and branch deletion always
+   use that CLI, because the 1.106 API has no equivalent. Everything stays in `src/git/`.
+2. **Extra record fields** `createdBranch` and `worktreeRepo` (overview §5 updated): cleanup deletes only the
+   branch we created, and runs `git worktree` commands in the main repository even when the worktree folder is
+   gone.
+3. **Branch deletion** uses `git branch -D`, but only after `git merge-base --is-ancestor <branch> <baseRef>`
+   succeeds. `-d` checks against the main worktree's HEAD, which is not the recorded base.
+4. **`soliscodeAiCoder.notifyOnTurnEnd`, not `notifications.onTurnEnd`**: VS Code's configuration model nests
+   dotted keys, so a string setting `notifications` cannot also have a child `notifications.onTurnEnd`. The test
+   showed the child setting was not read. Overview §8 lists the new name.
+5. **Status icon precedence**: archived now comes right after needs-action (before disconnected), unless a
+   subagent is running. Archiving closes the session, so it would otherwise always show as disconnected.
+6. **Counting**: the badge and "needs you" count every node (session or subagent) whose *own* state is
+   `requires_action`, so a parent is not counted again for its child. "running" counts nodes the same way. With
+   nothing active the status bar shows `$(hubot) N idle`; it is hidden when there are no unarchived sessions.
+7. **Turn-end notices** are only shown when the chat is not visible or the window is unfocused, and follow the
+   policy. `whenUnfocused` = window not focused OR the node's own chat tab not visible.
+8. **Window title**: VS Code has no API for an extension to change the window title, so only the chat tab title
+   gets the "● " prefix.
+9. **Harness auth status** in the harness step: we do not know it before launching (nothing is remembered yet, #13),
+   so the step shows only launch errors (e.g. a missing binary).
+10. **Back button in tests**: `BACK` is `Symbol.for('soliscodeAiCoder.back')`, so the test bundle and the extension
+    bundle share it.
+11. **Group rows** are skipped by selection, so the Info Panel stays on the current session. Folder grouping puts a
+    worktree created outside the workspace under the folder of its repository.
+12. **New Session opens the chat** of the new session (spec). The phase 3 test that checks selection never opens a
+    tab now closes the tabs first.
+
+### Follow-ups
+
+- #9: the manual check with the real harnesses should include New Session → New worktree and cleanup.
+- #26: an unhandled `spawn /usr/bin/git ENOENT` rejection during the Session Info integration suite. It also
+  happens on `main`, so it predates phase 7.
+
+## Phase 6 — Chat view ✅
 
 Branch: `phase-6-chat-view` (#6; also closes #12, #18, #19).
 

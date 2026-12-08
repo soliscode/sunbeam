@@ -1,15 +1,31 @@
 import * as vscode from 'vscode';
 import { type ChatPanels } from '../chat/ChatPanels';
+import { type WorktreeService } from '../git/WorktreeService';
 import { type HarnessRegistry, showLaunchError } from '../harness/HarnessRegistry';
+import { type KeyValueStore } from '../model/persistence';
 import { getConfig, getOtherConfig, LEGACY_MODE_OPTION_ID, type ConfigView } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
-import { type SessionLive } from '../model/types';
+import { type SessionLive, type SessionRecord } from '../model/types';
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
+import { NewSessionFlow, RECENT_HARNESSES_KEY, type NewSessionPlan } from './NewSessionFlow';
+import { pushRecent } from './newSessionPresentation';
+import {
+  customGroups,
+  filterDescription,
+  GROUP_BY_VALUES,
+  isFilterActive,
+  parseViewState,
+  STATE_FILTER_LABELS,
+  STATE_FILTER_VALUES,
+  VIEW_STATE_KEY,
+  type SessionsViewState,
+} from './sessionFilters';
+import { WorktreeCleanup, type CleanupResult } from './WorktreeCleanup';
 import { type Prompter } from './Prompter';
 import { type SelectionService } from './SelectionService';
-import { configPickItems, sessionTitle } from './sessionPresentation';
+import { configPickItems, sessionTitle, type PickItem } from './sessionPresentation';
 import {
   CHANGE_SETTING,
   COPY_SESSION_ID,
@@ -20,6 +36,11 @@ import {
 
 const SESSIONS_VIEW_ID = 'soliscodeAiCoder.sessions';
 const SHOW_ARCHIVED_KEY = 'soliscodeAiCoder.showArchived';
+const GROUP_BY_CONTEXT = 'soliscodeAiCoder.groupBy';
+const FILTERED_CONTEXT = 'soliscodeAiCoder.filtered';
+const NEEDS_ATTENTION_CONTEXT = 'soliscodeAiCoder.filter.needsAttention';
+const NEW_GROUP = '$new';
+const NO_GROUP = '$none';
 
 export interface SessionsPanelDeps {
   store: SessionStore;
@@ -29,6 +50,11 @@ export interface SessionsPanelDeps {
   selection: SelectionService;
   prompter: () => Prompter;
   log: vscode.LogOutputChannel;
+  worktrees: WorktreeService;
+  /** Group-by and filter (persisted per workspace). */
+  workspaceState: KeyValueStore;
+  /** Recently used harnesses (persisted globally). */
+  globalState: KeyValueStore;
 }
 
 /** A command argument: a tree element (menus), a session id (internal calls) or nothing (palette, keys). */
@@ -40,6 +66,7 @@ export class SessionsPanel implements vscode.Disposable {
   readonly treeView: vscode.TreeView<SessionsElement>;
   private readonly clicks: ClickRouter;
   private readonly disposables: { dispose(): void }[] = [];
+  readonly cleanup: WorktreeCleanup;
 
   constructor(private readonly deps: SessionsPanelDeps) {
     const { store, registry, selection, chat } = deps;
@@ -64,13 +91,54 @@ export class SessionsPanel implements vscode.Disposable {
         // possibly after another session was selected programmatically: keep a selection that still exists.
         const current = selection.sessionId;
         if (!element && current && this.deps.store.get(current)) return;
+        // A group row is not a session: keep the Info Panel on the current session.
+        if (element?.type === 'group') return;
         selection.set(element?.sessionId);
         // Selecting a session reveals its chat tab if one exists; it never opens a new one.
         if (element?.type === 'session') chat.reveal(element.sessionId, true);
       }),
     );
     void vscode.commands.executeCommand('setContext', SHOW_ARCHIVED_KEY, false);
+    this.cleanup = new WorktreeCleanup({
+      store,
+      sessions: deps.sessions,
+      worktrees: deps.worktrees,
+      prompter: deps.prompter,
+      log: deps.log,
+    });
+    this.restoreViewState();
     this.registerCommands();
+  }
+
+  /** Reads group-by and filter from workspaceState (on activation; tests call it to simulate a reload). */
+  restoreViewState(): void {
+    this.applyViewState(parseViewState(this.deps.workspaceState.get(VIEW_STATE_KEY)), false);
+  }
+
+  private applyViewState(state: SessionsViewState, persist = true): void {
+    this.provider.setViewState(state);
+    const description = filterDescription(
+      state.filter,
+      (id) => this.deps.registry.get(id)?.displayName ?? id,
+    );
+    this.treeView.description = description ?? '';
+    void vscode.commands.executeCommand('setContext', GROUP_BY_CONTEXT, state.groupBy);
+    void vscode.commands.executeCommand(
+      'setContext',
+      FILTERED_CONTEXT,
+      isFilterActive(state.filter),
+    );
+    void vscode.commands.executeCommand(
+      'setContext',
+      NEEDS_ATTENTION_CONTEXT,
+      state.filter.needsAttention,
+    );
+    if (persist) void this.deps.workspaceState.update(VIEW_STATE_KEY, state);
+  }
+
+  private updateViewState(patch: (s: SessionsViewState) => SessionsViewState): void {
+    const current = this.provider.state;
+    this.applyViewState(patch({ groupBy: current.groupBy, filter: { ...current.filter } }));
   }
 
   /**
@@ -94,8 +162,12 @@ export class SessionsPanel implements vscode.Disposable {
 
   private sessionId(arg: SessionArg): string | undefined {
     if (typeof arg === 'string') return arg;
-    if (arg) return arg.sessionId;
-    return this.deps.selection.sessionId ?? this.treeView.selection[0]?.sessionId;
+    if (arg) return arg.type === 'group' ? undefined : arg.sessionId;
+    const selected = this.treeView.selection[0];
+    return (
+      this.deps.selection.sessionId ??
+      (selected?.type === 'group' ? undefined : selected?.sessionId)
+    );
   }
 
   private session(arg: SessionArg): SessionLive | undefined {
@@ -155,15 +227,51 @@ export class SessionsPanel implements vscode.Disposable {
         if (session) sessions.setPinned(session.id, pinned);
       });
     }
-    for (const [id, archived] of [
-      ['soliscodeAiCoder.archiveSession', true],
-      ['soliscodeAiCoder.unarchiveSession', false],
-    ] as const) {
-      register(id, (arg: SessionArg) => {
-        const session = this.session(arg);
-        if (session) sessions.setArchived(session.id, archived);
+    register('soliscodeAiCoder.archiveSession', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      if (session) await this.archive(session);
+    });
+    register('soliscodeAiCoder.unarchiveSession', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      if (session) await this.run('Unarchive', () => sessions.setArchived(session.id, false));
+    });
+    register('soliscodeAiCoder.moveToGroup', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      if (session) await this.moveToGroup(session);
+    });
+    register('soliscodeAiCoder.cleanupWorktrees', (): Promise<CleanupResult | undefined> =>
+      this.cleanup.run(),
+    );
+    register('soliscodeAiCoder.archiveAllIdle', () => this.archiveAllIdle());
+    register('soliscodeAiCoder.closeAll', () => this.closeAll());
+    for (const groupBy of GROUP_BY_VALUES) {
+      register(`soliscodeAiCoder.groupBy.${groupBy}`, () => {
+        this.updateViewState((s) => ({ ...s, groupBy }));
       });
     }
+    register('soliscodeAiCoder.filter.state', () => this.filterByState());
+    register('soliscodeAiCoder.filter.harness', () => this.filterByHarness());
+    register('soliscodeAiCoder.filter.needsAttention', () => {
+      this.updateViewState((s) => ({ ...s, filter: { ...s.filter, needsAttention: true } }));
+    });
+    register('soliscodeAiCoder.filter.allSessions', () => {
+      this.updateViewState((s) => ({ ...s, filter: { ...s.filter, needsAttention: false } }));
+    });
+    register('soliscodeAiCoder.filter.text', async () => {
+      const value = await this.deps.prompter().input({
+        title: 'Filter Sessions',
+        value: this.provider.state.filter.text,
+        prompt: 'Matches title, working directory or branch. Leave empty to clear.',
+      });
+      if (value !== undefined)
+        this.updateViewState((s) => ({ ...s, filter: { ...s.filter, text: value.trim() } }));
+    });
+    register('soliscodeAiCoder.filter.clear', () => {
+      this.updateViewState((s) => ({
+        ...s,
+        filter: { states: [], harnesses: [], needsAttention: false, text: '' },
+      }));
+    });
     register('soliscodeAiCoder.cancelTurn', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.run('Cancel', () => sessions.cancel(session.id));
@@ -196,7 +304,10 @@ export class SessionsPanel implements vscode.Disposable {
           'The agent deletes this session from its history. This cannot be undone.',
           'Delete Session',
         );
-      if (confirmed) await this.run('Delete session', () => sessions.delete(session.id));
+      if (!confirmed) return;
+      // Deleting forgets the record, and with it which worktree we created: offer removal first.
+      await this.run('Worktree cleanup', () => this.cleanup.offerForSession(session.id));
+      await this.run('Delete session', () => sessions.delete(session.id));
     });
     register('soliscodeAiCoder.revealWorkingDirectory', async (arg: SessionArg) => {
       const session = this.session(arg);
@@ -283,49 +394,239 @@ export class SessionsPanel implements vscode.Disposable {
     );
   }
 
-  private async newSession(): Promise<void> {
-    const { registry, sessions } = this.deps;
-    const harness = await this.deps.prompter().pick(
-      registry.getAll().map((h) => ({
-        label: h.displayName,
-        description: h.launchError ? `${h.id} — ${h.launchError}` : h.id,
-        value: h.id,
-      })),
-      { title: 'New Session — pick a harness' },
-    );
-    if (typeof harness?.value !== 'string') return;
-    const cwd = await this.pickFolder();
-    if (!cwd) return;
-    const harnessId = harness.value;
-    try {
-      const session = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `Starting ${harness.label}…` },
-        () => sessions.startSession(harnessId, cwd),
-      );
-      await this.select(session.id);
-    } catch (err) {
-      this.deps.log.error(`Starting ${harness.label} failed: ${errorMessage(err)}`);
-      // Launch problems offer "Configure command…" (opens the harness setting).
-      await showLaunchError(err);
-    }
+  /** `soliscodeAiCoder.newSession`: the multi-step flow, then launch (phase 7 §1). */
+  private async newSession(): Promise<string | undefined> {
+    const plan = await new NewSessionFlow({
+      registry: this.deps.registry,
+      store: this.deps.store,
+      worktrees: this.deps.worktrees,
+      prompter: this.deps.prompter(),
+      memory: this.deps.globalState,
+    }).collect();
+    return plan ? this.startPlan(plan) : undefined;
   }
 
-  private async pickFolder(): Promise<string | undefined> {
-    const folders = vscode.workspace.workspaceFolders ?? [];
-    if (folders.length === 1) return folders[0]?.uri.fsPath;
-    if (folders.length > 1) {
-      const picked = await this.deps.prompter().pick(
-        folders.map((f) => ({ label: f.name, description: f.uri.fsPath, value: f.uri.fsPath })),
-        { title: 'New Session — working directory' },
-      );
-      return typeof picked?.value === 'string' ? picked.value : undefined;
+  /** Creates the worktree (if any), starts the session, selects it, opens its chat and sends the prompt. */
+  async startPlan(plan: NewSessionPlan): Promise<string | undefined> {
+    const { sessions, worktrees, log } = this.deps;
+    let cwd = plan.folder;
+    let origin: Parameters<SessionService['startSession']>[3] = {};
+    if (plan.worktree) {
+      const wt = plan.worktree;
+      try {
+        const created = await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `Creating worktree ${wt.branch}…`,
+          },
+          () => worktrees.create(wt),
+        );
+        cwd = created.path;
+        origin = {
+          baseRef: wt.source,
+          startCommit: created.startCommit,
+          createdWorktree: created.path,
+          createdBranch: created.branch,
+          worktreeRepo: created.repoRoot,
+        };
+      } catch (err) {
+        log.error(`Creating worktree ${wt.path} failed: ${errorMessage(err)}`);
+        void vscode.window.showErrorMessage(`Creating the worktree failed: ${errorMessage(err)}`);
+        return undefined;
+      }
     }
-    const uris = await vscode.window.showOpenDialog({
-      canSelectFolders: true,
-      canSelectFiles: false,
-      openLabel: 'Use as working directory',
+    let sessionId: string;
+    try {
+      const session = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Starting ${plan.harnessName}…` },
+        () => sessions.startSession(plan.harnessId, cwd, [], origin),
+      );
+      sessionId = session.id;
+    } catch (err) {
+      log.error(`Starting ${plan.harnessName} failed: ${errorMessage(err)}`);
+      if (origin.createdWorktree) await this.offerWorktreeRollback(origin);
+      // Launch problems offer "Configure command…" (opens the harness setting).
+      await showLaunchError(err);
+      return undefined;
+    }
+    const recent = this.deps.globalState.get(RECENT_HARNESSES_KEY);
+    void this.deps.globalState.update(
+      RECENT_HARNESSES_KEY,
+      pushRecent(
+        Array.isArray(recent) ? recent.filter((r): r is string => typeof r === 'string') : [],
+        plan.harnessId,
+      ),
+    );
+    await this.select(sessionId);
+    this.deps.chat.open(sessionId);
+    if (plan.prompt) {
+      sessions.prompt(sessionId, plan.prompt).catch((err: unknown) => {
+        log.error(`Initial prompt failed: ${errorMessage(err)}`);
+        void vscode.window.showErrorMessage(`The initial prompt failed: ${errorMessage(err)}`);
+      });
+    }
+    return sessionId;
+  }
+
+  /** The session did not start: offer to remove the worktree that was just created for it. */
+  private async offerWorktreeRollback(
+    origin: Parameters<SessionService['startSession']>[3],
+  ): Promise<void> {
+    if (!origin?.createdWorktree) return;
+    const remove = await this.deps
+      .prompter()
+      .confirm(
+        'The session did not start. Remove the worktree that was just created for it?',
+        `${origin.createdWorktree} (branch ${origin.createdBranch ?? '?'})`,
+        'Remove Worktree',
+      );
+    if (!remove) return;
+    const at = new Date().toISOString();
+    const record: SessionRecord = {
+      id: 'not-started',
+      harnessId: '',
+      cwd: origin.createdWorktree,
+      additionalDirectories: [],
+      pinned: false,
+      archived: false,
+      createdAt: at,
+      lastSeenAt: at,
+      ...origin,
+    };
+    await this.run('Removing the worktree', async () => {
+      await this.deps.worktrees.remove(record, { force: false });
+      // We created the branch moments ago from the source tip, so it is merged into its base.
+      await this.deps.worktrees.deleteBranchIfMerged(record);
     });
-    return uris?.[0]?.fsPath;
+  }
+
+  /** Archive: confirm when running, close the connection, hide; then offer to remove a clean worktree. */
+  private async archive(session: SessionLive): Promise<void> {
+    const active = this.deps.store.aggregateState(session.id);
+    if (
+      (active === 'running' || active === 'requires_action') &&
+      !(await this.deps
+        .prompter()
+        .confirm(
+          `Archive "${sessionTitle(session)}"?`,
+          'The agent is still working. Archiving stops the turn and closes the session.',
+          'Archive Session',
+        ))
+    ) {
+      return;
+    }
+    await this.run('Archive', () => this.deps.sessions.setArchived(session.id, true));
+    await this.run('Worktree cleanup', () => this.cleanup.offerForSession(session.id));
+  }
+
+  private async archiveAllIdle(): Promise<void> {
+    const { store, sessions } = this.deps;
+    const idle = store
+      .topLevel()
+      .filter((s) => !s.record.archived)
+      .filter((s) => {
+        const state = store.aggregateState(s.id);
+        return state !== 'running' && state !== 'requires_action';
+      });
+    if (!idle.length) {
+      void vscode.window.showInformationMessage('No idle sessions to archive.');
+      return;
+    }
+    const confirmed = await this.deps
+      .prompter()
+      .confirm(
+        `Archive ${idle.length} idle session${idle.length === 1 ? '' : 's'}?`,
+        `${idle.map((s) => `• ${sessionTitle(s)}`).join('\n')}\n\nTheir connections are closed. Worktrees are kept (use Clean Up Worktrees).`,
+        'Archive All Idle',
+      );
+    if (!confirmed) return;
+    for (const s of idle) await this.run('Archive', () => sessions.setArchived(s.id, true));
+  }
+
+  private async closeAll(): Promise<void> {
+    const { store, sessions } = this.deps;
+    const open = store.topLevel().filter((s) => s.connected);
+    if (!open.length) {
+      void vscode.window.showInformationMessage('No connected sessions.');
+      return;
+    }
+    const running = open.filter((s) => {
+      const state = store.aggregateState(s.id);
+      return state === 'running' || state === 'requires_action';
+    }).length;
+    const confirmed = await this.deps
+      .prompter()
+      .confirm(
+        `Close ${open.length} session${open.length === 1 ? '' : 's'}?`,
+        `${running ? `${running} of them ${running === 1 ? 'is' : 'are'} still working; their turns are stopped. ` : ''}Agent processes are stopped. The sessions stay in the list.`,
+        'Close All',
+      );
+    if (!confirmed) return;
+    for (const s of open) await this.run('Close session', () => sessions.close(s.id));
+  }
+
+  private async moveToGroup(session: SessionLive): Promise<void> {
+    const groups = customGroups(this.deps.store.topLevel());
+    const current = session.record.group;
+    const items: PickItem[] = [
+      ...groups.map((g) => ({
+        label: `$(folder) ${g}`,
+        value: g,
+        ...(g === current ? { description: 'current', picked: true } : {}),
+      })),
+      { label: '', separator: true },
+      { label: '$(add) New Group…', value: NEW_GROUP },
+      ...(current ? [{ label: '$(close) Remove from Group', value: NO_GROUP }] : []),
+    ];
+    const picked = await this.deps
+      .prompter()
+      .pick(items, { title: `Move "${sessionTitle(session)}" to Group` });
+    if (typeof picked?.value !== 'string') return;
+    let group: string | undefined = picked.value;
+    if (group === NO_GROUP) group = undefined;
+    else if (group === NEW_GROUP) {
+      group = await this.deps.prompter().input({ title: 'New Group', prompt: 'Group name' });
+      if (!group?.trim()) return;
+    }
+    this.deps.sessions.setGroup(session.id, group);
+    // Moving to a group only shows when grouping by custom group: switch to it.
+    if (group && this.provider.state.groupBy !== 'custom')
+      this.updateViewState((s) => ({ ...s, groupBy: 'custom' }));
+  }
+
+  private async filterByState(): Promise<void> {
+    const current = this.provider.state.filter.states;
+    const picked = await this.deps.prompter().pickMany(
+      STATE_FILTER_VALUES.map((v) => ({
+        label: STATE_FILTER_LABELS[v],
+        value: v,
+        picked: current.includes(v),
+      })),
+      { title: 'Filter Sessions by State', placeholder: 'None selected = all states' },
+    );
+    if (!picked) return;
+    const states = STATE_FILTER_VALUES.filter((v) => picked.some((p) => p.value === v));
+    this.updateViewState((s) => ({ ...s, filter: { ...s.filter, states } }));
+  }
+
+  private async filterByHarness(): Promise<void> {
+    const current = this.provider.state.filter.harnesses;
+    const ids = new Set([
+      ...this.deps.registry.getAll().map((h) => h.id),
+      ...this.deps.store.topLevel().map((s) => s.record.harnessId),
+    ]);
+    const picked = await this.deps.prompter().pickMany(
+      [...ids].map((id) => ({
+        label: this.deps.registry.get(id)?.displayName ?? id,
+        description: id,
+        value: id,
+        picked: current.includes(id),
+      })),
+      { title: 'Filter Sessions by Harness', placeholder: 'None selected = all harnesses' },
+    );
+    if (!picked) return;
+    const harnesses = picked.map((p) => p.value).filter((v): v is string => typeof v === 'string');
+    this.updateViewState((s) => ({ ...s, filter: { ...s.filter, harnesses } }));
   }
 
   dispose(): void {

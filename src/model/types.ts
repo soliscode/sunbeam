@@ -14,7 +14,12 @@ export interface SessionRecord {
   title?: string | undefined;
   baseRef?: string | undefined;
   startCommit?: string | undefined;
+  /** Worktree the extension created for this session (phase 7); only these are ever removed by cleanup. */
   createdWorktree?: string | undefined;
+  /** Branch the extension created with that worktree; the only branch cleanup may delete. */
+  createdBranch?: string | undefined;
+  /** Main repository root of `createdWorktree` (where `git worktree` commands run). */
+  worktreeRepo?: string | undefined;
   pinned: boolean;
   archived: boolean;
   group?: string | undefined;

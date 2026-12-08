@@ -1,0 +1,326 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { type SessionRecord } from '../model/types';
+import { errorMessage, type Logger } from '../util/logger';
+import { type GitCli } from './cli/gitCli';
+import { type VscodeGitService } from './GitService';
+import { type Repository } from './vendor/git';
+import {
+  countStatusLines,
+  parseAheadBehind,
+  parseWorktreeList,
+  type WorktreeEntry,
+} from './worktrees';
+
+/** A folder's repository, for the New Session isolation step. */
+export interface RepoInfo {
+  root: string;
+  /** Current branch; undefined when HEAD is detached. */
+  branch?: string | undefined;
+  head?: string | undefined;
+  /** Local branch names. */
+  branches: string[];
+}
+
+export interface CreatedWorktree {
+  path: string;
+  branch: string;
+  /** Main repository root (where `git worktree` commands run). */
+  repoRoot: string;
+  /** HEAD of the new worktree = tip of the source branch. */
+  startCommit: string;
+}
+
+/** What the cleanup QuickPick shows for one worktree the extension created. */
+export interface WorktreeStatus {
+  sessionId: string;
+  path: string;
+  repoRoot?: string | undefined;
+  /** Branch currently checked out in the worktree (from `git worktree list`), else the one we created. */
+  branch?: string | undefined;
+  baseRef?: string | undefined;
+  /** The directory exists. */
+  exists: boolean;
+  /** `git worktree list` of the repository knows the path. */
+  registered: boolean;
+  /** Uncommitted changes incl. untracked files; undefined when unknown (missing or git failed). */
+  uncommitted?: number | undefined;
+  ahead?: number | undefined;
+  behind?: number | undefined;
+}
+
+export type BranchDeletion = 'deleted' | 'notMerged' | 'missing' | 'none' | 'failed';
+
+/** Worktree operations of the Git extension API on newer VS Code (not in the 1.106 typings we vendor). */
+interface WorktreeApi {
+  createWorktree?(options: { path?: string; commitish?: string; branch?: string }): Promise<string>;
+  deleteWorktree?(path: string, options?: { force?: boolean }): Promise<void>;
+}
+
+async function realpath(p: string): Promise<string> {
+  try {
+    return await fs.realpath(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+async function exists(p: string): Promise<boolean> {
+  try {
+    await fs.stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Session worktrees (phase 7, overview §7): create one for a new session, describe and remove the ones the
+ * extension created. It only ever acts on paths recorded in session records (`createdWorktree`), and refuses
+ * the main worktree. The Git extension API is used when it supports worktrees (VS Code after 1.106); otherwise
+ * the git executable the Git extension found.
+ */
+export class WorktreeService {
+  constructor(
+    private readonly git: VscodeGitService,
+    private readonly logger: Logger,
+  ) {}
+
+  private async cli(): Promise<GitCli> {
+    const cli = await this.git.cli();
+    if (!cli)
+      throw new Error('Git is not available (the built-in Git extension is disabled or missing).');
+    return cli;
+  }
+
+  /** The repository of `dir`, or undefined when it is not in a git work tree or git is unavailable. */
+  async repoInfo(dir: string): Promise<RepoInfo | undefined> {
+    const cli = await this.git.cli();
+    if (!cli) return undefined;
+    try {
+      const root = (await cli.run(dir, ['rev-parse', '--show-toplevel'])).trim();
+      if (!root) return undefined;
+      const branch = (
+        await cli.run(dir, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '')
+      ).trim();
+      const head = (
+        await cli.run(dir, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => '')
+      ).trim();
+      const branches = (
+        await cli.run(dir, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
+      )
+        .split(/\r?\n/)
+        .map((b) => b.trim())
+        .filter(Boolean);
+      return {
+        root: path.resolve(root),
+        ...(branch ? { branch } : {}),
+        ...(head ? { head } : {}),
+        branches,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Whether a local branch `name` exists in the repository of `dir`. */
+  async branchExists(dir: string, name: string): Promise<boolean> {
+    return (await this.cli()).succeeds(dir, ['rev-parse', '--verify', '-q', `refs/heads/${name}`]);
+  }
+
+  /**
+   * `git worktree add -b <branch> <path> <source>`. Opens the new worktree in Source Control (best effort:
+   * VS Code 1.106 does not open repositories outside the workspace through the API).
+   */
+  async create(options: {
+    repoRoot: string;
+    branch: string;
+    source: string;
+    path: string;
+  }): Promise<CreatedWorktree> {
+    const cli = await this.cli();
+    const { repoRoot, branch, source } = options;
+    const target = path.resolve(options.path);
+    if (await exists(target)) throw new Error(`${target} already exists.`);
+    if (await this.branchExists(repoRoot, branch))
+      throw new Error(`A branch named "${branch}" already exists.`);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    const repo = (await this.git.repository(repoRoot)) as (Repository & WorktreeApi) | undefined;
+    if (typeof repo?.createWorktree === 'function') {
+      this.logger.info(`Creating worktree ${target} (${branch} from ${source}) via the Git API`);
+      await repo.createWorktree({ path: target, commitish: source, branch });
+    } else {
+      this.logger.info(`Creating worktree ${target} (${branch} from ${source}) via the git CLI`);
+      await cli.run(repoRoot, ['worktree', 'add', '-b', branch, target, source]);
+    }
+    const startCommit = (await cli.run(target, ['rev-parse', 'HEAD'])).trim();
+    try {
+      await this.git.repository(target);
+    } catch (err) {
+      this.logger.debug(
+        `Opening worktree ${target} in Source Control failed: ${errorMessage(err)}`,
+      );
+    }
+    return { path: await realpath(target), branch, repoRoot, startCommit };
+  }
+
+  /** Main repository of a recorded worktree: the record's, else derived from the worktree's common git dir. */
+  private async repoRootOf(record: SessionRecord, cli: GitCli): Promise<string | undefined> {
+    if (record.worktreeRepo) return record.worktreeRepo;
+    if (!record.createdWorktree || !(await exists(record.createdWorktree))) return undefined;
+    try {
+      const common = (
+        await cli.run(record.createdWorktree, [
+          'rev-parse',
+          '--path-format=absolute',
+          '--git-common-dir',
+        ])
+      ).trim();
+      return path.dirname(common);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The `git worktree list` entry for `wtPath`; `main` is true for the repository's main worktree. */
+  private async entryFor(
+    cli: GitCli,
+    repoRoot: string,
+    wtPath: string,
+  ): Promise<{ entry: WorktreeEntry; main: boolean } | undefined> {
+    let entries: WorktreeEntry[];
+    try {
+      entries = parseWorktreeList(await cli.run(repoRoot, ['worktree', 'list', '--porcelain']));
+    } catch {
+      return undefined;
+    }
+    const wanted = await realpath(wtPath);
+    for (const [i, entry] of entries.entries()) {
+      if (
+        (await realpath(entry.path)) === wanted ||
+        path.resolve(entry.path) === path.resolve(wtPath)
+      )
+        return { entry, main: i === 0 };
+    }
+    return undefined;
+  }
+
+  /** Describes a worktree created by the extension (the record must have `createdWorktree`). */
+  async status(record: SessionRecord): Promise<WorktreeStatus> {
+    const wtPath = record.createdWorktree;
+    if (!wtPath) throw new Error(`Session ${record.id} did not create a worktree`);
+    const base: WorktreeStatus = {
+      sessionId: record.id,
+      path: wtPath,
+      branch: record.createdBranch,
+      baseRef: record.baseRef,
+      exists: await exists(wtPath),
+      registered: false,
+    };
+    const cli = await this.git.cli();
+    if (!cli) return base;
+    const repoRoot = await this.repoRootOf(record, cli);
+    const found = repoRoot ? await this.entryFor(cli, repoRoot, wtPath) : undefined;
+    const result: WorktreeStatus = {
+      ...base,
+      repoRoot,
+      registered: !!found && !found.main,
+      branch: found?.entry.branch ?? base.branch,
+    };
+    if (!result.exists) return result;
+    try {
+      result.uncommitted = countStatusLines(
+        await cli.run(wtPath, ['status', '--porcelain', '--untracked-files=normal']),
+      );
+    } catch (err) {
+      this.logger.debug(`git status in ${wtPath} failed: ${errorMessage(err)}`);
+    }
+    if (record.baseRef) {
+      try {
+        const counts = parseAheadBehind(
+          await cli.run(wtPath, [
+            'rev-list',
+            '--left-right',
+            '--count',
+            `${record.baseRef}...HEAD`,
+          ]),
+        );
+        if (counts) Object.assign(result, counts);
+      } catch {
+        // The base branch was deleted or renamed: ahead/behind unknown.
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Removes a worktree the extension created: `git worktree remove` (with `--force` only when `force`), or a
+   * prune when its directory is already gone. Refuses paths git does not list as a linked worktree.
+   */
+  async remove(record: SessionRecord, options: { force: boolean }): Promise<void> {
+    const wtPath = record.createdWorktree;
+    if (!wtPath) throw new Error(`Session ${record.id} did not create a worktree`);
+    const cli = await this.cli();
+    const repoRoot = await this.repoRootOf(record, cli);
+    if (!repoRoot) {
+      if (await exists(wtPath))
+        throw new Error(`Cannot find the repository of ${wtPath}; it was not removed.`);
+      return; // Directory and repository both gone: nothing left to remove.
+    }
+    const found = await this.entryFor(cli, repoRoot, wtPath);
+    if (found?.main)
+      throw new Error(`${wtPath} is the main worktree of ${repoRoot}; refusing to remove it.`);
+    if (!found) {
+      if (await exists(wtPath))
+        throw new Error(`${wtPath} is not a worktree of ${repoRoot}; it was not removed.`);
+      return;
+    }
+    if (!(await exists(wtPath))) {
+      await cli.run(repoRoot, ['worktree', 'prune']);
+      return;
+    }
+    const repo = (await this.git.repository(repoRoot).catch(() => undefined)) as
+      (Repository & WorktreeApi) | undefined;
+    if (typeof repo?.deleteWorktree === 'function') {
+      await repo.deleteWorktree(found.entry.path, { force: options.force });
+    } else {
+      await cli.run(repoRoot, [
+        'worktree',
+        'remove',
+        ...(options.force ? ['--force'] : []),
+        found.entry.path,
+      ]);
+    }
+    this.logger.info(`Removed worktree ${wtPath}${options.force ? ' (forced)' : ''}`);
+  }
+
+  /**
+   * Deletes the branch the extension created for a worktree, only if it is merged into the recorded base
+   * (`git merge-base --is-ancestor`). Never touches other branches.
+   */
+  async deleteBranchIfMerged(record: SessionRecord): Promise<BranchDeletion> {
+    const branch = record.createdBranch;
+    const baseRef = record.baseRef;
+    if (!branch || !baseRef) return 'none';
+    const cli = await this.cli();
+    const repoRoot = await this.repoRootOf(record, cli);
+    if (!repoRoot) return 'missing';
+    if (!(await cli.succeeds(repoRoot, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`])))
+      return 'missing';
+    const merged = await cli.succeeds(repoRoot, [
+      'merge-base',
+      '--is-ancestor',
+      `refs/heads/${branch}`,
+      baseRef,
+    ]);
+    if (!merged) return 'notMerged';
+    try {
+      // -D: ancestry against the recorded base was checked above; -d would compare with the main HEAD instead.
+      await cli.run(repoRoot, ['branch', '-D', branch]);
+      return 'deleted';
+    } catch (err) {
+      this.logger.warn(`Deleting branch ${branch} failed: ${errorMessage(err)}`);
+      return 'failed';
+    }
+  }
+}

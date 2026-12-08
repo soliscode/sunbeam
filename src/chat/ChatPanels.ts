@@ -22,6 +22,8 @@ export const CHAT_VIEW_TYPE = 'soliscodeAiCoder.chat';
 /** Chat editor tabs, one per session or subagent (overview D6, §6.3). */
 export interface ChatPanels {
   isOpen(sessionId: string): boolean;
+  /** The node's chat tab is open and visible. */
+  isVisible(sessionId: string): boolean;
   /** Opens the node's chat tab, or reveals it if it is already open. */
   open(sessionId: string, options?: { scrollToRequest?: string | undefined }): void;
   /** Reveals an existing tab; never creates one. Returns false when the node has no tab. */
@@ -145,8 +147,10 @@ class ChatPanel implements vscode.Disposable {
     void this.panel.webview.postMessage(message);
   }
 
+  /** The node's title, prefixed with "● " while it needs the user (phase 7 §4). */
   updateTitle(): void {
-    this.panel.title = nodeTitle(this.deps.store, this.sessionId);
+    const needsYou = this.node()?.state === 'requires_action';
+    this.panel.title = `${needsYou ? '● ' : ''}${nodeTitle(this.deps.store, this.sessionId)}`;
   }
 
   /** Test mode: a click or input, delivered once the webview has the element (re-sent after reloads). */
@@ -433,7 +437,11 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
         },
       }),
       deps.store.onDidChangeSession((c) => {
-        this.panels.get(c.sessionId)?.scheduleUpdate();
+        const own = this.panels.get(c.sessionId);
+        own?.scheduleUpdate();
+        // Hidden tabs get no content updates, but their title (and "● ") must follow.
+        if (c.keys.some((k) => k === 'title' || k === 'state' || k === 'pending' || k === 'record'))
+          own?.updateTitle();
         // Titles and states of related nodes appear in links and headers.
         if (c.keys.includes('title') || c.keys.includes('state')) {
           const node = deps.store.get(c.sessionId);
@@ -463,6 +471,11 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
 
   isOpen(sessionId: string): boolean {
     return this.panels.has(sessionId);
+  }
+
+  /** The node's chat tab is open and visible. */
+  isVisible(sessionId: string): boolean {
+    return this.panels.get(sessionId)?.panel.visible ?? false;
   }
 
   open(sessionId: string, options: { scrollToRequest?: string | undefined } = {}): void {

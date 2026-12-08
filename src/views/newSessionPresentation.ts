@@ -1,0 +1,139 @@
+/**
+ * Pure QuickPick contents of the New Session flow (phase 7). No VS Code API; unit-tested in plain Node.
+ */
+import path from 'node:path';
+import { type SessionRecord } from '../model/types';
+import { type PickItem } from './sessionPresentation';
+
+export const BROWSE_VALUE = '$browse';
+const ISOLATION_CURRENT = 'current';
+export const ISOLATION_WORKTREE = 'worktree';
+/** Harnesses remembered as recently used (most recent first). */
+const MAX_RECENT_HARNESSES = 10;
+const MAX_RECENT_FOLDERS = 5;
+
+export interface HarnessChoice {
+  id: string;
+  displayName: string;
+  launchError?: string | undefined;
+}
+
+/** Most recently used first, then the rest in registry order. */
+export function harnessItems(
+  harnesses: readonly HarnessChoice[],
+  recent: readonly string[],
+): PickItem[] {
+  const rank = (id: string) => {
+    const i = recent.indexOf(id);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const sorted = harnesses
+    .map((h, i) => ({ h, i }))
+    .sort((a, b) => rank(a.h.id) - rank(b.h.id) || a.i - b.i);
+  return sorted.map(({ h }, i) => ({
+    label: h.displayName,
+    description: [
+      h.id,
+      i === 0 && recent.includes(h.id) ? 'last used' : undefined,
+      h.launchError ? `⚠ ${h.launchError}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    value: h.id,
+    picked: i === 0,
+  }));
+}
+
+/** Moves `id` to the front of the recently-used list. */
+export function pushRecent(
+  recent: readonly string[],
+  id: string,
+  max = MAX_RECENT_HARNESSES,
+): string[] {
+  return [id, ...recent.filter((r) => r !== id)].slice(0, max);
+}
+
+/**
+ * Folder step: workspace folders, then recent session working directories that are not workspace folders
+ * (most recent first, existing ones only — the caller filters), then "Browse…".
+ */
+export function folderItems(
+  workspaceFolders: readonly { name: string; path: string }[],
+  recentCwds: readonly string[],
+): PickItem[] {
+  const items: PickItem[] = workspaceFolders.map((f, i) => ({
+    label: `$(root-folder) ${f.name}`,
+    description: f.path,
+    value: f.path,
+    picked: i === 0,
+  }));
+  const folderPaths = new Set(workspaceFolders.map((f) => path.resolve(f.path)));
+  const recent = recentCwds.filter((c) => !folderPaths.has(path.resolve(c)));
+  if (recent.length) {
+    items.push({ label: 'Recent', separator: true });
+    for (const cwd of recent) {
+      items.push({
+        label: `$(history) ${path.basename(cwd) || cwd}`,
+        description: cwd,
+        value: cwd,
+        ...(items.length === 1 ? { picked: true } : {}),
+      });
+    }
+  }
+  items.push({ label: '', separator: true });
+  items.push({ label: '$(folder-opened) Browse…', value: BROWSE_VALUE });
+  return items;
+}
+
+/** Distinct working directories of earlier sessions, most recent first. */
+export function recentCwds(records: readonly SessionRecord[], max = MAX_RECENT_FOLDERS): string[] {
+  const sorted = [...records].sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of sorted) {
+    const key = path.resolve(r.cwd);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r.cwd);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function isolationItems(branch: string | undefined, head: string | undefined): PickItem[] {
+  const where = branch ? `on ${branch}` : `detached at ${head?.slice(0, 7) ?? 'HEAD'}`;
+  return [
+    {
+      label: '$(git-branch) Current branch',
+      description: where,
+      detail: 'Work in the folder as it is.',
+      value: ISOLATION_CURRENT,
+      picked: true,
+    },
+    {
+      label: '$(list-tree) New worktree',
+      description: 'new branch in its own folder',
+      detail: 'git worktree add -b <branch> <path> <source>',
+      value: ISOLATION_WORKTREE,
+    },
+  ];
+}
+
+/** Source branch step: the chosen (default: current) branch first, then the other local branches. */
+export function sourceItems(
+  branches: readonly string[],
+  current: string | undefined,
+  head: string | undefined,
+  chosen: string | undefined,
+): PickItem[] {
+  const items: PickItem[] = [];
+  if (!current && head) {
+    items.push({ label: `HEAD`, description: `detached at ${head.slice(0, 7)}`, value: head });
+  }
+  const ordered = current ? [current, ...branches.filter((b) => b !== current)] : [...branches];
+  for (const b of ordered) {
+    items.push({ label: b, ...(b === current ? { description: 'current' } : {}), value: b });
+  }
+  const active = chosen ?? current ?? head;
+  return items.map((i) => (i.value === active ? { ...i, picked: true } : i));
+}

@@ -3,32 +3,12 @@ import * as vscode from 'vscode';
 import { type InteractionBroker } from '../../src/acp/InteractionBroker';
 import { type PermissionOutcome } from '../../src/acp/types';
 import { type SolisCodeApi } from '../../src/extension';
-import { type Prompter } from '../../src/views/Prompter';
-import { type PickItem } from '../../src/views/sessionPresentation';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
+import { activeItem, ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
-
-/** Answers prompts from a script and records what it was shown. */
-class ScriptedPrompter implements Prompter {
-  readonly picks: PickItem[][] = [];
-  pickWith: (items: PickItem[]) => PickItem | undefined = () => undefined;
-  inputValue: string | undefined;
-  confirmAnswer = true;
-
-  pick(items: PickItem[]): Promise<PickItem | undefined> {
-    this.picks.push(items);
-    return Promise.resolve(this.pickWith(items));
-  }
-  input(): Promise<string | undefined> {
-    return Promise.resolve(this.inputValue);
-  }
-  confirm(): Promise<boolean> {
-    return Promise.resolve(this.confirmAnswer);
-  }
-}
 
 /** Holds permission requests until the test releases them. */
 class DeferredBroker implements InteractionBroker {
@@ -64,11 +44,16 @@ suite('Sessions panel (integration)', () => {
     provider()
       .getChildren(provider().sessionElement(id))
       .map((e) => provider().getTreeItem(e));
+  const idOf = (e: SessionsElement | undefined) =>
+    e && e.type !== 'group' ? e.sessionId : undefined;
   const iconId = (item: vscode.TreeItem) => (item.iconPath as vscode.ThemeIcon).id;
 
   async function startViaNewSession(harnessId: string): Promise<string> {
     const before = new Set(api.store.topLevel().map((s) => s.id));
-    prompter.pickWith = (items) => items.find((i) => i.value === harnessId);
+    prompter.stepPickWith = (items, options) =>
+      options.title.endsWith('Harness')
+        ? items.find((i) => i.value === harnessId)
+        : activeItem(items);
     await vscode.commands.executeCommand('soliscodeAiCoder.newSession');
     const created = api.store.topLevel().find((s) => !before.has(s.id));
     assert.ok(created, 'New Session created a session');
@@ -214,6 +199,9 @@ suite('Sessions panel (integration)', () => {
   test('selection reveals an open chat tab, never opens one; double click opens', async () => {
     const a = await startViaNewSession('mock-panel');
     const b = await startViaNewSession('mock-panel');
+    // New Session opens the new session's chat (phase 7): start from no tabs.
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await waitFor(() => !api.chat.isOpen(a) && !api.chat.isOpen(b), 3000, 'tabs closed');
     const reveals: [string, boolean][] = [];
     const original = api.chat.reveal.bind(api.chat);
     api.chat.reveal = (id, preserveFocus) => {
@@ -251,7 +239,7 @@ suite('Sessions panel (integration)', () => {
     api.store.flush();
     assert.equal(sessionItem(id).label, 'Renamed');
     assert.match(String(sessionItem(id).description), /^\$\(pinned\) /);
-    assert.equal(provider().getChildren()[0]?.sessionId, id, 'pinned sorts first');
+    assert.equal(idOf(provider().getChildren()[0]), id, 'pinned sorts first');
 
     prompter.inputValue = '';
     await vscode.commands.executeCommand('soliscodeAiCoder.renameSession', id);
@@ -263,18 +251,22 @@ suite('Sessions panel (integration)', () => {
     assert.ok(
       !provider()
         .getChildren()
-        .some((e) => e.sessionId === id),
+        .some((e) => idOf(e) === id),
       'archived rows hidden',
     );
     await vscode.commands.executeCommand('soliscodeAiCoder.showArchived');
     assert.ok(
       provider()
         .getChildren()
-        .some((e) => e.sessionId === id),
+        .some((e) => idOf(e) === id),
       'shown with Show Archived',
     );
     await vscode.commands.executeCommand('soliscodeAiCoder.hideArchived');
 
+    api.store.flush();
+    assert.equal(api.store.get(id)?.state, 'unknown', 'archiving closed the session');
+    assert.equal(iconId(sessionItem(id)), 'archive');
+    await vscode.commands.executeCommand('soliscodeAiCoder.unarchiveSession', id);
     await vscode.commands.executeCommand('soliscodeAiCoder.closeSession', id);
     api.store.flush();
     assert.equal(api.store.get(id)?.state, 'unknown');
