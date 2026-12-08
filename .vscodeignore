@@ -1,6 +1,9 @@
+# Allowlist: exclude everything, then include only what the extension needs at runtime.
+# Keep in sync with the allowlist in scripts/package-check.mjs.
 **
-!dist/extension.js
 !package.json
 !README.md
-!LICENSE*
-!resources/**
+!CHANGELOG.md
+!LICENSE
+!dist/*.js
+!media/**

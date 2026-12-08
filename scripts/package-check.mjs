@@ -1,0 +1,85 @@
+// Packaging gate (`npm run package:check`):
+// 1. production build;
+// 2. `vsce ls` must list only allowlisted files (keep in sync with .vscodeignore);
+// 3. bundle size budgets;
+// 4. `vsce package` must succeed without warnings.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+/** Bundle size budgets in bytes — change limits here. */
+const BUDGETS = {
+  'dist/extension.js': 2 * 1024 * 1024,
+  'dist/webview.js': 1 * 1024 * 1024,
+};
+
+/** Files allowed in the VSIX (paths relative to the extension root). */
+const ALLOWLIST = [
+  /^package\.json$/,
+  /^README\.md$/,
+  /^CHANGELOG\.md$/,
+  /^LICENSE(\.(md|txt))?$/,
+  /^dist\/[^/]+\.js$/,
+  /^media\//,
+  /^(icon|logo)\.(png|svg)$/,
+];
+
+const root = path.resolve(import.meta.dirname, '..');
+const vsce = createRequire(import.meta.url).resolve('@vscode/vsce/vsce');
+const failures = [];
+
+function run(command, args) {
+  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+// 1. Production build.
+const build = run(process.execPath, ['scripts/build.mjs', '--production']);
+if (build.status !== 0) {
+  console.error(build.output);
+  process.exit(1);
+}
+
+// 2. Package contents.
+const ls = run(process.execPath, [vsce, 'ls', '--no-dependencies']);
+if (ls.status !== 0) failures.push(`vsce ls failed:\n${ls.output}`);
+const files = ls.output
+  .split('\n')
+  .map((l) => l.trim())
+  .filter(Boolean);
+for (const file of files) {
+  if (!ALLOWLIST.some((re) => re.test(file))) failures.push(`not allowlisted in the VSIX: ${file}`);
+}
+console.log(`VSIX contents (${files.length} files): ${files.join(', ')}`);
+
+// 3. Size budgets.
+for (const [file, limit] of Object.entries(BUDGETS)) {
+  let size;
+  try {
+    size = statSync(path.join(root, file)).size;
+  } catch {
+    failures.push(`missing bundle: ${file}`);
+    continue;
+  }
+  const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
+  console.log(`${file}: ${kb(size)} (budget ${kb(limit)})`);
+  if (size > limit) failures.push(`${file} is ${kb(size)}, over its ${kb(limit)} budget`);
+}
+
+// 4. Warning-free package.
+const outDir = path.join(root, 'out');
+mkdirSync(outDir, { recursive: true });
+const vsix = path.join(outDir, 'package-check.vsix');
+const pack = run(process.execPath, [vsce, 'package', '--no-dependencies', '-o', vsix]);
+if (pack.status !== 0) failures.push(`vsce package failed:\n${pack.output}`);
+const warnings = pack.output.split('\n').filter((l) => /\bWARNING\b/.test(l));
+for (const w of warnings) failures.push(`vsce package: ${w.trim()}`);
+rmSync(vsix, { force: true });
+
+if (failures.length) {
+  console.error(`\npackage:check failed:\n- ${failures.join('\n- ')}`);
+  process.exit(1);
+}
+console.log('package:check passed');

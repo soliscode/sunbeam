@@ -1,4 +1,4 @@
-// Builds the extension bundle, the test bundles and the mock ACP agent with esbuild.
+// Builds the extension bundle, the chat webview bundle, the test bundles and the mock ACP agent with esbuild.
 import * as esbuild from 'esbuild';
 import { cpSync, globSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +20,22 @@ const common = {
   mainFields: ['module', 'main'],
 };
 
-const builds = [{ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js' }];
+// Start from an empty dist/ so stale files (e.g. source maps from a dev build) never reach the VSIX.
+rmSync('dist', { recursive: true, force: true });
+
+const builds = [
+  { ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js' },
+  {
+    // Chat webview UI: runs in the browser sandbox of a VS Code webview.
+    ...common,
+    platform: 'browser',
+    format: 'iife',
+    target: 'es2022',
+    external: [],
+    entryPoints: ['src/chat/webview/main.ts'],
+    outfile: 'dist/webview.js',
+  },
+];
 
 if (!production) {
   rmSync('out', { recursive: true, force: true });
