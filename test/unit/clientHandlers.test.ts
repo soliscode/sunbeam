@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ClientHandlers } from '../../src/acp/ClientHandlers';
+import { isAllowedPath, isWithinRoots, sliceLines } from '../../src/acp/roots';
+import { TerminalManager, truncateFromStart } from '../../src/acp/TerminalManager';
+import { MemoryLogger, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
+
+suite('session roots', () => {
+  test('lexical containment', () => {
+    assert.equal(isWithinRoots('/repo/src/a.ts', ['/repo']), true);
+    assert.equal(isWithinRoots('/repo', ['/repo']), true);
+    assert.equal(isWithinRoots('/repo-other/a', ['/repo']), false);
+    assert.equal(isWithinRoots('/repo/../etc/passwd', ['/repo']), false);
+    assert.equal(isWithinRoots('/extra/x', ['/repo', '/extra']), true);
+    assert.equal(isWithinRoots('relative/path', ['/repo']), false);
+    assert.equal(isWithinRoots('C:\\Repo\\a.txt', ['c:\\repo'], 'win32'), process.platform === 'win32');
+  });
+
+  test('symlinks cannot escape the roots', async function () {
+    if (process.platform === 'win32') this.skip();
+    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-roots-')));
+    const root = path.join(base, 'root');
+    const outside = path.join(base, 'outside');
+    await fs.mkdir(root);
+    await fs.mkdir(outside);
+    await fs.writeFile(path.join(outside, 'secret.txt'), 's');
+    await fs.symlink(outside, path.join(root, 'link'));
+    assert.equal(await isAllowedPath(path.join(root, 'link', 'secret.txt'), [root]), false);
+    assert.equal(
+      await isAllowedPath(path.join(root, 'new', 'file.txt'), [root]),
+      true,
+      'non-existent files are fine',
+    );
+    await fs.rm(base, { recursive: true, force: true });
+  });
+
+  test('line/limit slicing keeps line endings', () => {
+    const text = 'a\r\nb\nc\nd';
+    assert.equal(sliceLines(text), text);
+    assert.equal(sliceLines(text, 2, 2), 'b\nc\n');
+    assert.equal(sliceLines(text, 3), 'c\nd');
+    assert.equal(sliceLines(text, null, 1), 'a\r\n');
+    assert.equal(sliceLines(text, 10, 1), '');
+  });
+});
+
+suite('ClientHandlers', () => {
+  let dir: string;
+  let handlers: ClientHandlers;
+  let broker: ScriptedBroker;
+  const terminals = new TerminalManager();
+
+  setup(async () => {
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-handlers-')));
+    await fs.writeFile(path.join(dir, 'a.txt'), '1\n2\n3\n');
+    broker = new ScriptedBroker();
+    handlers = new ClientHandlers(
+      new NodeFileAccess(),
+      terminals,
+      (id) => (id === 's1' ? { cwd: dir, additionalDirectories: [] } : undefined),
+      () => broker,
+      new MemoryLogger(),
+    );
+  });
+  teardown(async () => {
+    handlers.dispose();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  suiteTeardown(() => terminals.dispose());
+
+  test('reads with line/limit and rejects outside roots or unknown sessions', async () => {
+    assert.deepEqual(
+      await handlers.readTextFile({ sessionId: 's1', path: path.join(dir, 'a.txt'), line: 2, limit: 1 }),
+      { content: '2\n' },
+    );
+    await assert.rejects(
+      handlers.readTextFile({ sessionId: 's1', path: '/etc/hosts' }),
+      /outside the session/,
+    );
+    await assert.rejects(
+      handlers.readTextFile({ sessionId: 'nope', path: path.join(dir, 'a.txt') }),
+      (e: { data?: unknown }) => JSON.stringify(e.data).includes('nope'),
+    );
+    await assert.rejects(
+      handlers.readTextFile({ sessionId: 's1', path: path.join(dir, 'missing.txt') }),
+      /not found/i,
+    );
+  });
+
+  test('writes emit a modified-file event', async () => {
+    const events: string[] = [];
+    handlers.onDidWriteFile((e) => events.push(e.path));
+    const target = path.join(dir, 'sub', 'b.txt');
+    await handlers.writeTextFile({ sessionId: 's1', path: target, content: 'x' });
+    assert.equal(await fs.readFile(target, 'utf8'), 'x');
+    assert.deepEqual(events, [target]);
+  });
+
+  test('pending permissions resolve as cancelled when the session is cancelled', async () => {
+    broker.permissionAnswer = 'wait';
+    const pending = handlers.requestPermission(
+      { sessionId: 's1', title: 't', options: [{ optionId: 'a', name: 'A', kind: 'allow_once' }], raw: {} },
+      new AbortController().signal,
+    );
+    await waitFor(() => handlers.pendingInteractionCount === 1);
+    handlers.cancelPendingInteractions('s1');
+    assert.deepEqual(await pending, { outcome: 'cancelled' });
+    assert.equal(handlers.pendingInteractionCount, 0);
+  });
+
+  test('a request-level abort ($/cancel_request) cancels an elicitation', async () => {
+    const controller = new AbortController();
+    broker.elicit = (_req: unknown, signal?: AbortSignal) =>
+      new Promise((resolve) =>
+        signal!.addEventListener('abort', () => resolve({ action: 'accept', content: {} })),
+      );
+    const pending = handlers.elicit(
+      { sessionId: 's1', message: 'm', mode: 'form', raw: {} },
+      controller.signal,
+    );
+    controller.abort();
+    assert.deepEqual(await pending, { action: 'cancel' }, 'aborted interactions never report accept');
+  });
+});
+
+suite('TerminalManager', function () {
+  this.timeout(10_000);
+  const tm = new TerminalManager();
+  suiteTeardown(() => tm.dispose());
+
+  test('runs a command with args, env and cwd; captures output and exit', async function () {
+    if (process.platform === 'win32') this.skip();
+    const cwd = await fs.realpath(os.tmpdir());
+    const outputs: string[] = [];
+    tm.onOutput((e) => outputs.push(e.chunk));
+    const { terminalId } = tm.create(
+      {
+        sessionId: 's',
+        command: '/bin/sh',
+        args: ['-c', 'echo "$FOO $(pwd)"; echo err >&2; exit 3'],
+        env: [{ name: 'FOO', value: 'bar' }],
+      },
+      cwd,
+    );
+    const exit = await tm.waitForExit('s', terminalId);
+    assert.equal(exit.exitCode, 3);
+    const out = tm.output('s', terminalId);
+    assert.match(out.output, new RegExp(`bar ${cwd}`));
+    assert.match(out.output, /err/);
+    assert.equal(out.exitStatus?.exitCode, 3);
+    assert.ok(outputs.join('').includes('bar'));
+    tm.release('s', terminalId);
+    assert.throws(() => tm.output('s', terminalId), /Unknown terminal/);
+  });
+
+  test('a bare command line runs through the shell; output is truncated from the start', async function () {
+    if (process.platform === 'win32') this.skip();
+    const { terminalId } = tm.create(
+      { sessionId: 's', command: 'printf "0123456789"', outputByteLimit: 4 },
+      os.tmpdir(),
+    );
+    await tm.waitForExit('s', terminalId);
+    assert.deepEqual(tm.output('s', terminalId), {
+      output: '6789',
+      truncated: true,
+      exitStatus: { exitCode: 0, signal: null },
+    });
+  });
+
+  test('kill stops a running command; terminals are scoped to their session', async function () {
+    if (process.platform === 'win32') this.skip();
+    const { terminalId } = tm.create(
+      { sessionId: 's', command: '/bin/sh', args: ['-c', 'sleep 30'] },
+      os.tmpdir(),
+    );
+    assert.throws(() => tm.kill('other', terminalId), /Unknown terminal/);
+    tm.kill('s', terminalId);
+    const exit = await tm.waitForExit('s', terminalId);
+    assert.equal(exit.signal, 'SIGTERM');
+  });
+
+  test('truncation never splits a multi-byte character', () => {
+    const r = truncateFromStart('aé€', 4);
+    assert.equal(r.truncated, true);
+    assert.equal(r.text, '€');
+  });
+});
