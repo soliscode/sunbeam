@@ -84,6 +84,76 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## Phase 6 — Chat view (in review)
+
+Branch: `phase-6-chat-view` (#6; also closes #12, #18, #19).
+
+### What was built
+
+| Area | Files |
+| --- | --- |
+| Chat tabs | `src/chat/ChatPanels.ts` (`ChatPanelManager`): one `WebviewPanel` per session or subagent (`soliscodeAiCoder.chat`), live title. Strict CSP: `default-src 'none'`, script by nonce, styles and font only from `dist/`. `retainContextWhenHidden: false`, with a full snapshot on every (re)load and changed items only after that. `WebviewPanelSerializer` restore. Validated webview → host messages (`src/chat/webviewMessages.ts`). |
+| View model (pure) | `src/chat/chatPresentation.ts`: transcript → chat items with stable ids (one per transcript item object); header (§6.4 status, harness · model, usage); composer state; v1 old/new text and v2 git-patch diff blocks; terminals; plan snapshots; session messages; subagent announcements; notices, compaction (with summary) and stop reasons; permission and elicitation cards. `src/chat/lineDiff.ts`: compact unified diff (Myers, with an edit budget). |
+| Webview | `src/chat/webview/`: framework-free DOM (`dom.ts`). Markdown via `marked` + DOMPurify returning DOM fragments, never HTML strings (`markdown.ts`). ANSI colors in terminal output (`ansi.ts`). Codicons. Composer with Enter / Shift+Enter, slash-command completion, `@` file attachments and Cancel. Collapsible thoughts, tool calls, plans and diffs, whose open state survives updates. `content-visibility: auto` for long transcripts. |
+| Links | `LinkService.openLocation` (file at line) and `openEditDiff`. v1: old/new text as `soliscode-edit:` documents titled `<file> (edit by <session>)`; a new file gets an empty left side. v2 (#12): the git patch reverse-applied to the current file (`src/links/patch.ts`), else the patch as a read-only diff document. Markdown links open only http(s), through the host. |
+| Requests | `TrackingBroker` now owns agent → user requests. Each one becomes a card in the requesting node's transcript and waits for the card, the **Respond to Pending Request…** QuickPick or turn cancellation. URL elicitations need a confirm before `openExternal`. Session-less requests (v2 `requestId`) still use the QuickPick broker. |
+| Prompting | `SessionService.prompt(id, text, attachments)`: `resource_link` blocks (baseline ACP), or embedded `resource` blocks for selections when the agent advertises `embeddedContext`, else fenced text. **Add Selection to Chat** in the editor context menu. |
+| Model (#18) | `SessionData.terminals` (v1 client terminals streamed from `TerminalManager`; v2 `terminal_update` / `terminal_output_chunk` with per-terminal streaming UTF-8 decoding); `SessionData.interactions` plus `interaction` transcript items; `subagent` transcript items; compaction summaries; v1 prompt echoes deduplicated during the turn. |
+| Tests | `test/unit/chat.test.ts` (10), `test/unit/chatDiff.test.ts` (10), `test/integration/chat.test.ts` (9), mock scenario `chat-v1`, mock terminal step with `toolCallId`. |
+
+### Acceptance criteria
+
+- `npm run check:full` passes: 137 unit tests and 40 integration tests on VS Code 1.149.1. On 1.106.0, 39 pass and 1
+  is pending (the outside-worktree test, #22).
+- Integration tests against the mock agent drive the real webview:
+  - double click opens the tab; a second double click reveals the same tab;
+  - a prompt typed in the composer: the user message, streamed chunks in order, tool status `in_progress` →
+    `completed`, and streamed terminal output with its exit status;
+  - the location link opens the file at the line (active editor and selection);
+  - the edit-diff link opens a diff tab whose two sides are `soliscode-edit:` documents with the old and new text;
+  - the subagent link opens the child's tab: a read-only banner and no input;
+  - the permission card answers with the clicked `optionId`;
+  - the elicitation round trip (form defaults → accept);
+  - the serializer restores a tab from its webview state and closes tabs of unknown sessions;
+  - the chat HTML has a strict nonce-based CSP (#19).
+- **Manual check with the three real harnesses (Claude Agent, Codex, Antigravity): not done yet.** It needs a person
+  at the UI and is tracked in #9.
+
+### Decisions and deviations
+
+1. **Webview framework**: none. A small DOM helper builds every element; text goes in through `textContent` only.
+   Markdown is the one HTML source: DOMPurify sanitizes it into a DOM fragment, so no lint exemption is needed. The
+   minified bundle is 106 KB plus 50 KB of CSS and the codicon font.
+2. **`localResourceRoots`** is the extension's `dist/` folder rather than `media/`, because that is where the bundle,
+   CSS and codicon font are built. The VSIX allowlist gained `dist/webview.css` and `dist/codicon.ttf`.
+3. **Resource links are always allowed** in prompts: ACP makes `resource_link` baseline in v1 and v2. Only embedded
+   `resource` blocks are gated on `embeddedContext`. The spec gated both.
+4. **Long transcripts**: CSS `content-visibility: auto` instead of a virtualized list. Off-screen items skip layout
+   and paint, and updates send only changed items.
+5. **Updates**: the host diffs items by id against what it last sent and posts only changed items, plus the order when
+   it changes. A hidden tab's webview is discarded and gets a fresh snapshot when shown.
+6. **Pending requests** without a chat tab still appear in the transcript and set `requires_action`; the attention
+   notifications are phase 7. `ChatPanels.open(id, { scrollToRequest })` scrolls to the card for them.
+7. **Test hooks**: under the test runner only (`ExtensionMode.Test`), the webview reports what it rendered and accepts
+   test clicks and input. These are acknowledged and re-sent after a reload, because VS Code reports view-state
+   changes late. Integration tests therefore exercise the real webview handlers.
+8. **ACP v2 facts checked** (agentclientprotocol.com, 2026-12-08):
+   - v2 tool statuses add `paused` and `cancelled`; both are rendered.
+   - The v2 permission request has `title` and `subject` instead of `toolCall`.
+   - Elicitation is stable in v1 and v2 (`elicitation/create`, `elicitation/complete`).
+   - v2 diff content is `{ changes[], patch?: { format: "git_patch", text } }`.
+   - v2 terminal output chunks must be base64-decoded one at a time.
+9. **Golden dumps** number process-wide counters (`local-N`, `permission-N`) in order of appearance, so suite order
+   does not matter.
+10. **Git hygiene**: `GitService`'s fire-and-forget work now logs failures. A repository deleted under it (test
+    teardown) no longer causes unhandled rejections from our code.
+
+### Follow-ups
+
+- #9: manual check of the chat view with Claude Agent, Codex and Antigravity.
+- #24: link file paths in tool-call titles; harness icons on chat tabs.
+- #25: v2 chat integration scenario (git-patch diffs, agent terminals, `state_update` turns).
+
 ## Phase 5 — Git integration and links ✅
 
 Branch: `phase-5-git-and-diff-links` (#5, also closes #17).
