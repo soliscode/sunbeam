@@ -31,7 +31,7 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
    `soliscodeAiCoder.info.file`. Click → `LinkService.openFileDiff(node, path)`. Section title row has an
    inline toggle "Agent changes ⇄ All branch changes" (git list provided in phase 5).
 4. **Subagents** — direct children of the focused node as a nested tree (grandchildren under their
-   parent row). Row: state icon (no state → `circle-small` + description "—"), label = title or
+   parent row). Row: state icon per overview §6.4 (no state → `ellipsis` + description "—"), label = title or
    short id, description = role (truncated `description`), tooltip with id/cwd/state/stopReason/error.
    Rows with `isWorktree` show a `$(git-branch)` badge in the description and `contextValue`
    `soliscodeAiCoder.info.subagent.worktree`; others `soliscodeAiCoder.info.subagent`.

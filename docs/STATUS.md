@@ -1,5 +1,27 @@
 # Status
 
+## Spec updates
+
+### 2026-12-08 — Status icon table (overview §6.4)
+- Added overview §6.4: one status icon table for both panels, the chat header and the status bar. Built-in
+  codicons with theme colors, a distinct shape per state, the state repeated in the tooltip text, and only active
+  states animate. Adds new states for unseen result, error/refusal, cancelled, reconnecting, subagent without a
+  state, and archived. Plan-entry icons are listed there too.
+- §6.1 collapsed row now refers to §6.4. Pinned is a `$(pinned)` description prefix, never the icon. The old
+  `sync~spin` for running and `question` for unknown are replaced (running → `loading~spin`; `sync~spin` now
+  means reconnecting; unknown → `debug-disconnect`).
+- Phase 3 spec: the collapsed-row icon comes from §6.4, incl. the unseen-result and stop-reason variants.
+  Phase 4 spec: a subagent without a state uses `ellipsis` (was `circle-small`).
+- No code change: phases 3 and 4, which render these icons, are not implemented yet.
+- **Codicon check**: the project does not depend on `@vscode/codicons`. `ThemeIcon` IDs resolve against the
+  codicon font bundled with VS Code. For the minimum engine, VS Code 1.106 bundles vscode-codicons **0.0.41**
+  (`cgmanifest.json`, commit `906a020`). All IDs used in §6.4 and the plan-entry icons exist in 1.106's
+  `codiconsLibrary.ts` and on current VS Code `main`: `loading`, `bell-dot`, `pass-filled`, `circle-outline`,
+  `error`, `circle-slash`, `sync`, `debug-disconnect`, `ellipsis`, `archive`, `circle-large-outline`, `pinned`.
+  The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
+  `disabledForeground` are all registered in 1.106.
+- Follow-up: the "seen" timestamp is not in the §5 data model yet (`lastSeenAt` exists but is ambiguous) → #16.
+
 ## Phase 1 — Scaffold, harness registry, ACP connection, protocol traffic log ✅
 
 Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
