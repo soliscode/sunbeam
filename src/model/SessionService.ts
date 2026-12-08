@@ -41,7 +41,7 @@ async function isDirectory(p: string): Promise<boolean> {
 
 /** The part of `ConnectionManager` the service needs (keeps this module VS Code-free and testable). */
 interface ConnectionProvider {
-  connect(harnessId: string, sessionCwd: string): Promise<AcpConnection>;
+  connect(harnessId: string, sessionCwd: string, forSession?: string): Promise<AcpConnection>;
 }
 
 /**
@@ -340,7 +340,7 @@ export class SessionService {
     }
     let connection: AcpConnection;
     try {
-      connection = await this.options.connections.connect(harnessId, cwd);
+      connection = await this.options.connections.connect(harnessId, cwd, id);
     } catch (err) {
       logger.warn(`Reconnecting ${id} failed: ${errorMessage(err)}`);
       store.setIssue(id, { kind: 'failed', message: errorMessage(err) });

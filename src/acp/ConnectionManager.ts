@@ -8,6 +8,7 @@ import { AcpConnection, type AuthHandler } from './AcpConnection';
 import { type FileAccess } from './ClientHandlers';
 import { type InteractionBroker } from './InteractionBroker';
 import { normalizeLevel } from './trafficFormat';
+import { SessionLogSinks } from './SessionLogSinks';
 import { TrafficLog, type LogSinkFactory } from './TrafficLog';
 
 export interface ConnectionManagerOptions {
@@ -46,6 +47,12 @@ export class ConnectionManager implements vscode.Disposable {
   private readonly logs = new Set<TrafficLog>();
   private broker: InteractionBroker;
   private logSequence = 0;
+  /** One protocol log channel per session, shared by every process that serves it (#27). */
+  private readonly sinks = new SessionLogSinks(
+    () =>
+      this.options.sinkFactory ??
+      ((name) => vscode.window.createOutputChannel(name, { log: true })),
+  );
   private readonly changeEmitter = new Emitter<void>();
   readonly onDidChange = this.changeEmitter.event;
 
@@ -56,6 +63,7 @@ export class ConnectionManager implements vscode.Disposable {
   /** Replaces how traffic-log channels are created (tests capture the log in memory). */
   setLogSinkFactory(factory: LogSinkFactory | undefined): void {
     this.options.sinkFactory = factory;
+    this.sinks.reset();
   }
 
   /** Replaces the interaction broker (phase 6 chat cards; tests). Applies to existing connections too. */
@@ -71,8 +79,15 @@ export class ConnectionManager implements vscode.Disposable {
     return this.all.find((c) => c.effectiveRoots(sessionId) !== undefined);
   }
 
-  /** Launches the harness and initializes ACP. Requires a trusted workspace. */
-  async connect(harnessId: string, sessionCwd: string): Promise<AcpConnection> {
+  /**
+   * Launches the harness and initializes ACP. Requires a trusted workspace. `forSession` names the session a
+   * reconnect is for, so its protocol log goes to that session's channel even if the reconnect fails early.
+   */
+  async connect(
+    harnessId: string,
+    sessionCwd: string,
+    forSession?: string,
+  ): Promise<AcpConnection> {
     if (!vscode.workspace.isTrusted) throw new WorkspaceTrustError();
     const def = this.options.registry.get(harnessId);
     if (!def) throw new Error(`Unknown harness "${harnessId}"`);
@@ -84,9 +99,9 @@ export class ConnectionManager implements vscode.Disposable {
     const trafficLog = new TrafficLog(
       def.displayName,
       ++this.logSequence,
-      this.options.sinkFactory ??
-        ((name) => vscode.window.createOutputChannel(name, { log: true })),
+      this.sinks.factory,
       () => normalizeLevel(vscode.workspace.getConfiguration('soliscodeAiCoder').get('log.level')),
+      forSession,
     );
     this.logs.add(trafficLog);
     const connection = await AcpConnection.start({
