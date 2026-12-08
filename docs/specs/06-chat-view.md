@@ -1,0 +1,88 @@
+# Phase 6 — Chat view (editor tab per session)
+
+## Before you start
+Read `docs/specs/00-overview.md` (§6.3, §3.3, §3.4, §3.5) and `docs/STATUS.md`. Read the ACP docs on
+Content, Tool Calls, Slash Commands, Elicitation and the permission request schema.
+
+## Goal
+Double-click (or Open Chat) on any session or subagent opens a webview editor tab with its rendered
+transcript; top-level sessions can be prompted; permissions and elicitations are answered inline;
+transcript items link out to files, per-edit diffs and other sessions' chats.
+
+## Requirements
+
+### 1. ChatPanelManager
+- `open(sessionId)`: create or reveal a `WebviewPanel` (viewType `soliscodeAiCoder.chat`), one per id,
+  in the active editor group (configurable later). `reveal(sessionId, {preserveFocus})` only if it
+  exists (used by "follow selection" in both panels).
+- Tab title = session title (updates live); `iconPath` = harness icon (fallback codicon).
+- `WebviewPanelSerializer` restores tabs after reload (shows "disconnected" until phase 8 reconnects).
+- `retainContextWhenHidden: false`; the webview gets a full state snapshot on (re)load and
+  incremental patches after, so hidden tabs cost nothing.
+
+### 2. Webview app
+- Framework-light (plain TS + lit or Preact; bundle with esbuild). Strict CSP with nonce, no remote
+  resources, `localResourceRoots` limited to the extension's media folder.
+- Theme with VS Code CSS variables and codicons (`@vscode/codicons`). Use `@vscode-elements` or
+  equivalent native-looking components if helpful.
+- Render items in order:
+  - User message; agent message (markdown → sanitized HTML, code blocks with copy button);
+    thought (collapsed "Thinking…" block).
+  - Tool call card: kind icon, title, status (pending/in progress/completed/failed/cancelled),
+    collapsible body with content blocks: text/markdown, **diff** (compact inline unified diff +
+    "Open diff" link), **terminal output** (monospace, ANSI colors, streamed, exit status).
+  - Plan snapshot cards when plans change (collapsed by default; latest expanded).
+  - `session_message` items: "↘ from <sender title>" / "↗ to <recipient title>" with a link to the
+    other session's chat; subagent announcements: "Started subagent <title>" with link.
+  - Notices and compaction status lines; errors and stop reasons (`max_tokens`, `refusal`, …).
+- Virtualize or window the list for long transcripts (>2k items stays smooth).
+- Header: title, state pill, harness · model, usage mini-bar; buttons: Cancel (when running and
+  allowed), Open Info (selects session in panels), Open Protocol Log.
+
+### 3. Links out (webview → `postMessage` → extension → `LinkService`)
+- Tool-call `locations` (`path`, `line`) → open file at line (`selection` range).
+- Diff content → `openEditDiff`: `vscode.diff` of two read-only virtual docs (`soliscode-edit:` URIs
+  holding `oldText` / `newText`), titled `<file> (edit by <session title>)`; new file → empty left.
+- File paths in tool titles that resolve to files → open file.
+- Subagent / session links → `ChatPanelManager.open(otherId)`.
+- Never let the webview open arbitrary URIs; validate every message (type + session ownership).
+
+### 4. Prompting (top-level sessions only)
+- Multi-line input; Enter sends, Shift+Enter newline; disabled with a reason when disconnected.
+- Slash-command completion from `available_commands_update` (name, description, input hint).
+- `@file` mention: QuickPick of workspace files → attached as ACP resource link content blocks
+  (only if the agent's prompt capabilities allow embedded context/resource links; otherwise plain
+  path text).
+- Optional "Add selection" command from the editor context menu: sends the current selection as an
+  embedded resource to the session chosen via QuickPick (defaults to the selected session).
+- While a turn runs: disable Send and show Cancel (v1 allows one turn at a time). For v2, follow the
+  prompt-lifecycle rules (prompt returns on insertion; completion arrives via `state_update`).
+
+### 5. Permissions & elicitation (replace the phase-1 QuickPick broker)
+- Permission request → card in the requesting session's transcript showing tool call title/kind,
+  rawInput summary, and one button per option (`allow_once`, `allow_always`, `reject_once`,
+  `reject_always` with distinct styling). Card resolves to the chosen option label.
+- If the chat tab isn't open: the request still shows in the transcript, the session goes
+  `requires_action`, and the attention system (phase 7) notifies; notification "Open" opens the tab
+  scrolled to the card. Provide a fallback command "Respond to Pending Request…" (QuickPick) for
+  keyboard users.
+- Requests from subagents appear in the subagent's transcript (and are answerable there — responses
+  to agent requests are allowed for children).
+- Elicitation form mode → render the JSON-schema form (string/number/boolean/enum); URL mode →
+  "Open link" button using `vscode.env.openExternal` after a confirm. Accept/Decline/Cancel.
+- Turn cancellation answers pending requests with `cancelled`.
+
+### 6. Subagent tabs
+Read-only banner: "Subagent of <parent title> — read-only". No input box. Cancel button only if
+`capabilities.cancel`. Link "Open parent chat".
+
+## Out of scope
+Diff-editor approvals for edits (deferred), forking.
+
+## Acceptance criteria
+- Integration tests (mock agent): double-click opens tab; second double-click reveals same tab;
+  streaming chunks render in order; tool call status transitions; terminal output streams; location
+  link opens file at line (assert active editor + selection); edit-diff link opens a diff tab with
+  virtual docs; subagent link opens the child tab; permission card answers the request with the
+  correct optionId; elicitation round-trip; subagent tab has no input; serializer restores tabs.
+- Manual check documented in `docs/STATUS.md` with all three real harnesses.

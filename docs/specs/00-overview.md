@@ -1,0 +1,291 @@
+# SolisCode AI Coder (VS Code extension) — Product & Technical Specification
+
+> Name: **SolisCode AI Coder** — repo and extension package name `soliscode-ai-coder`, display name "SolisCode AI Coder", command/setting/view ID prefix `soliscodeAiCoder`.
+> This file is the single source of truth. Every phase prompt (`01-…` to `08-…`) assumes the
+> coding agent has read this file first. If a phase prompt and this file disagree, this file wins
+> unless the phase prompt says it is deliberately overriding it.
+
+---
+
+## 1. Purpose
+
+A VS Code extension for running and supervising **several AI coding sessions at once**, across
+different harnesses (Claude Agent, Codex, Gemini CLI first), using the
+**Agent Client Protocol (ACP)** as the only integration surface with the agents.
+
+Its differentiator is not the chat. Existing ACP extensions are chat-first. This extension is
+**supervision-first**: a sessions dashboard plus a per-session info panel, and **every item links
+into VS Code's own views** (Git graph, diff editor, multi-diff editor, Explorer, Source Control)
+instead of re-implementing them. Reuse built-in VS Code functionality wherever it exists.
+
+## 2. Key decisions (already made — do not revisit without asking)
+
+| # | Decision |
+|---|----------|
+| D1 | The extension **launches agents itself** as an ACP client (agents are subprocesses over stdio) and provides a chat view per session. It cannot observe sessions started elsewhere (e.g. in a terminal) except by resuming them over ACP. |
+| D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `soliscodeAiCoder.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
+| D3 | Initial harnesses: **Claude Agent, Codex, Gemini CLI**. Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. |
+| D4 | Panels are **native VS Code TreeViews**, not webviews. Double-click is detected by click timing. |
+| D5 | Sessions Panel lives in the **primary side bar**; Session Info Panel in the **secondary side bar** (to the right). |
+| D6 | Chat view = **one editor-area webview tab per session** showing a **rendered transcript**. |
+| D7 | Modified-file diffs compare against the **merge-base** of the session branch and a **base branch recorded at session start**. |
+| D8 | Branch link opens **GitLens Commit Graph** when GitLens is installed, otherwise the **built-in Source Control Graph**. |
+| D9 | Included extras: attention signals (badge/status bar/notifications), reconnect after window reload, "new worktree" on session start + worktree cleanup, pin/archive/group/filter, ACP protocol traffic log. |
+| D10 | Deferred (not in these phases): permission approvals inside the diff editor, aggregate cost header, fork session, out-of-process agent host that survives VS Code exit. |
+
+## 3. ACP facts this design depends on
+
+Verify against https://agentclientprotocol.com (index: `/llms.txt`, schema: `/protocol/v1/schema.md`,
+`/protocol/v2/schema.md`) before implementing each phase — the protocol evolves.
+
+### 3.1 Connection & capabilities
+- Client sends `initialize` with `protocolVersion`, `clientCapabilities`, `clientInfo`. Response has
+  `protocolVersion`, `agentCapabilities`, **`agentInfo`** (harness name/title/version), `authMethods`.
+- Client capabilities we advertise (v1): `fs` (read/write text file), `terminal`, **`subagents: {}`**,
+  **`plan: {}`** (enables `plan_update` / `plan_removed`), elicitation (if the SDK exposes it).
+- Session capabilities to check on the agent: `loadSession`, `sessionCapabilities.list`, `.resume`,
+  `.close`, `.delete`, (unstable) `.status`.
+
+### 3.2 Session lifecycle methods
+`session/new` (`cwd`, `mcpServers`, `additionalDirectories`) → `sessionId`, `configOptions`, `modes`;
+`session/load`, `session/resume`, `session/list` (returns `SessionInfo`: `sessionId`, `cwd`, `title`,
+`updatedAt`, `additionalDirectories`), `session/close`, `session/delete`, `session/prompt` →
+`stopReason`, `session/cancel`, `session/set_mode`, `session/set_config_option`.
+
+### 3.3 `session/update` variants we consume
+| Variant | Used for |
+|---|---|
+| `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk` (`messageId`) | Chat transcript |
+| `tool_call`, `tool_call_update` (`toolCallId`, `title`, `kind`, `status`, `content`, `locations`, `rawInput`, `rawOutput`) | Transcript, modified files, links |
+| `plan` (legacy, flat `entries`) and `plan_update` / `plan_removed` (`planId`; `type: "items"` with `entries`, or `type: "markdown"` with `content`, optional `path`) | Plan section |
+| `current_mode_update`, `config_option_update` | Mode/model/etc. |
+| `session_info_update` (`title`, `updatedAt`) | Title |
+| `usage_update` (`used`, `size`, `cost {amount, currency}`) | Usage |
+| `available_commands_update` | Slash commands in chat |
+| `subagent_update` (`sessionId`, `title`, `description`, `cwd`, `additionalDirectories`, `state`, `capabilities.cancel`) | Subagents |
+| `session_message`, `session_message_chunk` | Parent↔child messages in transcript |
+| `compaction_update`, `notice` | Transcript notices |
+| v2 only: `state_update` (`running` / `idle` / `requires_action`, stop reason, error) | Running state |
+
+PlanEntry: `content`, `priority` (`high|medium|low`), `status` (`pending|in_progress|completed`).
+Config option categories: **`mode`, `model`, `model_config`, `speed`, `thought_level`, `other`**.
+Each option: `id` (v2: `configId`), `name`, `category`, `description`, `type` (`select` with
+`currentValue` + flat or grouped `options`, or `boolean`).
+
+### 3.4 Agent → client requests we must serve
+`session/request_permission` (options with `kind`: `allow_once|allow_always|reject_once|reject_always`),
+`elicitation/create`, `fs/read_text_file`, `fs/write_text_file`, `terminal/*` (v1).
+
+### 3.5 Subagent rules (important)
+- A child is announced via `subagent_update` on the **parent's** session; later updates patch it
+  (omit = unchanged, `null` = clear/inherit). Nesting to any depth; exactly one parent.
+- Child `state.state` ∈ `running | requires_action | idle | unknown` (+ `stopReason`, `error`).
+  No state reported ⇒ no confirmed state (do **not** assume running).
+- Client must **not** send `session/prompt`, `load`, `resume`, `close`, `delete`, `set_mode`,
+  `set_config_option` for a child. Only `session/cancel`, and only if `capabilities.cancel` present.
+- A child in its own worktree reports the worktree path as `cwd`.
+- `session/list` never returns children.
+- `usage_update` is per-session context; **cost of a session already includes its descendants** —
+  never add child cost to a parent.
+- After connection loss, stop presenting `running`/`requires_action` as confirmed.
+
+### 3.6 What ACP does NOT give us (derived by the extension)
+| Need | Source |
+|---|---|
+| Top-level running state in v1 | Derived: `requires_action` if a `request_permission` / `elicitation` for that session is pending; else `running` if a `session/prompt` is in flight; else `idle`. `unknown` when disconnected. (v2: `state_update`.) |
+| Branch | `git` in the session's `cwd` via the built-in Git extension API. |
+| Base branch & start commit | Recorded by the extension at session creation. |
+| Modified files | Union of ACP tool-call evidence (diff content paths; `locations` of `edit`/`delete`/`move` tool calls; `fs/write_text_file` requests) — shown by default — plus an optional "all branch changes" view from `git diff --name-status <mergeBase>` + untracked. |
+| Worktree detection for subagents | Child `cwd` differs from parent effective `cwd` **and** is the root of a git worktree. |
+| Harness display name | `agentInfo.title ?? agentInfo.name` from `initialize`, falling back to harness definition name. |
+| Model display | Config option with `category: "model"` (current value's display name); fall back to legacy model fields / `_meta` only if present. |
+
+## 4. Architecture
+
+```
+extension.ts
+ ├─ harness/       HarnessRegistry (ACP Registry JSON + settings), launch specs, Custom command
+ ├─ acp/           AcpConnection (one per agent process), ProtocolAdapterV1, ProtocolAdapterV2,
+ │                 ClientHandlers (fs, terminal, permission, elicitation), TrafficLog
+ ├─ model/         SessionStore (event-emitting), Session, SubagentNode, Plan, ToolCall,
+ │                 StateDeriver, ModifiedFilesTracker, persistence (Memento)
+ ├─ git/           GitService (wraps vscode.git API v1), BaseRefRecorder, WorktreeService
+ ├─ views/         SessionsTreeProvider, SessionInfoTreeProvider, ClickRouter (double-click),
+ │                 decorations, context keys
+ ├─ chat/          ChatPanelManager (WebviewPanel per session), serializer, webview app
+ ├─ links/         LinkService: openBranchGraph, openFileDiff, openAllChanges, openFile, reveal…
+ └─ attention/     badge, status bar item, notifications
+```
+
+Rules:
+- **One agent process per top-level session** (crash isolation, simple cwd). Keep `AcpConnection`
+  able to host multiple sessions so this can change later. A short-lived connection per harness is
+  used for `session/list` discovery.
+- All UI reads from `SessionStore` only; no view talks to a connection directly.
+- Protocol adapters translate v1/v2 messages into a **single internal event vocabulary**.
+- Use the official ACP TypeScript SDK (npm package published by the ACP project; at time of writing
+  `@agentclientprotocol/sdk` — verify the current name and version). Do not hand-roll JSON-RPC.
+- TypeScript strict, esbuild bundle, `@vscode/test-electron` + a **mock ACP agent** (scriptable,
+  built on the SDK's agent side) for integration tests.
+
+## 5. Internal data model (minimum)
+
+```ts
+type RunState = 'running' | 'idle' | 'requires_action' | 'unknown';
+
+interface SessionRecord {            // persisted
+  id: string;                        // ACP sessionId
+  harnessId: string;
+  cwd: string; additionalDirectories: string[];
+  titleOverride?: string;            // user rename
+  baseRef?: string; startCommit?: string; createdWorktree?: string;
+  pinned: boolean; archived: boolean; group?: string;
+  createdAt: string; lastSeenAt: string;
+}
+interface SessionLive {              // runtime
+  record: SessionRecord;
+  connection?: AcpConnection; protocolVersion: 1 | 2;
+  agentInfo?: { name: string; title?: string; version?: string };
+  title?: string; state: RunState; stopReason?: string; error?: unknown;
+  configOptions: ConfigOption[]; modes?: { current: string; available: Mode[] };
+  usage?: { used: number; size: number; cost?: { amount: number; currency: string } };
+  plans: Map<string, Plan>;          // legacy plan stored under planId "__legacy"
+  toolCalls: Map<string, ToolCall>;
+  modifiedFiles: Map<string /*abs path*/, ModifiedFile>;
+  subagents: Map<string, SubagentNode>; // direct children; nodes nest
+  pendingRequests: PendingRequest[];   // permission / elicitation
+  transcript: TranscriptItem[];
+  branch?: string;
+}
+interface SubagentNode { id; parentId; title?; description?; cwd?; additionalDirectories?;
+  state?: { state: RunState | string; stopReason?: string; error?: unknown };
+  canCancel: boolean; isWorktree: boolean; children: Map<string, SubagentNode>;
+  /* plus the same per-session live fields as SessionLive for plans/files/usage/transcript */ }
+```
+
+## 6. UI specification
+
+### 6.1 Sessions Panel (primary side bar, TreeView `soliscodeAiCoder.sessions`)
+Top-level sessions only. Each session is a collapsible tree item.
+
+**Collapsed row** (label + description + icon + tooltip):
+- Icon = run state: `running` (spinning `sync~spin`), `idle` (`circle-outline`),
+  `requires_action` (`bell-dot`, warning color), `unknown` (`question`), plus `pinned` overlay via
+  description prefix.
+- Label = title (`titleOverride` → `session_info_update.title` → basename of `cwd`).
+- Description = `<harness> · <model>`.
+
+**Expanded children** (same info stays on the parent row):
+- `Session ID` (copy on click), `Working directory` (reveal in Explorer / open in new window via menu)
+- `Mode`, `Model`, `Model config`, `Speed`, `Thought level` — one row each, shown only if the
+  agent exposes that category (or legacy modes for Mode). Click → QuickPick to change it
+  (`session/set_config_option`, or `session/set_mode` for legacy modes). Read-only for subagents.
+- `Usage` row: `53k / 200k (27%)` + cost `$0.045` if reported; tooltip shows raw numbers.
+  Unknown cost shows `—`, never `$0`.
+- Other `other`-category options are shown under an `Other settings` child node.
+
+**Interaction:** single click = select (drives Session Info Panel). Double click = open chat.
+Selecting a session whose chat tab is open reveals that tab (`preserveFocus: true`); never opens a
+new tab. Context menu: Open Chat, Rename, Pin/Unpin, Archive/Unarchive, Cancel Turn, Close Session,
+Delete Session (if supported), Copy Session ID, Reveal Working Directory, Open Protocol Log.
+View title actions: New Session, Group By ▸, Filter ▸, Show Archived toggle, Refresh.
+
+### 6.2 Session Info Panel (secondary side bar, TreeView `soliscodeAiCoder.info`)
+Shows the selected session — or, after drill-in, a subagent. Sections (collapsible root nodes):
+
+1. **Branch** — `⎇ feature/x  (base: main)`. Click → branch graph (D8). Context: Open All Changes
+   (multi-diff vs merge-base), Open in Built-in Graph, Copy Branch Name. Hidden if not a git repo.
+2. **Plan** — one subtree per plan (`planId`). `items` plans: one row per entry with status icon
+   (`circle-large-outline` / `loading~spin` / `pass-filled`) and priority in description.
+   `markdown` plans: one row; click opens `path` if given, else opens content in a read-only
+   virtual document (`soliscode-plan:` URI). Empty plans hidden. `plan_removed` deletes.
+3. **Modified Files** — default: files evidenced by ACP tool calls, relative to session `cwd`, with
+   git status letter decoration (`FileDecorationProvider`) and `resourceUri` so file icons/themes
+   apply. Click → diff vs merge-base. Context: Open File, Open Changes vs HEAD,
+   Reveal in Explorer, Reveal in Source Control, Copy Path, Copy Relative Path.
+   Section title toggle: "Show all branch changes" (git-derived list).
+4. **Subagents** — one row per direct child: state icon, title, description (role) in tooltip.
+   Nested children shown as a tree. Single click on a subagent **with its own worktree** drills in;
+   on one without, it only selects. Double click / context menu "Open Chat" opens its read-only chat
+   tab. Context: Cancel (if `capabilities.cancel`), Copy Session ID.
+
+**Drill-in:** the panel re-roots on the subagent (same four sections, using the subagent's cwd/
+branch/plans/files/children). View `description` shows a breadcrumb (`parent › child`). A view
+title **Back** action (`arrow-left`, only when context key `soliscodeAiCoder.info.drilled` is true) pops
+one level. Selecting a different session in the Sessions Panel resets the drill stack.
+
+### 6.3 Chat view (editor tab per session; WebviewPanel)
+- Title = session title; icon = harness icon; one panel per session id; reused if open.
+- Renders: user messages, agent messages (markdown, sanitized), collapsible thoughts, tool calls
+  (title, kind icon, status, collapsible content incl. diffs and terminal output), plan snapshots,
+  `session_message` (parent↔child) as distinct "message from <title>" items, notices/compaction.
+- **Links out:** tool-call `locations` → open file at line; diff content → diff of that single edit
+  (`oldText`/`newText` as virtual docs); subagent spawn/message → that subagent's chat tab.
+  Links post a message to the extension, which calls `LinkService` (never open URIs from the webview).
+- Top-level sessions: prompt box (multi-line, Enter to send, Shift+Enter newline), slash-command
+  completion from `available_commands_update`, Cancel button while running, inline permission
+  request cards (buttons per option) and elicitation forms.
+- Subagent tabs: read-only banner "Subagent of <parent> — read-only", only Cancel if allowed.
+- Theming via VS Code CSS variables; Content-Security-Policy with nonce; restore across reload with
+  `WebviewPanelSerializer`.
+
+## 7. Git & link behavior
+
+All Git access goes through the built-in Git extension API (`vscode.extensions.getExtension('vscode.git').exports.getAPI(1)`).
+- **Base ref recording (at session creation):** `baseRef` = current branch of `cwd`; if a new
+  worktree/branch is created for the session, `baseRef` = the branch it was created from. For a
+  subagent worktree, `baseRef` = parent's branch. Also record `startCommit` = HEAD.
+- **Merge-base:** `git merge-base <baseRef> HEAD` in the session cwd. If branch == baseRef (working
+  directly on the base branch) use `startCommit`. If `baseRef` is missing/deleted: repo default
+  branch (`origin/HEAD`), then `startCommit`, then `HEAD`.
+- **File diff:** `vscode.diff(toGitUri(file, mergeBase), file, "<name> (merge-base ↔ working tree)")`.
+  Deleted file: left = git URI, right = empty virtual doc. Added: left = empty.
+- **Open All Changes:** `vscode.changes` multi-diff command with `[resource, original, modified]` tuples.
+- **Branch graph:** if extension `eamodio.gitlens` is installed and active, invoke its Commit Graph
+  command targeting the branch (find exact command IDs and arguments in GitLens's `package.json`
+  at implementation time); else focus the built-in Source Control Graph with the session's repo
+  selected (open the repo via the Git API first if it is a worktree not yet open). Verify command
+  IDs with `vscode.commands.getCommands(true)` at runtime and degrade gracefully (show a message +
+  "Copy branch name").
+
+## 8. Cross-cutting
+- **Attention:** TreeView `badge` on Sessions view = count of sessions (incl. subagents) in
+  `requires_action`; status bar item `$(hubot) 2 running · 1 needs you` → click focuses the first
+  needing action; OS-visible notification (`showInformationMessage` with "Open") when a session
+  enters `requires_action` and the window is not focused or the session's chat is not visible.
+  Setting `soliscodeAiCoder.notifications`: `always | whenUnfocused | never` (default `whenUnfocused`).
+- **Persistence:** `SessionRecord`s in `workspaceState` (global option later). On activation sessions
+  appear as `unknown` ("disconnected"); reconnect with `session/resume` (or `session/load` when only
+  that is supported) — automatically for non-archived sessions if `soliscodeAiCoder.reconnectOnStartup`
+  (default `true`), otherwise on first open. Chat transcript is rebuilt from load replay when
+  available; otherwise a cached transcript (bounded) from storage is shown with a "history from
+  cache" marker.
+- **Settings** (namespace `soliscodeAiCoder`): `harnesses` (array of harness overrides/custom commands),
+  `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `notifications`,
+  `doubleClickMs` (default 400), `worktrees.location` (default `${repoParent}/${repoName}.worktrees`),
+  `modifiedFiles.defaultView` (`agent | branch`), `log.level` (`off|info|trace`).
+- **Security:** never auto-approve permissions; workspace trust required to launch agents; restrict
+  `fs/*` requests to the session's effective roots (cwd + additionalDirectories); redact env/secret-
+  looking values in the traffic log.
+
+## 9. Phase plan
+
+| Phase | File | Outcome |
+|---|---|---|
+| 1 | `01-scaffold-acp-connection.md` | Extension skeleton, harness registry, ACP connection, client handlers, protocol traffic log, mock agent |
+| 2 | `02-session-model.md` | SessionStore, v1/v2 adapters, state derivation, subagents, plans, usage, config, modified-file tracking, persistence of records |
+| 3 | `03-sessions-panel.md` | Sessions TreeView, collapsed/expanded rows, config QuickPicks, click routing, session commands |
+| 4 | `04-session-info-panel.md` | Info TreeView (branch, plans, files, subagents), drill-in & back |
+| 5 | `05-git-and-diff-links.md` | GitService, base-ref recording, merge-base, all link actions & context menus, GitLens/built-in graph |
+| 6 | `06-chat-view.md` | Chat webview per session, transcript rendering, prompt input, permissions/elicitation, links out |
+| 7 | `07-new-session-worktrees-management.md` | New Session flow incl. new worktree, worktree cleanup, pin/archive/group/filter, attention signals |
+| 8 | `08-reconnect-and-hardening.md` | Reconnect after reload, transcript cache, error handling, packaging, docs |
+
+Each phase must leave the extension buildable, lint-clean, with passing tests, and must update
+`docs/STATUS.md` with what was built, what deviated from this spec, and open questions.
+
+## 10. Glossary
+- **Harness** — the agent program speaking ACP (Claude Agent adapter, codex-acp, Gemini CLI …).
+- **Session** — an ACP session (top-level) owned by this extension.
+- **Subagent** — an ACP child session announced via `subagent_update`.
+- **Merge-base** — common ancestor of the session branch and its recorded base branch.

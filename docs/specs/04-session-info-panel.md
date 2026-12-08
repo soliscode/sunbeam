@@ -1,0 +1,70 @@
+# Phase 4 — Session Info Panel (branch, plan, modified files, subagents, drill-in)
+
+## Before you start
+Read `docs/specs/00-overview.md` (§6.2, §3.5, §3.6) and `docs/STATUS.md`.
+
+## Goal
+A Session Info Panel in the secondary side bar that shows the selected session's branch, plans,
+modified files and subagents, with drill-in to subagents that have their own worktree and a Back
+action. Link targets are wired to `LinkService` stubs; phase 5 implements the real Git/diff actions.
+
+## Requirements
+
+### 1. Placement
+- TreeView `soliscodeAiCoder.info` ("Session Info"). Contribute it to the **secondary side bar** if the
+  targeted `engines.vscode` supports a secondary-side-bar view container contribution; otherwise
+  contribute a second container and on first activation offer (once) to move it with the built-in
+  "Move View" command, plus a command `soliscodeAiCoder.moveInfoToSecondarySideBar`. Verify which works
+  on the chosen engine version and record it in `docs/STATUS.md`.
+- Welcome content when nothing is selected: "Select a session".
+
+### 2. Root sections for the focused node (session or drilled subagent)
+1. **Branch** — row `⎇ <branch>` with description `base: <baseRef>`; `contextValue`
+   `soliscodeAiCoder.info.branch`. If detached HEAD: show short SHA. If not a git repo: omit section.
+   (Branch/base come from `GitService` — stub returns values from the record in this phase.)
+2. **Plan** — if one plan, entries directly under "Plan"; if several, one child per plan labeled by
+   planId (or first entry/markdown first line). Items: icon by status, `priority` in description,
+   full content in tooltip. Markdown plan: single row "Plan document" → `LinkService.openPlan`.
+   Hide empty plans; show "No plan" placeholder only when the agent has sent at least one plan before.
+3. **Modified Files** — rows with `resourceUri` (theme file icons), label = relative path to the
+   focused node's cwd (absolute if outside), description = edit count, `contextValue`
+   `soliscodeAiCoder.info.file`. Click → `LinkService.openFileDiff(node, path)`. Section title row has an
+   inline toggle "Agent changes ⇄ All branch changes" (git list provided in phase 5).
+4. **Subagents** — direct children of the focused node as a nested tree (grandchildren under their
+   parent row). Row: state icon (no state → `circle-small` + description "—"), label = title or
+   short id, description = role (truncated `description`), tooltip with id/cwd/state/stopReason/error.
+   Rows with `isWorktree` show a `$(git-branch)` badge in the description and `contextValue`
+   `soliscodeAiCoder.info.subagent.worktree`; others `soliscodeAiCoder.info.subagent`.
+
+### 3. Click behavior in this panel (reuse `ClickRouter`)
+- Subagent with own worktree: single click → **drill in**; double click → open its chat.
+- Subagent without worktree: single click → select/highlight only; double click → open chat.
+- Context menu on subagents: Open Chat, Cancel (only if `canCancel`; sends `session/cancel` with
+  the child id), Copy Session ID, and for worktree subagents "Focus Info" (same as drill-in).
+
+### 4. Drill-in navigation
+- A drill stack in `SelectionService`: `[rootSessionId, childId, grandchildId…]`.
+- Drill-in pushes; view `description` shows breadcrumb `Parent › Child` (titles, truncated);
+  view `title` stays "Session Info".
+- View title action **Back** (`$(arrow-left)`) visible when context key `soliscodeAiCoder.info.drilled`
+  is true; pops one level. Also "Back to Session" (`$(home)`) to pop all.
+- Selecting another session in the Sessions Panel resets the stack. If a drilled subagent disappears
+  or the session closes, pop to the nearest existing ancestor.
+- Drilled-in view uses the subagent's own cwd/branch/plans/files/children.
+- Chat tab of a drilled subagent is revealed (not created) when drilling in, mirroring the Sessions
+  Panel "follow selection" rule.
+
+### 5. Live updates
+- Subscribe to store events for the focused node and its descendants only; debounce; keep expansion
+  state via stable ids (`<nodeId>/<section>/<key>`).
+- Running plan entry uses `loading~spin`.
+
+## Out of scope
+Real git data and diff/graph opening (phase 5), chat (phase 6).
+
+## Acceptance criteria
+- Integration tests with mock scenario: two plans (items + markdown) render and update; removal
+  hides one; modified files appear from diff content and from `edit` tool call locations; nested
+  subagents render with states, including "no state"; drilling into a worktree subagent re-roots the
+  panel and shows Back; Back restores parent; selecting a different session resets; subagent removal
+  while drilled pops correctly; Cancel only offered when allowed and sends the child id.
