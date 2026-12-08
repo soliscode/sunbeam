@@ -1,0 +1,284 @@
+import assert from 'node:assert/strict';
+import { normalizeConfigOptions } from '../../src/model/adapters/common';
+import { getConfig } from '../../src/model/config';
+import { type InternalEvent } from '../../src/model/events';
+import { SessionStore } from '../../src/model/SessionStore';
+import { type SessionRecord } from '../../src/model/types';
+import { ClickRouter } from '../../src/views/ClickRouter';
+import {
+  configPickItems,
+  fieldRows,
+  formatCost,
+  formatTokens,
+  formatUsage,
+  harnessName,
+  sessionContextValue,
+  sessionDescription,
+  sessionTitle,
+  sortSessions,
+  statusOf,
+} from '../../src/views/sessionPresentation';
+import { MemoryLogger } from '../support/fakes';
+
+const logger = new MemoryLogger();
+
+function record(id: string, extra: Partial<SessionRecord> = {}): SessionRecord {
+  return {
+    id,
+    harnessId: 'codex',
+    cwd: `/work/${id}`,
+    additionalDirectories: [],
+    pinned: false,
+    archived: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    ...extra,
+  };
+}
+
+function storeWith(...ids: string[]) {
+  const store = new SessionStore({ logger, debounceMs: 1 });
+  for (const id of ids) store.addSession(record(id), { connected: true, protocolVersion: 1 });
+  return store;
+}
+
+const options = (raw: unknown[]) => normalizeConfigOptions(raw, logger);
+const MODEL = {
+  id: 'model',
+  name: 'Model',
+  category: 'model',
+  type: 'select',
+  currentValue: 'opus',
+  options: [
+    { group: 'a', name: 'Anthropic', options: [{ value: 'opus', name: 'Opus' }] },
+    { group: 'l', name: 'Local', options: [{ value: 'qwen', name: 'Qwen' }] },
+  ],
+};
+
+suite('ClickRouter', () => {
+  test('two clicks on the same row within the window are a double click', () => {
+    let now = 1000;
+    const router = new ClickRouter(
+      () => 400,
+      () => now,
+    );
+    assert.equal(router.click('a'), false, 'first click selects only');
+    now += 399;
+    assert.equal(router.click('a'), true, 'second click within 400 ms');
+    now += 100;
+    assert.equal(router.click('a'), false, 'a double click consumes the pair');
+    now += 401;
+    assert.equal(router.click('a'), false, 'too slow: a new first click');
+    now += 400;
+    assert.equal(router.click('a'), true, 'exactly at the limit still counts');
+  });
+
+  test('clicks on different rows never pair; the setting is read live', () => {
+    let now = 0;
+    let ms = 400;
+    const router = new ClickRouter(
+      () => ms,
+      () => now,
+    );
+    router.click('a');
+    now += 50;
+    assert.equal(router.click('b'), false);
+    now += 50;
+    assert.equal(router.click('a'), false, 'b reset the pending click');
+    ms = 100;
+    now += 150;
+    assert.equal(router.click('a'), false, 'shorter window applies immediately');
+  });
+});
+
+suite('session presentation', () => {
+  test('status icons follow the §6.4 table', () => {
+    const store = storeWith('s');
+    const s = store.getSession('s')!;
+    const icon = () => statusOf(store, s).icon;
+    assert.equal(icon(), 'circle-outline', 'idle, nothing to see');
+    store.setPromptInFlight('s', true);
+    assert.equal(icon(), 'loading~spin');
+    store.addPending({
+      key: 'k',
+      sessionId: 's',
+      kind: 'permission',
+      title: 't',
+      createdAt: '',
+    });
+    assert.equal(icon(), 'bell-dot');
+    store.removePending('k');
+    store.setPromptInFlight('s', false);
+    store.recordTurnEnd('s', 'end_turn');
+    assert.equal(icon(), 'pass-filled', 'unseen result');
+    assert.equal(statusOf(store, s).color, 'charts.green');
+    store.markViewed('s');
+    assert.equal(icon(), 'circle-outline', 'seen');
+    store.recordTurnEnd('s', 'refusal');
+    assert.equal(icon(), 'error');
+    store.recordTurnEnd('s', 'cancelled');
+    assert.equal(icon(), 'circle-slash');
+    store.updateRecord('s', { archived: true });
+    assert.equal(icon(), 'archive');
+    assert.equal(statusOf(store, s, { reconnecting: true }).icon, 'sync~spin');
+    store.setConnected('s', false);
+    assert.equal(icon(), 'debug-disconnect');
+    assert.equal(statusOf(store, s).label, 'Disconnected');
+  });
+
+  test("a parent shows a child's requires_action and running (aggregate state)", () => {
+    const store = storeWith('p');
+    const sub: InternalEvent = {
+      type: 'SubagentUpsert',
+      childId: 'c',
+      patch: { state: { state: 'running' } },
+    };
+    store.apply('p', [sub]);
+    const parent = store.getSession('p')!;
+    assert.equal(statusOf(store, parent).icon, 'loading~spin');
+    assert.match(statusOf(store, parent).label, /subagent is running/);
+    store.addPending({ key: 'k', sessionId: 'c', kind: 'permission', title: 't', createdAt: '' });
+    assert.equal(statusOf(store, parent).icon, 'bell-dot');
+    assert.match(statusOf(store, parent).label, /subagent needs your input/);
+    const child = store.get('c')!;
+    store.removePending('k');
+    store.apply('p', [{ type: 'SubagentUpsert', childId: 'c', patch: { state: null } }]);
+    assert.equal(statusOf(store, child).icon, 'ellipsis', 'subagent without a state');
+  });
+
+  test('title fallback chain, harness name, description with model and pin', () => {
+    const store = storeWith('s');
+    const s = store.getSession('s')!;
+    assert.equal(sessionTitle(s), 's', 'basename of cwd');
+    store.apply('s', [{ type: 'TitleChanged', title: 'Agent title' }]);
+    assert.equal(sessionTitle(s), 'Agent title');
+    store.updateRecord('s', { titleOverride: 'Mine' });
+    assert.equal(sessionTitle(s), 'Mine');
+
+    assert.equal(harnessName(s, 'Codex'), 'Codex', 'definition name without agentInfo');
+    s.agentInfo = { name: 'codex-acp', title: 'Codex CLI' };
+    assert.equal(harnessName(s, 'Codex'), 'Codex CLI');
+    assert.equal(sessionDescription(s, 'Codex CLI'), 'Codex CLI', 'unknown model omitted');
+    store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([MODEL]) }]);
+    store.updateRecord('s', { pinned: true });
+    assert.equal(sessionDescription(s, 'Codex CLI'), '$(pinned) Codex CLI · Opus (Anthropic)');
+  });
+
+  test('token, cost and usage formatting', () => {
+    assert.equal(formatTokens(950), '950');
+    assert.equal(formatTokens(53_000), '53k');
+    assert.equal(formatTokens(200_000), '200k');
+    assert.equal(formatTokens(1_000_000), '1M');
+    assert.equal(formatTokens(1_500_000), '1.5M');
+    assert.equal(formatCost({ amount: 0.045, currency: 'USD' }, 'en-US'), '$0.045');
+    assert.equal(formatCost({ amount: 12.5, currency: 'EUR' }, 'en-US'), '€12.50');
+    assert.equal(formatCost({ amount: 3, currency: 'credits' }, 'en-US'), '3 credits');
+    assert.equal(
+      formatUsage(
+        { used: 53_000, size: 200_000, cost: { amount: 0.045, currency: 'USD' } },
+        'en-US',
+      ),
+      '53k / 200k (27%) · $0.045',
+    );
+    assert.equal(formatUsage({ used: 53_000, size: 200_000 }, 'en-US'), '53k / 200k (27%) · —');
+  });
+
+  test('field rows: spec order, only exposed categories, legacy mode, usage, other', () => {
+    const store = storeWith('s');
+    const s = store.getSession('s')!;
+    const fields = () => fieldRows(s, 'en-US').map((r) => r.field);
+    assert.deepEqual(fields(), ['sessionId', 'cwd']);
+    store.apply('s', [
+      {
+        type: 'ModesReplaced',
+        modes: { current: 'plan', available: [{ id: 'plan', name: 'Plan' }] },
+      },
+      {
+        type: 'ConfigOptionsReplaced',
+        options: options([
+          MODEL,
+          { id: 'fast', name: 'Fast', category: 'speed', type: 'boolean', currentValue: true },
+          {
+            id: 'x',
+            name: 'X',
+            category: 'collaboration_mode',
+            type: 'boolean',
+            currentValue: false,
+          },
+        ]),
+      },
+      { type: 'UsageChanged', used: 1000, size: 10_000, cost: null },
+    ]);
+    assert.deepEqual(fields(), ['sessionId', 'cwd', 'mode', 'model', 'speed', 'usage', 'other']);
+    const rows = fieldRows(s, 'en-US');
+    assert.equal(rows.find((r) => r.field === 'mode')?.description, 'Plan');
+    assert.equal(rows.find((r) => r.field === 'speed')?.description, 'On');
+    assert.equal(rows.find((r) => r.field === 'usage')?.description, '1k / 10k (10%) · —');
+    assert.equal(
+      rows.find((r) => r.field === 'model')?.contextValue,
+      'soliscodeAiCoder.field.model',
+    );
+  });
+
+  test('QuickPick items: groups as separators, current marked; booleans On/Off', () => {
+    const store = storeWith('s');
+    store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([MODEL]) }]);
+    const view = getConfig(store.get('s')!, 'model')!;
+    assert.deepEqual(
+      configPickItems(view).map((i) => [i.separator ? '—' : '', i.label, i.value, i.description]),
+      [
+        ['—', 'Anthropic', undefined, undefined],
+        ['', 'Opus', 'opus', 'current'],
+        ['—', 'Local', undefined, undefined],
+        ['', 'Qwen', 'qwen', undefined],
+      ],
+    );
+    store.apply('s', [
+      {
+        type: 'ConfigOptionsReplaced',
+        options: options([
+          { id: 'f', name: 'Fast', category: 'speed', type: 'boolean', currentValue: false },
+        ]),
+      },
+    ]);
+    const bool = configPickItems(getConfig(store.get('s')!, 'speed')!);
+    assert.deepEqual(
+      bool.map((i) => [i.label, i.value, i.description]),
+      [
+        ['On', true, undefined],
+        ['Off', false, 'current'],
+      ],
+    );
+  });
+
+  test('context value tokens drive the menus', () => {
+    const store = storeWith('s');
+    const s = store.getSession('s')!;
+    assert.equal(
+      sessionContextValue(store, s),
+      'soliscodeAiCoder.session unpinned unarchived connected',
+    );
+    s.capabilities = { close: true, delete: true };
+    store.setPromptInFlight('s', true);
+    store.updateRecord('s', { pinned: true });
+    assert.equal(
+      sessionContextValue(store, s),
+      'soliscodeAiCoder.session active pinned unarchived connected deletable',
+    );
+    store.setConnected('s', false);
+    assert.doesNotMatch(sessionContextValue(store, s), /\b(connected|deletable|active)\b/);
+  });
+
+  test('sorting: pinned, needs action, running, then most recent activity', () => {
+    const store = storeWith('old', 'new', 'busy', 'pin', 'ask');
+    store.updateRecord('old', { lastSeenAt: '2026-01-01T00:00:00.000Z' });
+    store.updateRecord('new', { lastSeenAt: '2026-06-01T00:00:00.000Z' });
+    store.setPromptInFlight('busy', true);
+    store.updateRecord('pin', { pinned: true });
+    store.addPending({ key: 'k', sessionId: 'ask', kind: 'permission', title: '', createdAt: '' });
+    assert.deepEqual(
+      sortSessions(store, store.topLevel()).map((s) => s.id),
+      ['pin', 'ask', 'busy', 'new', 'old'],
+    );
+  });
+});
