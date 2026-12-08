@@ -139,14 +139,18 @@ function terminalBlock(
   block: Extract<ToolBlock, { type: 'terminal' }>,
 ): HTMLElement {
   const out = h('pre', { class: 'terminal-output' });
+  if (block.truncated)
+    out.append(h('div', { class: 'muted truncated' }, '… earlier output truncated …'));
   appendAnsi(out, block.output);
   const status = block.running
     ? h('span', { class: 'muted' }, icon('loading~spin'), ' running')
-    : h(
-        'span',
-        { class: block.exitCode === 0 ? 'ok' : 'bad' },
-        block.signal ? `killed (${block.signal})` : `exit ${block.exitCode ?? '?'}`,
-      );
+    : block.detached
+      ? h('span', { class: 'muted' }, 'no exit status (disconnected)')
+      : h(
+          'span',
+          { class: block.exitCode === 0 ? 'ok' : 'bad' },
+          block.signal ? `killed (${block.signal})` : `exit ${block.exitCode ?? '?'}`,
+        );
   return collapsible(
     ctx,
     `${itemId}/terminal/${block.terminalId}`,
@@ -540,6 +544,9 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
       break;
     case 'elicitation':
       el = elicitationCard(ctx, item);
+      break;
+    case 'divider':
+      el = h('div', { class: 'divider', role: 'separator' }, `— ${item.label} —`);
       break;
     case 'unknown':
       el = h('div', { class: 'muted' }, item.variant);

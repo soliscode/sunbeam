@@ -120,7 +120,9 @@ suite('session presentation', () => {
     assert.equal(icon(), 'circle-slash');
     store.updateRecord('s', { archived: true });
     assert.equal(icon(), 'archive');
-    assert.equal(statusOf(store, s, { reconnecting: true }).icon, 'sync~spin');
+    store.setIssue('s', { kind: 'reconnecting' });
+    assert.equal(statusOf(store, s).icon, 'sync~spin');
+    store.setIssue('s', undefined);
     store.setConnected('s', false);
     assert.equal(
       icon(),

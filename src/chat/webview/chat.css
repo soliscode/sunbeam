@@ -110,6 +110,23 @@ code {
   border-bottom: 1px solid var(--vscode-panel-border, transparent);
 }
 
+.banner-warning {
+  background: var(
+    --vscode-inputValidation-warningBackground,
+    var(--vscode-textBlockQuote-background)
+  );
+}
+
+.divider {
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.terminal-output .truncated {
+  font-style: italic;
+}
+
 /* ---------- items ---------- */
 
 .items {

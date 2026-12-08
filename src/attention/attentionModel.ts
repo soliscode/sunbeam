@@ -30,11 +30,18 @@ export interface AttentionSummary {
   running: number;
   /** Sessions and subagents whose own state is `requires_action`, oldest request first. */
   needsYou: NeedsYou[];
+  /** Sessions reconnecting or waiting to (phase 8). */
+  reconnecting?: number | undefined;
 }
 
 /** Counts over every node (sessions and subagents). A parent is not counted for its children. */
 export function summarize(store: SessionStore, titleOf: (id: string) => string): AttentionSummary {
-  const summary: AttentionSummary = { sessions: 0, running: 0, needsYou: [] };
+  const summary: AttentionSummary = {
+    sessions: 0,
+    running: 0,
+    needsYou: [],
+    reconnecting: store.reconnectingCount(),
+  };
   for (const session of store.topLevel()) {
     if (session.record.archived) continue;
     summary.sessions++;
@@ -68,10 +75,19 @@ export function badgeOf(summary: AttentionSummary): { value: number; tooltip: st
   return { value: n, tooltip: `${n} need${n === 1 ? 's' : ''} your input\n${lines.join('\n')}` };
 }
 
-/** `$(hubot) 3 running · 1 needs you`; `$(hubot) 2 idle` when nothing is active; undefined without sessions. */
+/**
+ * `$(hubot) 3 running · 1 needs you`; `$(hubot) 2 idle` when nothing is active; while sessions reconnect,
+ * `$(sync~spin) reconnecting 2 · 1 running`. Undefined without sessions.
+ */
 export function statusBarText(summary: AttentionSummary): string | undefined {
   if (!summary.sessions) return undefined;
   const parts: string[] = [];
+  if (summary.reconnecting) {
+    parts.push(`reconnecting ${summary.reconnecting}`);
+    if (summary.running) parts.push(`${summary.running} running`);
+    if (summary.needsYou.length) parts.push(`${summary.needsYou.length} needs you`);
+    return `$(sync~spin) ${parts.join(' · ')}`;
+  }
   if (summary.running) parts.push(`${summary.running} running`);
   if (summary.needsYou.length) parts.push(`${summary.needsYou.length} needs you`);
   if (!parts.length) parts.push(`${summary.sessions} idle`);
@@ -150,5 +166,24 @@ export class TransitionTracker {
     this.turnEnds = turnEnds;
     this.primed = true;
     return events;
+  }
+}
+
+/** Protocol-error toasts: at most one per session per window (default 60 s); details go to the logs. */
+export class ErrorThrottle {
+  private readonly last = new Map<string, number>();
+
+  constructor(
+    private readonly now: () => number,
+    private readonly windowMs = 60_000,
+  ) {}
+
+  /** True when a toast for `key` (a session id, or '' for none) may be shown now; records it. */
+  allow(key: string): boolean {
+    const t = this.now();
+    const prev = this.last.get(key);
+    if (prev !== undefined && t - prev < this.windowMs) return false;
+    this.last.set(key, t);
+    return true;
   }
 }

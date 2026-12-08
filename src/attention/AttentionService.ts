@@ -106,7 +106,7 @@ export class AttentionService implements vscode.Disposable {
         ? new vscode.ThemeColor('statusBarItem.warningBackground')
         : undefined;
       this.statusBar.accessibilityInformation = {
-        label: text.replace('$(hubot) ', 'AI sessions: '),
+        label: text.replace(/^\$\([a-z~-]+\) /, 'AI sessions: '),
       };
       this.statusBar.show();
     } else {

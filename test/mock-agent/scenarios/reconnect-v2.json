@@ -1,0 +1,29 @@
+{
+  "protocolVersions": [2],
+  "agentInfo": { "name": "mock-v2-resume", "title": "Mock v2 Resume", "version": "2.0.0" },
+  "replay": {
+    "v2": [
+      {
+        "sessionUpdate": "user_message",
+        "messageId": "u-old",
+        "content": [{ "type": "text", "text": "earlier prompt" }]
+      },
+      {
+        "sessionUpdate": "agent_message",
+        "messageId": "a-old",
+        "content": [{ "type": "text", "text": "earlier answer" }]
+      }
+    ]
+  },
+  "prompt": {
+    "v2": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-live",
+          "content": { "type": "text", "text": "live answer" }
+        }
+      }
+    ]
+  }
+}

@@ -9,6 +9,7 @@ import { type SessionStore } from '../model/SessionStore';
 import {
   type ElicitationSchema,
   type Interaction,
+  type SessionLive,
   type SessionNode,
   type TerminalState,
   type ToolCall,
@@ -21,6 +22,7 @@ import {
   type ChatItem,
   type ChatLocation,
   type ChatView,
+  type ConnectionBanner,
   type ElicitationFieldView,
   type ToolBlock,
 } from './webview/protocol';
@@ -107,15 +109,22 @@ function capLines(lines: string[]): string[] {
     : lines;
 }
 
-function terminalBlock(terminalId: string, t: TerminalState | undefined): ToolBlock {
+function terminalBlock(
+  terminalId: string,
+  t: TerminalState | undefined,
+  connected: boolean,
+): ToolBlock {
+  const noExit = t?.exitStatus === undefined;
   return {
     type: 'terminal',
     terminalId,
     command: t?.command,
     output: t?.output ?? '',
-    running: t?.exitStatus === undefined,
+    running: noExit && connected,
     exitCode: t?.exitStatus?.exitCode,
     signal: t?.exitStatus?.signal,
+    ...(t?.truncated ? { truncated: true } : {}),
+    ...(noExit && !connected ? { detached: true } : {}),
   };
 }
 
@@ -176,7 +185,13 @@ function toolBlocks(
       }
       case 'terminal': {
         const terminalId = text(raw['terminalId']);
-        blocks.push(terminalBlock(terminalId, node.terminals.get(terminalId)));
+        blocks.push(
+          terminalBlock(
+            terminalId,
+            node.terminals.get(terminalId),
+            store.rootOf(node.id)?.connected === true,
+          ),
+        );
         return;
       }
       case 'session': {
@@ -420,11 +435,53 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
         if (interaction) items.push(interactionItem(node, interaction, id));
         break;
       }
+      case 'divider':
+        items.push({ id, kind: 'divider', label: t.label });
+        break;
       case 'unknown':
         break;
     }
   }
   return items;
+}
+
+/** The chat banner of a disconnected top-level session (phase 8). */
+function connectionBanner(node: SessionLive): ConnectionBanner | undefined {
+  if (node.connected) return undefined;
+  const issue = node.issue;
+  const cached = node.history === 'cache' ? ' The history below is from the local cache.' : '';
+  switch (issue?.kind) {
+    case 'reconnecting':
+      return { message: 'Reconnecting to the agent…', canReconnect: false, busy: true };
+    case 'missingFolder':
+      return {
+        message: `The working directory ${issue.path} no longer exists, so the agent cannot be started.${cached}`,
+        canReconnect: true,
+        busy: false,
+      };
+    case 'cannotReconnect':
+      return {
+        message: `This agent cannot resume or load sessions, so this session is read-only.${cached}`,
+        canReconnect: false,
+        busy: false,
+      };
+    case 'exited':
+      return {
+        message: `Agent exited (${issue.signal ? `signal ${issue.signal}` : `code ${issue.code ?? 'unknown'}`}).`,
+        canReconnect: true,
+        busy: false,
+      };
+    case 'failed':
+      return { message: `Reconnecting failed: ${issue.message}`, canReconnect: true, busy: false };
+    case undefined:
+      return {
+        message: node.record.archived
+          ? `Archived — the agent is not running.${cached}`
+          : `Disconnected — the agent for this session is not running.${cached}`,
+        canReconnect: true,
+        busy: false,
+      };
+  }
 }
 
 /** Header, composer and pending cards of a node's chat. */
@@ -458,12 +515,17 @@ export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
         node.kind === 'subagent'
           ? { parentId: node.parentId, parentTitle: nodeTitle(store, node.parentId) }
           : undefined,
+      connection: node.kind === 'session' ? connectionBanner(node) : undefined,
     },
     composer: {
       visible: isSession,
       enabled: isSession && connected && !inFlight,
       disabledReason: !connected
-        ? 'Disconnected — the agent for this session is not running (it was started in an earlier window, or it exited). Reconnecting is not supported yet; start a New Session to chat.'
+        ? root?.issue?.kind === 'reconnecting'
+          ? 'Reconnecting…'
+          : root?.issue?.kind === 'cannotReconnect'
+            ? 'Read-only: this agent cannot resume sessions. Start a New Session to chat.'
+            : 'Disconnected — reconnect to continue this session.'
         : inFlight
           ? 'The agent is working on the current turn.'
           : undefined,

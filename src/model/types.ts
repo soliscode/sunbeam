@@ -209,6 +209,8 @@ export interface TerminalState {
   command?: string | undefined;
   cwd?: string | undefined;
   output: string;
+  /** The start of the output was dropped to stay within the output cap. */
+  truncated?: boolean | undefined;
   /** Set once the command exited. */
   exitStatus?: TerminalExitStatus | undefined;
   canCancel?: boolean | undefined;
@@ -247,6 +249,8 @@ export type TranscriptItem =
   /** A permission / elicitation card (`SessionData.interactions`). */
   | { kind: 'interaction'; key: string }
   | { kind: 'turnEnd'; stopReason?: string | undefined }
+  /** A marker line in the chat: where cached history ends, where a reconnect happened (phase 8). */
+  | { kind: 'divider'; label: string }
   | { kind: 'unknown'; variant: string; raw: unknown };
 
 /** State reported by the agent (v2 `state_update`, or a subagent's `state`). */
@@ -294,6 +298,24 @@ interface SessionCapabilities {
   delete: boolean;
 }
 
+/**
+ * Why a top-level session is not connected, or that it is reconnecting (phase 8). Undefined while
+ * connected, and for a session that was never reconnected in this window and has no known problem.
+ */
+export type ConnectionIssue =
+  | { kind: 'reconnecting' }
+  /** The session's working directory no longer exists. */
+  | { kind: 'missingFolder'; path: string }
+  /** The agent supports neither `session/resume` nor `session/load`. */
+  | { kind: 'cannotReconnect' }
+  /** The agent process ended unexpectedly. */
+  | { kind: 'exited'; code?: number | null | undefined; signal?: string | null | undefined }
+  /** Launching or re-attaching failed. */
+  | { kind: 'failed'; message: string };
+
+/** Where the transcript shown for a session came from. */
+type HistorySource = 'live' | 'replay' | 'cache';
+
 export interface SessionLive extends SessionData {
   kind: 'session';
   record: SessionRecord;
@@ -304,6 +326,10 @@ export interface SessionLive extends SessionData {
   promptInFlight: boolean;
   /** Session operations the agent supports (known once connected). */
   capabilities?: SessionCapabilities | undefined;
+  /** Reconnect progress or the reason the session is disconnected (phase 8). */
+  issue?: ConnectionIssue | undefined;
+  /** `cache`: the transcript was restored from the local cache, not replayed by the agent. */
+  history?: HistorySource | undefined;
 }
 
 export interface SubagentNode extends SessionData {
@@ -333,4 +359,12 @@ export function emptySessionData(id: string): SessionData {
     transcript: [],
     children: [],
   };
+}
+
+/** What a session restored from the local transcript cache brings back (phase 8). */
+export interface CachedHistory {
+  items: TranscriptItem[];
+  toolCalls: ToolCall[];
+  plans: Plan[];
+  interactions: Interaction[];
 }

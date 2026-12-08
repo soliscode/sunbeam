@@ -142,7 +142,17 @@ suite('SessionStore', () => {
     store.apply('a', [sub('other', {})]);
     assert.equal(store.get('root')?.kind, 'session');
     assert.deepEqual(store.children('b'), []);
-    assert.equal(logger.lines.filter((l) => l.includes('Rejected subagent_update')).length, 4);
+    assert.equal(logger.lines.filter((l) => l.includes('Rejected subagent_update')).length, 3);
+    // `other` is another session (another agent process): an ID collision (#20), flagged once.
+    store.apply('other', [sub('a', { title: 'again' })]);
+    assert.equal(logger.lines.filter((l) => l.includes('Ignored subagent a')).length, 1);
+    const notices = store
+      .get('other')
+      ?.transcript.filter(
+        (t) => t.kind === 'notice' && t.title === 'A subagent could not be shown',
+      );
+    assert.equal(notices?.length, 1);
+    assert.deepEqual(store.children('other'), []);
   });
 
   test('a subagent cannot be its own ancestor (cycle via a new child id)', () => {

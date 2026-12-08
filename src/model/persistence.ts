@@ -1,7 +1,15 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { type Logger } from '../util/logger';
-import { type SessionRecord, type TranscriptItem } from './types';
+import {
+  type CachedHistory,
+  type Interaction,
+  type Plan,
+  type SessionData,
+  type SessionRecord,
+  type ToolCall,
+  type TranscriptItem,
+} from './types';
 
 /** `vscode.Memento`-compatible key/value store (workspaceState). */
 export interface KeyValueStore {
@@ -64,49 +72,98 @@ export class RecordPersistence {
   }
 }
 
-const TRANSCRIPT_CACHE_LIMIT = 500;
+export const DEFAULT_TRANSCRIPT_CACHE_ITEMS = 500;
 
 interface CacheFile {
-  version: 1;
+  version: 2;
   sessionId: string;
   savedAt: string;
   items: TranscriptItem[];
+  toolCalls: ToolCall[];
+  plans: Plan[];
+  interactions: Interaction[];
 }
 
 /**
- * Bounded transcript cache per session (last 500 items) as JSON files in the workspace `storageUri`, written
- * debounced. Read only by phase 8 (history when the agent cannot replay).
+ * The part of a node's history the cache keeps: the last `limit` transcript items and the tool calls, plans and
+ * request cards they refer to. Divider lines are not cached, and raw tool output is dropped (it can be huge and
+ * the chat does not show it).
+ */
+export function cacheSnapshot(node: SessionData, limit: number): CachedHistory {
+  const items = node.transcript.filter((t) => t.kind !== 'divider').slice(-limit);
+  const toolCalls: ToolCall[] = [];
+  const plans: Plan[] = [];
+  const interactions: Interaction[] = [];
+  const seenPlans = new Set<string>();
+  for (const t of items) {
+    if (t.kind === 'toolCall') {
+      const tc = node.toolCalls.get(t.toolCallId);
+      if (tc) {
+        const { rawOutput: _drop, ...rest } = tc;
+        toolCalls.push(rest);
+      }
+    } else if (t.kind === 'plan' && !seenPlans.has(t.planId)) {
+      seenPlans.add(t.planId);
+      const plan = node.plans.get(t.planId);
+      if (plan) plans.push(plan);
+    } else if (t.kind === 'interaction') {
+      const i = node.interactions.get(t.key);
+      if (i) interactions.push(i);
+    }
+  }
+  return { items, toolCalls, plans, interactions };
+}
+
+const arrayOr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+/**
+ * Bounded transcript cache per session (setting `soliscodeAiCoder.transcript.cacheItems`, default 500 items) as
+ * JSON files in the workspace `storageUri`, written debounced. Shown when the agent cannot replay history
+ * (phase 8). Version 1 files (items only) are still read.
  */
 export class TranscriptCache {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly latest = new Map<string, TranscriptItem[]>();
+  private readonly latest = new Map<string, () => CachedHistory>();
 
   constructor(
     private readonly dir: string,
     private readonly logger: Logger,
     private readonly debounceMs = 1000,
-    private readonly limit = TRANSCRIPT_CACHE_LIMIT,
   ) {}
 
   private file(sessionId: string): string {
     return path.join(this.dir, `${sessionId.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
   }
 
-  schedule(sessionId: string, items: readonly TranscriptItem[]): void {
-    this.latest.set(sessionId, items.slice(-this.limit));
+  /** Writes the snapshot `snapshot()` returns at the end of the debounce window. */
+  schedule(sessionId: string, snapshot: () => CachedHistory): void {
+    this.latest.set(sessionId, snapshot);
     if (this.timers.has(sessionId)) return;
     const t = setTimeout(() => void this.write(sessionId), this.debounceMs);
     t.unref();
     this.timers.set(sessionId, t);
   }
 
+  /** Drops a scheduled write (e.g. a replay that failed half-way must not overwrite the cache). */
+  cancel(sessionId: string): void {
+    const t = this.timers.get(sessionId);
+    if (t) clearTimeout(t);
+    this.timers.delete(sessionId);
+    this.latest.delete(sessionId);
+  }
+
   private async write(sessionId: string): Promise<void> {
     this.timers.delete(sessionId);
-    const items = this.latest.get(sessionId);
+    const snapshot = this.latest.get(sessionId);
     this.latest.delete(sessionId);
-    if (!items) return;
-    const data: CacheFile = { version: 1, sessionId, savedAt: new Date().toISOString(), items };
+    if (!snapshot) return;
     try {
+      const data: CacheFile = {
+        version: 2,
+        sessionId,
+        savedAt: new Date().toISOString(),
+        ...snapshot(),
+      };
       await fs.mkdir(this.dir, { recursive: true });
       const target = this.file(sessionId);
       await fs.writeFile(`${target}.tmp`, JSON.stringify(data), 'utf8');
@@ -118,24 +175,37 @@ export class TranscriptCache {
     }
   }
 
-  async load(sessionId: string): Promise<{ savedAt: string; items: TranscriptItem[] } | undefined> {
+  /** The cached history, or undefined when there is none or the file is unreadable. */
+  async load(sessionId: string): Promise<(CachedHistory & { savedAt: string }) | undefined> {
     try {
-      const data = JSON.parse(
-        await fs.readFile(this.file(sessionId), 'utf8'),
-      ) as Partial<CacheFile> | null;
-      return data?.version === 1 && typeof data.savedAt === 'string' && Array.isArray(data.items)
-        ? { savedAt: data.savedAt, items: data.items }
-        : undefined;
+      const data = JSON.parse(await fs.readFile(this.file(sessionId), 'utf8')) as Record<
+        string,
+        unknown
+      > | null;
+      if (!data || (data['version'] !== 1 && data['version'] !== 2)) return undefined;
+      if (typeof data['savedAt'] !== 'string' || !Array.isArray(data['items'])) return undefined;
+      return {
+        savedAt: data['savedAt'],
+        items: arrayOr<TranscriptItem>(data['items']).filter(
+          (t) => typeof t === 'object' && typeof (t as { kind?: unknown }).kind === 'string',
+        ),
+        toolCalls: arrayOr<ToolCall>(data['toolCalls']).filter(
+          (t) => typeof (t as { toolCallId?: unknown } | null)?.toolCallId === 'string',
+        ),
+        plans: arrayOr<Plan>(data['plans']).filter(
+          (p) => typeof (p as { planId?: unknown } | null)?.planId === 'string',
+        ),
+        interactions: arrayOr<Interaction>(data['interactions']).filter(
+          (i) => typeof (i as { key?: unknown } | null)?.key === 'string',
+        ),
+      };
     } catch {
       return undefined;
     }
   }
 
   async remove(sessionId: string): Promise<void> {
-    const t = this.timers.get(sessionId);
-    if (t) clearTimeout(t);
-    this.timers.delete(sessionId);
-    this.latest.delete(sessionId);
+    this.cancel(sessionId);
     await fs.rm(this.file(sessionId), { force: true });
   }
 

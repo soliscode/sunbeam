@@ -93,7 +93,7 @@
       },
       {
         "command": "soliscodeAiCoder.renameSession",
-        "title": "Rename Session\u2026",
+        "title": "Rename Session…",
         "category": "SolisCode AI Coder",
         "icon": "$(edit)"
       },
@@ -135,7 +135,7 @@
       },
       {
         "command": "soliscodeAiCoder.deleteSession",
-        "title": "Delete Session\u2026",
+        "title": "Delete Session…",
         "category": "SolisCode AI Coder",
         "icon": "$(trash)"
       },
@@ -304,7 +304,7 @@
       },
       {
         "command": "soliscodeAiCoder.respondToPendingRequest",
-        "title": "Respond to Pending Request\u2026",
+        "title": "Respond to Pending Request…",
         "category": "SolisCode AI Coder",
         "icon": "$(bell-dot)"
       },
@@ -316,13 +316,13 @@
       },
       {
         "command": "soliscodeAiCoder.cleanupWorktrees",
-        "title": "Clean Up Session Worktrees\u2026",
+        "title": "Clean Up Session Worktrees…",
         "category": "SolisCode AI Coder",
         "icon": "$(trash)"
       },
       {
         "command": "soliscodeAiCoder.moveToGroup",
-        "title": "Move to Group\u2026",
+        "title": "Move to Group…",
         "category": "SolisCode AI Coder",
         "icon": "$(folder)"
       },
@@ -376,12 +376,12 @@
       },
       {
         "command": "soliscodeAiCoder.filter.state",
-        "title": "Filter by State\u2026",
+        "title": "Filter by State…",
         "category": "SolisCode AI Coder"
       },
       {
         "command": "soliscodeAiCoder.filter.harness",
-        "title": "Filter by Harness\u2026",
+        "title": "Filter by Harness…",
         "category": "SolisCode AI Coder"
       },
       {
@@ -396,7 +396,7 @@
       },
       {
         "command": "soliscodeAiCoder.filter.text",
-        "title": "Filter by Text\u2026",
+        "title": "Filter by Text…",
         "category": "SolisCode AI Coder",
         "icon": "$(search)"
       },
@@ -405,6 +405,22 @@
         "title": "Clear Session Filter",
         "category": "SolisCode AI Coder",
         "icon": "$(clear-all)"
+      },
+      {
+        "command": "soliscodeAiCoder.reconnectSession",
+        "title": "Reconnect",
+        "category": "SolisCode AI Coder",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "soliscodeAiCoder.reconnectAll",
+        "title": "Reconnect All Sessions",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.importSessions",
+        "title": "Import Sessions from Harness…",
+        "category": "SolisCode AI Coder"
       }
     ],
     "menus": {
@@ -598,6 +614,16 @@
           "command": "soliscodeAiCoder.cleanupWorktrees",
           "when": "view == soliscodeAiCoder.sessions",
           "group": "2_worktrees@1"
+        },
+        {
+          "command": "soliscodeAiCoder.importSessions",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "3_import@1"
+        },
+        {
+          "command": "soliscodeAiCoder.reconnectAll",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "3_import@2"
         }
       ],
       "view/item/context": [
@@ -645,6 +671,16 @@
           "command": "soliscodeAiCoder.cancelTurn",
           "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bactive\\b/",
           "group": "3_session@1"
+        },
+        {
+          "command": "soliscodeAiCoder.reconnectSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/",
+          "group": "3_session@1"
+        },
+        {
+          "command": "soliscodeAiCoder.reconnectSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/ && viewItem =~ /\\bunarchived\\b/",
+          "group": "inline"
         },
         {
           "command": "soliscodeAiCoder.closeSession",
@@ -921,6 +957,31 @@
           "default": false,
           "description": "Request ACP protocol v2 (Preview) from agents. Falls back to v1 when the agent selects v1."
         },
+        "soliscodeAiCoder.reconnectOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reconnect the sessions of this workspace (except archived ones) when the window opens. When off, a session reconnects when its chat is first opened, or with the Reconnect command."
+        },
+        "soliscodeAiCoder.reconnectConcurrency": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 16,
+          "description": "How many agent processes are launched at the same time when reconnecting sessions."
+        },
+        "soliscodeAiCoder.transcript.cacheItems": {
+          "type": "integer",
+          "default": 500,
+          "minimum": 0,
+          "maximum": 10000,
+          "markdownDescription": "Chat items kept per session in the local transcript cache. The cache is shown after a window reload when the agent cannot replay the session history. `0` disables the cache."
+        },
+        "soliscodeAiCoder.transcript.maxTerminalOutput": {
+          "type": "integer",
+          "default": 1048576,
+          "minimum": 1024,
+          "markdownDescription": "Terminal output kept per tool call in the chat, in characters (default 1 MiB). Earlier output is dropped and marked as truncated."
+        },
         "soliscodeAiCoder.log.level": {
           "type": "string",
           "enum": [
@@ -954,7 +1015,7 @@
         "soliscodeAiCoder.worktrees.location": {
           "type": "string",
           "default": "${repoParent}/${repoName}.worktrees",
-          "markdownDescription": "Folder for worktrees created by **New Session \u2192 New worktree**. Each worktree goes into a subfolder named after its branch. Supports `${repoParent}`, `${repoName}` and `${userHome}`; a relative path is relative to the repository."
+          "markdownDescription": "Folder for worktrees created by **New Session → New worktree**. Each worktree goes into a subfolder named after its branch. Supports `${repoParent}`, `${repoName}` and `${userHome}`; a relative path is relative to the repository."
         },
         "soliscodeAiCoder.notifications": {
           "type": "string",
@@ -966,7 +1027,7 @@
           "default": "whenUnfocused",
           "enumDescriptions": [
             "Notify on every transition.",
-            "Notify when the window is not focused or the session\u2019s chat is not visible.",
+            "Notify when the window is not focused or the session’s chat is not visible.",
             "Never notify (the badge and status bar still show it)."
           ],
           "description": "When to show a notification because a session or subagent needs your input."

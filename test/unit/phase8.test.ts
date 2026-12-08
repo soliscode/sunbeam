@@ -1,0 +1,649 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { AcpConnection } from '../../src/acp/AcpConnection';
+import { TrafficLog } from '../../src/acp/TrafficLog';
+import { ErrorThrottle, statusBarText, summarize } from '../../src/attention/attentionModel';
+import { chatItems, chatView } from '../../src/chat/chatPresentation';
+import {
+  cacheSnapshot,
+  RECORDS_KEY,
+  RecordPersistence,
+  TranscriptCache,
+} from '../../src/model/persistence';
+import { SessionService } from '../../src/model/SessionService';
+import { SessionStore } from '../../src/model/SessionStore';
+import { TrackingBroker } from '../../src/model/TrackingBroker';
+import {
+  emptySessionData,
+  type SessionLive,
+  type SessionRecord,
+  type SubagentNode,
+} from '../../src/model/types';
+import { Limiter } from '../../src/util/limiter';
+import { importItems } from '../../src/views/newSessionPresentation';
+import { issueLabel, sessionContextValue, statusOf } from '../../src/views/sessionPresentation';
+import {
+  MemoryLogger,
+  MemorySink,
+  NodeFileAccess,
+  ScriptedBroker,
+  waitFor,
+} from '../support/fakes';
+import { mockLaunch } from '../support/mockAgent';
+
+function record(id: string, cwd = '/w', extra: Partial<SessionRecord> = {}): SessionRecord {
+  return {
+    id,
+    harnessId: 'h',
+    cwd,
+    additionalDirectories: [],
+    pinned: false,
+    archived: false,
+    createdAt: '2026-12-08T00:00:00Z',
+    lastSeenAt: '2026-12-08T00:00:00Z',
+    ...extra,
+  };
+}
+
+function newStore(): SessionStore {
+  return new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+}
+
+const ctx = (store: SessionStore) => ({ store, harnessDisplayName: () => 'Mock' });
+
+suite('phase 8: pure parts', () => {
+  test('Limiter runs at most N tasks at once, in order', async () => {
+    let max = 2;
+    const limiter = new Limiter(() => max);
+    let running = 0;
+    let peak = 0;
+    const order: number[] = [];
+    const task = (i: number) => async () => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      order.push(i);
+      running--;
+      return i;
+    };
+    const results = await Promise.all([1, 2, 3, 4, 5].map((i) => limiter.run(task(i))));
+    assert.deepEqual(results, [1, 2, 3, 4, 5]);
+    assert.equal(peak, 2);
+    max = 1;
+    peak = 0;
+    await Promise.all([6, 7, 8].map((i) => limiter.run(task(i))));
+    assert.equal(peak, 1);
+    assert.equal(limiter.running, 0);
+    assert.equal(limiter.waiting, 0);
+    // A failing task frees its slot.
+    await assert.rejects(limiter.run(() => Promise.reject(new Error('boom'))));
+    assert.equal(await limiter.run(() => Promise.resolve('ok')), 'ok');
+  });
+
+  test('beginReconnect(replay) clears history and children; replayed subagents grant nothing', () => {
+    const store = newStore();
+    store.addSession(record('s'), { connected: true, protocolVersion: 1 });
+    store.apply('s', [
+      { type: 'MessageUpsert', role: 'agent', messageId: 'm', text: 'old' },
+      {
+        type: 'SubagentUpsert',
+        childId: 'c1',
+        patch: { title: 'old child', state: { state: 'running' }, canCancel: true },
+      },
+    ]);
+    store.setConnected('s', false);
+    store.beginReconnect('s', 'replay');
+    assert.equal(store.get('c1'), undefined, 'children are dropped until re-announced');
+    assert.deepEqual(store.get('s')?.transcript, []);
+    assert.ok(store.isReplaying('s'));
+    store.apply('s', [
+      { type: 'MessageChunk', role: 'agent', text: 'replayed' },
+      {
+        type: 'SubagentUpsert',
+        childId: 'c1',
+        patch: { title: 'replayed child', state: { state: 'running' }, canCancel: true },
+      },
+    ]);
+    const child = store.get('c1') as SubagentNode;
+    assert.equal(child.title, 'replayed child');
+    assert.equal(child.canCancel, false, 'historical capabilities are not granted');
+    assert.equal(child.reportedState, undefined, 'historical state is not confirmed');
+    store.endReplay('s', true);
+    store.setConnected('s', true);
+    assert.equal((store.get('s') as SessionLive).history, 'replay');
+    assert.equal((store.get('s') as SessionLive).issue, undefined);
+    store.apply('s', [
+      {
+        type: 'SubagentUpsert',
+        childId: 'c1',
+        patch: { state: { state: 'running' }, canCancel: true },
+      },
+    ]);
+    assert.equal((store.get('c1') as SubagentNode).canCancel, true, 'live re-announcement');
+    assert.equal(store.get('c1')?.state, 'running');
+  });
+
+  test('beginReconnect(keep) keeps the transcript; an abandoned replay empties it', () => {
+    const store = newStore();
+    store.addSession(record('s'), { connected: false });
+    store.apply('s', [{ type: 'MessageUpsert', role: 'agent', messageId: 'm', text: 'kept' }]);
+    store.beginReconnect('s', 'keep');
+    assert.equal(store.get('s')?.transcript.length, 1);
+    assert.ok(!store.isReplaying('s'));
+    store.beginReconnect('s', 'replay');
+    store.apply('s', [{ type: 'MessageChunk', role: 'agent', text: 'half' }]);
+    store.endReplay('s', false);
+    assert.deepEqual(store.get('s')?.transcript, []);
+    assert.equal((store.get('s') as SessionLive).history, undefined);
+  });
+
+  test('cache snapshot and hydrate: referenced tool calls, plans and cards; no dividers or raw output', () => {
+    const node = emptySessionData('s');
+    node.transcript = [
+      { kind: 'divider', label: 'Reconnected' },
+      { kind: 'message', role: 'user', text: 'hi' },
+      { kind: 'toolCall', toolCallId: 't1' },
+      { kind: 'plan', planId: 'p' },
+      { kind: 'plan', planId: 'p' },
+      { kind: 'interaction', key: 'permission-1' },
+    ];
+    node.toolCalls.set('t1', {
+      toolCallId: 't1',
+      title: 'Edit',
+      kind: 'edit',
+      status: 'completed',
+      content: [{ type: 'diff', path: '/w/a.txt', oldText: 'a', newText: 'b' }],
+      locations: [],
+      rawOutput: 'huge',
+    });
+    node.toolCalls.set('t-unreferenced', {
+      toolCallId: 't-unreferenced',
+      content: [],
+      locations: [],
+    });
+    node.plans.set('p', { planId: 'p', type: 'items', entries: [{ content: 'step' }] });
+    node.interactions.set('permission-1', {
+      key: 'permission-1',
+      sessionId: 's',
+      createdAt: '',
+      detail: { kind: 'permission', title: 'Run?', options: [] },
+    });
+    const snap = cacheSnapshot(node, 10);
+    assert.equal(snap.items.length, 5, 'divider dropped');
+    assert.deepEqual(
+      snap.toolCalls.map((t) => t.toolCallId),
+      ['t1'],
+    );
+    assert.equal(snap.toolCalls[0]?.rawOutput, undefined);
+    assert.equal(snap.plans.length, 1);
+    assert.equal(snap.interactions.length, 1);
+    assert.equal(cacheSnapshot(node, 2).items.length, 2);
+
+    const store = newStore();
+    store.addSession(record('s'), { connected: false });
+    store.hydrate('s', snap);
+    const s = store.getSession('s')!;
+    assert.deepEqual(s.transcript[0], {
+      kind: 'divider',
+      label: 'Earlier history from local cache',
+    });
+    assert.equal(s.history, 'cache');
+    assert.ok(s.modifiedFiles.has('/w/a.txt'), 'modified files come back from cached tool calls');
+    assert.equal(s.interactions.get('permission-1')?.outcome, 'Not answered');
+    const items = chatItems(ctx(store), s);
+    assert.equal(items[0]?.kind, 'divider');
+    assert.ok(items.some((i) => i.kind === 'tool'));
+    // Hydrating again (already has a transcript) changes nothing.
+    store.hydrate('s', { items: [], toolCalls: [], plans: [], interactions: [] });
+    assert.equal(s.transcript.length, 6);
+  });
+
+  test('transcript cache reads version 1 files and ignores garbage', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-p8-'));
+    const cache = new TranscriptCache(dir, new MemoryLogger(), 1);
+    await fs.writeFile(
+      path.join(dir, 'old.json'),
+      JSON.stringify({
+        version: 1,
+        sessionId: 'old',
+        savedAt: 'x',
+        items: [{ kind: 'message', role: 'agent', text: 'v1' }, 42],
+      }),
+    );
+    await fs.writeFile(path.join(dir, 'bad.json'), '{not json');
+    const old = await cache.load('old');
+    assert.ok(old);
+    assert.equal(old.items.length, 1);
+    assert.deepEqual(old.toolCalls, []);
+    assert.equal(await cache.load('bad'), undefined);
+    assert.equal(await cache.load('missing'), undefined);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  test('terminal output is capped with a truncated marker', () => {
+    const store = new SessionStore({
+      logger: new MemoryLogger(),
+      debounceMs: 1,
+      maxTerminalOutput: () => 10,
+    });
+    store.addSession(record('s'), { connected: true });
+    store.terminalOutput('s', 't', '012345');
+    assert.equal(store.get('s')?.terminals.get('t')?.truncated, undefined);
+    store.terminalOutput('s', 't', '6789ABCD');
+    const t = store.get('s')?.terminals.get('t');
+    assert.ok(t);
+    assert.equal(t.output, '456789ABCD');
+    assert.equal(t.truncated, true);
+  });
+
+  test('status, context value, banner and composer for each connection issue', () => {
+    const store = newStore();
+    const s = store.addSession(record('s'), { connected: false });
+    const banner = () => chatView(ctx(store), s).header.connection;
+    assert.equal(statusOf(store, s).label, 'Disconnected');
+    assert.match(sessionContextValue(store, s), /\bdisconnected\b/);
+    assert.equal(banner()?.canReconnect, true);
+
+    store.setIssue('s', { kind: 'reconnecting' });
+    assert.equal(statusOf(store, s).icon, 'sync~spin');
+    assert.doesNotMatch(sessionContextValue(store, s), /\bdisconnected\b/);
+    assert.deepEqual(banner(), {
+      message: 'Reconnecting to the agent…',
+      canReconnect: false,
+      busy: true,
+    });
+
+    store.setIssue('s', { kind: 'exited', code: 3 });
+    assert.equal(statusOf(store, s).label, 'Disconnected — agent exited (code 3)');
+    assert.equal(banner()?.message, 'Agent exited (code 3).');
+    assert.equal(chatView(ctx(store), s).composer.enabled, false);
+
+    store.setIssue('s', { kind: 'cannotReconnect' });
+    assert.equal(banner()?.canReconnect, false);
+    assert.match(chatView(ctx(store), s).composer.disabledReason ?? '', /Read-only/);
+
+    store.setIssue('s', { kind: 'missingFolder', path: '/gone' });
+    assert.match(banner()?.message ?? '', /\/gone no longer exists/);
+    store.setIssue('s', { kind: 'failed', message: 'nope' });
+    assert.equal(issueLabel(s.issue), 'reconnect failed');
+
+    store.setConnected('s', true);
+    assert.equal(s.issue, undefined, 'connecting clears the issue');
+    assert.equal(banner(), undefined);
+    assert.doesNotMatch(sessionContextValue(store, s), /\bdisconnected\b/);
+  });
+
+  test('a terminal without exit status is not shown as running once disconnected', () => {
+    const store = newStore();
+    const s = store.addSession(record('s'), { connected: true });
+    store.apply('s', [
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 't',
+        replace: true,
+        patch: {
+          title: 'Run',
+          status: 'in_progress',
+          content: [{ type: 'terminal', terminalId: 'x' }],
+        },
+      },
+    ]);
+    store.terminalOutput('s', 'x', 'out');
+    const block = () => {
+      const tool = chatItems(ctx(store), s).find((i) => i.kind === 'tool');
+      return tool?.kind === 'tool' ? tool.blocks[0] : undefined;
+    };
+    const live = block();
+    assert.ok(live?.type === 'terminal' && live.running);
+    store.setConnected('s', false);
+    const b = block();
+    assert.ok(b?.type === 'terminal' && !b.running && b.detached, 'no invented final status');
+    assert.equal(
+      chatItems(ctx(store), s).find((i) => i.kind === 'tool')?.kind === 'tool' &&
+        (chatItems(ctx(store), s).find((i) => i.kind === 'tool') as { status: string }).status,
+      'in_progress',
+      'tool calls stay as last reported',
+    );
+  });
+
+  test('status bar shows reconnect progress', () => {
+    const store = newStore();
+    store.addSession(record('a'), { connected: false });
+    store.addSession(record('b'), { connected: false });
+    store.setIssue('a', { kind: 'reconnecting' });
+    const summary = summarize(store, (id) => id);
+    assert.equal(summary.reconnecting, 1);
+    assert.equal(statusBarText(summary), '$(sync~spin) reconnecting 1');
+    store.setIssue('a', undefined);
+    assert.equal(statusBarText(summarize(store, (id) => id)), '$(hubot) 2 idle');
+  });
+
+  test('error toasts: once per session per minute', () => {
+    let now = 0;
+    const throttle = new ErrorThrottle(() => now);
+    assert.ok(throttle.allow('s'));
+    assert.ok(!throttle.allow('s'));
+    assert.ok(throttle.allow('t'), 'per session');
+    now = 59_999;
+    assert.ok(!throttle.allow('s'));
+    now = 60_000;
+    assert.ok(throttle.allow('s'));
+  });
+
+  test('import items: newest first, title or short id, folder relative to the workspace', () => {
+    const items = importItems(
+      [
+        { sessionId: 'aaaaaaaa-1111', cwd: '/w/proj/sub', updatedAt: '2026-12-01T10:00:00Z' },
+        { sessionId: 'b', cwd: '/elsewhere', title: 'Newer', updatedAt: '2026-12-08T10:00:00Z' },
+      ],
+      ['/w/proj'],
+    );
+    assert.deepEqual(
+      items.map((i) => [i.label, i.description, i.value]),
+      [
+        ['Newer', '/elsewhere · 2026-12-08 10:00', 'b'],
+        ['aaaaaaaa', 'proj/sub · 2026-12-01 10:00', 'aaaaaaaa-1111'],
+      ],
+    );
+    assert.ok(items.every((i) => !i.picked));
+  });
+});
+
+// ---------------- reload against the mock agent ----------------
+
+interface Rig {
+  service: SessionService;
+  store: SessionStore;
+  broker: ScriptedBroker;
+  connections: AcpConnection[];
+  launches: number;
+  peak: number;
+}
+
+/** A "window": store + service over shared persistence. The harness id is the mock scenario name. */
+function window(kv: Map<string, unknown>, cacheDir: string, concurrency = 3): Rig {
+  const logger = new MemoryLogger();
+  const store = new SessionStore({ logger, debounceMs: 1 });
+  const broker = new ScriptedBroker();
+  const tracking = new TrackingBroker(store, broker);
+  tracking.setInner(broker);
+  const rig: Rig = {
+    store,
+    broker,
+    connections: [],
+    launches: 0,
+    peak: 0,
+    service: undefined as unknown as SessionService,
+  };
+  let active = 0;
+  rig.service = new SessionService({
+    store,
+    logger,
+    reconnectConcurrency: () => concurrency,
+    records: new RecordPersistence(
+      {
+        get: (k) => kv.get(k),
+        update: (k, v) => {
+          kv.set(k, v);
+          return Promise.resolve();
+        },
+      },
+      1,
+    ),
+    transcripts: new TranscriptCache(cacheDir, logger, 1),
+    connections: {
+      connect: async (harnessId, cwd) => {
+        rig.launches++;
+        active++;
+        rig.peak = Math.max(rig.peak, active);
+        try {
+          const c = await AcpConnection.start({
+            harnessId,
+            harnessName: harnessId,
+            launch: mockLaunch(harnessId),
+            processCwd: cwd,
+            preferV2: harnessId.endsWith('-v2'),
+            clientInfo: { name: 'test', title: 'Test', version: '0' },
+            trafficLog: new TrafficLog(
+              harnessId,
+              1,
+              () => new MemorySink(),
+              () => 'off',
+            ),
+            files: new NodeFileAccess(),
+            broker: () => tracking,
+            logger,
+          });
+          rig.connections.push(c);
+          return c;
+        } finally {
+          active--;
+        }
+      },
+    },
+  });
+  return rig;
+}
+
+/** Closes a window the way a reload does: caches written, processes stopped. */
+async function closeWindow(rig: Rig): Promise<void> {
+  await rig.service.dispose();
+  for (const c of rig.connections) await c.shutdown();
+}
+
+function texts(store: SessionStore, id: string): string[] {
+  return (store.get(id)?.transcript ?? []).flatMap((t) =>
+    t.kind === 'message' ? [`${t.role}:${t.text}`] : t.kind === 'divider' ? [`— ${t.label}`] : [],
+  );
+}
+
+suite('phase 8: reconnect after reload (mock agent)', function () {
+  this.timeout(30_000);
+  let dir: string;
+  let cacheDir: string;
+  const rigs: Rig[] = [];
+
+  setup(async () => {
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-p8-')));
+    cacheDir = path.join(dir, '.cache');
+    await fs.writeFile(path.join(dir, 'a.txt'), 'line1\n');
+  });
+
+  teardown(async () => {
+    for (const r of rigs.splice(0)) {
+      for (const c of r.connections) c.dispose();
+      await r.service.dispose();
+    }
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  const open = (kv: Map<string, unknown>, concurrency?: number) => {
+    const r = window(kv, cacheDir, concurrency);
+    rigs.push(r);
+    return r;
+  };
+
+  test('resume, load and neither: each follows its path; replay vs cache; subagents; missing cwd', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv);
+    const missingDir = path.join(dir, 'will-be-deleted');
+    await fs.mkdir(missingDir);
+    const resume = await before.service.startSession('reconnect-resume', dir);
+    const load = await before.service.startSession('reconnect-load', dir);
+    const none = await before.service.startSession('reconnect-none', dir);
+    const missing = await before.service.startSession('reconnect-resume', missingDir);
+    for (const s of [resume, load, none, missing])
+      await before.service.prompt(s.id, `hello ${s.id}`);
+    before.store.flush();
+    assert.ok(before.store.get(`kept-${resume.id}`));
+    assert.ok(before.store.get(`gone-${resume.id}`));
+    await closeWindow(before);
+    await fs.rm(missingDir, { recursive: true });
+
+    // ---- the reload ----
+    const after = open(kv);
+    const { store, service } = after;
+    await service.restore();
+    for (const s of [resume, load, none, missing]) {
+      assert.equal(store.get(s.id)?.state, 'unknown', 'shown disconnected right away');
+      assert.equal(store.getSession(s.id)?.history, 'cache');
+    }
+    assert.equal(store.getSession(missing.id)?.issue?.kind, 'missingFolder');
+    assert.deepEqual(texts(store, none.id), [
+      '— Earlier history from local cache',
+      `user:hello ${none.id}`,
+      'agent:live answer',
+    ]);
+
+    const outcomes = await service.reconnectAll();
+    assert.deepEqual(outcomes.sort(), ['cannotReconnect', 'loaded', 'resumed']);
+    assert.equal(after.launches, 3, 'no launch for the missing folder');
+
+    // Resume (v1, no replay): cached transcript kept, a divider, only re-announced children shown.
+    assert.equal(store.get(resume.id)?.state, 'idle');
+    assert.deepEqual(texts(store, resume.id), [
+      '— Earlier history from local cache',
+      `user:hello ${resume.id}`,
+      'agent:live answer',
+      '— Reconnected',
+    ]);
+    assert.ok(store.get(resume.id)?.toolCalls.has('call-edit'), 'cached tool call');
+    assert.ok(store.get(resume.id)?.modifiedFiles.has(path.join(dir, 'a.txt')));
+    await waitFor(() => !!store.get(`kept-${resume.id}`), 3000, 're-announced child');
+    const kept = store.get(`kept-${resume.id}`) as SubagentNode;
+    assert.equal(kept.canCancel, true);
+    assert.equal(kept.state, 'running');
+    assert.equal(store.get(`gone-${resume.id}`), undefined, 'not re-announced → not shown');
+
+    // Load: the replay replaces the cache; historical subagent updates grant nothing until re-announced.
+    assert.deepEqual(texts(store, load.id), [
+      'user:earlier prompt',
+      'agent:earlier answer',
+      '— History replayed by the agent — reconnected',
+    ]);
+    assert.equal(store.getSession(load.id)?.history, 'replay');
+    const hist = store.get(`hist-${load.id}`) as SubagentNode;
+    assert.equal(hist.title, 'Historical helper');
+    if (!hist.canCancel) assert.equal(hist.reportedState, undefined);
+    await waitFor(
+      () => (store.get(`hist-${load.id}`) as SubagentNode | undefined)?.canCancel === true,
+      3000,
+      'live re-announcement grants cancel',
+    );
+
+    // Neither: read-only with the cache.
+    assert.equal(store.getSession(none.id)?.issue?.kind, 'cannotReconnect');
+    assert.equal(store.get(none.id)?.state, 'unknown');
+    assert.equal(store.getSession(none.id)?.history, 'cache');
+
+    // The resumed session works again, and the cache follows the live transcript.
+    await service.prompt(resume.id, 'after reload');
+    assert.ok(texts(store, resume.id).includes('user:after reload'));
+    await service.dispose();
+    const cache = await new TranscriptCache(cacheDir, new MemoryLogger()).load(load.id);
+    assert.deepEqual(
+      cache?.items.flatMap((t) => (t.kind === 'message' ? [t.text] : [])),
+      ['earlier prompt', 'earlier answer'],
+      'the replay replaced the cache',
+    );
+    assert.ok(Array.isArray(kv.get(RECORDS_KEY)));
+  });
+
+  test('v2: resume replays from the start and ends at replay_complete', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv);
+    const s = await before.service.startSession('reconnect-v2', dir);
+    assert.equal(s.protocolVersion, 2);
+    await closeWindow(before);
+    const after = open(kv);
+    await after.service.restore();
+    assert.equal(await after.service.reconnect(s.id), 'resumed');
+    assert.deepEqual(texts(after.store, s.id), [
+      'user:earlier prompt',
+      'agent:earlier answer',
+      '— History replayed by the agent — reconnected',
+    ]);
+    assert.equal(after.store.get(s.id)?.state, 'idle', 'v2 state_update after resume');
+  });
+
+  test('concurrency: at most N agent launches at once; concurrent calls share one attempt', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv);
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++)
+      ids.push((await before.service.startSession('reconnect-resume', dir)).id);
+    await closeWindow(before);
+    const after = open(kv, 2);
+    await after.service.restore();
+    const first = ids[0]!;
+    const shared = after.service.reconnect(first);
+    assert.equal(after.service.reconnect(first), shared, 'one attempt per session');
+    assert.equal(after.store.getSession(ids[4]!)?.issue, undefined);
+    const all = after.service.reconnectAll();
+    assert.equal(
+      after.store.getSession(ids[4]!)?.issue?.kind,
+      'reconnecting',
+      'queued shows reconnecting',
+    );
+    assert.deepEqual(await all, ['resumed', 'resumed', 'resumed', 'resumed', 'resumed']);
+    assert.equal(after.launches, 5);
+    assert.equal(after.peak, 2);
+    assert.deepEqual(after.service.reconnectProgress, { running: 0, waiting: 0 });
+    assert.equal(after.store.reconnectingCount(), 0);
+  });
+
+  test('crash mid-turn: unknown state, request card cancelled, tool call as last reported; reconnect works', async () => {
+    const kv = new Map<string, unknown>();
+    const r = open(kv);
+    r.broker.permissionAnswer = 'wait';
+    const s = await r.service.startSession('crash-mid-turn', dir);
+    await assert.rejects(r.service.prompt(s.id, 'build it'));
+    await waitFor(() => r.store.get(s.id)?.state === 'unknown', 3000, 'disconnected');
+    r.store.flush();
+    const node = r.store.getSession(s.id)!;
+    assert.equal(node.state, 'unknown');
+    assert.deepEqual(node.issue, { kind: 'exited', code: 3, signal: null });
+    assert.equal(node.toolCalls.get('call-run')?.status, 'in_progress', 'no invented final status');
+    assert.deepEqual(node.pendingRequests, []);
+    const card = [...node.interactions.values()][0];
+    assert.equal(card?.outcome, 'Cancelled', 'the card can no longer be answered');
+    assert.ok(!node.transcript.some((t) => t.kind === 'turnEnd'), 'no turn end invented');
+
+    assert.equal(await r.service.reconnect(s.id), 'resumed');
+    assert.equal(node.connected, true);
+    assert.equal(node.issue, undefined);
+    assert.equal(node.state, 'idle');
+    assert.equal(
+      node.toolCalls.get('call-run')?.status,
+      'in_progress',
+      'kept after resume (no replay)',
+    );
+  });
+
+  test('launch failure: failed issue, cache shown again; import adds a listed session', async () => {
+    const kv = new Map<string, unknown>();
+    kv.set(RECORDS_KEY, [record('ghost', dir, { harnessId: 'no-such-scenario' })]);
+    const r = open(kv);
+    await r.service.restore();
+    assert.equal(await r.service.reconnect('ghost'), 'failed');
+    assert.equal(r.store.getSession('ghost')?.issue?.kind, 'failed');
+    assert.equal(r.store.get('ghost')?.state, 'unknown');
+
+    const listed = await r.service.listHarnessSessions('reconnect-resume', [dir]);
+    assert.deepEqual(
+      listed.map((l) => [l.sessionId, l.title]),
+      [['cli-session-1', 'Started in a CLI']],
+    );
+    assert.equal(await r.service.importSession('reconnect-resume', listed[0]!), 'resumed');
+    const imported = r.store.getSession('cli-session-1')!;
+    assert.equal(imported.connected, true);
+    assert.equal(imported.title, 'Started in a CLI');
+    assert.equal(imported.record.cwd, dir);
+    await assert.rejects(
+      r.service.listHarnessSessions('reconnect-none', [dir]),
+      /cannot list its sessions/,
+    );
+  });
+});

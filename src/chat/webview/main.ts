@@ -100,6 +100,36 @@ function renderHeader(v: ChatView): void {
       ` Subagent of ${hd.subagentOf.parentTitle} — read-only · `,
       parent,
     );
+    banner.className = 'banner';
+    banner.hidden = false;
+  } else if (hd.connection) {
+    const c = hd.connection;
+    const children: (Node | string)[] = [
+      icon(c.busy ? 'sync~spin' : 'debug-disconnect'),
+      ` ${c.message}`,
+    ];
+    if (c.canReconnect) {
+      const reconnect = h(
+        'a',
+        { href: '#', class: 'link', 'data-action': 'reconnect' },
+        'Reconnect',
+      );
+      reconnect.addEventListener('click', (e) => {
+        e.preventDefault();
+        post({ type: 'reconnect' });
+      });
+      children.push(' ', reconnect);
+    }
+    if (!c.busy) {
+      const log = h('a', { href: '#', class: 'link' }, 'Protocol log');
+      log.addEventListener('click', (e) => {
+        e.preventDefault();
+        post({ type: 'openLog' });
+      });
+      children.push(' · ', log);
+    }
+    banner.replaceChildren(...children);
+    banner.className = 'banner banner-warning';
     banner.hidden = false;
   } else banner.hidden = true;
 }

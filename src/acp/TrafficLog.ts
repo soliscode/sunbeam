@@ -56,6 +56,11 @@ export class TrafficLog {
     return `ACP: ${this.harnessName} (${suffix})`;
   }
 
+  /** The session the log is named after, once bound. */
+  get boundSession(): string | undefined {
+    return this.sessionId;
+  }
+
   get isOpen(): boolean {
     return !!this.sink;
   }

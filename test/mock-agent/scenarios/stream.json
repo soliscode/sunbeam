@@ -1,0 +1,2263 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-stream",
+    "title": "Mock Stream",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-stream",
+          "title": "Stream output",
+          "kind": "execute",
+          "status": "in_progress"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 0 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 1 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 2 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 3 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 4 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 5 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 6 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 7 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 8 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 9 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 9000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 10 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 11 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 12 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 13 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 14 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 15 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 16 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 17 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 18 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 19 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 19000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 20 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 21 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 22 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 23 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 24 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 25 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 26 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 27 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 28 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 29 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 29000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 30 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 31 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 32 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 33 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 34 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 35 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 36 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 37 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 38 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 39 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 39000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 40 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 41 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 42 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 43 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 44 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 45 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 46 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 47 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 48 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 49 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 49000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 50 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 51 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 52 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 53 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 54 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 55 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 56 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 57 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 58 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 59 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 59000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 60 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 61 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 62 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 63 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 64 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 65 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 66 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 67 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 68 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 69 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 69000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 70 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 71 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 72 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 73 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 74 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 75 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 76 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 77 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 78 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 79 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 79000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 80 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 81 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 82 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 83 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 84 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 85 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 86 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 87 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 88 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 89 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 89000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 90 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 91 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 92 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 93 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 94 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 95 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 96 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 97 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 98 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 99 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 99000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 100 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 101 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 102 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 103 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 104 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 105 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 106 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 107 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 108 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 109 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 109000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 110 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 111 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 112 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 113 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 114 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 115 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 116 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 117 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 118 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 119 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 119000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 120 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 121 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 122 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 123 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 124 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 125 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 126 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 127 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 128 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 129 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 129000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 130 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 131 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 132 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 133 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 134 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 135 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 136 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 137 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 138 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 139 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 139000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 140 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 141 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 142 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 143 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 144 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 145 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 146 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 147 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 148 "
+          }
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-stream",
+          "content": {
+            "type": "text",
+            "text": "chunk 149 "
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 149000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            {
+              "content": "step",
+              "priority": "high",
+              "status": "in_progress"
+            }
+          ]
+        }
+      },
+      {
+        "sleep": 10
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-stream",
+          "status": "completed"
+        }
+      }
+    ]
+  }
+}

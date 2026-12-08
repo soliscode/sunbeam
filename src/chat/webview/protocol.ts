@@ -18,6 +18,15 @@ interface ChatHeader {
   canCancel: boolean;
   /** Subagent tabs: "Subagent of <parent> — read-only". */
   subagentOf?: { parentId: string; parentTitle: string } | undefined;
+  /** Top-level sessions that are not connected: why, and whether "Reconnect" is offered (phase 8). */
+  connection?: ConnectionBanner | undefined;
+}
+
+export interface ConnectionBanner {
+  message: string;
+  canReconnect: boolean;
+  /** A reconnect is in progress (spinner, no button). */
+  busy: boolean;
 }
 
 interface ComposerCommand {
@@ -59,6 +68,10 @@ export type ToolBlock =
       running: boolean;
       exitCode?: number | null | undefined;
       signal?: string | null | undefined;
+      /** The start of the output was dropped (output cap). */
+      truncated?: boolean | undefined;
+      /** The connection ended before the command reported an exit status. */
+      detached?: boolean | undefined;
     }
   | { type: 'session'; sessionId: string; title: string }
   | { type: 'other'; text: string };
@@ -122,6 +135,7 @@ export type ChatItem = { id: string } & (
   | { kind: 'notice'; severity: string; title: string; description?: string | undefined }
   | { kind: 'compaction'; status: string; error?: string | undefined; summary?: string | undefined }
   | { kind: 'turnEnd'; stopReason: string; error: boolean }
+  | { kind: 'divider'; label: string }
   | {
       kind: 'permission';
       key: string;
@@ -196,6 +210,7 @@ export type WebviewMessage =
   | { type: 'openInfo' }
   | { type: 'openLog' }
   | { type: 'openParent' }
+  | { type: 'reconnect' }
   | { type: 'answerPermission'; key: string; optionId: string }
   | {
       type: 'answerElicitation';
