@@ -11,6 +11,7 @@ import {
   type MergeBaseResult,
   type StatusLetter,
 } from './mergeBase';
+import { GitCli } from './cli/gitCli';
 import { type API, type GitExtension, type Repository } from './vendor/git';
 
 /** Branch shown in the Session Info Panel. `branch` undefined + `detachedSha` = detached HEAD. */
@@ -255,6 +256,17 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     } catch {
       return known ?? undefined;
     }
+  }
+
+  /** The git executable the Git extension found, as a CLI wrapper; undefined when git is unavailable. */
+  async cli(): Promise<GitCli | undefined> {
+    const api = await this.gitApi();
+    return api ? new GitCli(api.git.path) : undefined;
+  }
+
+  /** The repository containing `dir` (opened in Source Control when it is a worktree not opened yet). */
+  async repository(dir: string): Promise<Repository | undefined> {
+    return this.repoFor(dir);
   }
 
   /** True when a `.git` entry between `dir` and `knownRoot` (exclusive) marks a nested repo or worktree. */

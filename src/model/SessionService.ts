@@ -73,11 +73,18 @@ export class SessionService {
     return this.options.store;
   }
 
-  /** Launches the harness, creates a session in `cwd` and starts tracking it. */
+  /**
+   * Launches the harness, creates a session in `cwd` and starts tracking it. `origin` overrides what git
+   * capture records (a new worktree's base is its source branch, not its own branch).
+   */
   async startSession(
     harnessId: string,
     cwd: string,
     additionalDirectories: string[] = [],
+    origin: Pick<
+      SessionRecord,
+      'baseRef' | 'startCommit' | 'createdWorktree' | 'createdBranch' | 'worktreeRepo'
+    > = {},
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
     let setup: SessionSetupResult;
@@ -88,13 +95,17 @@ export class SessionService {
       throw err;
     }
     const at = this.now().toISOString();
-    const base = (await this.options.baseRefs?.capture(cwd).catch(() => undefined)) ?? {};
+    const base =
+      origin.baseRef !== undefined
+        ? {}
+        : ((await this.options.baseRefs?.capture(cwd).catch(() => undefined)) ?? {});
     const record: SessionRecord = {
       id: setup.sessionId,
       harnessId,
       cwd,
       additionalDirectories,
       ...base,
+      ...Object.fromEntries(Object.entries(origin).filter(([, v]) => v !== undefined)),
       pinned: false,
       archived: false,
       createdAt: at,
@@ -257,9 +268,27 @@ export class SessionService {
     this.options.store.updateRecord(id, { pinned });
   }
 
-  setArchived(id: string, archived: boolean): void {
-    this.requireTopLevel(id, 'Archiving');
+  /** Archiving closes the session's connection first (phase 7); callers confirm when it is running. */
+  async setArchived(id: string, archived: boolean): Promise<void> {
+    const node = this.requireTopLevel(id, 'Archiving');
+    if (archived && node.connected) await this.close(id);
     this.options.store.updateRecord(id, { archived });
+  }
+
+  /** Moves a session to a custom group (`undefined` = no group). */
+  setGroup(id: string, group: string | undefined): void {
+    this.requireTopLevel(id, 'Grouping');
+    this.options.store.updateRecord(id, { group: group?.trim() || undefined });
+  }
+
+  /** Forgets the worktree a session created, after cleanup removed it. */
+  forgetWorktree(id: string): void {
+    this.requireTopLevel(id, 'Worktree cleanup');
+    this.options.store.updateRecord(id, {
+      createdWorktree: undefined,
+      createdBranch: undefined,
+      worktreeRepo: undefined,
+    });
   }
 
   /** The user viewed the session's latest result (chat tab visible after the turn ended, §6.4). */

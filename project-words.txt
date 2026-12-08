@@ -5,6 +5,7 @@ cgmanifest
 codicon
 codicons
 collab
+commitish
 cwds
 depcruise
 eamodio
