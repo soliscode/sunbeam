@@ -196,7 +196,10 @@
         {
           "path": "<cwd>/src/new.ts",
           "editCount": 1,
-          "sources": ["diff", "location"],
+          "sources": [
+            "diff",
+            "location"
+          ],
           "firstToolCallId": "call-new",
           "lastToolCallId": "call-new",
           "kind": "added",
@@ -206,7 +209,10 @@
         {
           "path": "<cwd>/a.txt",
           "editCount": 1,
-          "sources": ["diff", "location"],
+          "sources": [
+            "diff",
+            "location"
+          ],
           "firstToolCallId": "call-edit",
           "lastToolCallId": "call-edit",
           "kind": "modified",
@@ -216,7 +222,9 @@
         {
           "path": "<cwd>/notes.txt",
           "editCount": 1,
-          "sources": ["fs_write"],
+          "sources": [
+            "fs_write"
+          ],
           "kind": "modified"
         }
       ],
@@ -226,7 +234,7 @@
         {
           "kind": "message",
           "role": "user",
-          "messageId": "local-1",
+          "messageId": "local-<1>",
           "text": "build the model"
         },
         {
@@ -250,6 +258,10 @@
           "toolCallId": "call-edit"
         },
         {
+          "kind": "interaction",
+          "key": "permission-<1>"
+        },
+        {
           "kind": "message",
           "role": "agent",
           "text": "permission:allowwrote:<cwd>/notes.txt"
@@ -270,6 +282,14 @@
           "kind": "plan",
           "planId": "plan-temp",
           "removed": true
+        },
+        {
+          "kind": "subagent",
+          "childId": "child-wt"
+        },
+        {
+          "kind": "subagent",
+          "childId": "child-plain"
         },
         {
           "kind": "unknown",
@@ -365,7 +385,9 @@
             {
               "path": "<cwd>/.worktrees/wt1/x.ts",
               "editCount": 1,
-              "sources": ["diff"],
+              "sources": [
+                "diff"
+              ],
               "firstToolCallId": "child-edit",
               "lastToolCallId": "child-edit",
               "kind": "modified",
@@ -376,6 +398,10 @@
           "commands": [],
           "pendingRequests": [],
           "transcript": [
+            {
+              "kind": "subagent",
+              "childId": "grandchild"
+            },
             {
               "kind": "message",
               "role": "agent",

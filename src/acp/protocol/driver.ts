@@ -6,6 +6,7 @@ import {
   type InitializeOutcome,
   type ListSessionsResult,
   type NewSessionParams,
+  type PromptBlock,
   type PromptInput,
   type PromptResult,
   type ProtocolVersion,
@@ -76,7 +77,7 @@ export class UnsupportedOperationError extends Error {
   }
 }
 
-export function toContentBlocks(prompt: PromptInput): { type: 'text'; text: string }[] {
+export function toContentBlocks(prompt: PromptInput): PromptBlock[] {
   return typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt;
 }
 

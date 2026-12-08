@@ -35,6 +35,7 @@ function rig(dir: string, scenario: string, preferV2 = false): Rig {
   const store = new SessionStore({ logger, debounceMs: 5, worktreeProbe: new FsWorktreeProbe() });
   const inner = new ScriptedBroker();
   const broker = new TrackingBroker(store, inner);
+  broker.setInner(inner);
   const kv = new Map<string, unknown>();
   const connections: AcpConnection[] = [];
   const service = new SessionService({

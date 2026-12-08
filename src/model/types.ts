@@ -148,6 +148,67 @@ export interface PendingRequest {
   createdAt: string;
 }
 
+interface PermissionChoice {
+  optionId: string;
+  name: string;
+  /** `allow_once`, `allow_always`, `reject_once`, `reject_always`, or a custom (`_…`) kind. */
+  kind: string;
+}
+
+/** What an agent → user request asks, version-neutral (chat cards, fallback QuickPick). */
+export type InteractionDetail =
+  | {
+      kind: 'permission';
+      title: string;
+      description?: string | undefined;
+      toolCallId?: string | undefined;
+      options: PermissionChoice[];
+    }
+  | {
+      kind: 'elicitation';
+      mode: string;
+      message: string;
+      /** Form mode: flat JSON schema (`properties`, `required`). */
+      schema?: ElicitationSchema | undefined;
+      url?: string | undefined;
+      elicitationId?: string | undefined;
+    };
+
+export interface ElicitationSchema {
+  title?: string | undefined;
+  description?: string | undefined;
+  properties: Record<string, Record<string, unknown>>;
+  required: string[];
+}
+
+/** A permission / elicitation request and, once answered, how (kept for the transcript card). */
+export interface Interaction {
+  key: string;
+  sessionId: string;
+  detail: InteractionDetail;
+  createdAt: string;
+  /** Set when answered: the chosen option's name, "Accepted", "Declined" or "Cancelled". */
+  outcome?: string | undefined;
+  /** URL-mode elicitation reported complete by the agent (`elicitation/complete`). */
+  completed?: boolean | undefined;
+}
+
+export interface TerminalExitStatus {
+  exitCode?: number | null | undefined;
+  signal?: string | null | undefined;
+}
+
+/** Terminal output shown in the chat: v1 client terminals (`terminal/create`) and v2 agent terminals. */
+export interface TerminalState {
+  terminalId: string;
+  command?: string | undefined;
+  cwd?: string | undefined;
+  output: string;
+  /** Set once the command exited. */
+  exitStatus?: TerminalExitStatus | undefined;
+  canCancel?: boolean | undefined;
+}
+
 export type MessageRole = 'user' | 'agent' | 'thought';
 
 export type TranscriptItem =
@@ -173,7 +234,13 @@ export type TranscriptItem =
       compactionId: string;
       status?: string | undefined;
       error?: string | undefined;
+      /** `compaction_summary_chunk` text. */
+      summary?: string | undefined;
     }
+  /** A subagent appeared under this node. */
+  | { kind: 'subagent'; childId: string }
+  /** A permission / elicitation card (`SessionData.interactions`). */
+  | { kind: 'interaction'; key: string }
   | { kind: 'turnEnd'; stopReason?: string | undefined }
   | { kind: 'unknown'; variant: string; raw: unknown };
 
@@ -203,6 +270,10 @@ export interface SessionData {
   modifiedFiles: Map<string, ModifiedFile>;
   commands: AvailableCommand[];
   pendingRequests: PendingRequest[];
+  /** Permission / elicitation requests of this node, pending and answered (by key). */
+  interactions: Map<string, Interaction>;
+  /** Terminals referenced by tool calls (`{type: 'terminal', terminalId}` content). */
+  terminals: Map<string, TerminalState>;
   transcript: TranscriptItem[];
   /** IDs of direct children (subagents). */
   children: string[];
@@ -252,6 +323,8 @@ export function emptySessionData(id: string): SessionData {
     modifiedFiles: new Map(),
     commands: [],
     pendingRequests: [],
+    interactions: new Map(),
+    terminals: new Map(),
     transcript: [],
     children: [],
   };

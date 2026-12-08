@@ -1,5 +1,5 @@
 import { type AcpConnection } from '../acp/AcpConnection';
-import { type PromptResult, type SessionSetupResult } from '../acp/types';
+import { type PromptBlock, type PromptResult, type SessionSetupResult } from '../acp/types';
 import { type Disposable } from '../util/emitter';
 import { errorMessage, type Logger } from '../util/logger';
 import { createAdapter } from './adapters/adapters';
@@ -18,6 +18,16 @@ interface ConnectionProvider {
  * Records where a session starts (overview §7): the current branch (`baseRef`) and HEAD (`startCommit`) of
  * its cwd. Implemented by `git/`; the model only knows this port.
  */
+/** A file or selection attached to a prompt. */
+export interface PromptAttachment {
+  /** `file:` URI. */
+  uri: string;
+  /** Display name (relative path, or `file.ts:10-20` for a selection). */
+  name: string;
+  /** Selection text (embedded context); omitted for a file reference. */
+  text?: string | undefined;
+}
+
 export interface BaseRefSource {
   capture(cwd: string): Promise<{ baseRef?: string; startCommit?: string }>;
 }
@@ -120,6 +130,15 @@ export class SessionService {
       connection.onDidWriteFile((e) => {
         store.recordFileWrite(e.sessionId, e.path);
       }),
+      // v1 client terminals (`terminal/create`): stream their output into the chat.
+      connection.onTerminalOutput((e) => {
+        if (store.rootOf(e.sessionId)?.id === id)
+          store.terminalOutput(e.sessionId, e.terminalId, e.chunk);
+      }),
+      connection.onTerminalExit((e) => {
+        if (store.rootOf(e.sessionId)?.id === id)
+          store.terminalExit(e.sessionId, e.terminalId, { exitCode: e.exitCode, signal: e.signal });
+      }),
       connection.onDisconnected((e) => {
         logger.info(`Session ${id} disconnected: ${e.reason}`);
         store.setConnected(id, false);
@@ -149,19 +168,47 @@ export class SessionService {
     return node;
   }
 
-  async prompt(id: string, text: string): Promise<PromptResult> {
+  /**
+   * Sends a prompt. Attachments become `resource_link` blocks (baseline in ACP), or embedded `resource`
+   * blocks when they carry text and the agent advertises `embeddedContext`; otherwise their text is
+   * appended to the prompt as a fenced block.
+   */
+  async prompt(
+    id: string,
+    text: string,
+    attachments: PromptAttachment[] = [],
+  ): Promise<PromptResult> {
     this.requireTopLevel(id, 'Prompting');
     const connection = this.connectionFor(id);
     const { store } = this.options;
+    const embedded = connection.capabilities.promptEmbeddedContext;
+    const blocks: PromptBlock[] = [];
+    let body = text;
+    for (const a of attachments) {
+      if (a.text === undefined) {
+        blocks.push({ type: 'resource_link', uri: a.uri, name: a.name });
+      } else if (embedded) {
+        blocks.push({ type: 'resource', resource: { uri: a.uri, text: a.text } });
+      } else {
+        body += `\n\n${a.name}:\n\`\`\`\n${a.text}\n\`\`\``;
+      }
+    }
+    const input: PromptBlock[] = [{ type: 'text', text: body }, ...blocks];
     store.setPromptInFlight(id, true);
     if (connection.protocolVersion === 1) {
       // v1 agents do not echo the prompt during a live turn; v2 reports it as a `user_message` upsert.
       store.apply(id, [
-        { type: 'MessageUpsert', role: 'user', messageId: `local-${++this.promptSeq}`, text },
+        {
+          type: 'MessageUpsert',
+          role: 'user',
+          messageId: `local-${++this.promptSeq}`,
+          text: body,
+          ...(blocks.length ? { attachments: blocks } : {}),
+        },
       ]);
     }
     try {
-      const result = await connection.prompt(id, text);
+      const result = await connection.prompt(id, attachments.length ? input : text);
       // v2 turn ends arrive as idle state_updates; v1 ends with the prompt response.
       if (connection.protocolVersion === 1) store.recordTurnEnd(id, result.stopReason);
       return result;

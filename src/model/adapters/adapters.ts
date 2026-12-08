@@ -145,8 +145,41 @@ function adaptShared(u: Raw, logger: Logger): InternalEvent[] | undefined {
         },
       ];
     case 'compaction_summary_chunk':
-      // The summary text belongs to the chat transcript (phase 6); nothing to model yet.
-      return [];
+      return [
+        {
+          type: 'CompactionSummaryChunk',
+          compactionId: str(u['compactionId']) ?? '',
+          text: typeof u['text'] === 'string' ? u['text'] : blocksText(u['content']).text,
+        },
+      ];
+    case 'terminal_update': {
+      if (typeof u['terminalId'] !== 'string') return [];
+      const output = u['output'];
+      const exit = u['exitStatus'];
+      return [
+        {
+          type: 'TerminalUpsert',
+          terminalId: u['terminalId'],
+          command: patchStr(u['command']),
+          cwd: patchStr(u['cwd']),
+          outputBase64: output === null ? null : isRecord(output) ? str(output['data']) : undefined,
+          exitStatus:
+            exit === null
+              ? null
+              : isRecord(exit)
+                ? {
+                    exitCode: typeof exit['exitCode'] === 'number' ? exit['exitCode'] : null,
+                    signal: typeof exit['signal'] === 'string' ? exit['signal'] : null,
+                  }
+                : undefined,
+          canCancel: 'capabilities' in u ? cancelAllowed(u['capabilities']) : undefined,
+        },
+      ];
+    }
+    case 'terminal_output_chunk':
+      return typeof u['terminalId'] === 'string' && typeof u['data'] === 'string'
+        ? [{ type: 'TerminalOutputChunk', terminalId: u['terminalId'], dataBase64: u['data'] }]
+        : [];
     default:
       return undefined;
   }

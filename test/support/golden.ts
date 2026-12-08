@@ -10,6 +10,14 @@ export function normalizeDump(dump: unknown, replacements: [string, string][]): 
   let text = JSON.stringify(dump, null, 2);
   for (const [from, to] of replacements) text = text.split(from).join(to);
   text = text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, '<time>');
+  // Process-wide counters depend on which suites ran first: number them in order of appearance instead.
+  for (const prefix of ['local', 'permission', 'elicitation']) {
+    const seen = new Map<string, string>();
+    text = text.replace(new RegExp(`"${prefix}-\\d+"`, 'g'), (m) => {
+      if (!seen.has(m)) seen.set(m, `"${prefix}-<${seen.size + 1}>"`);
+      return seen.get(m) ?? m;
+    });
+  }
   return JSON.parse(text);
 }
 

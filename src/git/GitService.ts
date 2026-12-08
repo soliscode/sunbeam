@@ -97,10 +97,17 @@ export class VscodeGitService implements GitService, vscode.Disposable {
           c.keys.includes('subagents') ||
           c.keys.includes('record')
         ) {
-          void this.syncNode(c.sessionId);
+          this.background(this.syncNode(c.sessionId), 'sync');
         }
       }),
     );
+  }
+
+  /** Fire-and-forget work: failures (e.g. a repository deleted meanwhile) are logged, never unhandled. */
+  private background(work: Promise<void>, what: string): void {
+    work.catch((err: unknown) => {
+      this.logger.debug(`git ${what} failed: ${errorMessage(err)}`);
+    });
   }
 
   /** The Git extension API, once enabled and initialized; undefined when git is unavailable. */
@@ -161,7 +168,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
   private watch(repo: Repository): void {
     if (this.watched.has(repo)) return;
     this.watched.add(repo);
-    void this.watchGitDir(repo);
+    this.background(this.watchGitDir(repo), 'watch');
     this.disposables.push(
       repo.state.onDidChange(() => {
         clearTimeout(this.refreshTimers.get(repo));
@@ -169,7 +176,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
           repo,
           setTimeout(() => {
             this.refreshTimers.delete(repo);
-            void this.refreshRepo(repo);
+            this.background(this.refreshRepo(repo), 'refresh');
           }, 100),
         );
       }),
