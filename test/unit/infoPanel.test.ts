@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { type InternalEvent } from '../../src/model/events';
+import { SessionStore } from '../../src/model/SessionStore';
+import { type SessionRecord, type SubagentNode } from '../../src/model/types';
+import { DeferredClicks } from '../../src/views/ClickRouter';
+import {
+  breadcrumb,
+  fileRows,
+  planEntryIcon,
+  planLabel,
+  showNoPlan,
+  subagentRow,
+  truncate,
+  visiblePlans,
+} from '../../src/views/infoPresentation';
+import { SelectionService } from '../../src/views/SelectionService';
+import { MemoryLogger } from '../support/fakes';
+
+const record = (id: string): SessionRecord => ({
+  id,
+  harnessId: 'h',
+  cwd: '/repo',
+  additionalDirectories: [],
+  pinned: false,
+  archived: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  lastSeenAt: '2026-01-01T00:00:00.000Z',
+});
+
+function storeWithSession() {
+  const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+  store.addSession(record('s'), { connected: true });
+  return store;
+}
+
+const sub = (childId: string, patch: Record<string, unknown>): InternalEvent => ({
+  type: 'SubagentUpsert',
+  childId,
+  patch,
+});
+
+suite('info presentation', () => {
+  test('plan entry icons by status', () => {
+    assert.deepEqual(planEntryIcon('pending'), { icon: 'circle-large-outline' });
+    assert.deepEqual(planEntryIcon('in_progress'), { icon: 'loading~spin', color: 'charts.blue' });
+    assert.deepEqual(planEntryIcon('completed'), { icon: 'pass-filled', color: 'charts.green' });
+    assert.deepEqual(planEntryIcon(undefined), { icon: 'circle-large-outline' });
+  });
+
+  test('empty plans are hidden; labels; "No plan" only after a plan was seen', () => {
+    const store = storeWithSession();
+    const node = store.get('s')!;
+    assert.equal(showNoPlan(node), false, 'never had a plan: no placeholder');
+    store.apply('s', [
+      { type: 'PlanUpsert', plan: { planId: 'empty', type: 'items', entries: [] } },
+      {
+        type: 'PlanUpsert',
+        plan: { planId: 'md', type: 'markdown', content: '\n# Rollout plan\n- a' },
+      },
+      {
+        type: 'PlanUpsert',
+        plan: {
+          planId: 'items',
+          type: 'items',
+          entries: [{ content: 'First step', status: 'pending' }],
+        },
+      },
+      {
+        type: 'PlanUpsert',
+        plan: { planId: '__legacy', type: 'items', entries: [{ content: 'x' }] },
+      },
+    ]);
+    assert.deepEqual(
+      visiblePlans(node).map((p) => p.planId),
+      ['md', 'items', '__legacy'],
+    );
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan', 'First step', 'Plan']);
+    store.apply('s', [
+      { type: 'PlanRemoved', planId: 'md' },
+      { type: 'PlanRemoved', planId: 'items' },
+      { type: 'PlanRemoved', planId: '__legacy' },
+    ]);
+    assert.equal(showNoPlan(node), true, 'had plans, all gone: placeholder');
+  });
+
+  test('file rows are relative to the cwd (absolute outside), with edit counts', () => {
+    const store = storeWithSession();
+    store.apply('s', [
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 't',
+        replace: true,
+        patch: {
+          kind: 'edit',
+          status: 'completed',
+          content: [
+            { type: 'diff', path: '/repo/src/b.ts', oldText: 'a', newText: 'b' },
+            { type: 'diff', path: '/elsewhere/x.ts', newText: 'x' },
+          ],
+        },
+      },
+    ]);
+    const rows = fileRows(store.get('s')!, '/repo');
+    assert.deepEqual(
+      rows.map((r) => [r.label, r.description]),
+      [
+        ['/elsewhere/x.ts', 'added · 1 edit'],
+        ['src/b.ts', 'modified · 1 edit'],
+      ],
+    );
+  });
+
+  test('subagent rows: worktree badge, "—" without state, cancel token, tooltip', () => {
+    const store = storeWithSession();
+    store.apply('s', [
+      sub('wt', {
+        title: 'Worker',
+        description: 'Builds the thing',
+        cwd: '/repo/.wt',
+        state: { state: 'running' },
+        canCancel: true,
+      }),
+      sub('plain', {}),
+    ]);
+    (store.get('wt') as SubagentNode).isWorktree = true;
+    const wt = subagentRow(store, store.get('wt')!);
+    assert.equal(wt.label, 'Worker');
+    assert.equal(wt.description, '$(git-branch) Builds the thing');
+    assert.equal(wt.contextValue, 'soliscodeAiCoder.info.subagent.worktree cancellable');
+    assert.equal(wt.status.icon, 'loading~spin');
+    assert.match(wt.tooltip, /Working directory: \/repo\/\.wt/);
+    const plain = subagentRow(store, store.get('plain')!);
+    assert.equal(plain.label, 'plain');
+    assert.equal(plain.description, '—');
+    assert.equal(plain.status.icon, 'ellipsis');
+    assert.equal(plain.contextValue, 'soliscodeAiCoder.info.subagent');
+  });
+
+  test('breadcrumb and truncation', () => {
+    const store = storeWithSession();
+    store.apply('s', [sub('c', { title: 'Child' })]);
+    assert.equal(
+      breadcrumb(store, ['s', 'c'], (id) =>
+        id === 's' ? 'A very long session title indeed' : 'Child',
+      ),
+      'A very long session tit… › Child',
+    );
+    assert.equal(truncate('a  b\n c', 10), 'a b c');
+  });
+});
+
+suite('SelectionService drill stack', () => {
+  test('select resets, drill pushes, back pops, backToRoot', () => {
+    const sel = new SelectionService();
+    let changes = 0;
+    sel.onDidChange(() => changes++);
+    sel.set('s');
+    sel.drill('c');
+    sel.drill('g');
+    assert.deepEqual(sel.path, ['s', 'c', 'g']);
+    assert.equal(sel.focusedId, 'g');
+    assert.equal(sel.drilled, true);
+    assert.equal(sel.back(), true);
+    assert.equal(sel.focusedId, 'c');
+    sel.drill('g');
+    sel.backToRoot();
+    assert.deepEqual(sel.path, ['s']);
+    assert.equal(sel.back(), false);
+    sel.drill('c');
+    sel.set('other');
+    assert.deepEqual(sel.path, ['other'], 'selecting another session resets the stack');
+    assert.equal(changes, 8);
+  });
+
+  test('prune pops to the nearest existing ancestor; keepDepth caps', () => {
+    const sel = new SelectionService();
+    sel.set('s');
+    sel.drill('c');
+    sel.drill('g');
+    sel.prune((id) => id !== 'c');
+    assert.deepEqual(sel.path, ['s'], 'removing c also drops its descendant g');
+    sel.drill('c');
+    sel.prune(() => true, 1);
+    assert.deepEqual(sel.path, ['s'], 'session closed: back to the session');
+  });
+});
+
+suite('DeferredClicks', () => {
+  function fakeScheduler() {
+    const timers: { fn: () => void; cancelled: boolean }[] = [];
+    return {
+      timers,
+      schedule: (fn: () => void) => {
+        const t = { fn, cancelled: false };
+        timers.push(t);
+        return { cancel: () => (t.cancelled = true) };
+      },
+      fire: () => {
+        for (const t of timers.splice(0)) if (!t.cancelled) t.fn();
+      },
+    };
+  }
+
+  test('single click runs after the window; a second click turns it into a double click', () => {
+    const clock = fakeScheduler();
+    const clicks = new DeferredClicks(() => 400, clock.schedule);
+    const log: string[] = [];
+    const push = (entry: string) => () => {
+      log.push(entry);
+    };
+    clicks.click('a', push('single a'), push('double a'));
+    assert.equal(log.length, 0, 'single click waits');
+    clock.fire();
+    assert.deepEqual(log, ['single a']);
+
+    clicks.click('a', push('single a'), push('double a'));
+    clicks.click('a', push('single a'), push('double a'));
+    clock.fire();
+    assert.deepEqual(log, ['single a', 'double a'], 'no single action for a double click');
+
+    clicks.click('a', push('single a'), push('double a'));
+    clicks.click('b', push('single b'), push('double b'));
+    clock.fire();
+    assert.deepEqual(log.at(-1), 'single b', 'clicking another row replaces the pending click');
+    assert.equal(log.filter((l) => l === 'single a').length, 1);
+  });
+});
+
+suite('SessionStore phase 4 additions', () => {
+  test('removing a subagent drops it from its parent; branch setter', () => {
+    const store = storeWithSession();
+    store.apply('s', [sub('c', {})]);
+    store.apply('c', [sub('g', {})]);
+    store.removeSession('c');
+    assert.deepEqual(store.get('s')!.children, []);
+    assert.equal(store.get('g'), undefined);
+    store.setBranch('s', 'feature/x');
+    assert.equal(store.getSession('s')!.branch, 'feature/x');
+  });
+});

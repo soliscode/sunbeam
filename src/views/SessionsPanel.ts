@@ -69,6 +69,25 @@ export class SessionsPanel implements vscode.Disposable {
     this.registerCommands();
   }
 
+  /**
+   * Selects a session in the tree. The selection model is set first, so the Info Panel follows even if the
+   * tree has not caught up yet (a session that was just created); the reveal is retried briefly and never
+   * fails the caller.
+   */
+  async select(sessionId: string): Promise<void> {
+    this.deps.store.flush();
+    this.deps.selection.set(sessionId);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        await this.treeView.reveal(this.provider.sessionElement(sessionId), { select: true });
+        return;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    this.deps.log.debug(`Could not reveal session ${sessionId} in the Sessions view`);
+  }
+
   private sessionId(arg: SessionArg): string | undefined {
     if (typeof arg === 'string') return arg;
     if (arg) return arg.sessionId;
@@ -279,8 +298,7 @@ export class SessionsPanel implements vscode.Disposable {
         { location: vscode.ProgressLocation.Notification, title: `Starting ${harness.label}…` },
         () => sessions.startSession(harnessId, cwd),
       );
-      this.deps.store.flush();
-      await this.treeView.reveal(this.provider.sessionElement(session.id), { select: true });
+      await this.select(session.id);
     } catch (err) {
       this.deps.log.error(`Starting ${harness.label} failed: ${errorMessage(err)}`);
       // Launch problems offer "Configure command…" (opens the harness setting).

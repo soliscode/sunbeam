@@ -1,0 +1,130 @@
+/**
+ * Pure presentation logic for the Session Info Panel (overview §6.2, phase 4): plan rows, modified-file
+ * rows, subagent rows and the drill-in breadcrumb. No VS Code API, so it is unit-tested in plain Node.
+ */
+import path from 'node:path';
+import { type SessionStore } from '../model/SessionStore';
+import { type ModifiedFile, type Plan, type PlanEntry, type SessionNode } from '../model/types';
+import { statusOf, type StatusPresentation } from './sessionPresentation';
+
+export function truncate(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
+}
+
+/** Plan entry icon (§6.4): pending → circle-large-outline, in_progress → spinner, completed → green check. */
+export function planEntryIcon(status: string | undefined): { icon: string; color?: string } {
+  if (status === 'in_progress') return { icon: 'loading~spin', color: 'charts.blue' };
+  if (status === 'completed') return { icon: 'pass-filled', color: 'charts.green' };
+  return { icon: 'circle-large-outline' };
+}
+
+export function planEntryDescription(entry: PlanEntry): string {
+  return entry.priority ?? '';
+}
+
+function isEmptyPlan(plan: Plan): boolean {
+  if (plan.type === 'items' && 'entries' in plan) return plan.entries.length === 0;
+  if (plan.type === 'markdown' && 'content' in plan) return plan.content.trim() === '';
+  return false;
+}
+
+/** Plans to show: non-empty ones, in the order the agent sent them. */
+export function visiblePlans(node: SessionNode): Plan[] {
+  return [...node.plans.values()].filter((p) => !isEmptyPlan(p));
+}
+
+/** Label of a plan when several are shown: first entry / first markdown line, else its id. */
+export function planLabel(plan: Plan): string {
+  if (plan.planId === '__legacy') return 'Plan';
+  if (plan.type === 'items' && 'entries' in plan && plan.entries[0]) {
+    return truncate(plan.entries[0].content, 48);
+  }
+  if (plan.type === 'markdown' && 'content' in plan) {
+    const line = plan.content.split('\n').find((l) => l.trim() !== '');
+    if (line) return truncate(line.replace(/^#+\s*/, ''), 48);
+  }
+  return plan.planId;
+}
+
+/** Whether to show the "No plan" placeholder: only after the agent has sent a plan at some point. */
+export function showNoPlan(node: SessionNode): boolean {
+  return visiblePlans(node).length === 0 && node.hasHadPlan === true;
+}
+
+export interface FileRow {
+  path: string;
+  label: string;
+  description: string;
+  tooltip: string;
+}
+
+/** Modified files relative to `cwd` (absolute when outside), sorted by label. */
+export function fileRows(node: SessionNode, cwd: string | undefined): FileRow[] {
+  const rows = [...node.modifiedFiles.values()].map((f: ModifiedFile) => {
+    const rel = cwd ? path.relative(cwd, f.path) : '';
+    const inside =
+      cwd !== undefined && rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    const edits = `${f.editCount} edit${f.editCount === 1 ? '' : 's'}`;
+    return {
+      path: f.path,
+      label: inside ? rel : f.path,
+      description: f.kind ? `${f.kind} · ${edits}` : edits,
+      tooltip: [
+        f.path,
+        f.kind ? `Change: ${f.kind}` : undefined,
+        `Evidence: ${f.sources.join(', ')}`,
+      ]
+        .filter((l): l is string => l !== undefined)
+        .join('\n'),
+    };
+  });
+  return rows.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export interface SubagentRow {
+  label: string;
+  description: string;
+  tooltip: string;
+  status: StatusPresentation;
+  contextValue: string;
+}
+
+export function subagentRow(store: SessionStore, child: SessionNode): SubagentRow {
+  const status = statusOf(store, child);
+  const isWorktree = child.kind === 'subagent' && child.isWorktree;
+  const canCancel = child.kind === 'subagent' && child.canCancel;
+  const role =
+    child.kind === 'subagent' && child.description ? truncate(child.description, 40) : '';
+  const parts = [isWorktree ? '$(git-branch)' : '', child.state === undefined ? '—' : '', role];
+  const cwd = store.effectiveRoots(child.id)?.cwd;
+  const error = child.error === undefined ? undefined : JSON.stringify(child.error);
+  return {
+    label: child.title ?? child.id.slice(0, 8),
+    description: parts.filter((p) => p !== '').join(' '),
+    tooltip: [
+      `Session: ${child.id}`,
+      cwd ? `Working directory: ${cwd}` : undefined,
+      `State: ${status.label}`,
+      child.stopReason ? `Stop reason: ${child.stopReason}` : undefined,
+      error ? `Error: ${error}` : undefined,
+      child.kind === 'subagent' && child.description ? `Role: ${child.description}` : undefined,
+    ]
+      .filter((l): l is string => l !== undefined)
+      .join('\n'),
+    status,
+    contextValue: [
+      isWorktree ? 'soliscodeAiCoder.info.subagent.worktree' : 'soliscodeAiCoder.info.subagent',
+      ...(canCancel ? ['cancellable'] : []),
+    ].join(' '),
+  };
+}
+
+/** View description while drilled in: `Parent › Child` (titles truncated). */
+export function breadcrumb(
+  store: SessionStore,
+  path: readonly string[],
+  title: (id: string) => string,
+): string {
+  return path.map((id) => truncate(store.get(id) ? title(id) : id, 24)).join(' › ');
+}
