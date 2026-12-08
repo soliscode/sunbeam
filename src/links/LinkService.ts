@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
 import { type SessionStore } from '../model/SessionStore';
 import { openBranchGraph, type GraphDeps } from './branchGraph';
+import { filePatch, reverseApply } from './patch';
 
 const PLAN_SCHEME = 'soliscode-plan';
 /** Virtual documents for diffs: empty sides (added/deleted files) and the agent's previous text. */
@@ -23,6 +24,14 @@ export interface LinkService {
   revealInScm(filePath: string): Promise<void>;
   copyPath(filePath: string): Promise<void>;
   copyRelativePath(nodeId: string, filePath: string): Promise<void>;
+  /** Opens a file, at a 1-based line when given (tool-call locations). */
+  openLocation(filePath: string, line?: number): Promise<void>;
+  /**
+   * The diff of one edit (overview §6.3): content item `index` of a tool call, for `filePath` (v2 diffs can
+   * touch several files). v1: old/new text side by side; v2: the git patch reverse-applied to the current
+   * file, else the patch itself.
+   */
+  openEditDiff(nodeId: string, toolCallId: string, index: number, filePath?: string): Promise<void>;
 }
 
 function planUri(nodeId: string, planId: string): vscode.Uri {
@@ -58,9 +67,27 @@ class VirtualDocuments implements vscode.TextDocumentContentProvider {
   private readonly emitter = new vscode.EventEmitter<vscode.Uri>();
   readonly onDidChange = this.emitter.event;
 
+  /** Contents of one-off edit documents (`soliscode-edit:/edit/<n>/<name>`), kept while open. */
+  private readonly contents = new Map<string, string>();
+  private sequence = 0;
+
   constructor(private readonly store: SessionStore) {}
 
+  /** A read-only document with fixed content. */
+  document(name: string, content: string): vscode.Uri {
+    const uri = vscode.Uri.from({ scheme: EDIT_SCHEME, path: `/edit/${++this.sequence}/${name}` });
+    this.contents.set(uri.path, content);
+    // Keep at most a few hundred; diff editors re-read contents only while open.
+    if (this.contents.size > 200) {
+      const oldest = this.contents.keys().next().value;
+      if (oldest !== undefined) this.contents.delete(oldest);
+    }
+    return uri;
+  }
+
   provideTextDocumentContent(uri: vscode.Uri): string {
+    const kept = this.contents.get(uri.path);
+    if (kept !== undefined) return kept;
     const [, first = '', second = ''] = uri.path.split('/');
     if (uri.scheme === PLAN_SCHEME) {
       const plan = this.store
@@ -289,6 +316,94 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
       (await this.git.repositoryRoot(filePath)) ?? this.store.effectiveRoots(nodeId)?.cwd;
     await vscode.env.clipboard.writeText(root ? path.relative(root, filePath) : filePath);
     vscode.window.setStatusBarMessage('Copied', 2000);
+  }
+
+  async openLocation(filePath: string, line?: number): Promise<void> {
+    const uri = vscode.Uri.file(filePath);
+    const position = line && line > 0 ? new vscode.Position(line - 1, 0) : undefined;
+    await vscode.window.showTextDocument(uri, {
+      preview: true,
+      ...(position ? { selection: new vscode.Range(position, position) } : {}),
+    });
+  }
+
+  async openEditDiff(
+    nodeId: string,
+    toolCallId: string,
+    index: number,
+    filePath?: string,
+  ): Promise<void> {
+    const node = this.store.get(nodeId);
+    const item = node?.toolCalls.get(toolCallId)?.content[index];
+    if (!node || typeof item !== 'object' || item === null) return;
+    const raw = item as Record<string, unknown>;
+    const who = node.kind === 'session' ? (node.record.titleOverride ?? node.title) : node.title;
+    const by = who ? ` (edit by ${who})` : ' (edit)';
+    if (typeof raw['path'] === 'string') {
+      // v1: old/new text; a new file has `oldText: null` → empty left side.
+      const file = raw['path'];
+      const name = path.basename(file);
+      const left = this.docs.document(
+        name,
+        typeof raw['oldText'] === 'string' ? raw['oldText'] : '',
+      );
+      const right = this.docs.document(
+        name,
+        typeof raw['newText'] === 'string' ? raw['newText'] : '',
+      );
+      await vscode.commands.executeCommand('vscode.diff', left, right, `${name}${by}`);
+      return;
+    }
+    // v2: reverse-apply the file's hunks to the current content (#12).
+    const changes = Array.isArray(raw['changes']) ? (raw['changes'] as unknown[]) : [];
+    const change = changes.find(
+      (c): c is { path: string; operation?: string } =>
+        typeof c === 'object' &&
+        c !== null &&
+        typeof (c as { path?: unknown }).path === 'string' &&
+        (filePath === undefined || (c as { path: string }).path === filePath),
+    );
+    if (!change) return;
+    const name = path.basename(change.path);
+    const patch = raw['patch'] as { format?: unknown; text?: unknown } | null | undefined;
+    const patchText =
+      patch?.format === 'git_patch' && typeof patch.text === 'string' ? patch.text : undefined;
+    const section = patchText ? filePatch(patchText, change.path) : undefined;
+    const deleted = change.operation === 'delete';
+    const current = deleted ? '' : await this.currentText(change.path);
+    const before = section && current !== undefined ? reverseApply(current, section) : undefined;
+    if (before !== undefined && current !== undefined) {
+      const left = this.docs.document(name, before);
+      const right =
+        deleted || !(await exists(change.path))
+          ? this.docs.document(name, current)
+          : vscode.Uri.file(change.path);
+      await vscode.commands.executeCommand('vscode.diff', left, right, `${name}${by}`);
+      return;
+    }
+    if (section) {
+      // The file changed since the edit: show the patch itself.
+      const doc = await vscode.workspace.openTextDocument(
+        this.docs.document(`${name}.diff`, section.text),
+      );
+      await vscode.languages.setTextDocumentLanguage(doc, 'diff');
+      await vscode.window.showTextDocument(doc, { preview: true });
+      return;
+    }
+    if (!deleted && (await exists(change.path))) await this.openFile(change.path);
+  }
+
+  /** The file's text as VS Code sees it (unsaved editor content wins), else from disk. */
+  private async currentText(filePath: string): Promise<string | undefined> {
+    const open = vscode.workspace.textDocuments.find(
+      (d) => d.uri.scheme === 'file' && d.uri.fsPath === filePath,
+    );
+    if (open) return open.getText();
+    try {
+      return await fs.readFile(filePath, 'utf8');
+    } catch {
+      return undefined;
+    }
   }
 
   dispose(): void {

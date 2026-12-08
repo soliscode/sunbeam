@@ -1,67 +1,543 @@
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
 import * as vscode from 'vscode';
-import { type SessionService } from '../model/SessionService';
+import { type LinkService } from '../links/LinkService';
+import { type PromptAttachment, type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
+import { type TrackingBroker } from '../model/TrackingBroker';
+import { type SessionNode } from '../model/types';
+import { errorMessage, type Logger } from '../util/logger';
+import { chatItems, chatView, nodeTitle, type ChatContext } from './chatPresentation';
+import { isString, parseWebviewMessage } from './webviewMessages';
+import {
+  type AttachmentView,
+  type ChatItem,
+  type HostMessage,
+  type RenderedItem,
+  type WebviewMessage,
+} from './webview/protocol';
 
-/** Chat editor tabs, one per session (overview D6). Phase 6 replaces the placeholder implementation. */
+export const CHAT_VIEW_TYPE = 'soliscodeAiCoder.chat';
+
+/** Chat editor tabs, one per session or subagent (overview D6, §6.3). */
 export interface ChatPanels {
   isOpen(sessionId: string): boolean;
-  /** Opens the session's chat tab, or reveals it if it is already open. */
-  open(sessionId: string): void;
-  /** Reveals an existing tab; never creates one. Returns false when the session has no tab. */
+  /** Opens the node's chat tab, or reveals it if it is already open. */
+  open(sessionId: string, options?: { scrollToRequest?: string | undefined }): void;
+  /** Reveals an existing tab; never creates one. Returns false when the node has no tab. */
   reveal(sessionId: string, preserveFocus: boolean): boolean;
+  /** Adds an attachment to the node's composer (opens the tab). */
+  attach(sessionId: string, attachment: PromptAttachment): void;
+}
+
+export interface ChatPanelDeps {
+  store: SessionStore;
+  sessions: SessionService;
+  broker: TrackingBroker;
+  links: LinkService;
+  log: Logger;
+  extensionUri: vscode.Uri;
+  harnessDisplayName(harnessId: string): string | undefined;
+  /** Shows the node in the Sessions and Session Info panels. */
+  focusInfo(nodeId: string): void;
+  showProtocolLog(sessionId: string): void;
+  /** Integration tests: webviews report what they render and accept `test*` messages. */
+  testMode?: boolean | undefined;
+}
+
+export interface RenderedChat {
+  items: RenderedItem[];
+  title: string;
+  composerVisible: boolean;
+  composerEnabled: boolean;
+  banner: string;
+}
+
+/** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */
+export function chatHtml(webview: vscode.Webview, dist: vscode.Uri, nonce: string): string {
+  const script = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.js'));
+  const style = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.css'));
+  const csp = [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    `style-src ${webview.cspSource} 'nonce-${nonce}'`,
+    `font-src ${webview.cspSource}`,
+    `img-src ${webview.cspSource} data:`,
+  ].join('; ');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" nonce="${nonce}" href="${style.toString()}">
+<title>Chat</title>
+</head>
+<body>
+<script nonce="${nonce}" src="${script.toString()}"></script>
+</body>
+</html>`;
+}
+
+const UPDATE_DELAY_MS = 30;
+
+/** One chat tab. Sends a snapshot when the webview (re)loads, then only changed items. */
+class ChatPanel implements vscode.Disposable {
+  private ready = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** JSON of each item as last sent, by id; order as last sent. */
+  private sent = new Map<string, string>();
+  private sentOrder: string[] = [];
+  private readonly attachments = new Map<string, { label: string; attachment: PromptAttachment }>();
+  private attachmentSeq = 0;
+  private pendingScroll: string | undefined;
+  /** Test mode: the last `rendered` report (cleared while the webview is not loaded). */
+  rendered: RenderedChat | undefined;
+  /** Test messages not acknowledged yet, by sequence; re-sent after every `ready` (the page may reload). */
+  private readonly testMessages = new Map<number, HostMessage>();
+  private testSeq = 0;
+  private readonly disposables: { dispose(): void }[] = [];
+
+  constructor(
+    readonly sessionId: string,
+    readonly panel: vscode.WebviewPanel,
+    private readonly deps: ChatPanelDeps,
+    private readonly ctx: ChatContext,
+    private readonly openChat: (sessionId: string) => void,
+    private readonly onDispose: () => void,
+  ) {
+    const dist = vscode.Uri.joinPath(deps.extensionUri, 'dist');
+    panel.webview.options = { enableScripts: true, localResourceRoots: [dist] };
+    panel.webview.html = chatHtml(panel.webview, dist, randomBytes(16).toString('base64'));
+    this.updateTitle();
+    this.disposables.push(
+      panel.webview.onDidReceiveMessage((raw: unknown) => {
+        const msg = parseWebviewMessage(raw);
+        if (!msg) {
+          deps.log.warn(`Ignored an invalid chat webview message for ${sessionId}`);
+          return;
+        }
+        this.handle(msg).catch((err: unknown) => {
+          void vscode.window.showErrorMessage(errorMessage(err));
+        });
+      }),
+      panel.onDidChangeViewState((e) => {
+        // Hidden webviews are destroyed (no retainContextWhenHidden); they send `ready` when shown again.
+        if (!e.webviewPanel.visible) {
+          this.ready = false;
+          this.rendered = undefined;
+        } else this.markSeen();
+      }),
+      panel.onDidDispose(() => {
+        this.dispose();
+      }),
+    );
+    this.markSeen();
+  }
+
+  private node(): SessionNode | undefined {
+    return this.deps.store.get(this.sessionId);
+  }
+
+  post(message: HostMessage): void {
+    // Until the (re)loaded webview says `ready`, messages are dropped: its snapshot covers them.
+    if (!this.ready && message.type !== 'snapshot') return;
+    void this.panel.webview.postMessage(message);
+  }
+
+  updateTitle(): void {
+    this.panel.title = nodeTitle(this.deps.store, this.sessionId);
+  }
+
+  /** Test mode: a click or input, delivered once the webview has the element (re-sent after reloads). */
+  sendTest(
+    message: { type: 'testClick'; selector: string } | { type: 'testInput'; text: string },
+  ): void {
+    const seq = ++this.testSeq;
+    const full: HostMessage = { ...message, seq };
+    this.testMessages.set(seq, full);
+    this.post(full);
+  }
+
+  /** The webview is about to (re)load (revealing a hidden tab): hold messages until it is `ready`. */
+  reloading(): void {
+    this.ready = false;
+    this.rendered = undefined;
+  }
+
+  markSeen(): void {
+    if (this.panel.visible && this.deps.store.isUnseen(this.sessionId))
+      this.deps.sessions.markViewed(this.sessionId);
+  }
+
+  scheduleUpdate(): void {
+    if (!this.ready || this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.sendUpdate();
+    }, UPDATE_DELAY_MS);
+  }
+
+  private sendSnapshot(): void {
+    const node = this.node();
+    if (!node) {
+      this.post({ type: 'gone', reason: 'This session no longer exists.' });
+      return;
+    }
+    const items = chatItems(this.ctx, node);
+    this.sent = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
+    this.sentOrder = items.map((i) => i.id);
+    this.post({ type: 'snapshot', view: this.view(node), items });
+    this.postAttachments();
+    if (this.pendingScroll) this.scrollToRequest(this.pendingScroll);
+  }
+
+  private sendUpdate(): void {
+    const node = this.node();
+    if (!node) {
+      this.post({ type: 'gone', reason: 'This session no longer exists.' });
+      return;
+    }
+    const items = chatItems(this.ctx, node);
+    const changed: ChatItem[] = [];
+    const next = new Map<string, string>();
+    for (const item of items) {
+      const json = JSON.stringify(item);
+      next.set(item.id, json);
+      if (this.sent.get(item.id) !== json) changed.push(item);
+    }
+    const order = items.map((i) => i.id);
+    const orderChanged =
+      order.length !== this.sentOrder.length || order.some((id, i) => this.sentOrder[i] !== id);
+    this.sent = next;
+    this.sentOrder = order;
+    this.post({
+      type: 'update',
+      view: this.view(node),
+      items: changed,
+      ...(orderChanged ? { order } : {}),
+    });
+    this.updateTitle();
+  }
+
+  private view(node: SessionNode) {
+    return { ...chatView(this.ctx, node), testMode: this.deps.testMode === true };
+  }
+
+  scrollToRequest(key: string): void {
+    const node = this.node();
+    const item = node
+      ? chatItems(this.ctx, node).find((i) => 'key' in i && i.key === key)
+      : undefined;
+    if (!this.ready || !item) {
+      this.pendingScroll = key;
+      return;
+    }
+    this.pendingScroll = undefined;
+    this.post({ type: 'scrollTo', itemId: item.id });
+  }
+
+  addAttachment(attachment: PromptAttachment): void {
+    this.attachments.set(`a${++this.attachmentSeq}`, { label: attachment.name, attachment });
+    this.postAttachments();
+  }
+
+  private postAttachments(): void {
+    const attachments: AttachmentView[] = [...this.attachments].map(([id, a]) => ({
+      id,
+      label: a.label,
+    }));
+    if (this.ready) this.post({ type: 'attachments', attachments });
+  }
+
+  private ownsToolCall(toolCallId: string): SessionNode | undefined {
+    const node = this.node();
+    return node?.toolCalls.has(toolCallId) ? node : undefined;
+  }
+
+  private ownsRequest(key: string): boolean {
+    return this.node()?.pendingRequests.some((r) => r.key === key) ?? false;
+  }
+
+  private async handle(msg: WebviewMessage): Promise<void> {
+    const { deps } = this;
+    switch (msg.type) {
+      case 'ready':
+        this.ready = true;
+        this.sendSnapshot();
+        for (const pending of this.testMessages.values()) this.post(pending);
+        return;
+      case 'send': {
+        const attachments = msg.attachmentIds
+          .map((id) => this.attachments.get(id)?.attachment)
+          .filter((a): a is PromptAttachment => a !== undefined);
+        this.attachments.clear();
+        this.postAttachments();
+        await deps.sessions.prompt(this.sessionId, msg.text, attachments);
+        return;
+      }
+      case 'cancel':
+        await deps.sessions.cancel(this.sessionId);
+        return;
+      case 'mentionFile':
+        await this.pickFile();
+        return;
+      case 'removeAttachment':
+        this.attachments.delete(msg.id);
+        this.postAttachments();
+        return;
+      case 'openLocation': {
+        const location = this.ownsToolCall(msg.toolCallId)?.toolCalls.get(msg.toolCallId)
+          ?.locations[msg.index];
+        if (location) await deps.links.openLocation(location.path, location.line);
+        return;
+      }
+      case 'openDiff': {
+        const node = this.ownsToolCall(msg.toolCallId);
+        if (node) await deps.links.openEditDiff(node.id, msg.toolCallId, msg.index);
+        return;
+      }
+      case 'openChat':
+        if (deps.store.get(msg.sessionId)) this.openChat(msg.sessionId);
+        return;
+      case 'openParent': {
+        const node = this.node();
+        if (node?.kind === 'subagent') this.openChat(node.parentId);
+        return;
+      }
+      case 'openInfo':
+        deps.focusInfo(this.sessionId);
+        return;
+      case 'openLog': {
+        const root = deps.store.rootOf(this.sessionId);
+        if (root) deps.showProtocolLog(root.id);
+        return;
+      }
+      case 'answerPermission':
+        if (this.ownsRequest(msg.key)) deps.broker.answerPermission(msg.key, msg.optionId);
+        return;
+      case 'answerElicitation':
+        if (this.ownsRequest(msg.key))
+          deps.broker.answerElicitation(
+            msg.key,
+            msg.action === 'accept'
+              ? { action: 'accept', content: msg.content ?? {} }
+              : { action: msg.action },
+          );
+        return;
+      case 'openElicitationUrl':
+        await this.openElicitationUrl(msg.key);
+        return;
+      case 'copy':
+        await vscode.env.clipboard.writeText(msg.text);
+        vscode.window.setStatusBarMessage('Copied', 2000);
+        return;
+      case 'openLink':
+        await openHttpLink(msg.href);
+        return;
+      case 'testAck':
+        this.testMessages.delete(msg.seq);
+        return;
+      case 'rendered':
+        if (deps.testMode) {
+          const { type: _type, ...rendered } = msg;
+          this.rendered = rendered;
+        }
+        return;
+    }
+  }
+
+  /** URL-mode elicitation: confirm, open externally, then accept (consent to open, per ACP). */
+  private async openElicitationUrl(key: string): Promise<void> {
+    if (!this.ownsRequest(key)) return;
+    const detail = this.deps.store.interaction(key)?.detail;
+    if (detail?.kind !== 'elicitation' || !detail.url) return;
+    let uri: vscode.Uri;
+    try {
+      uri = vscode.Uri.parse(detail.url, true);
+    } catch {
+      return;
+    }
+    if (uri.scheme !== 'https' && uri.scheme !== 'http') {
+      void vscode.window.showWarningMessage(`Refusing to open a ${uri.scheme}: link.`);
+      return;
+    }
+    const open = 'Open Link';
+    const choice = await vscode.window.showWarningMessage(
+      `The agent asks you to open ${detail.url}`,
+      { modal: true, detail: detail.message },
+      open,
+    );
+    if (choice !== open) return;
+    await vscode.env.openExternal(uri);
+    this.deps.broker.answerElicitation(key, { action: 'accept' });
+  }
+
+  private async pickFile(): Promise<void> {
+    const files = await vscode.workspace.findFiles('**/*', undefined, 5000);
+    const cwd = this.deps.store.effectiveRoots(this.sessionId)?.cwd;
+    const items = files
+      .map((uri) => {
+        const rel = cwd ? path.relative(cwd, uri.fsPath) : vscode.workspace.asRelativePath(uri);
+        const label = rel.startsWith('..') ? vscode.workspace.asRelativePath(uri) : rel;
+        return { label: path.basename(uri.fsPath), description: label, uri, rel: label };
+      })
+      .sort((a, b) => a.rel.localeCompare(b.rel));
+    const picked = await vscode.window.showQuickPick(items, {
+      title: 'Attach a file to the prompt',
+      matchOnDescription: true,
+      canPickMany: true,
+    });
+    for (const p of picked ?? []) this.addAttachment({ uri: p.uri.toString(), name: p.rel });
+  }
+
+  dispose(): void {
+    if (this.timer) clearTimeout(this.timer);
+    for (const d of this.disposables) d.dispose();
+    this.disposables.length = 0;
+    this.onDispose();
+  }
+}
+
+/** Opens http(s) links from agent Markdown; anything else is refused. */
+async function openHttpLink(href: string): Promise<void> {
+  let uri: vscode.Uri;
+  try {
+    uri = vscode.Uri.parse(href, true);
+  } catch {
+    return;
+  }
+  if (uri.scheme === 'http' || uri.scheme === 'https') await vscode.env.openExternal(uri);
 }
 
 /**
- * Phase-3 placeholder: a static webview tab ("chat arrives in phase 6") so selection/double-click/Enter
- * routing can be exercised. Marks the session's result as seen while its tab is visible (§6.4).
+ * `ChatPanels` on `WebviewPanel`s (phase 6): one tab per node, restored after reload by a serializer
+ * (disconnected sessions show their cached transcript until phase 8 reconnects them).
  */
-export class PlaceholderChatPanels implements ChatPanels, vscode.Disposable {
-  private readonly panels = new Map<string, vscode.WebviewPanel>();
+export class ChatPanelManager implements ChatPanels, vscode.Disposable {
+  private readonly panels = new Map<string, ChatPanel>();
+  private readonly disposables: { dispose(): void }[] = [];
+  private readonly ctx: ChatContext;
 
-  constructor(
-    private readonly store: SessionStore,
-    private readonly sessions: SessionService,
-    private readonly title: (sessionId: string) => string,
-  ) {}
+  constructor(private readonly deps: ChatPanelDeps) {
+    this.ctx = {
+      store: deps.store,
+      harnessDisplayName: (id) => deps.harnessDisplayName(id),
+      locale: vscode.env.language,
+    };
+    this.disposables.push(
+      vscode.window.registerWebviewPanelSerializer(CHAT_VIEW_TYPE, {
+        deserializeWebviewPanel: (panel, state: unknown) => {
+          this.restore(panel, state);
+          return Promise.resolve();
+        },
+      }),
+      deps.store.onDidChangeSession((c) => {
+        this.panels.get(c.sessionId)?.scheduleUpdate();
+        // Titles and states of related nodes appear in links and headers.
+        if (c.keys.includes('title') || c.keys.includes('state')) {
+          const node = deps.store.get(c.sessionId);
+          if (node?.kind === 'subagent') this.panels.get(node.parentId)?.scheduleUpdate();
+          for (const child of node?.children ?? []) this.panels.get(child)?.scheduleUpdate();
+        }
+      }),
+      deps.store.onDidChangeTree(() => {
+        for (const [id, panel] of this.panels) {
+          if (!deps.store.get(id)) panel.scheduleUpdate();
+        }
+      }),
+    );
+  }
+
+  private adopt(sessionId: string, panel: vscode.WebviewPanel): ChatPanel {
+    const openChat = (id: string) => {
+      this.open(id);
+    };
+    const chat = new ChatPanel(sessionId, panel, this.deps, this.ctx, openChat, () => {
+      if (this.panels.get(sessionId) === chat) this.panels.delete(sessionId);
+    });
+    this.panels.set(sessionId, chat);
+    panel.iconPath = vscode.Uri.joinPath(this.deps.extensionUri, 'media', 'sessions.svg');
+    return chat;
+  }
 
   isOpen(sessionId: string): boolean {
     return this.panels.has(sessionId);
   }
 
-  open(sessionId: string): void {
-    if (this.reveal(sessionId, false)) return;
-    const panel = vscode.window.createWebviewPanel(
-      'soliscodeAiCoder.chat',
-      this.title(sessionId),
-      vscode.ViewColumn.Active,
-      { enableScripts: false, enableFindWidget: false },
-    );
-    panel.webview.html = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
-<style>body{font-family:var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:1em}</style>
-</head><body><p>The chat view arrives in phase 6.</p></body></html>`;
-    this.panels.set(sessionId, panel);
-    panel.onDidDispose(() => this.panels.delete(sessionId));
-    panel.onDidChangeViewState((e) => {
-      if (e.webviewPanel.visible) this.markSeen(sessionId);
-    });
-    this.markSeen(sessionId);
+  open(sessionId: string, options: { scrollToRequest?: string | undefined } = {}): void {
+    if (!this.reveal(sessionId, false)) {
+      const panel = vscode.window.createWebviewPanel(
+        CHAT_VIEW_TYPE,
+        nodeTitle(this.deps.store, sessionId),
+        vscode.ViewColumn.Active,
+        {
+          enableScripts: true,
+          enableFindWidget: true,
+          retainContextWhenHidden: false,
+          localResourceRoots: [vscode.Uri.joinPath(this.deps.extensionUri, 'dist')],
+        },
+      );
+      this.adopt(sessionId, panel);
+    }
+    if (options.scrollToRequest)
+      this.panels.get(sessionId)?.scrollToRequest(options.scrollToRequest);
   }
 
   reveal(sessionId: string, preserveFocus: boolean): boolean {
-    const panel = this.panels.get(sessionId);
-    if (!panel) return false;
-    panel.reveal(undefined, preserveFocus);
+    const chat = this.panels.get(sessionId);
+    if (!chat) return false;
+    if (!chat.panel.visible) chat.reloading();
+    chat.panel.reveal(undefined, preserveFocus);
     return true;
   }
 
-  private markSeen(sessionId: string): void {
-    if (this.store.isUnseen(sessionId)) this.sessions.markViewed(sessionId);
+  attach(sessionId: string, attachment: PromptAttachment): void {
+    this.open(sessionId);
+    this.panels.get(sessionId)?.addAttachment(attachment);
+  }
+
+  /**
+   * Restores a chat tab after a window reload (`WebviewPanelSerializer`). The webview state holds the session
+   * id; tabs of sessions that no longer exist are closed.
+   */
+  restore(panel: vscode.WebviewPanel, state: unknown): boolean {
+    const sessionId =
+      typeof state === 'object' &&
+      state !== null &&
+      isString((state as { sessionId?: unknown }).sessionId)
+        ? (state as { sessionId: string }).sessionId
+        : undefined;
+    if (!sessionId || !this.deps.store.get(sessionId) || this.panels.has(sessionId)) {
+      panel.dispose();
+      return false;
+    }
+    this.adopt(sessionId, panel);
+    return true;
+  }
+
+  /** Test seam: the webview panel of a node's chat. */
+  panelFor(sessionId: string): vscode.WebviewPanel | undefined {
+    return this.panels.get(sessionId)?.panel;
+  }
+
+  /** Test mode: what the node's webview last reported as rendered. */
+  rendered(sessionId: string): RenderedChat | undefined {
+    return this.panels.get(sessionId)?.rendered;
+  }
+
+  /** Test mode: click an element in the node's webview, or type into its composer. */
+  testClick(sessionId: string, selector: string): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testClick', selector });
+  }
+
+  testInput(sessionId: string, text: string): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testInput', text });
   }
 
   dispose(): void {
-    for (const p of this.panels.values()) p.dispose();
+    for (const p of [...this.panels.values()]) p.panel.dispose();
     this.panels.clear();
+    for (const d of this.disposables) d.dispose();
   }
 }
