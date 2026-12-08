@@ -1,0 +1,79 @@
+import * as vscode from 'vscode';
+import { quickPickAuthHandler } from './acp/authentication';
+import { ConnectionManager } from './acp/ConnectionManager';
+import { QuickPickInteractionBroker } from './acp/QuickPickInteractionBroker';
+import { VscodeFileAccess } from './acp/VscodeFileAccess';
+import { registerDevCommands } from './devCommands';
+import { HarnessRegistry } from './harness/HarnessRegistry';
+
+/** Returned from `activate` so integration tests can drive the extension without UI. */
+export interface SolisCodeApi {
+  registry: HarnessRegistry;
+  connections: ConnectionManager;
+  log: vscode.LogOutputChannel;
+}
+
+let manager: ConnectionManager | undefined;
+
+export function activate(context: vscode.ExtensionContext): SolisCodeApi {
+  const log = vscode.window.createOutputChannel('SolisCode AI Coder', { log: true });
+  context.subscriptions.push(log);
+  const version = String((context.extension.packageJSON as { version?: string }).version ?? '0.0.0');
+  log.info(`SolisCode AI Coder ${version} activated (${vscode.env.appName} ${vscode.version})`);
+
+  const registry = new HarnessRegistry(context.globalStorageUri.fsPath, log);
+  context.subscriptions.push(registry);
+  void registry.refresh();
+
+  manager = new ConnectionManager({
+    registry,
+    logger: log,
+    files: new VscodeFileAccess(),
+    broker: new QuickPickInteractionBroker((sessionId) => sessionId.slice(0, 8)),
+    authHandler: quickPickAuthHandler,
+    clientInfo: { name: 'soliscode-ai-coder', title: 'SolisCode AI Coder', version },
+  });
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('soliscodeAiCoder.showHarnesses', async () => {
+      const status = registry.registryStatus;
+      const items = registry.getAll().map((h) => ({
+        label: `$(${h.icon && !h.icon.includes('/') ? h.icon : 'hubot'}) ${h.displayName}`,
+        description: `${h.id} · ${h.source}${h.registry?.version ? ` · v${h.registry.version}` : ''}`,
+        detail: registry.describe(h),
+      }));
+      await vscode.window.showQuickPick(items, {
+        title: 'Harnesses',
+        placeHolder: status?.error
+          ? `${status.error}${status.doc ? ' — showing cached registry' : ''}`
+          : status?.fetchedAt
+            ? `ACP Registry as of ${new Date(status.fetchedAt).toLocaleString()}`
+            : 'ACP Registry not loaded yet',
+        matchOnDescription: true,
+        matchOnDetail: true,
+      });
+    }),
+    vscode.commands.registerCommand('soliscodeAiCoder.showProtocolLog', (sessionId?: unknown) =>
+      manager?.showProtocolLog(typeof sessionId === 'string' ? sessionId : undefined),
+    ),
+    vscode.commands.registerCommand('soliscodeAiCoder.refreshRegistry', async () => {
+      const result = await registry.refresh(true);
+      if (result.error) void vscode.window.showWarningMessage(result.error);
+      else
+        void vscode.window.showInformationMessage(
+          `ACP Registry refreshed (${result.doc?.agents.length} agents).`,
+        );
+    }),
+  );
+
+  const devMode = context.extensionMode !== vscode.ExtensionMode.Production;
+  void vscode.commands.executeCommand('setContext', 'soliscodeAiCoder.dev', devMode);
+  registerDevCommands(context, registry, manager, log);
+
+  return { registry, connections: manager, log };
+}
+
+export async function deactivate(): Promise<void> {
+  await manager?.dispose();
+  manager = undefined;
+}

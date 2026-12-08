@@ -20,7 +20,8 @@ per-session commands.
 - Roots: top-level sessions (not archived unless "Show Archived" is on). Sort: pinned first, then
   `requires_action`, `running`, then by last activity. (Grouping/filtering arrive in phase 7 — design
   the provider so a group layer can be inserted above sessions.)
-- **Collapsed row** per overview §6.1: state icon (use `aggregateState` so a parent shows a child's
+- **Collapsed row** per overview §6.1: state icon from the §6.4 table, incl. "unseen result" and stop-reason
+  variants (use `aggregateState` so a parent shows a child's
   `requires_action`), label = title fallback chain, description = `<harness> · <model>` (omit parts
   that are unknown), tooltip = `MarkdownString` with all collapsed + expanded fields.
 - **Expanded children** in this order: Session ID, Working Directory, Mode, Model, Model Config,

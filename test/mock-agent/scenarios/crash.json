@@ -1,0 +1,7 @@
+{
+  "protocolVersions": [1],
+  "crashOnPrompt": true,
+  "prompt": {
+    "v1": []
+  }
+}

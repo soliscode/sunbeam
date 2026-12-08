@@ -10,7 +10,7 @@
 ## 1. Purpose
 
 A VS Code extension for running and supervising **several AI coding sessions at once**, across
-different harnesses (Claude Agent, Codex, Gemini CLI first), using the
+different harnesses (Claude Agent, Codex, Antigravity first), using the
 **Agent Client Protocol (ACP)** as the only integration surface with the agents.
 
 Its differentiator is not the chat. Existing ACP extensions are chat-first. This extension is
@@ -24,7 +24,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 |---|----------|
 | D1 | The extension **launches agents itself** as an ACP client (agents are subprocesses over stdio) and provides a chat view per session. It cannot observe sessions started elsewhere (e.g. in a terminal) except by resuming them over ACP. |
 | D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `soliscodeAiCoder.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
-| D3 | Initial harnesses: **Claude Agent, Codex, Gemini CLI**. Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. |
+| D3 | Initial harnesses: **Claude Agent, Codex, Antigravity** (Google Antigravity replaced Gemini CLI on 2026-12-08, by user decision). Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. |
 | D4 | Panels are **native VS Code TreeViews**, not webviews. Double-click is detected by click timing. |
 | D5 | Sessions Panel lives in the **primary side bar**; Session Info Panel in the **secondary side bar** (to the right). |
 | D6 | Chat view = **one editor-area webview tab per session** showing a **rendered transcript**. |
@@ -169,9 +169,8 @@ interface SubagentNode { id; parentId; title?; description?; cwd?; additionalDir
 Top-level sessions only. Each session is a collapsible tree item.
 
 **Collapsed row** (label + description + icon + tooltip):
-- Icon = run state: `running` (spinning `sync~spin`), `idle` (`circle-outline`),
-  `requires_action` (`bell-dot`, warning color), `unknown` (`question`), plus `pinned` overlay via
-  description prefix.
+- Icon = run state, per the **Status icon table** in §6.4. Pinned is not a state: it is shown as a
+  `$(pinned)` prefix in the description, never in the icon slot.
 - Label = title (`titleOverride` → `session_info_update.title` → basename of `cwd`).
 - Description = `<harness> · <model>`.
 
@@ -229,6 +228,30 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
 - Theming via VS Code CSS variables; Content-Security-Policy with nonce; restore across reload with
   `WebviewPanelSerializer`.
 
+### 6.4 Status icon table (used by both panels, chat header and status bar)
+All icons are built-in codicons, set as `new vscode.ThemeIcon(id, new vscode.ThemeColor(color))`, so
+they adapt to every theme. Each state has a distinct **shape** (not only a color), and the state is
+always repeated in text in the tooltip for screen readers. Only active states animate.
+
+| State | Codicon | Theme color | Notes |
+|---|---|---|---|
+| Running | `loading~spin` | `charts.blue` | Foreground work in progress |
+| Requires action (needs you) | `bell-dot` | `charts.yellow` | Pending permission/elicitation; also shown on a parent when any descendant needs action (aggregate state) |
+| Idle, new result unseen | `pass-filled` | `charts.green` | Turn ended (`end_turn`) and the user hasn't opened the chat tab since |
+| Idle, seen | `circle-outline` | `descriptionForeground` | Ready for the next prompt |
+| Idle after error / refusal / max_tokens / max_turn_requests | `error` | `errorForeground` | Chosen from the last `stopReason` / error |
+| Idle after cancel | `circle-slash` | `descriptionForeground` | Last `stopReason` = `cancelled` |
+| Reconnecting | `sync~spin` | `charts.blue` | Phase 8 resume/load in progress |
+| Disconnected / unknown | `debug-disconnect` | `disabledForeground` | Connection lost or ACP state `unknown`; never show an earlier running state as confirmed |
+| Subagent, no state reported yet | `ellipsis` | `disabledForeground` | Announced via `subagent_update` without `state`; row description "—" |
+| Archived | `archive` | `disabledForeground` | Only visible with "Show Archived" on |
+
+Plan entries (Session Info Panel): `pending` → `circle-large-outline`, `in_progress` →
+`loading~spin`, `completed` → `pass-filled` (`charts.green`).
+
+"Seen" tracking: a session becomes "seen" when its chat tab is visible after the turn ended;
+store the timestamp of the last viewed turn per session (persisted with the session record).
+
 ## 7. Git & link behavior
 
 All Git access goes through the built-in Git extension API (`vscode.extensions.getExtension('vscode.git').exports.getAPI(1)`).
@@ -285,7 +308,7 @@ Each phase must leave the extension buildable, lint-clean, with passing tests, a
 `docs/STATUS.md` with what was built, what deviated from this spec, and open questions.
 
 ## 10. Glossary
-- **Harness** — the agent program speaking ACP (Claude Agent adapter, codex-acp, Gemini CLI …).
+- **Harness** — the agent program speaking ACP (Claude Agent adapter, codex-acp, Antigravity ACP server …).
 - **Session** — an ACP session (top-level) owned by this extension.
 - **Subagent** — an ACP child session announced via `subagent_update`.
 - **Merge-base** — common ancestor of the session branch and its recorded base branch.

@@ -5,7 +5,7 @@ Read `docs/specs/00-overview.md` completely. Then read the live ACP docs for: In
 Session Setup, Prompt Turn, File System, Terminals, Elicitation, Subagents (client capability only),
 Transports, and the v1 + v2 schema pages (https://agentclientprotocol.com/llms.txt). Fetch the ACP
 Registry JSON (`https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`) and inspect
-the real `agent.json` shape for Claude Agent, Codex and Gemini CLI before writing the harness code.
+the real `agent.json` shape for Claude Agent, Codex and Antigravity before writing the harness code.
 Note any differences from the overview in `docs/STATUS.md`.
 
 ## Goal
@@ -26,7 +26,7 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
 ### 2. Harness registry (`harness/`)
 - `HarnessDefinition { id, displayName, icon?, source: 'registry' | 'settings' | 'custom',
   launch: { command, args, env?, cwdPolicy }, protocolPreference?: 1 | 2 }`.
-- Built-in IDs: `claude-agent`, `codex`, `gemini-cli`. Resolve their launch specs from the ACP
+- Built-in IDs: `claude-agent`, `codex`, `antigravity`. Resolve their launch specs from the ACP
   Registry (cache the JSON in `globalStorageUri`, refresh at most daily, work offline from cache).
   Support the registry's distribution kinds that apply to a desktop (e.g. npx/package-runner,
   binary); if a kind cannot be launched, show a clear error with a "Configure command…" action.
@@ -96,6 +96,6 @@ Any TreeView/webview UI, git, persistence.
 - Integration test: mock agent (v1 and v2 scenarios) → initialize → new session → prompt → all
   scripted updates received in order → permission request answered → fs read/write and terminal
   requests served → stop reason received → close.
-- Manually: starting Claude Agent, Codex and Gemini CLI from the dev command works on a real
+- Manually: starting Claude Agent, Codex and Antigravity from the dev command works on a real
   machine with those agents installed/authenticated (document results in `docs/STATUS.md`).
 - Traffic log shows redacted, timestamped traffic; level setting changes take effect live.

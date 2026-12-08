@@ -1,0 +1,416 @@
+import { type LaunchSpec } from '../harness/types';
+import { Emitter } from '../util/emitter';
+import { errorMessage, type Logger } from '../util/logger';
+import { ClientHandlers, type FileAccess } from './ClientHandlers';
+import { type InteractionBroker } from './InteractionBroker';
+import { spawnAgent, type AgentProcess, type ProcessExit } from './processTransport';
+import { ProtocolDowngradeError, type ProtocolDriver } from './protocol/driver';
+import { createV1Driver } from './protocol/v1';
+import { createV2Driver } from './protocol/v2';
+import { TerminalManager } from './TerminalManager';
+import { type TrafficLog } from './TrafficLog';
+import {
+  type AgentInfo,
+  type AuthMethodInfo,
+  type InitializeOutcome,
+  type ListSessionsResult,
+  type NewSessionParams,
+  type NormalizedAgentCapabilities,
+  type PromptInput,
+  type PromptResult,
+  type ProtocolVersion,
+  type SessionRoots,
+  type SessionSetupResult,
+  type SessionUpdateEvent,
+} from './types';
+
+/** JSON-RPC error code agents use when authentication is required. */
+export const AUTH_REQUIRED = -32000;
+
+const CLOSE_TIMEOUT_MS = 2000;
+
+export interface DisconnectEvent {
+  reason: string;
+  exit?: ProcessExit;
+  /** True when we initiated the shutdown. */
+  expected: boolean;
+}
+
+/** Called when the agent requires authentication. Returns true when the user authenticated (retry), else false. */
+export type AuthHandler = (connection: AcpConnection, methods: AuthMethodInfo[]) => Promise<boolean>;
+
+export interface AcpConnectionOptions {
+  harnessId: string;
+  harnessName: string;
+  launch: LaunchSpec;
+  /** Working directory of the agent process. */
+  processCwd: string;
+  /** Request ACP v2 (setting `experimental.protocolV2`); falls back to v1 when the agent selects v1. */
+  preferV2: boolean;
+  clientInfo: { name: string; title: string; version: string };
+  trafficLog: TrafficLog;
+  files: FileAccess;
+  broker: () => InteractionBroker;
+  logger: Logger;
+  authHandler?: AuthHandler;
+}
+
+interface SessionEntry extends SessionRoots {
+  parentId?: string;
+}
+
+/** Error with a JSON-RPC code, as thrown by the SDK for error responses. */
+function errorCode(err: unknown): number | undefined {
+  const code = (err as { code?: unknown } | undefined)?.code;
+  return typeof code === 'number' ? code : undefined;
+}
+
+/**
+ * One agent process speaking ACP over stdio, through the official SDK. Hosts any number of sessions (the
+ * extension uses one top-level session per process, plus short-lived connections for `session/list`).
+ */
+export class AcpConnection {
+  private static sequence = 0;
+
+  readonly id = ++AcpConnection.sequence;
+  private driver!: ProtocolDriver;
+  private process!: AgentProcess;
+  private init!: InitializeOutcome;
+  private readonly sessions = new Map<string, SessionEntry>();
+  private readonly terminals = new TerminalManager();
+  readonly handlers: ClientHandlers;
+  private disposed = false;
+  private disconnected = false;
+
+  private readonly updateEmitter = new Emitter<SessionUpdateEvent>();
+  private readonly disconnectEmitter = new Emitter<DisconnectEvent>();
+  readonly onSessionUpdate = this.updateEmitter.event;
+  readonly onDisconnected = this.disconnectEmitter.event;
+  readonly onTerminalOutput = this.terminals.onOutput;
+  readonly onTerminalExit = this.terminals.onExit;
+  readonly onDidWriteFile;
+
+  private constructor(private readonly options: AcpConnectionOptions) {
+    this.handlers = new ClientHandlers(
+      options.files,
+      this.terminals,
+      (sessionId) => this.effectiveRoots(sessionId),
+      options.broker,
+      options.logger,
+    );
+    this.onDidWriteFile = this.handlers.onDidWriteFile;
+  }
+
+  /** Spawns the agent and initializes it (negotiating v2 → v1 when requested). */
+  static async start(options: AcpConnectionOptions): Promise<AcpConnection> {
+    const c = new AcpConnection(options);
+    try {
+      await c.connect(options.preferV2 ? 2 : 1);
+    } catch (err) {
+      c.options.trafficLog.note(`Connection failed: ${errorMessage(err)}`, 'error');
+      c.dispose();
+      throw err;
+    }
+    return c;
+  }
+
+  private async connect(version: ProtocolVersion): Promise<void> {
+    const log = this.options.trafficLog;
+    const { launch, processCwd } = this.options;
+    log.note(
+      `Spawning ${launch.command} ${launch.args.join(' ')} (cwd ${processCwd}), requesting ACP v${version}`,
+    );
+    const proc = spawnAgent(launch, processCwd, (line) => log.stderr(line));
+    this.process = proc;
+    const driverOptions = {
+      bytes: proc.bytes,
+      services: this.handlers,
+      clientInfo: this.options.clientInfo,
+      onUpdate: (e: SessionUpdateEvent) => this.handleUpdate(e),
+      observer: {
+        inbound: (m: unknown) => log.message('in', m),
+        outbound: (m: unknown) => log.message('out', m),
+      },
+      logger: this.options.logger,
+    };
+    const driver = version === 2 ? createV2Driver(driverOptions) : createV1Driver(driverOptions);
+    this.driver = driver;
+
+    // Initialization races against the process exiting (e.g. command not found).
+    const exitedEarly = proc.exited.then((exit) => {
+      throw new Error(
+        exit.error
+          ? `Could not start ${this.options.harnessName}: ${exit.error.message}`
+          : `${this.options.harnessName} exited during initialization (code ${exit.code ?? exit.signal})`,
+      );
+    });
+    try {
+      this.init = await Promise.race([driver.initialize(), exitedEarly]);
+    } catch (err) {
+      if (err instanceof ProtocolDowngradeError && version === 2 && err.selectedVersion === 1) {
+        log.note(
+          'Agent selected ACP v1; reconnecting with a v1 initialize (fs/terminal capabilities need v1).',
+        );
+        this.teardownProcess();
+        return this.connect(1);
+      }
+      throw err;
+    }
+    void exitedEarly.catch(() => undefined);
+    log.note(
+      `Negotiated ACP v${this.init.protocolVersion} with ${this.init.agentInfo?.title ?? this.init.agentInfo?.name ?? 'agent'}` +
+        `${this.init.agentInfo?.version ? ` ${this.init.agentInfo.version}` : ''}`,
+    );
+    void proc.exited.then((exit) => this.handleExit(proc, exit));
+  }
+
+  private handleExit(proc: AgentProcess, exit: ProcessExit): void {
+    if (proc !== this.process || this.disconnected) return;
+    this.disconnected = true;
+    const reason = exit.error
+      ? exit.error.message
+      : `Agent process exited (${exit.signal ? `signal ${exit.signal}` : `code ${exit.code}`})`;
+    this.options.trafficLog.note(reason, this.disposed ? 'info' : 'error');
+    this.options.trafficLog.flush();
+    this.terminals.releaseAll();
+    this.handlers.dispose();
+    this.disconnectEmitter.fire({ reason, exit, expected: this.disposed });
+  }
+
+  // ---- state ----
+
+  get protocolVersion(): ProtocolVersion {
+    return this.init.protocolVersion;
+  }
+  get agentInfo(): AgentInfo | undefined {
+    return this.init.agentInfo;
+  }
+  get agentCapabilities(): unknown {
+    return this.init.agentCapabilities;
+  }
+  get capabilities(): NormalizedAgentCapabilities {
+    return this.init.capabilities;
+  }
+  get authMethods(): AuthMethodInfo[] {
+    return this.init.authMethods;
+  }
+  get harnessId(): string {
+    return this.options.harnessId;
+  }
+  get harnessName(): string {
+    return this.options.harnessName;
+  }
+  get launch(): LaunchSpec {
+    return this.options.launch;
+  }
+  get processCwd(): string {
+    return this.options.processCwd;
+  }
+  get trafficLog(): TrafficLog {
+    return this.options.trafficLog;
+  }
+  get isConnected(): boolean {
+    return !this.disconnected && !this.disposed;
+  }
+  /** Display name per overview §3.6: `agentInfo.title ?? agentInfo.name`, else the harness name. */
+  get displayName(): string {
+    return this.init.agentInfo?.title ?? this.init.agentInfo?.name ?? this.options.harnessName;
+  }
+  get sessionIds(): string[] {
+    return [...this.sessions.entries()].filter(([, s]) => !s.parentId).map(([id]) => id);
+  }
+
+  /** Effective roots of a session or subagent: its own cwd/additionalDirectories, inheriting from the parent. */
+  effectiveRoots(sessionId: string): SessionRoots | undefined {
+    const entry = this.sessions.get(sessionId);
+    if (!entry) return undefined;
+    return { cwd: entry.cwd, additionalDirectories: entry.additionalDirectories };
+  }
+
+  private handleUpdate(event: SessionUpdateEvent): void {
+    const u = event.update;
+    if (u.sessionUpdate === 'subagent_update' && typeof u.sessionId === 'string') {
+      // Track child roots for fs/* restrictions. Patch semantics: omitted = unchanged, null = inherit parent.
+      const parent = this.sessions.get(event.sessionId);
+      const existing = this.sessions.get(u.sessionId);
+      const inherit = existing ?? {
+        cwd: parent?.cwd ?? '',
+        additionalDirectories: parent?.additionalDirectories ?? [],
+      };
+      const cwd = u.cwd === undefined ? inherit.cwd : u.cwd === null ? (parent?.cwd ?? '') : String(u.cwd);
+      const dirs =
+        u.additionalDirectories === undefined
+          ? inherit.additionalDirectories
+          : u.additionalDirectories === null
+            ? (parent?.additionalDirectories ?? [])
+            : (u.additionalDirectories as string[]);
+      this.sessions.set(u.sessionId, { cwd, additionalDirectories: dirs, parentId: event.sessionId });
+    }
+    this.updateEmitter.fire(event);
+  }
+
+  private registerSession(sessionId: string, roots: SessionRoots): void {
+    this.sessions.set(sessionId, { cwd: roots.cwd, additionalDirectories: roots.additionalDirectories });
+    this.options.trafficLog.bindSession(sessionId);
+  }
+
+  private assertConnected(): void {
+    if (!this.isConnected) throw new Error(`${this.options.harnessName} is not connected`);
+  }
+
+  /** Runs a session-setup call, authenticating and retrying once if the agent requires auth. */
+  private async withAuth<T>(op: () => Promise<T>): Promise<T> {
+    try {
+      return await op();
+    } catch (err) {
+      if (errorCode(err) !== AUTH_REQUIRED || !this.authMethods.length || !this.options.authHandler)
+        throw err;
+      this.options.trafficLog.note('Agent requires authentication');
+      const ok = await this.options.authHandler(this, this.authMethods);
+      if (!ok) throw err;
+      return op();
+    }
+  }
+
+  // ---- client → agent methods ----
+
+  async authenticate(methodId: string): Promise<void> {
+    this.assertConnected();
+    await this.driver.authenticate(methodId);
+  }
+
+  async newSession(params: NewSessionParams): Promise<SessionSetupResult> {
+    this.assertConnected();
+    const res = await this.withAuth(() => this.driver.newSession(params));
+    this.registerSession(res.sessionId, {
+      cwd: params.cwd,
+      additionalDirectories: params.additionalDirectories ?? [],
+    });
+    return res;
+  }
+
+  /** `session/load` (v1, replays history). On v2 this is `session/resume` with replay from the start. */
+  async loadSession(sessionId: string, roots: SessionRoots): Promise<SessionSetupResult> {
+    this.assertConnected();
+    if (!this.capabilities.loadSession) throw new Error('Agent does not support session/load');
+    // Register first: the agent replays history (and may issue fs requests) before responding.
+    this.registerSession(sessionId, roots);
+    return this.withAuth(() => this.driver.loadSession(sessionId, roots));
+  }
+
+  async resumeSession(
+    sessionId: string,
+    roots: SessionRoots,
+    options: { replay?: boolean } = {},
+  ): Promise<SessionSetupResult> {
+    this.assertConnected();
+    if (!this.capabilities.resumeSession) throw new Error('Agent does not support session/resume');
+    this.registerSession(sessionId, roots);
+    return this.withAuth(() => this.driver.resumeSession(sessionId, roots, !!options.replay));
+  }
+
+  async listSessions(cwd?: string, cursor?: string): Promise<ListSessionsResult> {
+    this.assertConnected();
+    if (!this.capabilities.listSessions) throw new Error('Agent does not support session/list');
+    return this.withAuth(() => this.driver.listSessions(cwd, cursor));
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    this.assertConnected();
+    this.assertTopLevel(sessionId, 'session/close');
+    if (!this.capabilities.closeSession) throw new Error('Agent does not support session/close');
+    await this.driver.closeSession(sessionId);
+    this.forgetSession(sessionId);
+  }
+
+  async deleteSession(sessionId: string): Promise<void> {
+    this.assertConnected();
+    this.assertTopLevel(sessionId, 'session/delete');
+    if (!this.capabilities.deleteSession) throw new Error('Agent does not support session/delete');
+    await this.driver.deleteSession(sessionId);
+    this.forgetSession(sessionId);
+  }
+
+  async prompt(sessionId: string, prompt: PromptInput): Promise<PromptResult> {
+    this.assertConnected();
+    this.assertTopLevel(sessionId, 'session/prompt');
+    return this.driver.prompt(sessionId, prompt);
+  }
+
+  /** `session/cancel`. Allowed for subagents (the caller checks `capabilities.cancel`). */
+  async cancel(sessionId: string): Promise<void> {
+    this.assertConnected();
+    if (this.protocolVersion === 1) {
+      // v1: the client must answer pending permission requests of the turn with `cancelled`.
+      this.handlers.cancelPendingInteractions(sessionId);
+    }
+    await this.driver.cancel(sessionId);
+  }
+
+  async setMode(sessionId: string, modeId: string): Promise<void> {
+    this.assertConnected();
+    this.assertTopLevel(sessionId, 'session/set_mode');
+    await this.driver.setMode(sessionId, modeId);
+  }
+
+  async setConfigOption(
+    sessionId: string,
+    configId: string,
+    value: string | boolean,
+  ): Promise<unknown[] | undefined> {
+    this.assertConnected();
+    this.assertTopLevel(sessionId, 'session/set_config_option');
+    return this.driver.setConfigOption(sessionId, configId, value);
+  }
+
+  /** Overview §3.5: only `session/cancel` may be sent for a subagent session. */
+  private assertTopLevel(sessionId: string, method: string): void {
+    if (this.sessions.get(sessionId)?.parentId) {
+      throw new Error(`${method} is not allowed for subagent session ${sessionId}`);
+    }
+  }
+
+  private forgetSession(sessionId: string): void {
+    this.terminals.releaseAll(sessionId);
+    for (const [id, entry] of this.sessions) if (entry.parentId === sessionId) this.sessions.delete(id);
+    this.sessions.delete(sessionId);
+  }
+
+  /** Graceful shutdown: `session/close` for each top-level session when supported, then kill the process. */
+  async shutdown(): Promise<void> {
+    if (this.isConnected && this.capabilities.closeSession) {
+      const closes = this.sessionIds.map((id) =>
+        Promise.race([
+          this.driver.closeSession(id).catch(() => undefined),
+          new Promise((r) => setTimeout(r, CLOSE_TIMEOUT_MS)),
+        ]),
+      );
+      await Promise.all(closes);
+    }
+    this.dispose();
+  }
+
+  private teardownProcess(): void {
+    try {
+      this.driver?.close();
+    } catch {
+      // already closed
+    }
+    this.process?.kill();
+  }
+
+  /** Kills the agent process immediately. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.teardownProcess();
+    this.terminals.dispose();
+    this.handlers.dispose();
+    if (!this.disconnected) {
+      this.disconnected = true;
+      this.disconnectEmitter.fire({ reason: 'Connection disposed', expected: true });
+    }
+    this.updateEmitter.dispose();
+    this.disconnectEmitter.dispose();
+  }
+}

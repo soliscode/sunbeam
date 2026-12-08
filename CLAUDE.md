@@ -1,7 +1,7 @@
 # SolisCode AI Coder
 
 A VS Code extension (package `soliscode-ai-coder`, display name "SolisCode AI Coder") for running
-and supervising several AI coding sessions (Claude Agent, Codex, Gemini CLI) through the
+and supervising several AI coding sessions (Claude Agent, Codex, Antigravity) through the
 Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Explorer views.
 
 ## Read first
@@ -19,6 +19,21 @@ Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Ex
   work can be reviewed in a GitLab merge request.
 - If the spec is ambiguous or a decision in §2 of the overview would need to change, stop and ask
   instead of guessing. Small implementation choices: decide, then note them in `docs/STATUS.md`.
+
+## Work tracking (GitLab work items)
+All future work lives as work items in the GitLab project `soliscode/soliscode-ai-coder`
+(https://gitlab.com/soliscode/soliscode-ai-coder/-/work_items). Use them both to find work and to capture it.
+- **Finding work:** at the start of a session, list the open work items. Pick up items labelled
+  `workflow::in-progress` first, then `workflow::planned`. Each phase is an Issue (#1 Phase 1 … #8 Phase 8);
+  its follow-ups are child Tasks.
+- **Capturing work:** every follow-up, open question, bug or deferred idea becomes a work item, not just a line
+  in `docs/STATUS.md`. Use a Task under the relevant phase Issue when it belongs to a phase, otherwise an Issue.
+  Check for an existing item first to avoid duplicates. Put the context in the description: what, why, where in
+  the code or spec, and acceptance.
+- **Labels:** `workflow::planned` → `workflow::in-progress` → close when done; `workflow::blocked` when waiting
+  on a decision. `design` for items needing a decision, `quality` for tooling/hygiene.
+- **Linking:** reference the work item in merge requests (`Closes #N`), and from `docs/STATUS.md` open
+  questions (`#N`), so STATUS records the outcome and the work item tracks the task.
 
 ## Verify, don't assume
 The ACP protocol, VS Code API and GitLens change often. Before relying on any of these, check the

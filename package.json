@@ -1,0 +1,203 @@
+{
+  "name": "soliscode-ai-coder",
+  "displayName": "SolisCode AI Coder",
+  "description": "Run and supervise several AI coding sessions (Claude Agent, Codex, Antigravity) through the Agent Client Protocol.",
+  "version": "0.0.1",
+  "publisher": "soliscode",
+  "license": "UNLICENSED",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git@gitlab.com:soliscode/soliscode-ai-coder.git"
+  },
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:soliscodeAiCoder.sessions",
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Launching AI agents requires a trusted workspace.",
+      "restrictedConfigurations": [
+        "soliscodeAiCoder.harnesses",
+        "soliscodeAiCoder.registryUrl"
+      ]
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "soliscodeAiCoder.showHarnesses",
+        "title": "Show Harnesses",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.showProtocolLog",
+        "title": "Show Protocol Log",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.refreshRegistry",
+        "title": "Refresh ACP Registry",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.dev.startSession",
+        "title": "Dev: Start Session",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.dev.prompt",
+        "title": "Dev: Send Prompt",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.dev.stopSession",
+        "title": "Dev: Stop Session",
+        "category": "SolisCode AI Coder"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "soliscodeAiCoder.dev.startSession",
+          "when": "soliscodeAiCoder.dev && isWorkspaceTrusted"
+        },
+        {
+          "command": "soliscodeAiCoder.dev.prompt",
+          "when": "soliscodeAiCoder.dev"
+        },
+        {
+          "command": "soliscodeAiCoder.dev.stopSession",
+          "when": "soliscodeAiCoder.dev"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "SolisCode AI Coder",
+      "properties": {
+        "soliscodeAiCoder.harnesses": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "Override built-in harnesses (`claude-agent`, `codex`, `antigravity`) or add custom command harnesses. Entries here win over the ACP Registry.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Harness ID. Use a built-in ID to override it, or a new ID for a custom command harness."
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string",
+                "description": "Codicon ID (e.g. `hubot`) or an absolute path/URL to an icon."
+              },
+              "command": {
+                "type": "string",
+                "description": "Executable to launch. Spawned without a shell. Supports ${env:NAME}, ${userHome} and ${workspaceFolder}."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra environment variables for the agent process. Values support the same templates as args."
+              },
+              "cwdPolicy": {
+                "type": "string",
+                "enum": [
+                  "session",
+                  "workspace",
+                  "home"
+                ],
+                "default": "session",
+                "description": "Working directory of the agent process."
+              },
+              "protocolPreference": {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2
+                ]
+              },
+              "modelProvider": {
+                "type": "object",
+                "description": "Opaque local-model provider descriptor. Passed through untouched (reserved for Harbor/MLX/Ollama harnesses)."
+              }
+            }
+          }
+        },
+        "soliscodeAiCoder.registryUrl": {
+          "type": "string",
+          "default": "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
+          "description": "URL of the ACP Registry JSON used to resolve built-in harnesses."
+        },
+        "soliscodeAiCoder.experimental.protocolV2": {
+          "type": "boolean",
+          "default": false,
+          "description": "Request ACP protocol v2 (Preview) from agents. Falls back to v1 when the agent selects v1."
+        },
+        "soliscodeAiCoder.log.level": {
+          "type": "string",
+          "enum": [
+            "off",
+            "info",
+            "trace"
+          ],
+          "default": "info",
+          "markdownDescription": "ACP traffic log detail. `info` logs message summaries; `trace` logs every JSON-RPC message (pretty-printed, redacted)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc -p . --noEmit",
+    "lint": "tsc -p . --noEmit && eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "npm run build && npm run test:unit && npm run test:integration",
+    "test:unit": "mocha --ui tdd \"out/test/unit/**/*.test.js\"",
+    "test:integration": "node scripts/run-integration.mjs",
+    "package": "npm run build -- --production && vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.13.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.106.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.8",
+    "mocha": "^12.0.3",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.75.0"
+  }
+}

@@ -45,7 +45,7 @@ the extension degrades gracefully on every failure, and it is ready to package a
 
 ### 4. Packaging & docs
 - `README.md` (features with screenshots/GIFs placeholders, harness setup for Claude Agent / Codex /
-  Gemini CLI, settings table, privacy note: no telemetry), `CHANGELOG.md`, `LICENSE`.
+  Antigravity, settings table, privacy note: no telemetry), `CHANGELOG.md`, `LICENSE`.
 - `vsce package` produces a working `.vsix`; CI workflow (GitHub Actions) runs lint, unit and
   integration tests (xvfb on Linux) on push/PR.
 - `docs/ROADMAP.md` listing deferred items: diff-editor permission approvals, aggregate cost header,

@@ -1,0 +1,158 @@
+# Status
+
+## Spec updates
+
+### 2026-12-08 — Status icon table (overview §6.4)
+- Added overview §6.4: one status icon table for both panels, the chat header and the status bar. Built-in
+  codicons with theme colors, a distinct shape per state, the state repeated in the tooltip text, and only active
+  states animate. Adds new states for unseen result, error/refusal, cancelled, reconnecting, subagent without a
+  state, and archived. Plan-entry icons are listed there too.
+- §6.1 collapsed row now refers to §6.4. Pinned is a `$(pinned)` description prefix, never the icon. The old
+  `sync~spin` for running and `question` for unknown are replaced (running → `loading~spin`; `sync~spin` now
+  means reconnecting; unknown → `debug-disconnect`).
+- Phase 3 spec: the collapsed-row icon comes from §6.4, incl. the unseen-result and stop-reason variants.
+  Phase 4 spec: a subagent without a state uses `ellipsis` (was `circle-small`).
+- No code change: phases 3 and 4, which render these icons, are not implemented yet.
+- **Codicon check**: the project does not depend on `@vscode/codicons`. `ThemeIcon` IDs resolve against the
+  codicon font bundled with VS Code. For the minimum engine, VS Code 1.106 bundles vscode-codicons **0.0.41**
+  (`cgmanifest.json`, commit `906a020`). All IDs used in §6.4 and the plan-entry icons exist in 1.106's
+  `codiconsLibrary.ts` and on current VS Code `main`: `loading`, `bell-dot`, `pass-filled`, `circle-outline`,
+  `error`, `circle-slash`, `sync`, `debug-disconnect`, `ellipsis`, `archive`, `circle-large-outline`, `pinned`.
+  The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
+  `disabledForeground` are all registered in 1.106.
+- Follow-up: the "seen" timestamp is not in the §5 data model yet (`lastSeenAt` exists but is ambiguous) → #16.
+
+## Phase 1 — Scaffold, harness registry, ACP connection, protocol traffic log ✅
+
+Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
+
+### What was built
+
+| Area | Files |
+|---|---|
+| Scaffold | `package.json` (engine `^1.106.0`, activation on Sessions view + `onStartupFinished`, limited untrusted-workspace support), `tsconfig.json` (strict), `scripts/build.mjs` (esbuild: extension, test bundles, mock agent), `eslint.config.mjs`, `.prettierrc.json`, `.vscode/launch.json` (F5) |
+| Harness registry | `src/harness/` — `types.ts` (`HarnessDefinition` incl. `modelProvider` pass-through), `builtins.ts`, `resolve.ts` (registry → launch spec, settings merge, `${env:…}`/`${userHome}`/`${workspaceFolder}`/`${cwd}` templates), `registryCache.ts` (global-storage cache, ≤ daily refresh, offline), `binaryInstaller.ts` (download + sha256 + extract), `HarnessRegistry.ts`; command `soliscodeAiCoder.showHarnesses` (+ `refreshRegistry`) |
+| ACP connection | `src/acp/AcpConnection.ts` (spawn without shell, negotiation, auth retry, typed methods, `onSessionUpdate`, `onDisconnected`, close-before-kill), `protocol/driver.ts`, `protocol/v1.ts`, `protocol/v2.ts` (all v1/v2 wire differences), `processTransport.ts`, `streamTap.ts`, `authentication.ts` |
+| Client handlers | `src/acp/ClientHandlers.ts` (fs with root restriction incl. symlinks, `onDidWriteFile`), `VscodeFileAccess.ts` (open buffers win; `WorkspaceEdit` for open docs), `TerminalManager.ts` (child_process terminals, byte-limit truncation, output events), `InteractionBroker.ts` + `QuickPickInteractionBroker.ts` (cancellable, never auto-approves) |
+| Traffic log | `src/acp/TrafficLog.ts`, `trafficFormat.ts`, `redact.ts`; command `soliscodeAiCoder.showProtocolLog`; global `SolisCode AI Coder` log channel |
+| Dev commands | `src/devCommands.ts`: `dev.startSession`, `dev.prompt`, `dev.stopSession` (palette-visible only with context `soliscodeAiCoder.dev`, set when not running in Production mode) |
+| Mock agent | `test/mock-agent/mockAgent.ts` + `scenarios/*.json` (v1, v2, v1-only, auth, crash, cancel) |
+| Tests | `test/unit/*` (46 tests incl. full v1/v2 flows against the mock in plain Node), `test/integration/*` (7 tests in VS Code via `@vscode/test-electron`) |
+
+### Acceptance criteria
+
+- `npm run build && npm run lint && npm test` pass (lint = `tsc --noEmit` + ESLint + Prettier check).
+- Integration (mock, v1 and v2): initialize → new session → prompt → all scripted updates received in order →
+  permission answered → fs read/write and terminal served → stop reason → close. Covered in
+  `test/unit/acpConnection.test.ts` (exact update order asserted for both versions) and again inside VS Code in
+  `test/integration/extension.test.ts` (unsaved buffer read, undoable `WorkspaceEdit` write, v2 behind setting).
+  Integration tests pass on VS Code **1.106.0** (minimum engine) and current stable.
+- Traffic log: redacted, timestamped (by `LogOutputChannel`), level changes apply live (unit + integration tests).
+- Real agents (macOS arm64), using the same code path as `dev.startSession` but run headless from a Node script
+  (registry → npx launch → `initialize` → `session/new` → `session/close`; **no prompts were sent** to avoid using
+  account quota):
+
+  | Harness | v1 | v2 requested | Notes |
+  |---|---|---|---|
+  | Claude Agent (`@agentclientprotocol/claude-agent-acp@0.115.1`) | ✅ session created | ✅ negotiates v2 | auth methods: 2 × `terminal` |
+  | Codex (`@agentclientprotocol/codex-acp@2.13.0`) | ✅ session created | ✅ negotiates v2 | auth methods: 3 × `agent` |
+  | Antigravity (`antigravity-acp` 1.5.2, registry **binary**) | ✅ after `authenticate("oauth-personal")` (re-used the stored Antigravity CLI credentials silently) | ✅ falls back to v1 (see deviation 15) | first real use of the binary installer: download, sha256, unzip and launch all worked; auth methods are 4 × `agent` |
+
+  **Still to do by a reviewer:** F5 → "Dev: Start Session" / "Dev: Send Prompt" with each agent through the UI (#9).
+
+### Deviations from the spec (reality wins)
+
+1. **SDK**: `@agentclientprotocol/sdk@2.13.2` (pinned). It uses an app API (`client()` / `agent()`, `onRequest`,
+   `connect(stream)`) instead of the old `ClientSideConnection`. v1 = default import, v2 =
+   `@agentclientprotocol/sdk/experimental/v2` (Preview). `zod` is a required peer dependency.
+2. **Registry IDs differ from our IDs**: `claude-agent` → `claude-acp`, `codex` → `codex-acp`, `antigravity` →
+   `antigravity-acp` (mapping in `harness/builtins.ts`). Distribution kinds seen: `npx`, `binary` (per-platform
+   `archive` + `cmd` + `sha256`), `uvx`. Preference: npx → binary for this platform → uvx; anything else gives an
+   error with a "Configure command…" action.
+3. **ACP v2 removes client `fs/*` and `terminal/*`** (and the `fs`/`terminal`/`plan`/`subagents` client
+   capabilities). Our fs/terminal handlers only serve v1 connections. Consequence for phase 2: on v2 the
+   `fs/write_text_file` evidence for modified files does not exist; only tool-call evidence does.
+4. **v2 shape changes the overview does not mention**: `session/load` removed (`loadSession` maps to
+   `session/resume` with `replayFrom: {type: "start"}`); `session/set_mode` removed (`setMode` throws on v2);
+   config options use `configId` and `set_config_option` needs a `type` (`id`/`boolean`); `session/prompt` only
+   acknowledges insertion (`messageId`), and the turn ends with an idle `state_update` (`AcpConnection.prompt`
+   waits for it on v2 so both versions return a stop reason); `tool_call` removed (`tool_call_update` upserts);
+   legacy `plan` removed; auth is `auth/login` with `methodId` and env as `[{name, value}]`; permission requests
+   carry `title` + `subject` (`tool_call` → `toolCall.toolCallId`, `command` → `command`/`cwd`/`toolCallId`).
+5. **v2 diff content has no `oldText`/`newText`**: `{type: "diff", changes: [{operation, path, oldPath?}],
+   patch?: {format: "git_patch", text}}`. This affects the single-edit diff link in overview §6.3 (see open
+   questions).
+6. **Negotiation fallback**: when v2 is requested and the agent selects v1, a v1-only agent may not accept a
+   repeated `initialize`, and the v2 SDK cannot parse a v1 response. We kill the process and reconnect with a v1
+   `initialize` (verified with Gemini CLI and Antigravity).
+7. **Unknown update variants on v1**: the v1 SDK rejects unknown `session/update` variants before handlers run.
+   The stream tap logs the original message, then renames such notifications to
+   `_soliscode/unknown_session_update`, which the SDK delivers (in order) to our fallback handler. They are emitted
+   with `known: false`. The v2 SDK passes unknown variants through natively. A *known* v1 tag with a malformed
+   payload is still dropped by the SDK (it logs to the console); it is not passed through.
+8. **Engine `^1.106.0`**: `viewsContainers.secondarySidebar` became stable in 1.106 (behind the proposed API
+   `contribSecondarySidebar` in 1.104–1.105). TreeView `badge` needs 1.72 and `vscode.changes` 1.86 or later.
+9. **Traffic log**: the session ID is unknown when the process starts, so entries are buffered until a session is
+   bound (falling back to `ACP: <harness> (#n)` after 10 s or on an error). Our `log.level` setting decides what
+   is written. Payloads are written with `info()` so the channel's own log level cannot hide them. Agent stderr is
+   pattern-redacted (`name=value` secrets). Channels outlive crashed connections for inspection and are disposed
+   on deactivate.
+10. **Settings**: only the settings used in phase 1 are contributed (`harnesses`, `registryUrl`,
+    `experimental.protocolV2`, `log.level`); later settings arrive with their phases.
+11. **Folder layout**: added `src/util/` (logger interface, VS Code-free emitter) so `acp/` and `harness/` logic
+    is unit-testable outside VS Code.
+12. **Terminals**: with `args`, the command is spawned directly. A bare command line (no `args`) runs via the
+    platform shell (`$SHELL -c` / `cmd /c`), as a user would type it. Terminal `cwd` is not restricted to roots
+    (the overview restricts only `fs/*`). Processes are killed as a group on POSIX.
+13. **fs write to an open document**: applied via `WorkspaceEdit` (undoable), then **saved**, because agents expect
+    the content on disk when they run tools next.
+14. **Auth** is triggered when a session-setup call fails with `-32000`. The user picks a method:
+    `agent` → `authenticate`/`auth/login`; `terminal` → a VS Code terminal runs the harness command plus the
+    method's args/env, then the user confirms. Then the call is retried once.
+
+15. **Agents that misreport v2**: Google Antigravity ACP 1.5.2 answers a v2 `initialize` with
+    `protocolVersion: 2` but a v1-shaped body (`agentCapabilities`, no `info`), which the v2 SDK rejects. The v2
+    driver treats such a response as "agent selected v1" and reconnects with v1. The v1 driver always reports v1,
+    whatever number the agent echoes. Covered by the `misreport-v2` mock scenario.
+
+16. **D3 changed (user decision, 2026-12-08): Antigravity replaces Gemini CLI** as the third built-in harness
+    (`antigravity`, registry `antigravity-acp`). The overview, phase specs, CLAUDE.md and README are updated.
+    Antigravity is distributed only as a registry `binary`, so it is downloaded (sha256-verified) into global
+    storage on first launch. Binaries exist for macOS, Linux and Windows. Gemini CLI can still be added as a
+    custom harness (`npx --yes @google/gemini-cli --acp`). Before the swap, Gemini CLI 0.72.1 was checked: it starts
+    and negotiates v1 only, and it was not authenticated on this machine.
+
+### Small implementation choices
+
+- Root checks are lexical **and** symlink-resolved (`realpath`), so links inside a root cannot escape it.
+- `cancel()` on v1 resolves the session's pending permission/elicitation requests as `cancelled` (v1 rule). On v2
+  it does not (the agent sends `$/cancel_request`, which aborts the handler's signal).
+- `subagent_update` roots are tracked in the connection (omit = unchanged, `null` = inherit the parent's) so fs
+  requests from a subagent use its own roots. Only `session/cancel` is allowed for subagent IDs.
+- `shutdown()` sends `session/close` (2 s timeout each) when supported, then kills the process.
+- Elicitation in the QuickPick broker: form fields one by one (string/enum/number/integer/boolean/multi-select);
+  URL mode offers Open/Decline.
+
+### Findings for later phases
+
+- Codex sends a non-standard config option category `collaboration_mode`. Phase 2 should map unknown categories
+  to `other` and log them (#10). Claude sends `model_config` (`ultracode`).
+- Claude and Codex advertise list/resume/close/delete/additionalDirectories on v1.
+- Antigravity ACP (v1): load/list/resume, no close/delete; config categories `model`, `thought_level`, `mode`.
+  It reads `~/.gemini/antigravity-acp/settings.json`, not the CLI's. Its stored login is only used once the client
+  calls `authenticate`, so the auth QuickPick will appear once per new connection until we remember the chosen
+  method (#13).
+- v2 has no `fs/write_text_file`, so modified files on v2 come from tool-call evidence only (#11).
+
+### Open questions
+
+Follow-ups are tracked as GitLab work items (see CLAUDE.md, "Work tracking"); this list keeps the context.
+
+1. **v2 single-edit diff** (#12) (overview §6.3, phase 6): v2 diffs carry a git patch instead of `oldText`/`newText`.
+   Proposal: reconstruct the old text by reverse-applying the patch to the current file. Fallback: show the patch
+   as a virtual document.
+2. **Windows** (#14): registry `npx` resolves to `npx.cmd`, which Node refuses to spawn without a shell. Options:
+   resolve `npx-cli.js` and run it with `node`, or prefer the `binary` distribution on Windows. Proposed for
+   phase 8.
+3. `npm audit` (#15) reports vulnerabilities in dev-only test tooling (mocha's `glob`/`diff`/`serialize-javascript`).
+   They are not shipped in the VSIX.
