@@ -239,7 +239,7 @@ suite('ProtocolAdapterV1', () => {
     });
     assert.deepEqual(
       a.adapt(u('compaction_summary_chunk', { compactionId: 'c1', content: text('s') })),
-      [],
+      [{ type: 'CompactionSummaryChunk', compactionId: 'c1', text: 's' }],
     );
   });
 

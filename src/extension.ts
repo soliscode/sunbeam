@@ -10,14 +10,14 @@ import { SessionService } from './model/SessionService';
 import { SessionStore } from './model/SessionStore';
 import { TrackingBroker } from './model/TrackingBroker';
 import { type InteractionBroker } from './acp/InteractionBroker';
-import { PlaceholderChatPanels, type ChatPanels } from './chat/ChatPanels';
+import { ChatPanelManager } from './chat/ChatPanels';
+import { registerChatCommands } from './chat/chatCommands';
 import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
 import { SessionsPanel } from './views/SessionsPanel';
 import { InfoPanel } from './views/InfoPanel';
 import { VscodeGitService, type GitService } from './git/GitService';
 import { DefaultLinkService, type LinkService } from './links/LinkService';
-import { sessionTitle } from './views/sessionPresentation';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
 export interface SolisCodeApi {
@@ -26,13 +26,13 @@ export interface SolisCodeApi {
   store: SessionStore;
   sessions: SessionService;
   /** Replaces the user-facing broker; pending requests are still tracked in the store. */
-  setInteractionBroker(broker: InteractionBroker): void;
+  setInteractionBroker(broker: InteractionBroker | undefined): void;
   sessionsPanel: SessionsPanel;
   git: GitService;
   links: LinkService;
   infoPanel: InfoPanel;
   selection: SelectionService;
-  chat: ChatPanels;
+  chat: ChatPanelManager;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
   setPrompter(prompter: Prompter): void;
   log: vscode.LogOutputChannel;
@@ -71,6 +71,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'transcripts').fsPath,
     log,
   );
+  // Requests wait for the chat cards; QuickPicks serve session-less requests and the fallback command.
   const broker = new TrackingBroker(
     store,
     new QuickPickInteractionBroker((sessionId) => {
@@ -99,9 +100,24 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   for (const record of records.load()) store.addSession(record, { connected: false });
 
   const selection = new SelectionService();
-  const chat = new PlaceholderChatPanels(store, sessions, (id) => {
-    const s = store.getSession(id);
-    return s ? sessionTitle(s) : id;
+  const links = new DefaultLinkService(store, gitService, log);
+  // The chat's "Show in Session Info" needs the Sessions panel, which needs the chat: bound late.
+  let focusInfo: (id: string) => void = () => undefined;
+  const chat = new ChatPanelManager({
+    store,
+    sessions,
+    broker,
+    links,
+    log,
+    extensionUri: context.extensionUri,
+    harnessDisplayName: (id) => registry.get(id)?.displayName,
+    focusInfo: (id) => {
+      focusInfo(id);
+    },
+    showProtocolLog: (id) => {
+      void manager?.showProtocolLog(id);
+    },
+    testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   let prompter: Prompter = new VscodePrompter();
   const sessionsPanel = new SessionsPanel({
@@ -113,7 +129,6 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     prompter: () => prompter,
     log,
   });
-  const links = new DefaultLinkService(store, gitService, log);
   const infoPanel = new InfoPanel({
     store,
     sessions,
@@ -123,7 +138,22 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     links,
     log,
   });
-  context.subscriptions.push(sessionsPanel, infoPanel, links, chat, selection);
+  focusInfo = (id) => {
+    const root = store.rootOf(id);
+    if (!root) return;
+    void sessionsPanel.select(root.id).then(async () => {
+      if (id !== root.id) selection.drill(id);
+      await vscode.commands.executeCommand('workbench.view.extension.soliscodeAiCoderInfo');
+    });
+  };
+  context.subscriptions.push(
+    sessionsPanel,
+    infoPanel,
+    links,
+    chat,
+    selection,
+    registerChatCommands({ store, broker, chat, selectedSession: () => selection.sessionId }),
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('soliscodeAiCoder.showHarnesses', async () => {

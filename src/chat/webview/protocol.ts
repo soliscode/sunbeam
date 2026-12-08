@@ -1,0 +1,220 @@
+/**
+ * Messages between the chat webview and the extension host (types only, shared by both sides). The host
+ * sends a full snapshot when the webview (re)loads and incremental updates after; the webview sends user
+ * intents, which the host validates before acting (overview §6.3: the webview never opens URIs itself).
+ */
+
+// ---------------- view model (host → webview) ----------------
+
+interface ChatHeader {
+  title: string;
+  /** Codicon id (may end in `~spin`) and the state in words (overview §6.4). */
+  statusIcon: string;
+  statusColor: string;
+  statusLabel: string;
+  /** `Claude Agent · claude-sonnet` */
+  subtitle: string;
+  usage?: { used: number; size: number; text: string } | undefined;
+  canCancel: boolean;
+  /** Subagent tabs: "Subagent of <parent> — read-only". */
+  subagentOf?: { parentId: string; parentTitle: string } | undefined;
+}
+
+interface ComposerCommand {
+  name: string;
+  description: string;
+  hint?: string | undefined;
+}
+
+interface ChatComposer {
+  /** False for subagents (no input box at all). */
+  visible: boolean;
+  enabled: boolean;
+  /** Why input is disabled (disconnected, turn running). */
+  disabledReason?: string | undefined;
+  running: boolean;
+  commands: ComposerCommand[];
+}
+
+/** One block inside a tool call card. */
+export type ToolBlock =
+  | { type: 'markdown'; text: string }
+  | { type: 'image'; mimeType: string }
+  /** `lines`: compact unified diff, each prefixed with ' ', '+', '-' or '@' (hunk header). */
+  | {
+      type: 'diff';
+      path: string;
+      label: string;
+      lines: string[];
+      /** Content index inside the tool call, for "Open diff". */
+      index: number;
+      added: number;
+      removed: number;
+    }
+  | {
+      type: 'terminal';
+      terminalId: string;
+      command?: string | undefined;
+      output: string;
+      running: boolean;
+      exitCode?: number | null | undefined;
+      signal?: string | null | undefined;
+    }
+  | { type: 'session'; sessionId: string; title: string }
+  | { type: 'other'; text: string };
+
+export interface ChatLocation {
+  path: string;
+  label: string;
+  line?: number | undefined;
+}
+
+interface PermissionOptionView {
+  optionId: string;
+  name: string;
+  kind: string;
+}
+
+export type ElicitationFieldView = {
+  name: string;
+  title: string;
+  description?: string | undefined;
+  required: boolean;
+} & (
+  | { type: 'string'; format?: string | undefined; default?: string | undefined }
+  | { type: 'number' | 'integer'; default?: number | undefined }
+  | { type: 'boolean'; default?: boolean | undefined }
+  | { type: 'enum'; options: { value: string; label: string }[]; default?: string | undefined }
+  | { type: 'multi'; options: { value: string; label: string }[]; default?: string[] | undefined }
+);
+
+export type ChatItem = { id: string } & (
+  | { kind: 'user'; text: string; attachments: string[] }
+  | { kind: 'agent'; text: string }
+  | { kind: 'thought'; text: string }
+  | {
+      kind: 'tool';
+      toolCallId: string;
+      title: string;
+      toolKind: string;
+      status: string;
+      blocks: ToolBlock[];
+      locations: ChatLocation[];
+      canCancel: boolean;
+    }
+  | {
+      kind: 'plan';
+      planId: string;
+      title: string;
+      latest: boolean;
+      removed: boolean;
+      entries?: { content: string; status: string; priority?: string | undefined }[] | undefined;
+      markdown?: string | undefined;
+    }
+  | {
+      kind: 'sessionMessage';
+      direction: 'from' | 'to';
+      otherId?: string | undefined;
+      otherTitle: string;
+      text: string;
+    }
+  | { kind: 'subagent'; childId: string; title: string }
+  | { kind: 'notice'; severity: string; title: string; description?: string | undefined }
+  | { kind: 'compaction'; status: string; error?: string | undefined; summary?: string | undefined }
+  | { kind: 'turnEnd'; stopReason: string; error: boolean }
+  | {
+      kind: 'permission';
+      key: string;
+      title: string;
+      description?: string | undefined;
+      toolTitle?: string | undefined;
+      inputSummary?: string | undefined;
+      options: PermissionOptionView[];
+      outcome?: string | undefined;
+    }
+  | {
+      kind: 'elicitation';
+      key: string;
+      message: string;
+      mode: string;
+      fields: ElicitationFieldView[];
+      url?: string | undefined;
+      outcome?: string | undefined;
+      completed: boolean;
+    }
+  | { kind: 'unknown'; variant: string }
+);
+
+export interface ChatView {
+  sessionId: string;
+  header: ChatHeader;
+  composer: ChatComposer;
+  /** Pending request cards to answer, oldest first (for "scroll to the card"). */
+  pendingKeys: string[];
+  /** Integration tests only: report what was rendered and accept `test*` messages. */
+  testMode?: boolean | undefined;
+}
+
+/** What the webview shows for one item (integration tests). */
+export interface RenderedItem {
+  id: string;
+  kind: string;
+  status?: string | undefined;
+  text: string;
+}
+
+// ---------------- host → webview ----------------
+
+export type HostMessage =
+  | { type: 'snapshot'; view: ChatView; items: ChatItem[] }
+  /** `order`: all item ids in order (only when it changed); `items`: new or changed items. */
+  | { type: 'update'; view: ChatView; items: ChatItem[]; order?: string[] | undefined }
+  | { type: 'attachments'; attachments: AttachmentView[] }
+  | { type: 'scrollTo'; itemId: string }
+  | { type: 'gone'; reason: string }
+  /** Test mode only: click the first element matching `selector`, or type into the composer. */
+  | { type: 'testClick'; seq: number; selector: string }
+  | { type: 'testInput'; seq: number; text: string };
+
+export interface AttachmentView {
+  /** Opaque id (host keeps the URI). */
+  id: string;
+  label: string;
+}
+
+// ---------------- webview → host ----------------
+
+export type WebviewMessage =
+  | { type: 'ready' }
+  | { type: 'send'; text: string; attachmentIds: string[] }
+  | { type: 'cancel' }
+  | { type: 'mentionFile' }
+  | { type: 'removeAttachment'; id: string }
+  | { type: 'openLocation'; toolCallId: string; index: number }
+  | { type: 'openDiff'; toolCallId: string; index: number }
+  | { type: 'openChat'; sessionId: string }
+  | { type: 'openInfo' }
+  | { type: 'openLog' }
+  | { type: 'openParent' }
+  | { type: 'answerPermission'; key: string; optionId: string }
+  | {
+      type: 'answerElicitation';
+      key: string;
+      action: 'accept' | 'decline' | 'cancel';
+      content?: Record<string, string | number | boolean | string[]> | undefined;
+    }
+  | { type: 'openElicitationUrl'; key: string }
+  | { type: 'copy'; text: string }
+  /** A link in rendered Markdown; the host opens only http(s) URLs (VS Code asks about untrusted domains). */
+  | { type: 'openLink'; href: string }
+  /** Test mode only: a `testClick` / `testInput` was carried out (else the host re-sends it after a reload). */
+  | { type: 'testAck'; seq: number }
+  /** Test mode only: what is on screen after a snapshot / update. */
+  | {
+      type: 'rendered';
+      items: RenderedItem[];
+      title: string;
+      composerVisible: boolean;
+      composerEnabled: boolean;
+      banner: string;
+    };

@@ -164,12 +164,27 @@ async function runSteps(
         await peer.request('fs/write_text_file', { sessionId, ...step.writeFile });
         await say(`wrote:${step.writeFile.path}`);
       } else if ('terminal' in step) {
+        const { toolCallId, ...create } = step.terminal as Json & { toolCallId?: string };
         const { terminalId } = (await peer.request('terminal/create', {
           sessionId,
-          ...step.terminal,
+          ...create,
         })) as {
           terminalId: string;
         };
+        if (toolCallId) {
+          // Show the terminal in a tool call, as agents do (v1 `{type: 'terminal', terminalId}` content).
+          await peer.notify('session/update', {
+            sessionId,
+            update: {
+              sessionUpdate: 'tool_call',
+              toolCallId,
+              title: `Run ${String(create['command'])}`,
+              kind: 'execute',
+              status: 'in_progress',
+              content: [{ type: 'terminal', terminalId }],
+            },
+          });
+        }
         const exit = (await peer.request('terminal/wait_for_exit', { sessionId, terminalId })) as {
           exitCode?: number | undefined;
         };

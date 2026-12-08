@@ -29,6 +29,10 @@ export function shippedBundles(production) {
       external: [],
       entryPoints: ['src/chat/webview/main.ts'],
       outfile: 'dist/webview.js',
+      // CSS imported by the webview (our styles + codicons) lands in dist/webview.css; the codicon font is
+      // copied next to it.
+      loader: { '.ttf': 'file' },
+      assetNames: '[name]',
     },
   ];
 }

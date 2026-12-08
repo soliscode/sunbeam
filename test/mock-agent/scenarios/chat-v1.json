@@ -1,0 +1,132 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Chat Agent", "version": "1.0.0" },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "available_commands_update",
+          "availableCommands": [
+            { "name": "review", "description": "Review the changes", "input": { "hint": "focus" } },
+            { "name": "test", "description": "Run the tests" }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": { "type": "text", "text": "First " }
+        }
+      },
+      { "sleep": 60 },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": { "type": "text", "text": "chunk, **then** more." }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-edit",
+          "title": "Edit chat.txt",
+          "kind": "edit",
+          "status": "pending",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/chat.txt",
+              "oldText": "alpha\nbeta\ngamma\n",
+              "newText": "alpha\nBETA\ngamma\n"
+            }
+          ],
+          "locations": [{ "path": "${cwd}/chat.txt", "line": 2 }]
+        }
+      },
+      { "sleep": 250 },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-edit",
+          "status": "in_progress"
+        }
+      },
+      { "sleep": 250 },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-edit",
+          "status": "completed"
+        }
+      },
+      {
+        "terminal": {
+          "toolCallId": "call-term",
+          "command": "node",
+          "args": [
+            "-e",
+            "process.stdout.write('\\u001b[32m green\\u001b[0m line\\n'); setTimeout(() => process.stdout.write('second line\\n'), 300)"
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-term",
+          "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "helper-${sessionId}",
+          "title": "Helper",
+          "description": "Looks things up",
+          "state": { "state": "running" }
+        }
+      },
+      {
+        "sessionId": "helper-${sessionId}",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "h-1",
+          "content": { "type": "text", "text": "helper reporting" }
+        }
+      },
+      {
+        "permission": {
+          "toolCall": { "toolCallId": "call-edit", "title": "Edit chat.txt" },
+          "options": [
+            { "optionId": "allow-once", "name": "Allow once", "kind": "allow_once" },
+            { "optionId": "allow-always", "name": "Always allow", "kind": "allow_always" },
+            { "optionId": "reject", "name": "Reject", "kind": "reject_once" }
+          ]
+        }
+      },
+      {
+        "elicit": {
+          "mode": "form",
+          "message": "Pick a color",
+          "requestedSchema": {
+            "type": "object",
+            "properties": {
+              "color": { "type": "string", "enum": ["red", "blue"], "default": "blue" },
+              "count": { "type": "integer", "title": "How many", "default": 3 },
+              "loud": { "type": "boolean", "default": true }
+            },
+            "required": ["color"]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-2",
+          "content": { "type": "text", "text": "All done." }
+        }
+      }
+    ]
+  }
+}

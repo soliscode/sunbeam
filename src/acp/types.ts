@@ -95,7 +95,14 @@ export interface PromptResult {
   error?: unknown;
 }
 
-export type PromptInput = string | { type: 'text'; text: string }[];
+/** Content blocks a client may send in `session/prompt` (text and resource links are baseline). */
+export type PromptBlock =
+  | { type: 'text'; text: string }
+  | { type: 'resource_link'; uri: string; name: string; mimeType?: string }
+  /** Embedded context: only when the agent advertises `embeddedContext`. */
+  | { type: 'resource'; resource: { uri: string; text: string; mimeType?: string } };
+
+export type PromptInput = string | PromptBlock[];
 
 // ---- Agent → client interactions (routed to the InteractionBroker) ----
 

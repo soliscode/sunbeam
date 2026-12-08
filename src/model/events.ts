@@ -6,6 +6,7 @@ import {
   type ModesState,
   type Plan,
   type ReportedState,
+  type TerminalExitStatus,
   type ToolCallLocation,
 } from './types';
 
@@ -83,6 +84,19 @@ export type InternalEvent =
       status?: string | undefined;
       error?: string | undefined;
     }
+  | { type: 'CompactionSummaryChunk'; compactionId: string; text: string }
+  | {
+      type: 'TerminalUpsert';
+      terminalId: string;
+      command?: Patch<string> | undefined;
+      cwd?: Patch<string> | undefined;
+      /** Full output snapshot, base64 (v2 `output.data`); `null` clears. */
+      outputBase64?: Patch<string> | undefined;
+      exitStatus?: Patch<TerminalExitStatus> | undefined;
+      canCancel?: Patch<boolean> | undefined;
+    }
+  /** One base64 chunk of terminal output (v2 `terminal_output_chunk`); decoded per terminal, streaming. */
+  | { type: 'TerminalOutputChunk'; terminalId: string; dataBase64: string }
   | { type: 'CommandsChanged'; commands: AvailableCommand[] }
   | { type: 'ReplayComplete' }
   | { type: 'Unknown'; variant: string; raw: unknown };

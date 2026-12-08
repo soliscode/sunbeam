@@ -6,12 +6,16 @@ import { ModifiedFilesTracker } from './ModifiedFilesTracker';
 import { deriveState, mostUrgent } from './stateDeriver';
 import {
   emptySessionData,
+  type Interaction,
+  type InteractionDetail,
   type PendingRequest,
   type RunState,
   type SessionLive,
   type SessionNode,
   type SessionRecord,
   type SubagentNode,
+  type TerminalExitStatus,
+  type TerminalState,
   type ToolCall,
   type TranscriptItem,
 } from './types';
@@ -54,6 +58,16 @@ type MessageItem = Extract<TranscriptItem, { kind: 'message' }>;
 
 /** Maximum number of recent transcript items searched when merging message chunks. */
 const MERGE_WINDOW = 50;
+/** Terminal output kept per terminal for the chat (the tail). */
+const MAX_TERMINAL_OUTPUT = 512 * 1024;
+
+function capOutput(text: string): string {
+  return text.length > MAX_TERMINAL_OUTPUT ? text.slice(-MAX_TERMINAL_OUTPUT) : text;
+}
+
+function decodeBase64(data: string): string {
+  return Buffer.from(data, 'base64').toString('utf8');
+}
 
 /**
  * The single source of truth for every top-level session and every subagent (any depth). Fed by protocol
@@ -67,6 +81,10 @@ export class SessionStore {
   private timer?: ReturnType<typeof setTimeout> | undefined;
   private fsWriteSeq = 0;
   private readonly probes = new Set<Promise<void>>();
+  /** Streaming UTF-8 decoders for v2 terminal output chunks, by `<nodeId>|<terminalId>`. */
+  private readonly decoders = new Map<string, TextDecoder>();
+  /** Echoed v1 prompt text seen so far in the turn in flight, by session. */
+  private readonly echoes = new Map<string, string>();
 
   private readonly sessionEmitter = new Emitter<SessionChange>();
   private readonly treeEmitter = new Emitter<void>();
@@ -255,6 +273,7 @@ export class SessionStore {
     const s = this.getSession(id);
     if (!s) return;
     s.promptInFlight = inFlight;
+    this.echoes.delete(id);
     this.recompute(id);
     this.changed(id, 'state');
   }
@@ -271,27 +290,83 @@ export class SessionStore {
     this.changed(id, 'state', 'transcript');
   }
 
-  addPending(request: PendingRequest): void {
+  /** A pending permission / elicitation; with `detail`, also a card in the node's transcript. */
+  addPending(request: PendingRequest, detail?: InteractionDetail): void {
     const node = this.nodes.get(request.sessionId);
     if (!node) {
       this.options.logger.warn(`Pending ${request.kind} for unknown session ${request.sessionId}`);
       return;
     }
     node.pendingRequests.push(request);
+    if (detail) {
+      node.interactions.set(request.key, {
+        key: request.key,
+        sessionId: request.sessionId,
+        detail,
+        createdAt: request.createdAt,
+      });
+      this.pushTranscript(node, { kind: 'interaction', key: request.key });
+    }
     this.recompute(node.id);
-    this.changedWithAncestors(node.id, 'pending', 'state');
+    this.changedWithAncestors(node.id, 'pending', 'state', 'transcript');
   }
 
-  removePending(key: string): void {
+  /** The request was answered (`outcome` = what the card shows) or cancelled. */
+  removePending(key: string, outcome?: string): void {
     for (const node of this.nodes.values()) {
       const idx = node.pendingRequests.findIndex((r) => r.key === key);
       if (idx >= 0) {
         node.pendingRequests.splice(idx, 1);
+        const interaction = node.interactions.get(key);
+        if (interaction) interaction.outcome = outcome ?? 'Cancelled';
         this.recompute(node.id);
-        this.changedWithAncestors(node.id, 'pending', 'state');
+        this.changedWithAncestors(node.id, 'pending', 'state', 'transcript');
         return;
       }
     }
+  }
+
+  /** Pending interaction by key (any node). */
+  interaction(key: string): Interaction | undefined {
+    for (const node of this.nodes.values()) {
+      const found = node.interactions.get(key);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  /** `elicitation/complete`: the agent finished a URL-mode elicitation. */
+  completeElicitation(elicitationId: string): void {
+    for (const node of this.nodes.values()) {
+      for (const i of node.interactions.values()) {
+        if (i.detail.kind === 'elicitation' && i.detail.elicitationId === elicitationId) {
+          i.completed = true;
+          this.changed(node.id, 'transcript');
+        }
+      }
+    }
+  }
+
+  /** Output of a client terminal (v1 `terminal/create`), streamed into the chat. */
+  terminalOutput(sessionId: string, terminalId: string, chunk: string): void {
+    const node = this.nodes.get(sessionId);
+    if (!node) return;
+    const t = this.terminal(node, terminalId);
+    t.output = capOutput(t.output + chunk);
+    this.changed(sessionId, 'transcript');
+  }
+
+  terminalExit(sessionId: string, terminalId: string, exit: TerminalExitStatus): void {
+    const node = this.nodes.get(sessionId);
+    if (!node) return;
+    this.terminal(node, terminalId).exitStatus = exit;
+    this.changed(sessionId, 'transcript');
+  }
+
+  private terminal(node: SessionNode, terminalId: string): TerminalState {
+    let t = node.terminals.get(terminalId);
+    if (!t) node.terminals.set(terminalId, (t = { terminalId, output: '' }));
+    return t;
   }
 
   /** `fs/write_text_file` evidence (v1). */
@@ -326,6 +401,7 @@ export class SessionStore {
     const id = node.id;
     switch (e.type) {
       case 'MessageChunk': {
+        if (this.isEchoOfLocalPrompt(node, e)) return;
         const target = this.findMessage(node, e.role, e.messageId, true);
         if (target) {
           target.text += e.text;
@@ -484,6 +560,48 @@ export class SessionStore {
           this.changed(id, 'transcript');
           return;
         }
+      case 'CompactionSummaryChunk': {
+        const item = [...node.transcript]
+          .reverse()
+          .find(
+            (t): t is Extract<TranscriptItem, { kind: 'compaction' }> =>
+              t.kind === 'compaction' && t.compactionId === e.compactionId,
+          );
+        if (item) item.summary = (item.summary ?? '') + e.text;
+        else
+          this.pushTranscript(node, {
+            kind: 'compaction',
+            compactionId: e.compactionId,
+            summary: e.text,
+          });
+        this.changed(id, 'transcript');
+        return;
+      }
+      case 'TerminalUpsert': {
+        const t = this.terminal(node, e.terminalId);
+        if (e.command !== undefined) t.command = e.command ?? undefined;
+        if (e.cwd !== undefined) t.cwd = e.cwd ?? undefined;
+        if (e.outputBase64 !== undefined) {
+          this.decoders.delete(`${id}|${e.terminalId}`);
+          t.output = e.outputBase64 === null ? '' : capOutput(decodeBase64(e.outputBase64));
+        }
+        if (e.exitStatus !== undefined) t.exitStatus = e.exitStatus ?? undefined;
+        if (e.canCancel !== undefined) t.canCancel = e.canCancel === true;
+        this.changed(id, 'transcript');
+        return;
+      }
+      case 'TerminalOutputChunk': {
+        const t = this.terminal(node, e.terminalId);
+        const key = `${id}|${e.terminalId}`;
+        let decoder = this.decoders.get(key);
+        if (!decoder) this.decoders.set(key, (decoder = new TextDecoder('utf-8')));
+        // Each chunk is decoded on its own; the streaming decoder keeps split UTF-8 sequences intact.
+        t.output = capOutput(
+          t.output + decoder.decode(Buffer.from(e.dataBase64, 'base64'), { stream: true }),
+        );
+        this.changed(id, 'transcript');
+        return;
+      }
       case 'Compaction':
         this.pushTranscript(node, {
           kind: 'compaction',
@@ -510,6 +628,26 @@ export class SessionStore {
           return;
         }
     }
+  }
+
+  /**
+   * v1 agents normally do not echo the prompt during a live turn, so the prompt is recorded locally
+   * (`local-<n>`). If one does echo it as `user_message_chunk`, drop the echo instead of showing it twice
+   * (#18): chunks are swallowed while they spell out the local prompt of the turn in flight.
+   */
+  private isEchoOfLocalPrompt(
+    node: SessionNode,
+    e: Extract<InternalEvent, { type: 'MessageChunk' }>,
+  ): boolean {
+    if (e.role !== 'user' || node.kind !== 'session' || !node.promptInFlight) return false;
+    const local = [...node.transcript]
+      .reverse()
+      .find((t) => t.kind === 'message' && t.role === 'user');
+    if (local?.kind !== 'message' || !local.messageId?.startsWith('local-')) return false;
+    const seen = (this.echoes.get(node.id) ?? '') + e.text;
+    if (!local.text.startsWith(seen)) return false;
+    this.echoes.set(node.id, seen);
+    return true;
   }
 
   private upsertSubagent(parent: SessionNode, childId: string, patch: SubagentPatch): void {
@@ -539,6 +677,8 @@ export class SessionStore {
       };
       this.nodes.set(childId, child);
       parent.children.push(childId);
+      this.pushTranscript(parent, { kind: 'subagent', childId });
+      this.changed(parent.id, 'transcript');
     }
     const before = this.effectiveRoots(childId)?.cwd;
     if (patch.title !== undefined) child.title = patch.title ?? undefined;

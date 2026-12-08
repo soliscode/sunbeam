@@ -1,0 +1,562 @@
+import { appendAnsi } from './ansi';
+import { h, icon, themeColor } from './dom';
+import { renderMarkdown } from './markdown';
+import {
+  type ChatItem,
+  type ElicitationFieldView,
+  type ToolBlock,
+  type WebviewMessage,
+} from './protocol';
+
+export interface RenderContext {
+  post(message: WebviewMessage): void;
+  /** Open/closed state of collapsible sections, by `<itemId>/<section>`; survives re-rendering. */
+  open: Map<string, boolean>;
+}
+
+const TOOL_ICONS: Record<string, string> = {
+  read: 'file',
+  edit: 'edit',
+  delete: 'trash',
+  move: 'arrow-swap',
+  search: 'search',
+  execute: 'terminal',
+  think: 'lightbulb',
+  fetch: 'globe',
+  switch_mode: 'arrow-both',
+  other: 'tools',
+};
+
+const STATUS: Record<string, { icon: string; label: string }> = {
+  pending: { icon: 'circle-large-outline', label: 'Pending' },
+  in_progress: { icon: 'loading~spin', label: 'In progress' },
+  completed: { icon: 'pass-filled', label: 'Completed' },
+  failed: { icon: 'error', label: 'Failed' },
+  cancelled: { icon: 'circle-slash', label: 'Cancelled' },
+  paused: { icon: 'debug-pause', label: 'Paused' },
+};
+
+const PLAN_ICONS: Record<string, string> = {
+  pending: 'circle-large-outline',
+  in_progress: 'loading~spin',
+  completed: 'pass-filled',
+};
+
+/** A `<details>` whose open state is remembered across re-renders. */
+function collapsible(
+  ctx: RenderContext,
+  key: string,
+  defaultOpen: boolean,
+  summary: (Node | string)[],
+  body: (Node | string)[],
+  extraClass = '',
+): HTMLElement {
+  const details = h('details', { class: `collapsible ${extraClass}`.trim() });
+  details.open = ctx.open.get(key) ?? defaultOpen;
+  details.addEventListener('toggle', () => {
+    ctx.open.set(key, details.open);
+  });
+  details.append(h('summary', {}, ...summary), ...body);
+  return details;
+}
+
+function md(ctx: RenderContext, text: string): HTMLElement {
+  return renderMarkdown(text, (code) => {
+    ctx.post({ type: 'copy', text: code });
+  });
+}
+
+function link(label: string, onClick: () => void, title?: string): HTMLElement {
+  const a = h('a', { href: '#', class: 'link', title }, label);
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    onClick();
+  });
+  return a;
+}
+
+function button(
+  label: Node | string,
+  onClick: () => void,
+  options: { class?: string; title?: string; disabled?: boolean } = {},
+): HTMLButtonElement {
+  const b = h('button', {
+    class: options.class ?? 'button',
+    title: options.title,
+    disabled: options.disabled,
+  });
+  b.append(label);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function diffBlock(
+  ctx: RenderContext,
+  itemId: string,
+  toolCallId: string,
+  block: Extract<ToolBlock, { type: 'diff' }>,
+): HTMLElement {
+  const pre = h('pre', { class: 'diff' });
+  for (const line of block.lines) {
+    const cls = line.startsWith('+')
+      ? 'add'
+      : line.startsWith('-')
+        ? 'del'
+        : line.startsWith('@')
+          ? 'hunk'
+          : '';
+    pre.append(
+      h('div', { class: `diff-line ${cls}` }, line.startsWith('@') ? line.slice(1) : line),
+    );
+  }
+  const open = link('Open diff', () => {
+    ctx.post({ type: 'openDiff', toolCallId, index: block.index });
+  });
+  open.setAttribute('data-action', 'open-diff');
+  return collapsible(
+    ctx,
+    `${itemId}/diff/${block.index}/${block.path}`,
+    true,
+    [
+      icon('diff'),
+      ' ',
+      h('span', { class: 'mono' }, block.label),
+      ' ',
+      h('span', { class: 'added' }, `+${block.added}`),
+      ' ',
+      h('span', { class: 'removed' }, `-${block.removed}`),
+      ' ',
+      open,
+    ],
+    block.lines.length ? [pre] : [h('div', { class: 'muted' }, 'No patch text.')],
+    'diff-block',
+  );
+}
+
+function terminalBlock(
+  ctx: RenderContext,
+  itemId: string,
+  block: Extract<ToolBlock, { type: 'terminal' }>,
+): HTMLElement {
+  const out = h('pre', { class: 'terminal-output' });
+  appendAnsi(out, block.output);
+  const status = block.running
+    ? h('span', { class: 'muted' }, icon('loading~spin'), ' running')
+    : h(
+        'span',
+        { class: block.exitCode === 0 ? 'ok' : 'bad' },
+        block.signal ? `killed (${block.signal})` : `exit ${block.exitCode ?? '?'}`,
+      );
+  return collapsible(
+    ctx,
+    `${itemId}/terminal/${block.terminalId}`,
+    true,
+    [
+      icon('terminal'),
+      ' ',
+      h('span', { class: 'mono' }, block.command ?? block.terminalId),
+      ' ',
+      status,
+    ],
+    [out],
+    'terminal-block',
+  );
+}
+
+function toolBlock(ctx: RenderContext, itemId: string, toolCallId: string, block: ToolBlock): Node {
+  switch (block.type) {
+    case 'markdown':
+      return md(ctx, block.text);
+    case 'image':
+      return h('div', { class: 'muted' }, icon('file-media'), ` ${block.mimeType}`);
+    case 'diff':
+      return diffBlock(ctx, itemId, toolCallId, block);
+    case 'terminal':
+      return terminalBlock(ctx, itemId, block);
+    case 'session':
+      return h(
+        'div',
+        {},
+        icon('hubot'),
+        ' ',
+        link(block.title, () => {
+          ctx.post({ type: 'openChat', sessionId: block.sessionId });
+        }),
+      );
+    case 'other':
+      return h('div', { class: 'muted' }, block.text);
+  }
+}
+
+function toolCard(ctx: RenderContext, item: Extract<ChatItem, { kind: 'tool' }>): HTMLElement {
+  const status = STATUS[item.status] ?? { icon: 'loading~spin', label: item.status };
+  const summary: (Node | string)[] = [
+    icon(TOOL_ICONS[item.toolKind] ?? 'tools', 'kind'),
+    ' ',
+    h('span', { class: 'tool-title' }, item.title),
+    ' ',
+    h('span', { class: `status status-${item.status}`, title: status.label }, icon(status.icon)),
+  ];
+  const body: (Node | string)[] = [];
+  if (item.locations.length) {
+    const locs = h('div', { class: 'locations' });
+    item.locations.forEach((l, index) => {
+      const a = link(
+        l.label,
+        () => {
+          ctx.post({ type: 'openLocation', toolCallId: item.toolCallId, index });
+        },
+        l.path,
+      );
+      a.setAttribute('data-action', 'open-location');
+      locs.append(icon('go-to-file'), ' ', a, ' ');
+    });
+    body.push(locs);
+  }
+  for (const block of item.blocks) body.push(toolBlock(ctx, item.id, item.toolCallId, block));
+  const active = item.status === 'pending' || item.status === 'in_progress';
+  const hasLiveTerminal = item.blocks.some((b) => b.type === 'terminal' && b.running);
+  return h(
+    'div',
+    { class: `card tool tool-${item.status}` },
+    collapsible(
+      ctx,
+      `${item.id}/body`,
+      active || hasLiveTerminal || item.blocks.some((b) => b.type === 'diff'),
+      summary,
+      body,
+    ),
+  );
+}
+
+function planCard(ctx: RenderContext, item: Extract<ChatItem, { kind: 'plan' }>): HTMLElement {
+  if (item.removed) return h('div', { class: 'status-line' }, icon('checklist'), ' Plan removed');
+  const body: (Node | string)[] = [];
+  if (item.entries) {
+    const list = h('ul', { class: 'plan-entries' });
+    for (const e of item.entries) {
+      list.append(
+        h(
+          'li',
+          { class: `plan-${e.status}` },
+          icon(PLAN_ICONS[e.status] ?? 'circle-large-outline'),
+          ' ',
+          e.content,
+          e.priority ? h('span', { class: 'muted' }, ` · ${e.priority}`) : null,
+        ),
+      );
+    }
+    body.push(list);
+  }
+  if (item.markdown !== undefined) body.push(md(ctx, item.markdown));
+  return h(
+    'div',
+    { class: 'card plan' },
+    collapsible(ctx, `${item.id}/plan`, item.latest, [icon('checklist'), ' ', item.title], body),
+  );
+}
+
+function permissionCard(
+  ctx: RenderContext,
+  item: Extract<ChatItem, { kind: 'permission' }>,
+): HTMLElement {
+  const card = h(
+    'div',
+    {
+      class: `card request permission ${item.outcome ? 'answered' : 'pending'}`,
+      'data-key': item.key,
+    },
+    h('div', { class: 'request-title' }, icon('shield'), ' ', item.title),
+  );
+  if (item.toolTitle && item.toolTitle !== item.title)
+    card.append(h('div', { class: 'muted' }, item.toolTitle));
+  if (item.description) card.append(md(ctx, item.description));
+  if (item.inputSummary) card.append(h('pre', { class: 'input-summary' }, item.inputSummary));
+  if (item.outcome) {
+    card.append(h('div', { class: 'outcome' }, icon('check'), ` ${item.outcome}`));
+    return card;
+  }
+  const buttons = h('div', { class: 'buttons' });
+  for (const o of item.options) {
+    const b = button(
+      o.name,
+      () => {
+        ctx.post({ type: 'answerPermission', key: item.key, optionId: o.optionId });
+      },
+      { class: `button option-${o.kind}` },
+    );
+    b.setAttribute('data-option', o.optionId);
+    buttons.append(b);
+  }
+  card.append(buttons);
+  return card;
+}
+
+function field(f: ElicitationFieldView, values: Map<string, () => unknown>): HTMLElement {
+  const label = h('label', { class: 'field' }, h('span', {}, f.title, f.required ? ' *' : ''));
+  if (f.description) label.append(h('span', { class: 'muted' }, f.description));
+  switch (f.type) {
+    case 'boolean': {
+      const input = h('input', { type: 'checkbox', name: f.name });
+      input.checked = f.default ?? false;
+      values.set(f.name, () => input.checked);
+      label.prepend(input);
+      break;
+    }
+    case 'number':
+    case 'integer': {
+      const input = h('input', {
+        type: 'number',
+        name: f.name,
+        step: f.type === 'integer' ? '1' : 'any',
+      });
+      if (f.default !== undefined) input.value = String(f.default);
+      values.set(f.name, () => (input.value === '' ? undefined : Number(input.value)));
+      label.append(input);
+      break;
+    }
+    case 'enum': {
+      const select = h('select', { name: f.name });
+      if (!f.required) select.append(h('option', { value: '' }, '—'));
+      for (const o of f.options) select.append(h('option', { value: o.value }, o.label));
+      if (f.default !== undefined) select.value = f.default;
+      values.set(f.name, () => (select.value === '' ? undefined : select.value));
+      label.append(select);
+      break;
+    }
+    case 'multi': {
+      const box = h('div', { class: 'multi' });
+      const checks: [string, HTMLInputElement][] = [];
+      for (const o of f.options) {
+        const c = h('input', { type: 'checkbox', value: o.value });
+        c.checked = f.default?.includes(o.value) ?? false;
+        checks.push([o.value, c]);
+        box.append(h('label', {}, c, ` ${o.label}`));
+      }
+      values.set(f.name, () => checks.filter(([, c]) => c.checked).map(([v]) => v));
+      label.append(box);
+      break;
+    }
+    case 'string': {
+      const input = h('input', {
+        type: f.format === 'email' ? 'email' : f.format === 'uri' ? 'url' : 'text',
+        name: f.name,
+      });
+      input.value = f.default ?? '';
+      values.set(f.name, () => (input.value === '' ? undefined : input.value));
+      label.append(input);
+      break;
+    }
+  }
+  return label;
+}
+
+function elicitationCard(
+  ctx: RenderContext,
+  item: Extract<ChatItem, { kind: 'elicitation' }>,
+): HTMLElement {
+  const card = h(
+    'div',
+    {
+      class: `card request elicitation ${item.outcome ? 'answered' : 'pending'}`,
+      'data-key': item.key,
+    },
+    h('div', { class: 'request-title' }, icon('question'), ' ', item.message),
+  );
+  if (item.outcome) {
+    card.append(
+      h(
+        'div',
+        { class: 'outcome' },
+        icon('check'),
+        ` ${item.outcome}${item.completed ? ' · completed' : ''}`,
+      ),
+    );
+    return card;
+  }
+  const buttons = h('div', { class: 'buttons' });
+  const answer = (
+    action: 'accept' | 'decline' | 'cancel',
+    content?: Record<string, string | number | boolean | string[]>,
+  ) => {
+    ctx.post({ type: 'answerElicitation', key: item.key, action, content });
+  };
+  if (item.mode === 'url') {
+    if (item.url) card.append(h('div', { class: 'mono url' }, item.url));
+    buttons.append(
+      button(
+        h('span', {}, icon('link-external'), ' Open link'),
+        () => {
+          ctx.post({ type: 'openElicitationUrl', key: item.key });
+        },
+        { class: 'button primary' },
+      ),
+    );
+  } else {
+    const values = new Map<string, () => unknown>();
+    const form = h('form', { class: 'elicitation-form' });
+    for (const f of item.fields) form.append(field(f, values));
+    const error = h('div', { class: 'bad' });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+    });
+    card.append(form, error);
+    const accept = button(
+      'Accept',
+      () => {
+        const content: Record<string, string | number | boolean | string[]> = {};
+        for (const f of item.fields) {
+          const v = values.get(f.name)?.();
+          if (v === undefined) {
+            if (f.required) {
+              error.textContent = `${f.title} is required.`;
+              return;
+            }
+            continue;
+          }
+          content[f.name] = v as string | number | boolean | string[];
+        }
+        answer('accept', content);
+      },
+      { class: 'button primary' },
+    );
+    accept.setAttribute('data-action', 'accept');
+    buttons.append(accept);
+  }
+  buttons.append(
+    button('Decline', () => {
+      answer('decline');
+    }),
+    button(
+      'Cancel',
+      () => {
+        answer('cancel');
+      },
+      { class: 'button secondary' },
+    ),
+  );
+  card.append(buttons);
+  return card;
+}
+
+/** One transcript item as a DOM element (`data-id` = item id). */
+export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
+  let el: HTMLElement;
+  switch (item.kind) {
+    case 'user':
+      el = h('div', { class: 'message user' }, md(ctx, item.text));
+      if (item.attachments.length)
+        el.append(
+          h(
+            'div',
+            { class: 'attachments' },
+            ...item.attachments.map((a) => h('span', { class: 'chip' }, icon('file'), ` ${a}`)),
+          ),
+        );
+      break;
+    case 'agent':
+      el = h('div', { class: 'message agent' }, md(ctx, item.text));
+      break;
+    case 'thought':
+      el = collapsible(
+        ctx,
+        `${item.id}/thought`,
+        false,
+        [icon('lightbulb'), ' Thinking…'],
+        [md(ctx, item.text)],
+        'thought',
+      );
+      break;
+    case 'tool':
+      el = toolCard(ctx, item);
+      break;
+    case 'plan':
+      el = planCard(ctx, item);
+      break;
+    case 'sessionMessage':
+      el = h(
+        'div',
+        { class: 'card session-message' },
+        h(
+          'div',
+          { class: 'muted' },
+          item.direction === 'from' ? '↘ from ' : '↗ to ',
+          item.otherId
+            ? link(item.otherTitle, () => {
+                ctx.post({ type: 'openChat', sessionId: item.otherId ?? '' });
+              })
+            : item.otherTitle,
+        ),
+        md(ctx, item.text),
+      );
+      break;
+    case 'subagent': {
+      const a = link(item.title, () => {
+        ctx.post({ type: 'openChat', sessionId: item.childId });
+      });
+      a.setAttribute('data-action', 'open-subagent');
+      el = h('div', { class: 'status-line' }, icon('hubot'), ' Started subagent ', a);
+      break;
+    }
+    case 'notice':
+      el = h(
+        'div',
+        { class: `notice notice-${item.severity}` },
+        icon(
+          item.severity === 'error' ? 'error' : item.severity === 'warning' ? 'warning' : 'info',
+        ),
+        ' ',
+        h('strong', {}, item.title),
+        item.description ? h('div', {}, item.description) : null,
+      );
+      break;
+    case 'compaction':
+      el = item.summary
+        ? collapsible(
+            ctx,
+            `${item.id}/compaction`,
+            false,
+            [icon('fold'), ` Context compacted (${item.status})`],
+            [md(ctx, item.summary)],
+            'status-line',
+          )
+        : h(
+            'div',
+            { class: 'status-line' },
+            icon('fold'),
+            ` Compacting context: ${item.status}${item.error ? ` — ${item.error}` : ''}`,
+          );
+      break;
+    case 'turnEnd':
+      el = h(
+        'div',
+        { class: `status-line ${item.error ? 'bad' : ''}` },
+        icon(item.error ? 'error' : 'circle-slash'),
+        ` Turn ended: ${item.stopReason.replace(/_/g, ' ')}`,
+      );
+      break;
+    case 'permission':
+      el = permissionCard(ctx, item);
+      break;
+    case 'elicitation':
+      el = elicitationCard(ctx, item);
+      break;
+    case 'unknown':
+      el = h('div', { class: 'muted' }, item.variant);
+      break;
+  }
+  const wrapper = h('div', {
+    class: 'item',
+    'data-id': item.id,
+    'data-kind': item.kind,
+    'data-status': item.kind === 'tool' ? item.status : undefined,
+  });
+  wrapper.append(el);
+  return wrapper;
+}
+
+export function statusPill(icon_: string, color: string, label: string): HTMLElement {
+  const pill = h('span', { class: 'pill', title: label }, icon(icon_), ` ${label}`);
+  pill.style.color = themeColor(color);
+  return pill;
+}

@@ -22,6 +22,9 @@ const ALLOWLIST = [
   /^LICENSE(\.(md|txt))?$/,
   /^THIRD_PARTY_NOTICES\.md$/,
   /^dist\/[^/]+\.js$/,
+  // Chat webview styles and the codicon font they reference.
+  /^dist\/webview\.css$/,
+  /^dist\/codicon\.ttf$/,
   /^media\//,
   /^(icon|logo)\.(png|svg)$/,
 ];

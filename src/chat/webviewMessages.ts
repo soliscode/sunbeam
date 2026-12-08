@@ -1,0 +1,83 @@
+/** Validation of messages from the chat webview (pure; the webview is untrusted input). */
+import { type RenderedItem, type WebviewMessage } from './webview/protocol';
+
+export function isString(v: unknown): v is string {
+  return typeof v === 'string';
+}
+
+/** Checks a webview message's shape (the webview is untrusted input). */
+export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const m = raw as Record<string, unknown>;
+  switch (m['type']) {
+    case 'ready':
+    case 'cancel':
+    case 'mentionFile':
+    case 'openInfo':
+    case 'openLog':
+    case 'openParent':
+      return { type: m['type'] };
+    case 'send':
+      return isString(m['text']) &&
+        Array.isArray(m['attachmentIds']) &&
+        m['attachmentIds'].every(isString)
+        ? { type: 'send', text: m['text'], attachmentIds: m['attachmentIds'] }
+        : undefined;
+    case 'removeAttachment':
+      return isString(m['id']) ? { type: 'removeAttachment', id: m['id'] } : undefined;
+    case 'openLocation':
+    case 'openDiff':
+      return isString(m['toolCallId']) &&
+        typeof m['index'] === 'number' &&
+        Number.isInteger(m['index'])
+        ? { type: m['type'], toolCallId: m['toolCallId'], index: m['index'] }
+        : undefined;
+    case 'openChat':
+      return isString(m['sessionId']) ? { type: 'openChat', sessionId: m['sessionId'] } : undefined;
+    case 'answerPermission':
+      return isString(m['key']) && isString(m['optionId'])
+        ? { type: 'answerPermission', key: m['key'], optionId: m['optionId'] }
+        : undefined;
+    case 'answerElicitation': {
+      const action = m['action'];
+      if (
+        !isString(m['key']) ||
+        (action !== 'accept' && action !== 'decline' && action !== 'cancel')
+      )
+        return undefined;
+      const content = m['content'];
+      if (content === undefined) return { type: 'answerElicitation', key: m['key'], action };
+      if (typeof content !== 'object' || content === null || Array.isArray(content))
+        return undefined;
+      const clean: Record<string, string | number | boolean | string[]> = {};
+      for (const [k, v] of Object.entries(content as Record<string, unknown>)) {
+        if (isString(v) || typeof v === 'number' || typeof v === 'boolean') clean[k] = v;
+        else if (Array.isArray(v) && v.every(isString)) clean[k] = v;
+        else return undefined;
+      }
+      return { type: 'answerElicitation', key: m['key'], action, content: clean };
+    }
+    case 'openElicitationUrl':
+      return isString(m['key']) ? { type: 'openElicitationUrl', key: m['key'] } : undefined;
+    case 'copy':
+      return isString(m['text']) ? { type: 'copy', text: m['text'] } : undefined;
+    case 'openLink':
+      return isString(m['href']) ? { type: 'openLink', href: m['href'] } : undefined;
+    case 'testAck':
+      return typeof m['seq'] === 'number' ? { type: 'testAck', seq: m['seq'] } : undefined;
+    case 'rendered':
+      // Test mode only; the shape is trusted no further than "an object" (it is only recorded).
+      return Array.isArray(m['items'])
+        ? {
+            type: 'rendered',
+            items: m['items'] as RenderedItem[],
+            title: String(m['title']),
+            composerVisible: m['composerVisible'] === true,
+            composerEnabled: m['composerEnabled'] === true,
+            banner: String(m['banner']),
+          }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
