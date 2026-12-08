@@ -1,0 +1,398 @@
+{
+  "protocolVersions": [1, 2],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Agent",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": {
+            "type": "text",
+            "text": "Hello"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": {
+            "type": "text",
+            "text": " world"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "th-1",
+          "content": {
+            "type": "text",
+            "text": "planning"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-new",
+          "title": "Create src/new.ts",
+          "kind": "edit",
+          "status": "pending",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/src/new.ts",
+              "oldText": null,
+              "newText": "export {};\n"
+            }
+          ],
+          "locations": [
+            {
+              "path": "${cwd}/src/new.ts"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-new",
+          "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-edit",
+          "title": "Edit a.txt",
+          "kind": "edit",
+          "status": "in_progress",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/a.txt",
+              "oldText": "line1\n",
+              "newText": "line1 changed\n"
+            }
+          ],
+          "locations": [
+            {
+              "path": "${cwd}/a.txt",
+              "line": 1
+            }
+          ]
+        }
+      },
+      {
+        "permission": {
+          "toolCall": {
+            "toolCallId": "call-edit",
+            "title": "Edit a.txt"
+          },
+          "options": [
+            {
+              "optionId": "allow",
+              "name": "Allow once",
+              "kind": "allow_once"
+            },
+            {
+              "optionId": "reject",
+              "name": "Reject",
+              "kind": "reject_once"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-edit",
+          "status": "completed"
+        }
+      },
+      {
+        "writeFile": {
+          "path": "${cwd}/notes.txt",
+          "content": "notes\n"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "plan-items",
+            "entries": [
+              {
+                "content": "Write the model",
+                "priority": "high",
+                "status": "completed"
+              },
+              {
+                "content": "Write tests",
+                "priority": "medium",
+                "status": "in_progress"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "markdown",
+            "planId": "plan-md",
+            "content": "# Plan\n- ship it",
+            "path": "${cwd}/PLAN.md"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "plan-temp",
+            "entries": [
+              {
+                "content": "temporary",
+                "priority": "low",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_removed",
+          "planId": "plan-temp"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 53000,
+          "size": 200000,
+          "cost": {
+            "amount": 0.045,
+            "currency": "USD"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 54000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "config_option_update",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "opus",
+              "options": [
+                {
+                  "group": "anthropic",
+                  "name": "Anthropic",
+                  "options": [
+                    {
+                      "value": "opus",
+                      "name": "Opus"
+                    },
+                    {
+                      "value": "sonnet",
+                      "name": "Sonnet"
+                    }
+                  ]
+                },
+                {
+                  "group": "local",
+                  "name": "Local",
+                  "options": [
+                    {
+                      "value": "qwen",
+                      "name": "Qwen"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "fast",
+              "name": "Fast mode",
+              "category": "speed",
+              "type": "boolean",
+              "currentValue": false
+            },
+            {
+              "id": "effort",
+              "name": "Effort",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "high",
+              "options": [
+                {
+                  "value": "high",
+                  "name": "High"
+                },
+                {
+                  "value": "low",
+                  "name": "Low"
+                }
+              ]
+            },
+            {
+              "id": "collab",
+              "name": "Collaboration",
+              "category": "collaboration_mode",
+              "type": "select",
+              "currentValue": "pair",
+              "options": [
+                {
+                  "value": "pair",
+                  "name": "Pair"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "current_mode_update",
+          "currentModeId": "plan"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "title": "Store golden session"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-wt",
+          "title": "Worktree worker",
+          "description": "Implements in its own worktree",
+          "cwd": "${cwd}/.worktrees/wt1",
+          "additionalDirectories": [],
+          "state": {
+            "state": "running"
+          },
+          "capabilities": {
+            "cancel": {}
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-plain",
+          "title": "Explorer",
+          "description": "Reads code"
+        }
+      },
+      {
+        "sessionId": "child-wt",
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "grandchild",
+          "title": "Test runner",
+          "state": {
+            "state": "idle",
+            "stopReason": "end_turn"
+          }
+        }
+      },
+      {
+        "sessionId": "child-wt",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "c-1",
+          "content": {
+            "type": "text",
+            "text": "working in worktree"
+          }
+        }
+      },
+      {
+        "sessionId": "child-wt",
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "child-plan",
+            "entries": [
+              {
+                "content": "child step",
+                "priority": "low",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "sessionId": "child-wt",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 1000,
+          "size": 100000,
+          "cost": {
+            "amount": 0.01,
+            "currency": "USD"
+          }
+        }
+      },
+      {
+        "sessionId": "child-wt",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "child-edit",
+          "title": "Edit wt file",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/.worktrees/wt1/x.ts",
+              "oldText": "a",
+              "newText": "b"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "future_variant",
+          "payload": 42
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-2",
+          "content": {
+            "type": "text",
+            "text": "Done."
+          }
+        }
+      }
+    ]
+  }
+}

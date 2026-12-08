@@ -1,36 +1,36 @@
 /**
- * Temporary developer commands (phase 1 only, shown when the `soliscodeAiCoder.dev` context key is set).
- * To be removed or hidden in phase 3 when the Sessions Panel lands.
+ * Temporary developer commands (shown when the `soliscodeAiCoder.dev` context key is set). Start/prompt/stop
+ * are to be removed or hidden in phase 3 when the Sessions Panel lands; `dumpStore` stays as a debug aid.
  */
 import * as vscode from 'vscode';
-import { type AcpConnection } from './acp/AcpConnection';
-import { type ConnectionManager } from './acp/ConnectionManager';
 import { type HarnessRegistry, showLaunchError } from './harness/HarnessRegistry';
+import { dumpStore } from './model/serialize';
+import { type SessionService } from './model/SessionService';
+import { type SessionLive } from './model/types';
 import { errorMessage } from './util/logger';
-
-interface DevSession {
-  connection: AcpConnection;
-  sessionId: string;
-  cwd: string;
-}
 
 export function registerDevCommands(
   context: vscode.ExtensionContext,
   registry: HarnessRegistry,
-  manager: ConnectionManager,
+  sessions: SessionService,
   log: vscode.LogOutputChannel,
 ): void {
-  const sessions = new Map<string, DevSession>();
+  const store = sessions.store;
 
-  const pickSession = async (): Promise<DevSession | undefined> => {
-    const live = [...sessions.values()].filter((s) => s.connection.isConnected);
+  const pickSession = async (): Promise<SessionLive | undefined> => {
+    const live = store.topLevel().filter((s) => s.connected);
     if (!live.length) {
-      void vscode.window.showInformationMessage('No dev sessions. Run "Dev: Start Session" first.');
+      void vscode.window.showInformationMessage('No connected sessions. Run "Dev: Start Session" first.');
       return undefined;
     }
     if (live.length === 1) return live[0];
     const picked = await vscode.window.showQuickPick(
-      live.map((s) => ({ label: s.connection.displayName, description: s.sessionId, detail: s.cwd, s })),
+      live.map((s) => ({
+        label: s.record.titleOverride ?? s.title ?? s.record.cwd,
+        description: s.id,
+        detail: `${s.agentInfo?.title ?? s.record.harnessId} · ${s.state}`,
+        s,
+      })),
       { title: 'Pick a session' },
     );
     return picked?.s;
@@ -56,17 +56,14 @@ export function registerDevCommands(
       }
       if (!cwd) return;
       try {
-        const connection = await vscode.window.withProgress(
+        const session = await vscode.window.withProgress(
           { location: vscode.ProgressLocation.Notification, title: `Starting ${harness.h.displayName}…` },
-          () => manager.connect(harness.h.id, cwd),
+          () => sessions.startSession(harness.h.id, cwd),
         );
-        const { sessionId } = await connection.newSession({ cwd });
-        sessions.set(sessionId, { connection, sessionId, cwd });
-        connection.onDisconnected(() => sessions.delete(sessionId));
         log.info(
-          `[dev] ${connection.displayName} session ${sessionId} started in ${cwd} (ACP v${connection.protocolVersion})`,
+          `[dev] ${harness.h.displayName} session ${session.id} started in ${cwd} (ACP v${session.protocolVersion})`,
         );
-        void vscode.window.showInformationMessage(`${connection.displayName} session started.`);
+        void vscode.window.showInformationMessage(`${harness.h.displayName} session started.`);
       } catch (err) {
         log.error(`[dev] start session failed: ${errorMessage(err)}`);
         await showLaunchError(err);
@@ -77,38 +74,18 @@ export function registerDevCommands(
       const s = await pickSession();
       if (!s) return;
       const text = await vscode.window.showInputBox({
-        title: `Prompt ${s.connection.displayName}`,
+        title: `Prompt ${s.agentInfo?.title ?? s.record.harnessId}`,
         ignoreFocusOut: true,
       });
       if (!text) return;
-      let line = '';
-      const flush = () => {
-        if (line) log.info(`[agent] ${line}`);
-        line = '';
-      };
-      const sub = s.connection.onSessionUpdate((e) => {
-        if (e.sessionId !== s.sessionId) return;
-        if (e.update.sessionUpdate === 'agent_message_chunk') {
-          const content = e.update.content as { type?: string; text?: string } | undefined;
-          if (content?.type !== 'text' || !content.text) return;
-          const parts = (line + content.text).split('\n');
-          line = parts.pop() ?? '';
-          for (const p of parts) log.info(`[agent] ${p}`);
-        } else {
-          flush();
-          log.info(`[update] ${e.update.sessionUpdate}${e.known ? '' : ' (unknown variant)'}`);
-        }
-      });
       log.info(`[you] ${text}`);
       try {
-        const result = await s.connection.prompt(s.sessionId, text);
-        flush();
+        const result = await sessions.prompt(s.id, text);
+        const reply = [...s.transcript].reverse().find((t) => t.kind === 'message' && t.role === 'agent');
+        if (reply?.kind === 'message') for (const line of reply.text.split('\n')) log.info(`[agent] ${line}`);
         log.info(`[dev] turn ended: ${result.stopReason ?? 'unknown stop reason'}`);
       } catch (err) {
-        flush();
         log.error(`[dev] prompt failed: ${errorMessage(err)}`);
-      } finally {
-        sub.dispose();
       }
       log.show(true);
     }),
@@ -116,9 +93,18 @@ export function registerDevCommands(
     vscode.commands.registerCommand('soliscodeAiCoder.dev.stopSession', async () => {
       const s = await pickSession();
       if (!s) return;
-      await s.connection.shutdown();
-      sessions.delete(s.sessionId);
-      log.info(`[dev] session ${s.sessionId} stopped`);
+      await sessions.close(s.id);
+      log.info(`[dev] session ${s.id} stopped`);
+    }),
+
+    vscode.commands.registerCommand('soliscodeAiCoder.dev.dumpStore', async () => {
+      store.flush();
+      await store.settled();
+      const doc = await vscode.workspace.openTextDocument({
+        language: 'json',
+        content: JSON.stringify(dumpStore(store), null, 2),
+      });
+      await vscode.window.showTextDocument(doc, { preview: false });
     }),
   );
 }

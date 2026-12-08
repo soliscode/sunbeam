@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { AcpConnection } from '../../src/acp/AcpConnection';
+import { TrafficLog } from '../../src/acp/TrafficLog';
+import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
+import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
+import { dumpStore } from '../../src/model/serialize';
+import { SessionService } from '../../src/model/SessionService';
+import { SessionStore } from '../../src/model/SessionStore';
+import { TrackingBroker } from '../../src/model/TrackingBroker';
+import { type SubagentNode } from '../../src/model/types';
+import { FsWorktreeProbe } from '../../src/model/worktreeProbe';
+import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
+import { assertGolden, normalizeDump } from '../support/golden';
+import { mockLaunch } from '../support/mockAgent';
+
+interface Rig {
+  service: SessionService;
+  store: SessionStore;
+  inner: ScriptedBroker;
+  kv: Map<string, unknown>;
+  connections: AcpConnection[];
+}
+
+function rig(dir: string, scenario: string, preferV2 = false): Rig {
+  const logger = new MemoryLogger();
+  const store = new SessionStore({ logger, debounceMs: 5, worktreeProbe: new FsWorktreeProbe() });
+  const inner = new ScriptedBroker();
+  const broker = new TrackingBroker(store, inner);
+  const kv = new Map<string, unknown>();
+  const connections: AcpConnection[] = [];
+  const service = new SessionService({
+    store,
+    logger,
+    records: new RecordPersistence(
+      { get: <T>(k: string) => kv.get(k) as T, update: async (k, v) => void kv.set(k, v) },
+      1,
+    ),
+    transcripts: new TranscriptCache(path.join(dir, '.cache'), logger, 1),
+    connections: {
+      connect: async (harnessId, cwd) => {
+        const c = await AcpConnection.start({
+          harnessId,
+          harnessName: 'Mock',
+          launch: mockLaunch(scenario),
+          processCwd: cwd,
+          preferV2,
+          clientInfo: { name: 'test', title: 'Test', version: '0' },
+          trafficLog: new TrafficLog(
+            'Mock',
+            1,
+            () => new MemorySink(),
+            () => 'off',
+          ),
+          files: new NodeFileAccess(),
+          broker: () => broker,
+          logger,
+        });
+        connections.push(c);
+        return c;
+      },
+    },
+  });
+  return { service, store, inner, kv, connections };
+}
+
+suite('SessionService against the mock agent', function () {
+  this.timeout(20_000);
+  let dir: string;
+  let r: Rig | undefined;
+
+  setup(async () => {
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-svc-')));
+    await fs.writeFile(path.join(dir, 'a.txt'), 'line1\nline2\n');
+    await fs.mkdir(path.join(dir, '.git'));
+    await fs.mkdir(path.join(dir, '.worktrees', 'wt1'), { recursive: true });
+    await fs.writeFile(path.join(dir, '.worktrees', 'wt1', '.git'), 'gitdir: ../../.git/worktrees/wt1\n');
+  });
+
+  teardown(async () => {
+    for (const c of r?.connections ?? []) c.dispose();
+    await r?.service.dispose();
+    r = undefined;
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  test('v1: store dump matches the golden snapshot', async () => {
+    r = rig(dir, 'store-v1');
+    const session = await r.service.startSession('mock-store', dir);
+    assert.equal(session.state, 'idle');
+    await r.service.prompt(session.id, 'build the model');
+    r.store.flush();
+    await r.store.settled();
+
+    const child = r.store.get('child-wt') as SubagentNode;
+    assert.equal(child.isWorktree, true);
+    assert.equal(r.store.aggregateState(session.id), 'running', 'child-wt still running');
+    assert.equal(
+      r.store.get(session.id)?.state,
+      'idle',
+      'own state is idle; the running child shows in the aggregate',
+    );
+    assert.equal(r.store.isUnseen(session.id), true, 'finished turn not viewed yet');
+
+    const dump = normalizeDump(dumpStore(r.store), [
+      [session.id, '<session>'],
+      [dir, '<cwd>'],
+    ]);
+    await assertGolden('store-v1', dump);
+  });
+
+  test('records persist; pending permission → requires_action; disconnect → unknown', async () => {
+    r = rig(dir, 'cancel');
+    r.inner.permissionAnswer = 'wait';
+    const session = await r.service.startSession('mock', dir);
+    const turn = r.service.prompt(session.id, 'go');
+    await waitFor(() => r!.store.get(session.id)?.state === 'requires_action', 5000, 'requires_action');
+    assert.equal(r.store.get(session.id)?.pendingRequests[0]?.kind, 'permission');
+    await r.service.cancel(session.id);
+    await turn;
+    assert.equal(r.store.get(session.id)?.state, 'idle');
+    assert.equal(r.store.get(session.id)?.stopReason, 'cancelled');
+    assert.deepEqual(r.store.get(session.id)?.pendingRequests, []);
+
+    r.service.rename(session.id, 'Renamed');
+    r.service.setPinned(session.id, true);
+    await new Promise((res) => setTimeout(res, 20));
+    const saved = r.kv.get('soliscodeAiCoder.sessionRecords') as Array<{
+      id: string;
+      titleOverride?: string;
+      pinned: boolean;
+    }>;
+    assert.equal(saved[0]?.titleOverride, 'Renamed');
+    assert.equal(saved[0]?.pinned, true);
+
+    r.connections[0]!.dispose();
+    await waitFor(() => r!.store.get(session.id)?.state === 'unknown', 5000, 'unknown after disconnect');
+    await assert.rejects(r.service.prompt(session.id, 'again'), /not connected/);
+  });
+
+  test('setConfig: legacy mode via session/set_mode, options via set_config_option; refused for subagents', async () => {
+    r = rig(dir, 'basic-v1');
+    const session = await r.service.startSession('mock', dir);
+    await r.service.setConfig(session.id, LEGACY_MODE_OPTION_ID, 'plan');
+    assert.equal(r.store.get(session.id)?.modes?.current, 'plan');
+    await r.service.prompt(session.id, 'go');
+    assert.ok(r.store.get('child-1'));
+    await assert.rejects(r.service.setConfig('child-1', 'model', 'x'), /not allowed for subagent/);
+    await assert.rejects(r.service.prompt('child-1', 'x'), /not allowed for subagent/);
+    // The mock answers set_config_option with an empty option list, which replaces the full set.
+    await r.service.setConfig(session.id, 'model', 'small');
+    assert.deepEqual(r.store.get(session.id)?.configOptions, []);
+  });
+
+  test('v2: state from state_update, upserted messages, modified files from diff changes (#11)', async () => {
+    r = rig(dir, 'basic-v2', true);
+    const session = await r.service.startSession('mock', dir);
+    assert.equal(session.protocolVersion, 2);
+    await r.service.prompt(session.id, 'hello');
+    r.store.flush();
+    const node = r.store.get(session.id)!;
+    assert.equal(node.state, 'idle');
+    assert.equal(node.stopReason, 'end_turn');
+    assert.ok(r.store.isUnseen(session.id));
+    assert.equal(node.transcript[0]?.kind === 'message' && node.transcript[0].text, 'hello');
+    assert.equal(node.modifiedFiles.get(path.join(dir, 'a.txt'))?.kind, 'modified');
+    assert.equal(r.store.get('grandchild-1')?.state, 'unknown', 'v2 subagent unknown state');
+    assert.deepEqual(node.usage?.cost, { amount: 0.01, currency: 'USD' });
+  });
+});

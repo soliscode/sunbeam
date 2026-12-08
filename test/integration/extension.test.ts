@@ -5,7 +5,10 @@ import * as vscode from 'vscode';
 import { type AcpConnection } from '../../src/acp/AcpConnection';
 import { type SessionUpdateEvent } from '../../src/acp/types';
 import { type SolisCodeApi } from '../../src/extension';
+import { dumpStore } from '../../src/model/serialize';
+import { type SubagentNode } from '../../src/model/types';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
+import { assertGolden, normalizeDump } from '../support/golden';
 import { mockLaunch } from '../support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
@@ -29,7 +32,7 @@ suite('Extension (integration)', () => {
     assert.ok(ext, 'extension is installed');
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
-    api.connections.setInteractionBroker(broker);
+    api.setInteractionBroker(broker);
     api.connections.setLogSinkFactory(() => {
       const sink = new MemorySink();
       sinks.push(sink);
@@ -41,7 +44,12 @@ suite('Extension (integration)', () => {
     };
     await config().update(
       'harnesses',
-      [harness('mock-v1', 'basic-v1'), harness('mock-v2', 'basic-v2'), harness('mock-crash', 'crash')],
+      [
+        harness('mock-v1', 'basic-v1'),
+        harness('mock-v2', 'basic-v2'),
+        harness('mock-crash', 'crash'),
+        harness('mock-store', 'store-v1'),
+      ],
       vscode.ConfigurationTarget.Global,
     );
     await waitFor(() => !!api.registry.get('mock-v2'), 5000, 'settings harnesses');
@@ -65,6 +73,7 @@ suite('Extension (integration)', () => {
       'soliscodeAiCoder.showProtocolLog',
       'soliscodeAiCoder.dev.startSession',
       'soliscodeAiCoder.dev.prompt',
+      'soliscodeAiCoder.dev.dumpStore',
     ]) {
       assert.ok(commands.includes(id), id);
     }
@@ -177,6 +186,41 @@ suite('Extension (integration)', () => {
     );
     await waitFor(() => !!api.registry.get('no-command'), 5000, 'no-command harness');
     await assert.rejects(api.connections.connect('no-command', workspace), /no command configured/);
+  });
+
+  test('session store: nested subagents, worktree child, plans, usage — dump matches the golden', async () => {
+    // A repo with a linked worktree for the subagent (the phase-2 probe looks for `.git`).
+    await fs.mkdir(path.join(workspace, '.git'), { recursive: true });
+    await fs.mkdir(path.join(workspace, '.worktrees', 'wt1'), { recursive: true });
+    await fs.writeFile(
+      path.join(workspace, '.worktrees', 'wt1', '.git'),
+      'gitdir: ../../.git/worktrees/wt1\n',
+    );
+
+    const session = await api.sessions.startSession('mock-store', workspace);
+    await api.sessions.prompt(session.id, 'build the model');
+    api.store.flush();
+    await api.store.settled();
+    assert.equal((api.store.get('child-wt') as SubagentNode).isWorktree, true);
+
+    // Only this test's session: earlier sessions in the store are not part of the golden.
+    const dump = dumpStore(api.store);
+    dump.sessions = dump.sessions.filter((s) => s.id === session.id);
+    await assertGolden(
+      'store-v1',
+      normalizeDump(dump, [
+        [session.id, '<session>'],
+        [workspace, '<cwd>'],
+      ]),
+    );
+
+    // The debug command renders the same store as JSON.
+    await vscode.commands.executeCommand('soliscodeAiCoder.dev.dumpStore');
+    const doc = vscode.window.activeTextEditor?.document;
+    assert.equal(doc?.languageId, 'json');
+    assert.ok(doc?.getText().includes('"child-wt"'));
+    await api.sessions.close(session.id);
+    assert.equal(api.store.get(session.id)?.state, 'unknown');
   });
 
   test('a launch spec for the mock is usable directly (sanity)', () => {
