@@ -19,6 +19,7 @@ if (!production) {
   const testEntries = [
     ...globSync('test/unit/**/*.test.ts'),
     ...globSync('test/integration/**/*.ts'),
+    ...globSync('test/smoke/**/*.ts'),
   ];
   builds.push({
     ...common,
