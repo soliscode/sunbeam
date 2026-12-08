@@ -122,6 +122,12 @@ suite('session presentation', () => {
     assert.equal(icon(), 'archive');
     assert.equal(statusOf(store, s, { reconnecting: true }).icon, 'sync~spin');
     store.setConnected('s', false);
+    assert.equal(
+      icon(),
+      'archive',
+      'archiving closes the session: archived wins over disconnected',
+    );
+    store.updateRecord('s', { archived: false });
     assert.equal(icon(), 'debug-disconnect');
     assert.equal(statusOf(store, s).label, 'Disconnected');
   });
