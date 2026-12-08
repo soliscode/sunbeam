@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SolisCodeApi } from '../../src/extension';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
+import { ensureRepo, ensureWorktree } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
@@ -63,12 +62,8 @@ suite('Session Info panel (integration)', () => {
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     // A repository with a linked worktree for the worktree subagent.
-    await fs.mkdir(path.join(workspace, '.git'), { recursive: true });
-    await fs.mkdir(path.join(workspace, '.worktrees', 'wt1'), { recursive: true });
-    await fs.writeFile(
-      path.join(workspace, '.worktrees', 'wt1', '.git'),
-      'gitdir: ../../.git/worktrees/wt1\n',
-    );
+    ensureRepo(workspace);
+    ensureWorktree(workspace, '.worktrees/wt1', 'wt1');
     api.setInteractionBroker(new ScriptedBroker());
     api.connections.setLogSinkFactory(() => {
       const sink = new MemorySink();
@@ -110,11 +105,8 @@ suite('Session Info panel (integration)', () => {
     await vscode.commands.executeCommand('workbench.view.extension.soliscodeAiCoderInfo');
     assert.equal(api.selection.focusedId, sessionId);
     const tree = await rows();
-    assert.deepEqual(
-      labels(tree),
-      ['Plan', 'Modified Files', 'Subagents'],
-      'no Branch: not known yet',
-    );
+    // The workspace is a git repository on `main`, so the Branch section is there from the start.
+    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files', 'Subagents']);
   });
 
   test('two plans (items + markdown) render, update live, and removal hides one', async () => {
@@ -131,11 +123,15 @@ suite('Session Info panel (integration)', () => {
     );
     assert.deepEqual(labels(plan.children[1]!.children), ['Plan document']);
 
-    // The markdown plan has no path: it opens as a read-only virtual document.
+    // The markdown plan has no path: a read-only virtual document, shown in the Markdown preview.
     await vscode.commands.executeCommand('soliscodeAiCoder.info.openPlan', sessionId, 'plan-md');
-    const doc = vscode.window.activeTextEditor?.document;
-    assert.equal(doc?.uri.scheme, 'soliscode-plan');
-    assert.match(doc.getText(), /# Rollout/);
+    const planDoc = () =>
+      vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'soliscode-plan');
+    await waitFor(() => planDoc() !== undefined, 5000, 'plan document loaded by the preview');
+    assert.match(planDoc()?.getText() ?? '', /# Rollout/);
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    assert.ok(tab?.input instanceof vscode.TabInputWebview, 'rendered in the Markdown preview');
+    assert.match(tab.input.viewType, /markdown\.preview/);
 
     api.store.apply(sessionId, [
       {
@@ -214,7 +210,12 @@ suite('Session Info panel (integration)', () => {
     await waitFor(() => api.selection.focusedId === wt(), 3000, 'drill-in');
     assert.equal(api.infoPanel.treeView.description, 'Info session › Worktree worker');
     let tree = await rows();
-    assert.deepEqual(labels(tree), ['Plan', 'Modified Files', 'Subagents']);
+    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files', 'Subagents']);
+    assert.deepEqual(
+      section(tree, 'Branch')?.children.map((r) => [r.label, r.description]),
+      [['wt1', 'base: main']],
+      'the worktree branch, based on the parent branch',
+    );
     assert.deepEqual(labels(section(tree, 'Plan')?.children), ['child step']);
     assert.deepEqual(
       labels(section(tree, 'Modified Files')?.children),
@@ -254,14 +255,12 @@ suite('Session Info panel (integration)', () => {
     assert.deepEqual(labels(section(tree, 'Subagents')?.children), ['Explorer']);
   });
 
-  test('Branch section appears once branch info is known', async () => {
-    api.store.setBranch(sessionId, 'feature/x');
-    api.store.updateRecord(sessionId, { baseRef: 'main' });
-    await settle();
+  test('Branch section shows the git branch and the base captured at session start', async () => {
+    assert.equal(api.store.getSession(sessionId)?.record.baseRef, 'main');
     const branch = section(await rows(), 'Branch');
     assert.deepEqual(
       branch?.children.map((r) => [r.label, r.description, r.contextValue]),
-      [['feature/x', 'base: main', 'soliscodeAiCoder.info.branch']],
+      [['main', 'base: main', 'soliscodeAiCoder.info.branch']],
     );
   });
 });

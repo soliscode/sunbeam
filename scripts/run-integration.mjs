@@ -15,6 +15,7 @@ try {
     version: process.env.VSCODE_TEST_VERSION ?? 'stable',
     extensionDevelopmentPath: root,
     extensionTestsPath: path.join(root, 'out', 'test', 'integration', 'index.js'),
+    extensionTestsEnv: process.env.MOCHA_GREP ? { MOCHA_GREP: process.env.MOCHA_GREP } : {},
     launchArgs: [
       workspace,
       '--disable-extensions',
