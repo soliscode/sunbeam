@@ -51,43 +51,273 @@
         "category": "SolisCode AI Coder"
       },
       {
-        "command": "soliscodeAiCoder.dev.startSession",
-        "title": "Dev: Start Session",
-        "category": "SolisCode AI Coder"
-      },
-      {
         "command": "soliscodeAiCoder.dev.prompt",
         "title": "Dev: Send Prompt",
-        "category": "SolisCode AI Coder"
-      },
-      {
-        "command": "soliscodeAiCoder.dev.stopSession",
-        "title": "Dev: Stop Session",
         "category": "SolisCode AI Coder"
       },
       {
         "command": "soliscodeAiCoder.dev.dumpStore",
         "title": "Dev: Dump Session Store",
         "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.newSession",
+        "title": "New Session",
+        "category": "SolisCode AI Coder",
+        "icon": "$(add)"
+      },
+      {
+        "command": "soliscodeAiCoder.refreshSessions",
+        "title": "Refresh Sessions",
+        "category": "SolisCode AI Coder",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "soliscodeAiCoder.showArchived",
+        "title": "Show Archived Sessions",
+        "category": "SolisCode AI Coder",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "soliscodeAiCoder.hideArchived",
+        "title": "Hide Archived Sessions",
+        "category": "SolisCode AI Coder",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "soliscodeAiCoder.openChat",
+        "title": "Open Chat",
+        "category": "SolisCode AI Coder",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "soliscodeAiCoder.renameSession",
+        "title": "Rename Session\u2026",
+        "category": "SolisCode AI Coder",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "soliscodeAiCoder.pinSession",
+        "title": "Pin Session",
+        "category": "SolisCode AI Coder",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "soliscodeAiCoder.unpinSession",
+        "title": "Unpin Session",
+        "category": "SolisCode AI Coder",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "soliscodeAiCoder.archiveSession",
+        "title": "Archive Session",
+        "category": "SolisCode AI Coder",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "soliscodeAiCoder.unarchiveSession",
+        "title": "Unarchive Session",
+        "category": "SolisCode AI Coder",
+        "icon": "$(inbox)"
+      },
+      {
+        "command": "soliscodeAiCoder.cancelTurn",
+        "title": "Cancel Turn",
+        "category": "SolisCode AI Coder",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "soliscodeAiCoder.closeSession",
+        "title": "Close Session",
+        "category": "SolisCode AI Coder",
+        "icon": "$(close)"
+      },
+      {
+        "command": "soliscodeAiCoder.deleteSession",
+        "title": "Delete Session\u2026",
+        "category": "SolisCode AI Coder",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "soliscodeAiCoder.copySessionId",
+        "title": "Copy Session ID",
+        "category": "SolisCode AI Coder",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "soliscodeAiCoder.revealWorkingDirectory",
+        "title": "Reveal Working Directory in Explorer",
+        "category": "SolisCode AI Coder",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "soliscodeAiCoder.openWorkingDirectoryInNewWindow",
+        "title": "Open Working Directory in New Window",
+        "category": "SolisCode AI Coder",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "soliscodeAiCoder.copyWorkingDirectory",
+        "title": "Copy Working Directory Path",
+        "category": "SolisCode AI Coder",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "soliscodeAiCoder.openSessionProtocolLog",
+        "title": "Open Protocol Log",
+        "category": "SolisCode AI Coder",
+        "icon": "$(output)"
+      },
+      {
+        "command": "soliscodeAiCoder.changeSetting",
+        "title": "Change Session Setting",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.internal.click",
+        "title": "Select Session",
+        "category": "SolisCode AI Coder"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "soliscodeAiCoder.dev.startSession",
-          "when": "soliscodeAiCoder.dev && isWorkspaceTrusted"
+          "command": "soliscodeAiCoder.internal.click",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.changeSetting",
+          "when": "false"
         },
         {
           "command": "soliscodeAiCoder.dev.prompt",
-          "when": "soliscodeAiCoder.dev"
-        },
-        {
-          "command": "soliscodeAiCoder.dev.stopSession",
-          "when": "soliscodeAiCoder.dev"
+          "when": "false"
         },
         {
           "command": "soliscodeAiCoder.dev.dumpStore",
           "when": "soliscodeAiCoder.dev"
+        },
+        {
+          "command": "soliscodeAiCoder.showArchived",
+          "when": "!soliscodeAiCoder.showArchived"
+        },
+        {
+          "command": "soliscodeAiCoder.hideArchived",
+          "when": "soliscodeAiCoder.showArchived"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "soliscodeAiCoder.newSession",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "soliscodeAiCoder.refreshSessions",
+          "when": "view == soliscodeAiCoder.sessions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "soliscodeAiCoder.showArchived",
+          "when": "view == soliscodeAiCoder.sessions && !soliscodeAiCoder.showArchived",
+          "group": "navigation@3"
+        },
+        {
+          "command": "soliscodeAiCoder.hideArchived",
+          "when": "view == soliscodeAiCoder.sessions && soliscodeAiCoder.showArchived",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "soliscodeAiCoder.cancelTurn",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bactive\\b/",
+          "group": "inline"
+        },
+        {
+          "command": "soliscodeAiCoder.openChat",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "soliscodeAiCoder.renameSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "soliscodeAiCoder.pinSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bunpinned\\b/",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "soliscodeAiCoder.unpinSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bpinned\\b/",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "soliscodeAiCoder.archiveSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bunarchived\\b/",
+          "group": "2_edit@3"
+        },
+        {
+          "command": "soliscodeAiCoder.unarchiveSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\barchived\\b/",
+          "group": "2_edit@3"
+        },
+        {
+          "command": "soliscodeAiCoder.cancelTurn",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bactive\\b/",
+          "group": "3_session@1"
+        },
+        {
+          "command": "soliscodeAiCoder.closeSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bconnected\\b/",
+          "group": "3_session@2"
+        },
+        {
+          "command": "soliscodeAiCoder.deleteSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdeletable\\b/",
+          "group": "3_session@3"
+        },
+        {
+          "command": "soliscodeAiCoder.copySessionId",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "group": "4_info@1"
+        },
+        {
+          "command": "soliscodeAiCoder.revealWorkingDirectory",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "group": "4_info@2"
+        },
+        {
+          "command": "soliscodeAiCoder.openSessionProtocolLog",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "group": "4_info@3"
+        },
+        {
+          "command": "soliscodeAiCoder.dev.prompt",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bconnected\\b/ && soliscodeAiCoder.dev",
+          "group": "9_dev@1"
+        },
+        {
+          "command": "soliscodeAiCoder.copySessionId",
+          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.sessionId",
+          "group": "1_copy@1"
+        },
+        {
+          "command": "soliscodeAiCoder.revealWorkingDirectory",
+          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
+          "group": "1_reveal@1"
+        },
+        {
+          "command": "soliscodeAiCoder.openWorkingDirectoryInNewWindow",
+          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
+          "group": "1_reveal@2"
+        },
+        {
+          "command": "soliscodeAiCoder.copyWorkingDirectory",
+          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
+          "group": "2_copy@1"
         }
       ]
     },
@@ -175,9 +405,48 @@
           ],
           "default": "info",
           "markdownDescription": "ACP traffic log detail. `info` logs message summaries; `trace` logs every JSON-RPC message (pretty-printed, redacted)."
+        },
+        "soliscodeAiCoder.doubleClickMs": {
+          "type": "integer",
+          "default": 400,
+          "minimum": 100,
+          "maximum": 2000,
+          "description": "Two clicks on the same session within this many milliseconds open its chat (double click)."
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "soliscodeAiCoder",
+          "title": "SolisCode AI Coder",
+          "icon": "media/sessions.svg"
+        }
+      ]
+    },
+    "views": {
+      "soliscodeAiCoder": [
+        {
+          "id": "soliscodeAiCoder.sessions",
+          "name": "Sessions",
+          "icon": "media/sessions.svg",
+          "contextualTitle": "SolisCode AI Coder"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "soliscodeAiCoder.sessions",
+        "contents": "No sessions yet.\n[New Session](command:soliscodeAiCoder.newSession)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "soliscodeAiCoder.openChat",
+        "key": "enter",
+        "when": "focusedView == soliscodeAiCoder.sessions && !inputFocus"
+      }
+    ]
   },
   "scripts": {
     "build": "node scripts/build.mjs",

@@ -11,6 +11,11 @@ import { SessionStore } from './model/SessionStore';
 import { TrackingBroker } from './model/TrackingBroker';
 import { FsWorktreeProbe } from './model/worktreeProbe';
 import { type InteractionBroker } from './acp/InteractionBroker';
+import { PlaceholderChatPanels, type ChatPanels } from './chat/ChatPanels';
+import { VscodePrompter, type Prompter } from './views/Prompter';
+import { SelectionService } from './views/SelectionService';
+import { SessionsPanel } from './views/SessionsPanel';
+import { sessionTitle } from './views/sessionPresentation';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
 export interface SolisCodeApi {
@@ -20,6 +25,11 @@ export interface SolisCodeApi {
   sessions: SessionService;
   /** Replaces the user-facing broker; pending requests are still tracked in the store. */
   setInteractionBroker(broker: InteractionBroker): void;
+  sessionsPanel: SessionsPanel;
+  selection: SelectionService;
+  chat: ChatPanels;
+  /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
+  setPrompter(prompter: Prompter): void;
   log: vscode.LogOutputChannel;
 }
 
@@ -67,6 +77,23 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   // Persisted sessions appear disconnected (`unknown`) until reconnect (phase 8).
   for (const record of records.load()) store.addSession(record, { connected: false });
 
+  const selection = new SelectionService();
+  const chat = new PlaceholderChatPanels(store, sessions, (id) => {
+    const s = store.getSession(id);
+    return s ? sessionTitle(s) : id;
+  });
+  let prompter: Prompter = new VscodePrompter();
+  const sessionsPanel = new SessionsPanel({
+    store,
+    sessions,
+    registry,
+    chat,
+    selection,
+    prompter: () => prompter,
+    log,
+  });
+  context.subscriptions.push(sessionsPanel, chat, selection);
+
   context.subscriptions.push(
     vscode.commands.registerCommand('soliscodeAiCoder.showHarnesses', async () => {
       const status = registry.registryStatus;
@@ -101,7 +128,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
 
   const devMode = context.extensionMode !== vscode.ExtensionMode.Production;
   void vscode.commands.executeCommand('setContext', 'soliscodeAiCoder.dev', devMode);
-  registerDevCommands(context, registry, sessions, log);
+  registerDevCommands(context, sessions, () => selection.sessionId, log);
 
   return {
     registry,
@@ -110,6 +137,12 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     sessions,
     setInteractionBroker: (b) => {
       broker.setInner(b);
+    },
+    sessionsPanel,
+    selection,
+    chat,
+    setPrompter: (p) => {
+      prompter = p;
     },
     log,
   };

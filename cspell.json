@@ -3,7 +3,11 @@
   "version": "0.2",
   "language": "en",
   "dictionaryDefinitions": [
-    { "name": "project-words", "path": "./project-words.txt", "addWords": true }
+    {
+      "name": "project-words",
+      "path": "./project-words.txt",
+      "addWords": true
+    }
   ],
   "dictionaries": [
     "project-words",
@@ -27,5 +31,5 @@
     "THIRD_PARTY_NOTICES.md",
     "LICENSE"
   ],
-  "ignoreRegExpList": ["/sha256\\s*[:=]\\s*['\"]?[0-9a-f]{16,}/gi"]
+  "ignoreRegExpList": ["/sha256\\s*[:=]\\s*['\"]?[0-9a-f]{16,}/gi", "/viewItem =~ \\/[^/]*\\//g"]
 }
