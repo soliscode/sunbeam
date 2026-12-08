@@ -1,0 +1,196 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Agent",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "title": "Info session"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "plan-items",
+            "entries": [
+              {
+                "content": "Design the panel",
+                "priority": "high",
+                "status": "completed"
+              },
+              {
+                "content": "Write the tests",
+                "priority": "medium",
+                "status": "in_progress"
+              },
+              {
+                "content": "Ship it",
+                "priority": "low",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "markdown",
+            "planId": "plan-md",
+            "content": "# Rollout\n- step one\n- step two"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "plan-temp",
+            "entries": [
+              {
+                "content": "temporary",
+                "priority": "low",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_removed",
+          "planId": "plan-temp"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "diff-call",
+          "title": "Edit a.txt",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/a.txt",
+              "oldText": "line1\n",
+              "newText": "line1 changed\n"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "loc-call",
+          "title": "Rewrite loc.ts",
+          "kind": "edit",
+          "status": "in_progress",
+          "locations": [
+            {
+              "path": "${cwd}/src/loc.ts",
+              "line": 3
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "loc-call",
+          "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-wt-${sessionId}",
+          "title": "Worktree worker",
+          "description": "Implements the feature in its own worktree",
+          "cwd": "${cwd}/.worktrees/wt1",
+          "additionalDirectories": [],
+          "state": {
+            "state": "running"
+          },
+          "capabilities": {
+            "cancel": {}
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-plain-${sessionId}",
+          "title": "Explorer",
+          "description": "Reads code",
+          "state": {
+            "state": "idle",
+            "stopReason": "end_turn"
+          }
+        }
+      },
+      {
+        "sessionId": "child-wt-${sessionId}",
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "grandchild-${sessionId}",
+          "title": "Test runner"
+        }
+      },
+      {
+        "sessionId": "child-wt-${sessionId}",
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "child-plan",
+            "entries": [
+              {
+                "content": "child step",
+                "priority": "low",
+                "status": "pending"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "sessionId": "child-wt-${sessionId}",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "child-edit",
+          "title": "Edit x.ts",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/.worktrees/wt1/x.ts",
+              "oldText": "a",
+              "newText": "b"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m1",
+          "content": {
+            "type": "text",
+            "text": "done"
+          }
+        }
+      }
+    ]
+  }
+}
