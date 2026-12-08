@@ -86,6 +86,48 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #24 — File links in tool-call titles, harness icons on chat tabs ✅
+
+Branch: `fix/24-title-links-harness-icons`. Completes two overview §6.3 items left out of phase 6.
+
+- **Title links** (`src/chat/chatPresentation.ts`):
+  - `titlePathTokens` finds path-like tokens in a tool-call title: a token with a path separator, or a file name
+    with an extension or a dotfile. It strips quotes, brackets and trailing punctuation, takes an optional `:line`
+    (or `:line:col`), and skips URLs and `-flags`. At most 10 tokens per title.
+  - `titleParts` resolves each token: an absolute path as is, a relative one against cwd, then each additional
+    directory. Only candidates lexically inside the session's roots are kept. A token becomes a link when a candidate
+    is a known existing file.
+  - The host answers existence from `FileExistenceCache` (`src/chat/fileExistence.ts`), an async `fs.stat` + symlink
+    check (`isAllowedPath`) behind a synchronous lookup. "Missing" is re-checked after 2 s, "exists" after 30 s. A
+    change re-renders the open chats, so a file created by the tool call becomes a link on the next update.
+  - The webview sends `openTitlePath { toolCallId, index }`, never a path. The host resolves the index again
+    (`titleLink`), checks the file once more, then calls `LinkService.openLocation` (at the line, if given).
+- **Harness icons** (`src/harness/harnessIcons.ts`, wired in `extension.ts` → `ChatPanels.adopt`):
+  - Source: the harness `icon` when it is an http(s) URL or an absolute / `~/` path, else the ACP Registry `iconUrl`.
+    Codicon IDs cannot be tab icons (`WebviewPanel.iconPath` takes only URIs).
+  - Icons must be an SVG or PNG of at most 512 KiB. Downloads are cached in global storage under `icons/`, keyed
+    by URL, and work offline after that. Local files are keyed by path, mtime and size.
+  - Tabs open with `media/sessions.svg` and switch when the files are ready. They are re-applied when the harness
+    definitions change (the registry may load after tabs were restored).
+- Tests: `test/unit/titleLinks.test.ts` (7), `test/unit/harnessIcons.test.ts` (4). In `test/integration/chat.test.ts`:
+  the "Edit chat.txt" title link opens the file, and the tab icon comes from the harness `icon` setting as themed
+  light and dark files.
+- `npm run check:full` passes: 185 unit tests, 50 integration tests on VS Code 1.149.1, the packaging gate and the
+  VSIX smoke test. Not re-run on 1.106.0.
+
+Decisions and deviations:
+
+1. **Themed icons.** The live registry icons (checked 2026-12-08, e.g. `claude-acp.svg`, `codex-acp.svg`) are
+   16×16 SVGs drawn in `fill="currentColor"`. As a tab image, `currentColor` is black, which disappears on dark
+   themes. SVGs that use `currentColor` are written as a light (`#424242`) and a dark (`#C5C5C5`) variant and passed
+   as `{ light, dark }`. Our own `media/sessions.svg` uses `currentColor` too. It was black on dark themes, so it is
+   themed the same way and used as the fallback for harnesses without an icon.
+2. **`src/acp/roots.ts` moved to `src/util/roots.ts`.** Chat now needs the same roots check, and the architecture
+   rules forbid `chat/` → `acp/`.
+3. **Files only.** A title path that is a directory is not linked; §6.3 says "resolve to files → open file".
+4. Bare words with a dot (e.g. "e.g.") are candidates and get one `stat`. They become links only if such a file
+   exists in the roots.
+
 ## #27 — One protocol log channel per session across reconnects ✅
 
 Branch: `fix/27-one-protocol-log-per-session`.
@@ -332,7 +374,7 @@ Branch: `phase-6-chat-view` (#6; also closes #12, #18, #19).
 ### Follow-ups
 
 - #9: manual check of the chat view with Claude Agent, Codex and Antigravity.
-- #24: link file paths in tool-call titles; harness icons on chat tabs.
+- #24: link file paths in tool-call titles; harness icons on chat tabs → done (see #24 above).
 - #25: v2 chat integration scenario (git-patch diffs, agent terminals, `state_update` turns).
 
 ## Phase 5 — Git integration and links ✅
