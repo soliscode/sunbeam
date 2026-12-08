@@ -190,7 +190,9 @@
     "test:integration": "node scripts/run-integration.mjs",
     "package": "npm run build -- --production && vsce package --no-dependencies",
     "lint:fix": "eslint . --fix",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "arch": "depcruise src --config .dependency-cruiser.cjs",
+    "arch:graph": "depcruise src --config .dependency-cruiser.cjs --include-only '^src' --output-type dot | dot -T svg -o docs/architecture.svg"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.13.2",
