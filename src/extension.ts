@@ -15,6 +15,9 @@ import { PlaceholderChatPanels, type ChatPanels } from './chat/ChatPanels';
 import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
 import { SessionsPanel } from './views/SessionsPanel';
+import { InfoPanel } from './views/InfoPanel';
+import { RecordGitService } from './git/GitService';
+import { DefaultLinkService } from './links/LinkService';
 import { sessionTitle } from './views/sessionPresentation';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
@@ -26,6 +29,7 @@ export interface SolisCodeApi {
   /** Replaces the user-facing broker; pending requests are still tracked in the store. */
   setInteractionBroker(broker: InteractionBroker): void;
   sessionsPanel: SessionsPanel;
+  infoPanel: InfoPanel;
   selection: SelectionService;
   chat: ChatPanels;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
@@ -92,7 +96,17 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     prompter: () => prompter,
     log,
   });
-  context.subscriptions.push(sessionsPanel, chat, selection);
+  const links = new DefaultLinkService(store, log);
+  const infoPanel = new InfoPanel({
+    store,
+    sessions,
+    selection,
+    chat,
+    git: new RecordGitService(store),
+    links,
+    log,
+  });
+  context.subscriptions.push(sessionsPanel, infoPanel, links, chat, selection);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('soliscodeAiCoder.showHarnesses', async () => {
@@ -139,6 +153,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
       broker.setInner(b);
     },
     sessionsPanel,
+    infoPanel,
     selection,
     chat,
     setPrompter: (p) => {

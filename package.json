@@ -177,6 +177,75 @@
         "command": "soliscodeAiCoder.internal.click",
         "title": "Select Session",
         "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.info.back",
+        "title": "Back",
+        "category": "SolisCode AI Coder",
+        "icon": "$(arrow-left)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.backToSession",
+        "title": "Back to Session",
+        "category": "SolisCode AI Coder",
+        "icon": "$(home)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.drillIn",
+        "title": "Focus Info",
+        "category": "SolisCode AI Coder",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openChat",
+        "title": "Open Chat",
+        "category": "SolisCode AI Coder",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.cancelSubagent",
+        "title": "Cancel Subagent",
+        "category": "SolisCode AI Coder",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.copySessionId",
+        "title": "Copy Session ID",
+        "category": "SolisCode AI Coder",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.showBranchChanges",
+        "title": "Show All Branch Changes",
+        "category": "SolisCode AI Coder",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.showAgentChanges",
+        "title": "Show Agent Changes",
+        "category": "SolisCode AI Coder",
+        "icon": "$(hubot)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.click",
+        "title": "Select Subagent",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openPlan",
+        "title": "Open Plan",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openFile",
+        "title": "Open Changes",
+        "category": "SolisCode AI Coder"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openBranchGraph",
+        "title": "Open Branch Graph",
+        "category": "SolisCode AI Coder",
+        "icon": "$(git-branch)"
       }
     ],
     "menus": {
@@ -204,6 +273,54 @@
         {
           "command": "soliscodeAiCoder.hideArchived",
           "when": "soliscodeAiCoder.showArchived"
+        },
+        {
+          "command": "soliscodeAiCoder.info.click",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openPlan",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openFile",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openBranchGraph",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.drillIn",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openChat",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.cancelSubagent",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copySessionId",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.back",
+          "when": "soliscodeAiCoder.info.drilled"
+        },
+        {
+          "command": "soliscodeAiCoder.info.backToSession",
+          "when": "soliscodeAiCoder.info.drilled"
+        },
+        {
+          "command": "soliscodeAiCoder.info.showBranchChanges",
+          "when": "!soliscodeAiCoder.info.branchChanges"
+        },
+        {
+          "command": "soliscodeAiCoder.info.showAgentChanges",
+          "when": "soliscodeAiCoder.info.branchChanges"
         }
       ],
       "view/title": [
@@ -226,6 +343,16 @@
           "command": "soliscodeAiCoder.hideArchived",
           "when": "view == soliscodeAiCoder.sessions && soliscodeAiCoder.showArchived",
           "group": "navigation@3"
+        },
+        {
+          "command": "soliscodeAiCoder.info.back",
+          "when": "view == soliscodeAiCoder.info && soliscodeAiCoder.info.drilled",
+          "group": "navigation@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.backToSession",
+          "when": "view == soliscodeAiCoder.info && soliscodeAiCoder.info.drilled",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -318,6 +445,46 @@
           "command": "soliscodeAiCoder.copyWorkingDirectory",
           "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
           "group": "2_copy@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.showBranchChanges",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.section.files && !soliscodeAiCoder.info.branchChanges",
+          "group": "inline"
+        },
+        {
+          "command": "soliscodeAiCoder.info.showAgentChanges",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.section.files && soliscodeAiCoder.info.branchChanges",
+          "group": "inline"
+        },
+        {
+          "command": "soliscodeAiCoder.info.drillIn",
+          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\.worktree\\b/",
+          "group": "inline"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openChat",
+          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\b/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.drillIn",
+          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\.worktree\\b/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "soliscodeAiCoder.info.cancelSubagent",
+          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\b/ && viewItem =~ /\\bcancellable\\b/",
+          "group": "2_session@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copySessionId",
+          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\b/",
+          "group": "3_info@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openBranchGraph",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "group": "1_open@1"
         }
       ]
     },
@@ -422,6 +589,13 @@
           "title": "SolisCode AI Coder",
           "icon": "media/sessions.svg"
         }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "soliscodeAiCoderInfo",
+          "title": "Session Info",
+          "icon": "media/info.svg"
+        }
       ]
     },
     "views": {
@@ -432,12 +606,24 @@
           "icon": "media/sessions.svg",
           "contextualTitle": "SolisCode AI Coder"
         }
+      ],
+      "soliscodeAiCoderInfo": [
+        {
+          "id": "soliscodeAiCoder.info",
+          "name": "Session Info",
+          "icon": "media/info.svg",
+          "contextualTitle": "SolisCode AI Coder"
+        }
       ]
     },
     "viewsWelcome": [
       {
         "view": "soliscodeAiCoder.sessions",
         "contents": "No sessions yet.\n[New Session](command:soliscodeAiCoder.newSession)"
+      },
+      {
+        "view": "soliscodeAiCoder.info",
+        "contents": "Select a session in the Sessions view to see its branch, plan, modified files and subagents."
       }
     ],
     "keybindings": [
