@@ -147,7 +147,8 @@ interface SessionRecord {            // persisted
   cwd: string; additionalDirectories: string[];
   titleOverride?: string;            // user rename
   title?: string;                    // last agent-reported title (kept for disconnected sessions)
-  baseRef?: string; startCommit?: string; createdWorktree?: string;
+  baseRef?: string; startCommit?: string;
+  createdWorktree?: string; createdBranch?: string; worktreeRepo?: string; // phase 7: only these are cleaned up
   pinned: boolean; archived: boolean; group?: string;
   createdAt: string;
   lastSeenAt: string;                // last activity received from the session
@@ -305,7 +306,8 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   cache" marker.
 - **Settings** (namespace `soliscodeAiCoder`): `harnesses` (array of harness overrides/custom commands),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `notifications`,
-  `doubleClickMs` (default 400), `worktrees.location` (default `${repoParent}/${repoName}.worktrees`),
+  `notifyOnTurnEnd` (default `false`), `doubleClickMs` (default 400),
+  `worktrees.location` (default `${repoParent}/${repoName}.worktrees`),
   `modifiedFiles.defaultView` (`agent | branch`), `log.level` (`off|info|trace`).
 - **Security:** never auto-approve permissions; workspace trust required to launch agents; restrict
   `fs/*` requests to the session's effective roots (cwd + additionalDirectories); redact env/secret-
