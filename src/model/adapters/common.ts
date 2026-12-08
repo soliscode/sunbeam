@@ -32,20 +32,20 @@ export function patchStr(v: unknown): string | null | undefined {
 /** Text of one ACP content block; non-text blocks are summarised and returned as attachments. */
 export function blockText(block: unknown): { text: string; attachment?: unknown } {
   if (!isRecord(block)) return { text: '' };
-  switch (block.type) {
+  switch (block['type']) {
     case 'text':
-      return { text: str(block.text) ?? '' };
+      return { text: str(block['text']) ?? '' };
     case 'resource_link':
       return {
-        text: `[${str(block.name) ?? str(block.uri) ?? 'link'}](${str(block.uri) ?? ''})`,
+        text: `[${str(block['name']) ?? str(block['uri']) ?? 'link'}](${str(block['uri']) ?? ''})`,
         attachment: block,
       };
     case 'resource': {
-      const res = isRecord(block.resource) ? block.resource : {};
-      return { text: str(res.text) ?? `[resource ${str(res.uri) ?? ''}]`, attachment: block };
+      const res = isRecord(block['resource']) ? block['resource'] : {};
+      return { text: str(res['text']) ?? `[resource ${str(res['uri']) ?? ''}]`, attachment: block };
     }
     default:
-      return { text: `[${String(block.type)}]`, attachment: block };
+      return { text: `[${String(block['type'])}]`, attachment: block };
   }
 }
 
@@ -71,46 +71,46 @@ export function normalizeConfigOptions(raw: unknown, logger: Logger): ConfigOpti
   const out: ConfigOption[] = [];
   for (const o of raw) {
     if (!isRecord(o)) continue;
-    const id = str(o.configId) ?? str(o.id);
+    const id = str(o['configId']) ?? str(o['id']);
     if (!id) continue;
     const choices: ConfigSelectChoice[] = [];
     let grouped = false;
-    if (Array.isArray(o.options)) {
-      for (const entry of o.options) {
+    if (Array.isArray(o['options'])) {
+      for (const entry of o['options']) {
         if (!isRecord(entry)) continue;
-        if (Array.isArray(entry.options)) {
+        if (Array.isArray(entry['options'])) {
           grouped = true;
-          const groupId = str(entry.groupId) ?? str(entry.group);
-          for (const c of entry.options) {
-            if (isRecord(c) && c.value !== undefined) {
+          const groupId = str(entry['groupId']) ?? str(entry['group']);
+          for (const c of entry['options']) {
+            if (isRecord(c) && c['value'] !== undefined) {
               choices.push({
-                value: String(c.value),
-                name: str(c.name) ?? String(c.value),
-                description: str(c.description),
+                value: String(c['value']),
+                name: str(c['name']) ?? String(c['value']),
+                description: str(c['description']),
                 groupId,
-                groupName: str(entry.name),
+                groupName: str(entry['name']),
               });
             }
           }
-        } else if (entry.value !== undefined) {
+        } else if (entry['value'] !== undefined) {
           choices.push({
-            value: String(entry.value),
-            name: str(entry.name) ?? String(entry.value),
-            description: str(entry.description),
+            value: String(entry['value']),
+            name: str(entry['name']) ?? String(entry['value']),
+            description: str(entry['description']),
           });
         }
       }
     }
-    const type = str(o.type) ?? 'select';
+    const type = str(o['type']) ?? 'select';
     if (type !== 'select' && type !== 'boolean')
       logger.info(`Unknown config option type "${type}" (${id}) kept read-only`);
     out.push({
       id,
-      name: str(o.name) ?? id,
-      description: str(o.description),
-      ...normalizeCategory(o.category, logger),
+      name: str(o['name']) ?? id,
+      description: str(o['description']),
+      ...normalizeCategory(o['category'], logger),
       type,
-      currentValue: o.currentValue,
+      currentValue: o['currentValue'],
       choices,
       grouped,
     });
@@ -120,13 +120,13 @@ export function normalizeConfigOptions(raw: unknown, logger: Logger): ConfigOpti
 
 export function normalizeModes(raw: unknown): ModesState | undefined {
   if (!isRecord(raw)) return undefined;
-  const current = str(raw.currentModeId);
+  const current = str(raw['currentModeId']);
   if (!current) return undefined;
-  const available = Array.isArray(raw.availableModes)
-    ? raw.availableModes.filter(isRecord).map((m) => ({
-        id: String(m.id),
-        name: str(m.name) ?? String(m.id),
-        description: str(m.description),
+  const available = Array.isArray(raw['availableModes'])
+    ? raw['availableModes'].filter(isRecord).map((m) => ({
+        id: String(m['id']),
+        name: str(m['name']) ?? String(m['id']),
+        description: str(m['description']),
       }))
     : [];
   return { current, available };
@@ -136,24 +136,28 @@ function entries(raw: unknown): PlanEntry[] {
   return Array.isArray(raw)
     ? raw
         .filter(isRecord)
-        .map((e) => ({ content: str(e.content) ?? '', priority: str(e.priority), status: str(e.status) }))
+        .map((e) => ({
+          content: str(e['content']) ?? '',
+          priority: str(e['priority']),
+          status: str(e['status']),
+        }))
     : [];
 }
 
 /** `plan_update.plan` → Plan; an unknown `type` is kept raw (never drops the notification). */
 export function normalizePlan(raw: unknown, logger: Logger): Plan | undefined {
   if (!isRecord(raw)) return undefined;
-  const planId = str(raw.planId);
+  const planId = str(raw['planId']);
   if (!planId) return undefined;
-  if (raw.type === 'items') return { planId, type: 'items', entries: entries(raw.entries) };
-  if (raw.type === 'markdown')
-    return { planId, type: 'markdown', content: str(raw.content) ?? '', path: str(raw.path) };
-  logger.info(`Unknown plan type "${String(raw.type)}" (${planId}) kept raw`);
-  return { planId, type: String(raw.type), raw };
+  if (raw['type'] === 'items') return { planId, type: 'items', entries: entries(raw['entries']) };
+  if (raw['type'] === 'markdown')
+    return { planId, type: 'markdown', content: str(raw['content']) ?? '', path: str(raw['path']) };
+  logger.info(`Unknown plan type "${String(raw['type'])}" (${planId}) kept raw`);
+  return { planId, type: String(raw['type']), raw };
 }
 
 export function legacyPlan(raw: Raw): Plan {
-  return { planId: '__legacy', type: 'items', entries: entries(raw.entries) };
+  return { planId: '__legacy', type: 'items', entries: entries(raw['entries']) };
 }
 
 export function normalizeLocations(raw: unknown): ToolCallLocation[] | null | undefined {
@@ -161,26 +165,33 @@ export function normalizeLocations(raw: unknown): ToolCallLocation[] | null | un
   if (!Array.isArray(raw)) return undefined;
   return raw
     .filter(isRecord)
-    .filter((l) => typeof l.path === 'string')
-    .map((l) => ({ path: l.path as string, ...(typeof l.line === 'number' ? { line: l.line } : {}) }));
+    .filter((l) => typeof l['path'] === 'string')
+    .map((l) => ({
+      path: l['path'] as string,
+      ...(typeof l['line'] === 'number' ? { line: l['line'] } : {}),
+    }));
 }
 
 export function normalizeCommands(raw: unknown): AvailableCommand[] {
   return Array.isArray(raw)
     ? raw.filter(isRecord).map((c) => {
-        const input = isRecord(c.input) ? c.input : undefined;
-        return { name: str(c.name) ?? '', description: str(c.description), inputHint: str(input?.hint) };
+        const input = isRecord(c['input']) ? c['input'] : undefined;
+        return {
+          name: str(c['name']) ?? '',
+          description: str(c['description']),
+          inputHint: str(input?.['hint']),
+        };
       })
     : [];
 }
 
 export function normalizeState(raw: unknown): ReportedState | null | undefined {
   if (raw === null) return null;
-  if (!isRecord(raw) || typeof raw.state !== 'string') return undefined;
+  if (!isRecord(raw) || typeof raw['state'] !== 'string') return undefined;
   return {
-    state: raw.state,
-    ...(typeof raw.stopReason === 'string' ? { stopReason: raw.stopReason } : {}),
-    ...(raw.error !== undefined && raw.error !== null ? { error: raw.error } : {}),
+    state: raw['state'],
+    ...(typeof raw['stopReason'] === 'string' ? { stopReason: raw['stopReason'] } : {}),
+    ...(raw['error'] !== undefined && raw['error'] !== null ? { error: raw['error'] } : {}),
   };
 }
 
@@ -188,7 +199,7 @@ export function normalizeState(raw: unknown): ReportedState | null | undefined {
 export function cancelAllowed(capabilities: unknown): boolean | null | undefined {
   if (capabilities === undefined) return undefined;
   if (capabilities === null) return null;
-  return isRecord(capabilities) && isRecord(capabilities.cancel);
+  return isRecord(capabilities) && isRecord(capabilities['cancel']);
 }
 
 /**
@@ -199,7 +210,7 @@ export function safeAdapt(
   logger: Logger,
   adapt: (u: Raw) => InternalEvent[] | undefined,
 ): InternalEvent[] {
-  const variant = String(update.sessionUpdate);
+  const variant = String(update['sessionUpdate']);
   try {
     const events = adapt(update);
     if (events) return events;

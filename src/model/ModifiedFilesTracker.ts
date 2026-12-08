@@ -30,7 +30,13 @@ export class ModifiedFilesTracker {
 
   private record(
     rawPath: string,
-    evidence: { key: string; source: string; toolCallId?: string; kind?: FileChangeKind; keepKind?: boolean },
+    evidence: {
+      key: string;
+      source: string;
+      toolCallId?: string | undefined;
+      kind?: FileChangeKind | undefined;
+      keepKind?: boolean | undefined;
+    },
     extra: Partial<Pick<ModifiedFile, 'lastOldText' | 'lastNewText' | 'lastPatch'>> = {},
   ): boolean {
     const p = this.abs(rawPath);
@@ -57,13 +63,13 @@ export class ModifiedFilesTracker {
   onToolCall(tc: ToolCall): boolean {
     let changed = false;
     for (const item of tc.content) {
-      if (!isRecord(item) || item.type !== 'diff') continue;
-      if (Array.isArray(item.changes)) {
+      if (!isRecord(item) || item['type'] !== 'diff') continue;
+      if (Array.isArray(item['changes'])) {
         // v2 diff: operations per path, optional git patch.
-        const patch = isRecord(item.patch) ? str(item.patch.text) : undefined;
-        for (const ch of item.changes) {
-          if (!isRecord(ch) || typeof ch.path !== 'string') continue;
-          const op = String(ch.operation);
+        const patch = isRecord(item['patch']) ? str(item['patch']['text']) : undefined;
+        for (const ch of item['changes']) {
+          if (!isRecord(ch) || typeof ch['path'] !== 'string') continue;
+          const op = String(ch['operation']);
           const base = `${tc.toolCallId}|diff2|${op}|${patch ?? ''}`;
           const kind: FileChangeKind | undefined =
             op === 'add' || op === 'copy' || op === 'move'
@@ -75,13 +81,13 @@ export class ModifiedFilesTracker {
                   : undefined;
           changed =
             this.record(
-              ch.path,
+              ch['path'],
               { key: base, source: 'diff', toolCallId: tc.toolCallId, kind },
               patch ? { lastPatch: patch } : {},
             ) || changed;
-          if (op === 'move' && typeof ch.oldPath === 'string') {
+          if (op === 'move' && typeof ch['oldPath'] === 'string') {
             changed =
-              this.record(ch.oldPath, {
+              this.record(ch['oldPath'], {
                 key: `${base}|old`,
                 source: 'diff',
                 toolCallId: tc.toolCallId,
@@ -89,14 +95,14 @@ export class ModifiedFilesTracker {
               }) || changed;
           }
         }
-      } else if (typeof item.path === 'string') {
+      } else if (typeof item['path'] === 'string') {
         // v1 diff: one file with old/new text. No old text = new file.
-        const oldText = item.oldText === undefined ? null : (item.oldText as string | null);
-        const newText = str(item.newText) ?? '';
+        const oldText = item['oldText'] === undefined ? null : (item['oldText'] as string | null);
+        const newText = str(item['newText']) ?? '';
         const kind: FileChangeKind = oldText === null ? 'added' : 'modified';
         changed =
           this.record(
-            item.path,
+            item['path'],
             {
               key: `${tc.toolCallId}|diff1|${oldText ?? ''}\u0000${newText}`,
               source: 'diff',

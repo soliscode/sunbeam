@@ -24,10 +24,10 @@ export function platformKey(platform: NodeJS.Platform, arch: string): string | u
 }
 
 export interface RegistryLaunchResolution {
-  kind?: DistributionKind;
-  launch?: LaunchSpec;
-  install?: BinaryInstall;
-  error?: string;
+  kind?: DistributionKind | undefined;
+  launch?: LaunchSpec | undefined;
+  install?: BinaryInstall | undefined;
+  error?: string | undefined;
 }
 
 /**
@@ -206,9 +206,9 @@ export function buildHarnessDefinitions(
 
 export interface TemplateVars {
   userHome: string;
-  workspaceFolder?: string;
+  workspaceFolder?: string | undefined;
   /** The session's working directory. */
-  cwd?: string;
+  cwd?: string | undefined;
   env: Readonly<Record<string, string | undefined>>;
 }
 

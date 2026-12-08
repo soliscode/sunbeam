@@ -7,7 +7,7 @@ export interface ProcessExit {
   code: number | null;
   signal: NodeJS.Signals | null;
   /** Spawn error (e.g. ENOENT) if the process could not be started. */
-  error?: Error;
+  error?: Error | undefined;
 }
 
 export interface AgentProcess {

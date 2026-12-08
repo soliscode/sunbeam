@@ -16,7 +16,7 @@ const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
 function texts(updates: SessionUpdateEvent[]): string[] {
   return updates
     .filter((u) => u.update.sessionUpdate === 'agent_message_chunk')
-    .map((u) => (u.update.content as { text: string }).text);
+    .map((u) => (u.update['content'] as { text: string }).text);
 }
 
 suite('Extension (integration)', () => {
@@ -137,7 +137,7 @@ suite('Extension (integration)', () => {
     const { sessionId } = await on.newSession({ cwd: workspace });
     const result = await on.prompt(sessionId, 'go');
     assert.equal(result.stopReason, 'end_turn');
-    assert.ok(updates.some((u) => u.update.sessionUpdate === 'state_update' && u.update.state === 'idle'));
+    assert.ok(updates.some((u) => u.update.sessionUpdate === 'state_update' && u.update['state'] === 'idle'));
   });
 
   test('traffic log: named per session, redacted, level changes apply live', async () => {
@@ -205,7 +205,7 @@ suite('Extension (integration)', () => {
 
     // Only this test's session: earlier sessions in the store are not part of the golden.
     const dump = dumpStore(api.store);
-    dump.sessions = dump.sessions.filter((s) => s.id === session.id);
+    dump.sessions = dump.sessions.filter((s) => s['id'] === session.id);
     await assertGolden(
       'store-v1',
       normalizeDump(dump, [

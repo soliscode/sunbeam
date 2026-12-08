@@ -9,9 +9,9 @@ export interface StateInput {
   /** Pending permission / elicitation requests targeting this session. */
   pendingRequests: number;
   /** v1 top-level: a `session/prompt` is in flight. */
-  promptInFlight?: boolean;
+  promptInFlight?: boolean | undefined;
   /** v2 `state_update` (top-level) or `subagent_update.state` (subagent). */
-  reportedState?: ReportedState;
+  reportedState?: ReportedState | undefined;
 }
 
 /**

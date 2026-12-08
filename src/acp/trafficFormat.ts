@@ -24,13 +24,14 @@ export function summarize(direction: Direction, message: unknown, methodForId?: 
   const m = (asRecord(message) ?? {}) as JsonRpcLike;
   const arrow = ARROW[direction];
   const params = asRecord(m.params);
-  const session = typeof params?.sessionId === 'string' ? ` (sess ${params.sessionId.slice(0, 8)})` : '';
+  const session =
+    typeof params?.['sessionId'] === 'string' ? ` (sess ${params['sessionId'].slice(0, 8)})` : '';
   if (m.method !== undefined && m.id !== undefined && m.id !== null) {
     return `${arrow} #${m.id} ${m.method}${session}`;
   }
   if (m.method !== undefined) {
-    const update = asRecord(params?.update);
-    const kind = typeof update?.sessionUpdate === 'string' ? ` ${update.sessionUpdate}` : '';
+    const update = asRecord(params?.['update']);
+    const kind = typeof update?.['sessionUpdate'] === 'string' ? ` ${update['sessionUpdate']}` : '';
     return `${arrow} ${m.method}${kind}${session}`;
   }
   const method = methodForId ? ` ${methodForId}` : '';

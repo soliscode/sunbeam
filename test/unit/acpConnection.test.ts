@@ -55,7 +55,7 @@ async function start(
 function agentTexts(updates: SessionUpdateEvent[]): string[] {
   return updates
     .filter((u) => u.update.sessionUpdate === 'agent_message_chunk')
-    .map((u) => (u.update.content as { text: string }).text);
+    .map((u) => (u.update['content'] as { text: string }).text);
 }
 
 suite('AcpConnection against the mock agent', function () {
@@ -119,13 +119,19 @@ suite('AcpConnection against the mock agent', function () {
 
     const unknown = h.updates.find((u) => u.update.sessionUpdate === 'future_variant');
     assert.equal(unknown?.known, false, 'unknown variants are passed through, marked unknown');
-    assert.equal(unknown?.update.payload, 42);
+    assert.equal(unknown?.update['payload'], 42);
 
     const nested = h.updates.find((u) => u.sessionId === 'child-1');
-    assert.equal(nested?.update.sessionId, 'grandchild-1', 'nested subagent announced on the child session');
+    assert.equal(
+      nested?.update['sessionId'],
+      'grandchild-1',
+      'nested subagent announced on the child session',
+    );
 
     const config = h.updates.find((u) => u.update.sessionUpdate === 'config_option_update');
-    const categories = (config?.update.configOptions as Array<{ category: string }>).map((o) => o.category);
+    const categories = (config?.update['configOptions'] as Array<{ category: string }>).map(
+      (o) => o.category,
+    );
     assert.deepEqual(categories, ['mode', 'model', 'model_config', 'speed', 'thought_level', 'other']);
 
     const texts = agentTexts(h.updates);
@@ -214,7 +220,7 @@ suite('AcpConnection against the mock agent', function () {
     ]);
     const states = h.updates
       .filter((u) => u.update.sessionUpdate === 'state_update')
-      .map((u) => u.update.state);
+      .map((u) => u.update['state']);
     assert.deepEqual(states, ['running', 'idle']);
     assert.equal(h.updates.find((u) => u.update.sessionUpdate === '_future_variant')?.known, false);
     assert.equal(h.broker.permissions[0]?.toolCallId, 'call-1');
@@ -294,7 +300,7 @@ suite('AcpConnection against the mock agent', function () {
     open.push(h.connection);
     const { sessionId } = await h.connection.newSession({ cwd: dir });
     const turn = h.connection.prompt(sessionId, 'go');
-    await waitFor(() => h.updates.some((u) => u.update.state === 'running'), 5000, 'running state');
+    await waitFor(() => h.updates.some((u) => u.update['state'] === 'running'), 5000, 'running state');
     await h.connection.cancel(sessionId);
     assert.equal((await turn).stopReason, 'cancelled');
   });

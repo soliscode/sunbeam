@@ -50,7 +50,7 @@ export const V2_KNOWN_UPDATES: ReadonlySet<string> = new Set([
 ]);
 
 interface IdleWaiter {
-  resolve(result: { stopReason?: string; error?: unknown }): void;
+  resolve(result: { stopReason?: string | undefined; error?: unknown | undefined }): void;
   reject(err: unknown): void;
 }
 
@@ -61,9 +61,9 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
   const tapped = tapStream<acp.AnyMessage>(acp.ndJsonStream(o.bytes.output, o.bytes.input), {
     inbound: (m) => {
       if (initializing) {
-        const result = (m as { result?: Record<string, unknown> }).result;
-        if (result && typeof result.protocolVersion === 'number') {
-          selectedVersion = result.protocolVersion;
+        const result = (m as { result?: Record<string, unknown> | undefined }).result;
+        if (result && typeof result['protocolVersion'] === 'number') {
+          selectedVersion = result['protocolVersion'];
           // Some agents (e.g. Google Antigravity ACP 1.5.2) echo `protocolVersion: 2` but answer with the v1 shape
           // (`agentCapabilities`/`agentInfo`, no `info`). Treat that as the agent selecting v1.
           if (
@@ -84,7 +84,10 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
   });
 
   const idleWaiters = new Map<string, IdleWaiter[]>();
-  const settleIdle = (sessionId: string, result: { stopReason?: string; error?: unknown }) => {
+  const settleIdle = (
+    sessionId: string,
+    result: { stopReason?: string | undefined; error?: unknown | undefined },
+  ) => {
     const waiters = idleWaiters.get(sessionId);
     idleWaiters.delete(sessionId);
     for (const w of waiters ?? []) w.resolve(result);
@@ -95,7 +98,13 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
     .client({ name: o.clientInfo.name })
     .onRequest(acp.methods.client.session.requestPermission, async ({ params, signal }) => {
       const subject = params.subject as
-        { type?: string; toolCall?: { toolCallId?: string }; toolCallId?: string | null } | null | undefined;
+        | {
+            type?: string | undefined;
+            toolCall?: { toolCallId?: string | undefined };
+            toolCallId?: string | null;
+          }
+        | null
+        | undefined;
       const toolCallId =
         subject?.type === 'tool_call' ? subject.toolCall?.toolCallId : (subject?.toolCallId ?? undefined);
       const outcome = await s.requestPermission(
@@ -115,12 +124,12 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       const p = params as Record<string, unknown>;
       const result = await s.elicit(
         {
-          sessionId: typeof p.sessionId === 'string' ? p.sessionId : undefined,
-          message: String(p.message ?? ''),
-          mode: typeof p.mode === 'string' ? p.mode : 'unknown',
-          requestedSchema: p.requestedSchema as never,
-          url: typeof p.url === 'string' ? p.url : undefined,
-          elicitationId: typeof p.elicitationId === 'string' ? p.elicitationId : undefined,
+          sessionId: typeof p['sessionId'] === 'string' ? p['sessionId'] : undefined,
+          message: String(p['message'] ?? ''),
+          mode: typeof p['mode'] === 'string' ? p['mode'] : 'unknown',
+          requestedSchema: p['requestedSchema'] as never,
+          url: typeof p['url'] === 'string' ? p['url'] : undefined,
+          elicitationId: typeof p['elicitationId'] === 'string' ? p['elicitationId'] : undefined,
           raw: params,
         },
         signal,
@@ -135,10 +144,10 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       const known = V2_KNOWN_UPDATES.has(update.sessionUpdate);
       if (!known) o.logger.info(`Passing through unknown session/update variant "${update.sessionUpdate}"`);
       o.onUpdate({ sessionId: params.sessionId, protocolVersion: 2, update, known });
-      if (update.sessionUpdate === 'state_update' && update.state === 'idle') {
+      if (update.sessionUpdate === 'state_update' && update['state'] === 'idle') {
         settleIdle(params.sessionId, {
-          stopReason: typeof update.stopReason === 'string' ? update.stopReason : undefined,
-          error: update.error ?? undefined,
+          stopReason: typeof update['stopReason'] === 'string' ? update['stopReason'] : undefined,
+          error: update['error'] ?? undefined,
         });
       }
     })
@@ -206,17 +215,17 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       const hasSession = present(session);
       const authMethods: AuthMethodInfo[] = (res.authMethods ?? []).map((m) => {
         const a = m as Record<string, unknown>;
-        const env = Array.isArray(a.env)
+        const env = Array.isArray(a['env'])
           ? Object.fromEntries(
-              (a.env as Array<{ name: string; value: string }>).map((e) => [e.name, e.value]),
+              (a['env'] as Array<{ name: string; value: string }>).map((e) => [e.name, e.value]),
             )
           : undefined;
         return {
-          id: String(a.methodId),
-          name: String(a.name ?? a.methodId),
-          description: typeof a.description === 'string' ? a.description : undefined,
-          type: typeof a.type === 'string' ? a.type : 'agent',
-          args: Array.isArray(a.args) ? (a.args as string[]) : undefined,
+          id: String(a['methodId']),
+          name: String(a['name'] ?? a['methodId']),
+          description: typeof a['description'] === 'string' ? a['description'] : undefined,
+          type: typeof a['type'] === 'string' ? a['type'] : 'agent',
+          args: Array.isArray(a['args']) ? (a['args'] as string[]) : undefined,
           env,
         };
       });
@@ -277,11 +286,13 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
 
     /** v2: the response only acknowledges insertion; the turn ends with an idle `state_update`. */
     async prompt(sessionId, prompt: PromptInput): Promise<PromptResult> {
-      const idle = new Promise<{ stopReason?: string; error?: unknown }>((resolve, reject) => {
-        const list = idleWaiters.get(sessionId) ?? [];
-        list.push({ resolve, reject });
-        idleWaiters.set(sessionId, list);
-      });
+      const idle = new Promise<{ stopReason?: string | undefined; error?: unknown | undefined }>(
+        (resolve, reject) => {
+          const list = idleWaiters.get(sessionId) ?? [];
+          list.push({ resolve, reject });
+          idleWaiters.set(sessionId, list);
+        },
+      );
       const params: acp.PromptRequest = { sessionId, prompt: toContentBlocks(prompt) };
       let res: acp.PromptResponse;
       try {

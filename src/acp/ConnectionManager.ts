@@ -15,9 +15,9 @@ export interface ConnectionManagerOptions {
   logger: Logger;
   files: FileAccess;
   broker: InteractionBroker;
-  authHandler?: AuthHandler;
+  authHandler?: AuthHandler | undefined;
   clientInfo: { name: string; title: string; version: string };
-  sinkFactory?: LogSinkFactory;
+  sinkFactory?: LogSinkFactory | undefined;
 }
 
 /** Thrown when launching an agent is attempted in an untrusted workspace. */

@@ -16,7 +16,7 @@ export function normalizeDump(dump: unknown, replacements: Array<[string, string
 /** Compares with `test/golden/<name>.json`; `UPDATE_GOLDEN=1` rewrites the file instead. */
 export async function assertGolden(name: string, actual: unknown): Promise<void> {
   const file = path.join(GOLDEN_DIR, `${name}.json`);
-  if (process.env.UPDATE_GOLDEN === '1') {
+  if (process.env['UPDATE_GOLDEN'] === '1') {
     await fs.mkdir(GOLDEN_DIR, { recursive: true });
     await fs.writeFile(file, `${JSON.stringify(actual, null, 2)}\n`, 'utf8');
     return;

@@ -193,12 +193,12 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       const authMethods: AuthMethodInfo[] = (res.authMethods ?? []).map((m) => {
         const a = m as Record<string, unknown>;
         return {
-          id: String(a.id),
-          name: String(a.name ?? a.id),
-          description: typeof a.description === 'string' ? a.description : undefined,
-          type: typeof a.type === 'string' ? a.type : 'agent',
-          args: Array.isArray(a.args) ? (a.args as string[]) : undefined,
-          env: a.env && typeof a.env === 'object' ? (a.env as Record<string, string>) : undefined,
+          id: String(a['id']),
+          name: String(a['name'] ?? a['id']),
+          description: typeof a['description'] === 'string' ? a['description'] : undefined,
+          type: typeof a['type'] === 'string' ? a['type'] : 'agent',
+          args: Array.isArray(a['args']) ? (a['args'] as string[]) : undefined,
+          env: a['env'] && typeof a['env'] === 'object' ? (a['env'] as Record<string, string>) : undefined,
         };
       });
       return {

@@ -11,12 +11,12 @@ interface CacheMeta {
 }
 
 export interface RegistryResult {
-  doc?: RegistryDocument;
-  fetchedAt?: number;
+  doc?: RegistryDocument | undefined;
+  fetchedAt?: number | undefined;
   /** True when the returned document came from the on-disk cache. */
   fromCache: boolean;
   /** Set when fetching failed (the cached copy, if any, is still returned). */
-  error?: string;
+  error?: string | undefined;
 }
 
 export type FetchLike = (
@@ -47,7 +47,7 @@ export function parseRegistryDocument(text: string): RegistryDocument {
  * works offline from the cache.
  */
 export class RegistryCache {
-  private memory?: { doc: RegistryDocument; meta: CacheMeta };
+  private memory?: { doc: RegistryDocument; meta: CacheMeta } | undefined;
 
   constructor(
     private readonly dir: string,

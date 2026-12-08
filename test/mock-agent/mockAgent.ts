@@ -19,38 +19,48 @@ type Json = Record<string, unknown>;
 export type Step =
   | {
       update: Json;
-      /** Send on another session ID (e.g. a subagent's, for nested subagents). */ sessionId?: string;
+      /** Send on another session ID (e.g. a subagent's, for nested subagents). */ sessionId?:
+        string | undefined;
     }
   | { permission: Json }
-  | { readFile: { path: string; line?: number; limit?: number } }
+  | { readFile: { path: string; line?: number | undefined; limit?: number | undefined } }
   | { writeFile: { path: string; content: string } }
-  | { terminal: { command: string; args?: string[]; outputByteLimit?: number; cwd?: string } }
+  | {
+      terminal: {
+        command: string;
+        args?: string[] | undefined;
+        outputByteLimit?: number | undefined;
+        cwd?: string | undefined;
+      };
+    }
   | { elicit: Json }
   | { sleep: number }
   | { waitForCancel: true };
 
 export interface Scenario {
   protocolVersions: Array<1 | 2>;
-  agentInfo?: { name: string; title?: string; version: string };
+  agentInfo?: { name: string; title?: string | null; version: string } | undefined;
   /** v1 `agentCapabilities` / v2 `capabilities` to advertise (defaults: everything supported). */
-  agentCapabilities?: Json;
-  capabilities?: Json;
+  agentCapabilities?: Json | undefined;
+  capabilities?: Json | undefined;
   /** v1 auth methods (`id`) / v2 auth methods (`methodId`). */
-  authMethods?: Json[];
+  authMethods?: Json[] | undefined;
   /** When true, session/new fails with -32000 until `authenticate` / `auth/login` succeeded. */
-  requireAuth?: boolean;
-  listSessions?: Array<{ sessionId: string; cwd: string; title?: string; updatedAt?: string }>;
+  requireAuth?: boolean | undefined;
+  listSessions?:
+    | Array<{ sessionId: string; cwd: string; title?: string | undefined; updatedAt?: string | undefined }>
+    | undefined;
   /** Steps per protocol version, run on each `session/prompt`. */
-  prompt: { v1?: Step[]; v2?: Step[] };
+  prompt: { v1?: Step[] | undefined; v2?: Step[] | undefined };
   /** Updates replayed on `session/load` (v1) / `session/resume` with replay (v2). */
-  replay?: { v1?: Json[]; v2?: Json[] };
-  stopReason?: string;
+  replay?: { v1?: Json[] | undefined; v2?: Json[] | undefined } | undefined;
+  stopReason?: string | undefined;
   /** Exit the process (code 3) when a prompt arrives — simulates a crash. */
-  crashOnPrompt?: boolean;
+  crashOnPrompt?: boolean | undefined;
   /** v1 agent that echoes `protocolVersion: 2` with a v1-shaped body (seen in Google Antigravity ACP 1.5.2). */
-  misreportVersion?: boolean;
+  misreportVersion?: boolean | undefined;
   /** Write this line to stderr at startup (traffic log test). */
-  stderr?: string;
+  stderr?: string | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -61,7 +71,7 @@ if (!scenarioPath) {
 const scenario = JSON.parse(readFileSync(scenarioPath, 'utf8')) as Scenario;
 if (scenario.stderr) process.stderr.write(`${scenario.stderr}\n`);
 
-const sessions = new Map<string, { cwd: string; cancel?: () => void }>();
+const sessions = new Map<string, { cwd: string; cancel?: (() => void) | undefined }>();
 let nextSession = 1;
 let nextMessage = 1;
 let authenticated = !scenario.requireAuth;
@@ -82,7 +92,9 @@ function newSessionId(): string {
 }
 
 function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String((err as { message?: unknown })?.message ?? err);
+  return err instanceof Error
+    ? err.message
+    : String((err as { message?: unknown | undefined })?.message ?? err);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -117,7 +129,7 @@ async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: A
         await peer.notify('session/update', { sessionId: step.sessionId ?? sessionId, update: step.update });
       } else if ('permission' in step) {
         const res = (await peer.request('session/request_permission', { sessionId, ...step.permission })) as {
-          outcome: { outcome: string; optionId?: string };
+          outcome: { outcome: string; optionId?: string | undefined };
         };
         await say(
           `permission:${res.outcome.outcome === 'selected' ? res.outcome.optionId : res.outcome.outcome}`,
@@ -135,7 +147,7 @@ async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: A
           terminalId: string;
         };
         const exit = (await peer.request('terminal/wait_for_exit', { sessionId, terminalId })) as {
-          exitCode?: number;
+          exitCode?: number | undefined;
         };
         const out = (await peer.request('terminal/output', { sessionId, terminalId })) as {
           output: string;

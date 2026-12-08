@@ -13,8 +13,8 @@ export const quickPickAuthHandler: AuthHandler = async (connection, methods) => 
   const picked = await vscode.window.showQuickPick(
     methods.map((m) => ({
       label: m.name,
-      description: m.type === 'terminal' ? 'in a terminal' : undefined,
-      detail: m.description,
+      ...(m.type === 'terminal' ? { description: 'in a terminal' } : {}),
+      ...(m.description ? { detail: m.description } : {}),
       method: m,
     })),
     {

@@ -31,12 +31,12 @@ interface Entry {
  * line per message plus stderr; `trace` additionally logs the redacted, pretty-printed payload.
  */
 export class TrafficLog {
-  private sink?: LogSink;
+  private sink?: LogSink | undefined;
   private buffer: Entry[] = [];
   private dropped = 0;
-  private sessionId?: string;
+  private sessionId?: string | undefined;
   private readonly methodsById = new Map<string, string>();
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
 
   constructor(

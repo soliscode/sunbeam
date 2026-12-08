@@ -182,7 +182,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "typecheck": "tsc -p . --noEmit",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test && tsc -p src/chat/webview",
     "lint": "tsc -p . --noEmit && eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "npm run build && npm run test:unit && npm run test:integration",
@@ -201,12 +201,18 @@
     "@types/vscode": "~1.106.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
+    "cspell": "^10.7.0",
+    "dependency-cruiser": "^18.9.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-no-unsanitized": "^4.1.5",
+    "knip": "^6.53.0",
+    "lefthook": "^2.3.2",
+    "markdownlint-cli2": "^0.24.2",
     "mocha": "^12.0.3",
     "prettier": "^3.10.2",
-    "typescript": "^6.0.0",
+    "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0"
   }
 }

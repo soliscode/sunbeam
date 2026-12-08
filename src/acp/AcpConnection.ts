@@ -31,7 +31,7 @@ const CLOSE_TIMEOUT_MS = 2000;
 
 export interface DisconnectEvent {
   reason: string;
-  exit?: ProcessExit;
+  exit?: ProcessExit | undefined;
   /** True when we initiated the shutdown. */
   expected: boolean;
 }
@@ -52,11 +52,11 @@ export interface AcpConnectionOptions {
   files: FileAccess;
   broker: () => InteractionBroker;
   logger: Logger;
-  authHandler?: AuthHandler;
+  authHandler?: AuthHandler | undefined;
 }
 
 interface SessionEntry extends SessionRoots {
-  parentId?: string;
+  parentId?: string | undefined;
 }
 
 /** Error with a JSON-RPC code, as thrown by the SDK for error responses. */
@@ -229,22 +229,23 @@ export class AcpConnection {
 
   private handleUpdate(event: SessionUpdateEvent): void {
     const u = event.update;
-    if (u.sessionUpdate === 'subagent_update' && typeof u.sessionId === 'string') {
+    if (u.sessionUpdate === 'subagent_update' && typeof u['sessionId'] === 'string') {
       // Track child roots for fs/* restrictions. Patch semantics: omitted = unchanged, null = inherit parent.
       const parent = this.sessions.get(event.sessionId);
-      const existing = this.sessions.get(u.sessionId);
+      const existing = this.sessions.get(u['sessionId']);
       const inherit = existing ?? {
         cwd: parent?.cwd ?? '',
         additionalDirectories: parent?.additionalDirectories ?? [],
       };
-      const cwd = u.cwd === undefined ? inherit.cwd : u.cwd === null ? (parent?.cwd ?? '') : String(u.cwd);
+      const cwd =
+        u['cwd'] === undefined ? inherit.cwd : u['cwd'] === null ? (parent?.cwd ?? '') : String(u['cwd']);
       const dirs =
-        u.additionalDirectories === undefined
+        u['additionalDirectories'] === undefined
           ? inherit.additionalDirectories
-          : u.additionalDirectories === null
+          : u['additionalDirectories'] === null
             ? (parent?.additionalDirectories ?? [])
-            : (u.additionalDirectories as string[]);
-      this.sessions.set(u.sessionId, { cwd, additionalDirectories: dirs, parentId: event.sessionId });
+            : (u['additionalDirectories'] as string[]);
+      this.sessions.set(u['sessionId'], { cwd, additionalDirectories: dirs, parentId: event.sessionId });
     }
     this.updateEmitter.fire(event);
   }

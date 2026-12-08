@@ -5,10 +5,10 @@ import { Emitter } from '../util/emitter';
 export interface CreateTerminalParams {
   sessionId: string;
   command: string;
-  args?: string[];
-  env?: Array<{ name: string; value: string }>;
-  cwd?: string | null;
-  outputByteLimit?: number | null;
+  args?: string[] | undefined;
+  env?: Array<{ name: string; value: string }> | undefined;
+  cwd?: string | null | undefined;
+  outputByteLimit?: number | null | undefined;
 }
 
 export interface TerminalExit {
@@ -33,8 +33,8 @@ interface Terminal {
   child: ChildProcess;
   output: string;
   truncated: boolean;
-  limit?: number;
-  exit?: TerminalExit;
+  limit?: number | undefined;
+  exit?: TerminalExit | undefined;
   exited: Promise<TerminalExit>;
 }
 
@@ -77,8 +77,8 @@ export class TerminalManager {
     const [file, argv] = hasArgs
       ? [params.command, params.args!]
       : isWin
-        ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', params.command]]
-        : [process.env.SHELL || '/bin/sh', ['-c', params.command]];
+        ? [process.env['ComSpec'] ?? 'cmd.exe', ['/d', '/s', '/c', params.command]]
+        : [process.env['SHELL'] || '/bin/sh', ['-c', params.command]];
     const child = spawn(file, argv, { cwd, env, shell: false, windowsHide: true, detached: !isWin });
 
     let resolveExit!: (e: TerminalExit) => void;

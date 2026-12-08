@@ -17,7 +17,7 @@ function serializeNode(store: SessionStore, node: SessionNode): Record<string, u
     label: v.currentLabel,
     ...(v.option.rawCategory ? { rawCategory: v.option.rawCategory } : {}),
   }));
-  if (other.length) config.other = other;
+  if (other.length) config['other'] = other;
 
   const base = {
     id: node.id,

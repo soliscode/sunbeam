@@ -9,20 +9,20 @@ export interface SessionRecord {
   cwd: string;
   additionalDirectories: string[];
   /** User rename. */
-  titleOverride?: string;
+  titleOverride?: string | undefined;
   /** Last title reported by the agent (`session_info_update`), so disconnected sessions keep their title. */
-  title?: string;
-  baseRef?: string;
-  startCommit?: string;
-  createdWorktree?: string;
+  title?: string | undefined;
+  baseRef?: string | undefined;
+  startCommit?: string | undefined;
+  createdWorktree?: string | undefined;
   pinned: boolean;
   archived: boolean;
-  group?: string;
+  group?: string | undefined;
   createdAt: string;
   /** Last activity seen from the session (any update), ISO time. */
   lastSeenAt: string;
   /** When the user last viewed a finished turn (chat tab visible after the turn ended), ISO time (§6.4, #16). */
-  lastViewedTurnAt?: string;
+  lastViewedTurnAt?: string | undefined;
 }
 
 export type ConfigCategory = 'mode' | 'model' | 'model_config' | 'speed' | 'thought_level' | 'other';
@@ -38,20 +38,20 @@ export const KNOWN_CONFIG_CATEGORIES: readonly ConfigCategory[] = [
 export interface ConfigSelectChoice {
   value: string;
   name: string;
-  description?: string;
-  groupId?: string;
-  groupName?: string;
+  description?: string | undefined;
+  groupId?: string | undefined;
+  groupName?: string | undefined;
 }
 
 export interface ConfigOption {
   /** v1 `id`, v2 `configId`. */
   id: string;
   name: string;
-  description?: string;
+  description?: string | undefined;
   /** Normalized category; unknown or missing categories become `other` (#10). */
   category: ConfigCategory;
   /** The category as the agent sent it, when it was not one of the known values. */
-  rawCategory?: string;
+  rawCategory?: string | undefined;
   /** `select`, `boolean`, or an unknown type (kept, shown read-only). */
   type: string;
   currentValue: unknown;
@@ -63,7 +63,7 @@ export interface ConfigOption {
 export interface SessionMode {
   id: string;
   name: string;
-  description?: string;
+  description?: string | undefined;
 }
 
 export interface ModesState {
@@ -80,63 +80,63 @@ export interface Usage {
   used: number;
   size: number;
   /** Undefined = unknown (never display as 0). */
-  cost?: Cost;
+  cost?: Cost | undefined;
 }
 
 export interface PlanEntry {
   content: string;
-  priority?: string;
-  status?: string;
+  priority?: string | undefined;
+  status?: string | undefined;
 }
 
 export type Plan =
   | { planId: string; type: 'items'; entries: PlanEntry[] }
-  | { planId: string; type: 'markdown'; content: string; path?: string }
+  | { planId: string; type: 'markdown'; content: string; path?: string | undefined }
   | { planId: string; type: string; raw: unknown };
 
 export const LEGACY_PLAN_ID = '__legacy';
 
 export interface ToolCallLocation {
   path: string;
-  line?: number;
+  line?: number | undefined;
 }
 
 export interface ToolCall {
   toolCallId: string;
-  title?: string;
-  name?: string;
-  kind?: string;
-  status?: string;
+  title?: string | undefined;
+  name?: string | undefined;
+  kind?: string | undefined;
+  status?: string | undefined;
   /** Raw content items (version-specific shapes: v1 diff has old/new text, v2 diff has changes + patch). */
   content: unknown[];
   locations: ToolCallLocation[];
-  rawInput?: unknown;
-  rawOutput?: unknown;
+  rawInput?: unknown | undefined;
+  rawOutput?: unknown | undefined;
   /** v2 `capabilities.cancel`. */
-  canCancel?: boolean;
+  canCancel?: boolean | undefined;
 }
 
 export type FileChangeKind = 'added' | 'modified' | 'deleted';
 
 export interface ModifiedFile {
   path: string;
-  firstToolCallId?: string;
-  lastToolCallId?: string;
+  firstToolCallId?: string | undefined;
+  lastToolCallId?: string | undefined;
   editCount: number;
-  kind?: FileChangeKind;
+  kind?: FileChangeKind | undefined;
   /** Last per-edit texts (v1 diffs), for per-edit diffs in chat. */
-  lastOldText?: string | null;
-  lastNewText?: string;
+  lastOldText?: string | null | undefined;
+  lastNewText?: string | undefined;
   /** Last v2 git patch touching this file. */
-  lastPatch?: string;
+  lastPatch?: string | undefined;
   /** Evidence kinds seen: `diff`, `location`, `fs_write`. */
   sources: string[];
 }
 
 export interface AvailableCommand {
   name: string;
-  description?: string;
-  inputHint?: string;
+  description?: string | undefined;
+  inputHint?: string | undefined;
 }
 
 export interface PendingRequest {
@@ -150,42 +150,48 @@ export interface PendingRequest {
 export type MessageRole = 'user' | 'agent' | 'thought';
 
 export type TranscriptItem =
-  | { kind: 'message'; role: MessageRole; messageId?: string; text: string; attachments?: unknown[] }
+  | {
+      kind: 'message';
+      role: MessageRole;
+      messageId?: string | undefined;
+      text: string;
+      attachments?: unknown[] | undefined;
+    }
   | { kind: 'toolCall'; toolCallId: string }
-  | { kind: 'plan'; planId: string; removed?: boolean }
+  | { kind: 'plan'; planId: string; removed?: boolean | undefined }
   | {
       kind: 'sessionMessage';
       messageId: string;
-      senderSessionId?: string;
-      recipientSessionId?: string;
+      senderSessionId?: string | undefined;
+      recipientSessionId?: string | undefined;
       text: string;
     }
-  | { kind: 'notice'; severity: string; title: string; description?: string }
-  | { kind: 'compaction'; compactionId: string; status?: string; error?: string }
-  | { kind: 'turnEnd'; stopReason?: string }
+  | { kind: 'notice'; severity: string; title: string; description?: string | undefined }
+  | { kind: 'compaction'; compactionId: string; status?: string | undefined; error?: string | undefined }
+  | { kind: 'turnEnd'; stopReason?: string | undefined }
   | { kind: 'unknown'; variant: string; raw: unknown };
 
 /** State reported by the agent (v2 `state_update`, or a subagent's `state`). */
 export interface ReportedState {
   state: string;
-  stopReason?: string;
-  error?: unknown;
+  stopReason?: string | undefined;
+  error?: unknown | undefined;
 }
 
 /** Live data every session — top-level or subagent — has (child updates arrive under the child's own id). */
 export interface SessionData {
   id: string;
-  title?: string;
+  title?: string | undefined;
   /** Derived by `StateDeriver`; undefined for a subagent with no reported state ("—"). */
-  state?: RunState;
+  state?: RunState | undefined;
   /** Last turn stop reason (v1 prompt response, v2 idle state, subagent idle state). */
-  stopReason?: string;
-  error?: unknown;
+  stopReason?: string | undefined;
+  error?: unknown | undefined;
   /** ISO time the last turn ended (for the "unseen result" icon). */
-  lastTurnEndedAt?: string;
+  lastTurnEndedAt?: string | undefined;
   configOptions: ConfigOption[];
-  modes?: ModesState;
-  usage?: Usage;
+  modes?: ModesState | undefined;
+  usage?: Usage | undefined;
   plans: Map<string, Plan>;
   toolCalls: Map<string, ToolCall>;
   modifiedFiles: Map<string, ModifiedFile>;
@@ -194,26 +200,26 @@ export interface SessionData {
   transcript: TranscriptItem[];
   /** IDs of direct children (subagents). */
   children: string[];
-  reportedState?: ReportedState;
+  reportedState?: ReportedState | undefined;
 }
 
 export interface SessionLive extends SessionData {
   kind: 'session';
   record: SessionRecord;
-  protocolVersion?: 1 | 2;
-  agentInfo?: { name: string; title?: string; version?: string };
+  protocolVersion?: 1 | 2 | undefined;
+  agentInfo?: { name: string; title?: string | undefined; version?: string | undefined } | undefined;
   connected: boolean;
   promptInFlight: boolean;
-  branch?: string;
+  branch?: string | undefined;
 }
 
 export interface SubagentNode extends SessionData {
   kind: 'subagent';
   parentId: string;
-  description?: string;
+  description?: string | undefined;
   /** Reported values; undefined = never reported or cleared (inherit from parent). */
-  cwd?: string;
-  additionalDirectories?: string[];
+  cwd?: string | undefined;
+  additionalDirectories?: string[] | undefined;
   canCancel: boolean;
   isWorktree: boolean;
 }

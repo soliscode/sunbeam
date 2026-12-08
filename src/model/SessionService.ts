@@ -18,9 +18,9 @@ export interface SessionServiceOptions {
   store: SessionStore;
   connections: ConnectionProvider;
   records: RecordPersistence;
-  transcripts?: TranscriptCache;
+  transcripts?: TranscriptCache | undefined;
   logger: Logger;
-  now?: () => Date;
+  now?: (() => Date) | undefined;
 }
 
 /**

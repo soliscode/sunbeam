@@ -42,11 +42,11 @@ export interface SessionChange {
 export interface SessionStoreOptions {
   logger: Logger;
   /** UI-facing change events are coalesced for this long (default 50 ms). */
-  debounceMs?: number;
-  worktreeProbe?: WorktreeProbe;
+  debounceMs?: number | undefined;
+  worktreeProbe?: WorktreeProbe | undefined;
   /** Max transcript items kept in memory per session (oldest dropped). */
-  maxTranscript?: number;
-  now?: () => Date;
+  maxTranscript?: number | undefined;
+  now?: (() => Date) | undefined;
 }
 
 /** Maximum number of recent transcript items searched when merging message chunks. */
@@ -61,7 +61,7 @@ export class SessionStore {
   private readonly nodes = new Map<string, SessionNode>();
   private readonly trackers = new Map<string, ModifiedFilesTracker>();
   private readonly pendingKeys = new Map<string, Set<ChangeKey>>();
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: ReturnType<typeof setTimeout> | undefined;
   private fsWriteSeq = 0;
   private readonly probes = new Set<Promise<void>>();
 

@@ -1,0 +1,9 @@
+{
+  // Chat webview UI: runs in the browser sandbox, so DOM only — no Node or VS Code extension API types.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["**/*.ts"]
+}

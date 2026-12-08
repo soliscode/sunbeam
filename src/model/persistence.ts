@@ -14,7 +14,7 @@ export const RECORDS_KEY = 'soliscodeAiCoder.sessionRecords';
 /** Top-level session records in `workspaceState`. Writes are debounced; subagents are never persisted. */
 export class RecordPersistence {
   private records = new Map<string, SessionRecord>();
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: ReturnType<typeof setTimeout> | undefined;
   private writing: Promise<void> = Promise.resolve();
 
   constructor(
