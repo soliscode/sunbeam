@@ -1,6 +1,6 @@
 # SolisCode AI Coder
 
-VS Code extension for running and supervising several AI coding sessions (Claude Agent, Codex, Gemini CLI)
+VS Code extension for running and supervising several AI coding sessions (Claude Agent, Codex, Antigravity)
 through the Agent Client Protocol. See `docs/specs/00-overview.md` and `docs/STATUS.md`.
 
 ## Development

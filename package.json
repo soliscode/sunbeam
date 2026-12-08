@@ -1,7 +1,7 @@
 {
   "name": "soliscode-ai-coder",
   "displayName": "SolisCode AI Coder",
-  "description": "Run and supervise several AI coding sessions (Claude Agent, Codex, Gemini CLI) through the Agent Client Protocol.",
+  "description": "Run and supervise several AI coding sessions (Claude Agent, Codex, Antigravity) through the Agent Client Protocol.",
   "version": "0.0.1",
   "publisher": "soliscode",
   "license": "UNLICENSED",
@@ -88,7 +88,7 @@
         "soliscodeAiCoder.harnesses": {
           "type": "array",
           "default": [],
-          "markdownDescription": "Override built-in harnesses (`claude-agent`, `codex`, `gemini-cli`) or add custom command harnesses. Entries here win over the ACP Registry.",
+          "markdownDescription": "Override built-in harnesses (`claude-agent`, `codex`, `antigravity`) or add custom command harnesses. Entries here win over the ACP Registry.",
           "items": {
             "type": "object",
             "required": [

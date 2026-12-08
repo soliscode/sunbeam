@@ -40,10 +40,23 @@ const REGISTRY: RegistryDocument = {
       distribution: { npx: { package: '@agentclientprotocol/codex-acp@2.13.0' } },
     },
     {
-      id: 'gemini',
-      name: 'Gemini CLI',
-      version: '0.72.1',
-      distribution: { npx: { package: '@google/gemini-cli@0.72.1', args: ['--acp'] } },
+      id: 'antigravity-acp',
+      name: 'Google Antigravity',
+      version: '1.5.2',
+      distribution: {
+        binary: {
+          'darwin-aarch64': {
+            archive: 'https://example.invalid/agy-acp-server-1.5.2-darwin-arm64.zip',
+            cmd: './agy_acp_server.par',
+            sha256: 'def',
+          },
+          'linux-x86_64': {
+            archive: 'https://example.invalid/agy-acp-server-1.5.2-linux-x86_64.zip',
+            cmd: './agy_acp_server.par',
+            args: ['--uid='],
+          },
+        },
+      },
     },
   ],
 };
@@ -57,9 +70,17 @@ suite('harness resolution', () => {
   });
 
   test('npx is preferred, then binary, then uvx; unknown kinds are reported', () => {
-    const npx = resolveRegistryLaunch(REGISTRY.agents[2]!, 'darwin-aarch64');
+    const npx = resolveRegistryLaunch(
+      { id: 'n', name: 'N', distribution: { npx: { package: 'some-agent@1.0.0', args: ['--acp'] } } },
+      'darwin-aarch64',
+    );
     assert.equal(npx.kind, 'npx');
-    assert.deepEqual(npx.launch?.args, ['--yes', '@google/gemini-cli@0.72.1', '--acp']);
+    assert.deepEqual(npx.launch?.args, ['--yes', 'some-agent@1.0.0', '--acp']);
+    assert.equal(
+      resolveRegistryLaunch(REGISTRY.agents[0]!, 'darwin-aarch64').kind,
+      'npx',
+      'npx wins over binary',
+    );
 
     const binOnly = resolveRegistryLaunch(
       { id: 'b', name: 'B', distribution: { binary: REGISTRY.agents[0]!.distribution!.binary! } },
@@ -91,10 +112,16 @@ suite('harness resolution', () => {
       [
         ['claude-agent', 'registry', 'claude-acp'],
         ['codex', 'registry', 'codex-acp'],
-        ['gemini-cli', 'registry', 'gemini'],
+        ['antigravity', 'registry', 'antigravity-acp'],
       ],
     );
     assert.equal(defs[0]!.launch?.command, 'npx');
+    assert.equal(defs[2]!.launch, undefined, 'Antigravity is binary-only: installed on first launch');
+    assert.equal(defs[2]!.install?.cmd, './agy_acp_server.par');
+    const linux = buildHarnessDefinitions(REGISTRY, [], 'linux-x86_64');
+    assert.deepEqual(linux[2]!.install?.args, ['--uid='], 'per-platform args are kept');
+    const windows = buildHarnessDefinitions(REGISTRY, [], 'windows-x86_64');
+    assert.match(windows[2]!.launchError!, /no Google Antigravity binary/i);
   });
 
   test('settings override built-ins and add custom harnesses', () => {
@@ -102,7 +129,8 @@ suite('harness resolution', () => {
       REGISTRY,
       [
         { id: 'codex', command: '/usr/local/bin/codex-acp', args: ['--x'], env: { A: '1' } },
-        { id: 'gemini-cli', env: { GEMINI_API_KEY: '${env:GEMINI_KEY}' } },
+        { id: 'claude-agent', env: { ANTHROPIC_API_KEY: '${env:MY_KEY}' } },
+        { id: 'antigravity', args: ['--verbose'], env: { GEMINI_HOME: '${userHome}/.gemini' } },
         {
           id: 'goose-ollama',
           displayName: 'Goose (Ollama)',
@@ -123,11 +151,17 @@ suite('harness resolution', () => {
       cwdPolicy: 'session',
     });
     assert.equal(
-      byId.get('gemini-cli')!.launch?.command,
+      byId.get('claude-agent')!.launch?.command,
       'npx',
       'partial override keeps the registry command',
     );
-    assert.deepEqual(byId.get('gemini-cli')!.launch?.env, { GEMINI_API_KEY: '${env:GEMINI_KEY}' });
+    assert.deepEqual(byId.get('claude-agent')!.launch?.env, { ANTHROPIC_API_KEY: '${env:MY_KEY}' });
+    assert.deepEqual(
+      byId.get('antigravity')!.install?.args,
+      ['--verbose'],
+      'partial override of a binary install',
+    );
+    assert.deepEqual(byId.get('antigravity')!.install?.env, { GEMINI_HOME: '${userHome}/.gemini' });
     assert.equal(byId.get('goose-ollama')!.source, 'custom');
     assert.deepEqual(
       byId.get('goose-ollama')!.modelProvider,

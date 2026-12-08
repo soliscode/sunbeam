@@ -69,7 +69,7 @@ suite('Extension (integration)', () => {
       assert.ok(commands.includes(id), id);
     }
     const ids = api.registry.getAll().map((h) => h.id);
-    assert.deepEqual(ids.slice(0, 3), ['claude-agent', 'codex', 'gemini-cli']);
+    assert.deepEqual(ids.slice(0, 3), ['claude-agent', 'codex', 'antigravity']);
     assert.equal(api.registry.get('mock-v1')?.source, 'custom');
   });
 
