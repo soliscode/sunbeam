@@ -8,10 +8,10 @@ import { type HarnessDefinition, type LaunchSpec } from './types';
 
 const DEFAULT_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 
-export const CONFIGURE_COMMAND_ACTION = 'Configure command…';
+const CONFIGURE_COMMAND_ACTION = 'Configure command…';
 
 /** Thrown when a harness cannot be launched; callers show it with a "Configure command…" action. */
-export class HarnessLaunchError extends Error {
+class HarnessLaunchError extends Error {
   constructor(
     readonly harnessId: string,
     message: string,

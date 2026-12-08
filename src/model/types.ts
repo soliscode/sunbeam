@@ -61,7 +61,7 @@ export interface ConfigOption {
   grouped: boolean;
 }
 
-export interface SessionMode {
+interface SessionMode {
   id: string;
   name: string;
   description?: string | undefined;
@@ -77,7 +77,7 @@ export interface Cost {
   currency: string;
 }
 
-export interface Usage {
+interface Usage {
   used: number;
   size: number;
   /** Undefined = unknown (never display as 0). */

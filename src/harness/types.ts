@@ -1,7 +1,7 @@
 /** Where the harness process runs. `session` = the session's cwd (default). */
-export type CwdPolicy = 'session' | 'workspace' | 'home';
+type CwdPolicy = 'session' | 'workspace' | 'home';
 
-export type HarnessSource = 'registry' | 'settings' | 'custom';
+type HarnessSource = 'registry' | 'settings' | 'custom';
 
 /** A concrete, launchable process description. Args and env values may contain templates. */
 export interface LaunchSpec {
@@ -23,7 +23,7 @@ export interface BinaryInstall {
 
 export type DistributionKind = 'npx' | 'uvx' | 'binary';
 
-export interface RegistryInfo {
+interface RegistryInfo {
   /** ID of the agent in the ACP Registry (differs from our harness ID). */
   agentId: string;
   version?: string | undefined;
@@ -36,7 +36,7 @@ export interface RegistryInfo {
  * Opaque descriptor for a local model provider (Harbor/MLX/Ollama next wave). Passed through untouched;
  * no logic in the extension depends on its contents yet.
  */
-export type ModelProviderDescriptor = Record<string, unknown>;
+type ModelProviderDescriptor = Record<string, unknown>;
 
 export interface HarnessDefinition {
   id: string;
@@ -70,13 +70,13 @@ export interface HarnessSetting {
 
 // ---- ACP Registry JSON (v1) — shape verified against the live registry on 2026-12-08 ----
 
-export interface RegistryPackageDistribution {
+interface RegistryPackageDistribution {
   package: string;
   args?: string[] | undefined;
   env?: Record<string, string> | undefined;
 }
 
-export interface RegistryBinaryTarget {
+interface RegistryBinaryTarget {
   archive: string;
   cmd: string;
   sha256?: string | undefined;

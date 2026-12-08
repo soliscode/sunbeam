@@ -22,7 +22,7 @@ export function isWithinRoots(
 }
 
 /** realpath of `p`, or of its nearest existing ancestor joined with the missing tail (for files not yet created). */
-export async function realpathLenient(p: string): Promise<string> {
+async function realpathLenient(p: string): Promise<string> {
   const tail: string[] = [];
   let current = path.resolve(p);
   for (;;) {

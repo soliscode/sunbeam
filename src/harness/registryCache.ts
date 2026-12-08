@@ -30,7 +30,7 @@ export type FetchLike = (
 }>;
 
 /** Validates the minimal shape we rely on; extra fields are ignored. */
-export function parseRegistryDocument(text: string): RegistryDocument {
+function parseRegistryDocument(text: string): RegistryDocument {
   const raw: unknown = JSON.parse(text);
   if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { agents?: unknown }).agents)) {
     throw new Error('Registry JSON has no "agents" array');

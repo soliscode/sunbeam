@@ -74,7 +74,7 @@ export interface SessionSetupResult {
   raw: unknown;
 }
 
-export interface ListedSession {
+interface ListedSession {
   sessionId: string;
   cwd: string;
   title?: string | undefined;
@@ -99,7 +99,7 @@ export type PromptInput = string | { type: 'text'; text: string }[];
 
 // ---- Agent → client interactions (routed to the InteractionBroker) ----
 
-export interface PermissionOptionInfo {
+interface PermissionOptionInfo {
   optionId: string;
   name: string;
   kind: string;

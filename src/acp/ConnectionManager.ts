@@ -21,7 +21,7 @@ export interface ConnectionManagerOptions {
 }
 
 /** Thrown when launching an agent is attempted in an untrusted workspace. */
-export class WorkspaceTrustError extends Error {
+class WorkspaceTrustError extends Error {
   constructor() {
     super('Launching agents requires a trusted workspace.');
     this.name = 'WorkspaceTrustError';

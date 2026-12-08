@@ -3,7 +3,7 @@ import { redact } from './redact';
 export type Direction = 'out' | 'in';
 export type TrafficLevel = 'off' | 'info' | 'trace';
 
-export const MAX_PAYLOAD_BYTES = 8 * 1024;
+const MAX_PAYLOAD_BYTES = 8 * 1024;
 
 const ARROW: Record<Direction, string> = { out: '→', in: '←' };
 

@@ -10,7 +10,7 @@ import { type SessionStore } from './SessionStore';
 import { type SessionLive, type SessionRecord } from './types';
 
 /** The part of `ConnectionManager` the service needs (keeps this module VS Code-free and testable). */
-export interface ConnectionProvider {
+interface ConnectionProvider {
   connect(harnessId: string, sessionCwd: string): Promise<AcpConnection>;
 }
 

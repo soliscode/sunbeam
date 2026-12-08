@@ -25,7 +25,7 @@ import {
 } from './types';
 
 /** JSON-RPC error code agents use when authentication is required. */
-export const AUTH_REQUIRED = -32000;
+const AUTH_REQUIRED = -32000;
 
 const CLOSE_TIMEOUT_MS = 2000;
 

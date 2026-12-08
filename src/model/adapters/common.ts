@@ -3,6 +3,7 @@ import { toText } from '../../util/text';
 import { type InternalEvent } from '../events';
 import {
   KNOWN_CONFIG_CATEGORIES,
+  LEGACY_PLAN_ID,
   type AvailableCommand,
   type ConfigCategory,
   type ConfigOption,
@@ -31,7 +32,7 @@ export function patchStr(v: unknown): string | null | undefined {
 }
 
 /** Text of one ACP content block; non-text blocks are summarised and returned as attachments. */
-export function blockText(block: unknown): { text: string; attachment?: unknown } {
+function blockText(block: unknown): { text: string; attachment?: unknown } {
   if (!isRecord(block)) return { text: '' };
   switch (block['type']) {
     case 'text':
@@ -166,7 +167,7 @@ export function normalizePlan(raw: unknown, logger: Logger): Plan | undefined {
 }
 
 export function legacyPlan(raw: Raw): Plan {
-  return { planId: '__legacy', type: 'items', entries: entries(raw['entries']) };
+  return { planId: LEGACY_PLAN_ID, type: 'items', entries: entries(raw['entries']) };
 }
 
 export function normalizeLocations(raw: unknown): ToolCallLocation[] | null | undefined {

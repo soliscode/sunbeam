@@ -64,7 +64,7 @@ export class RecordPersistence {
   }
 }
 
-export const TRANSCRIPT_CACHE_LIMIT = 500;
+const TRANSCRIPT_CACHE_LIMIT = 500;
 
 interface CacheFile {
   version: 1;

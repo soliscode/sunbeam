@@ -23,7 +23,7 @@ import {
 } from './driver';
 
 /** `session/update` variants known to the stable v2 schema of the SDK version we ship. */
-export const V2_KNOWN_UPDATES: ReadonlySet<string> = new Set([
+const V2_KNOWN_UPDATES: ReadonlySet<string> = new Set([
   'user_message_chunk',
   'user_message',
   'agent_message_chunk',

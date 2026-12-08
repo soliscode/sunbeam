@@ -20,7 +20,7 @@ import {
 } from './driver';
 
 /** `session/update` variants known to the stable v1 schema of the SDK version we ship. */
-export const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
+const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
   'user_message_chunk',
   'agent_message_chunk',
   'agent_thought_chunk',
@@ -47,7 +47,7 @@ export const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
  * (never throw, keep ordering), the stream tap renames such notifications to this extension method, which the
  * SDK dispatches in order to our fallback handler.
  */
-export const UNKNOWN_UPDATE_METHOD = '_soliscode/unknown_session_update';
+const UNKNOWN_UPDATE_METHOD = '_soliscode/unknown_session_update';
 
 function rewriteUnknownUpdate(message: unknown): unknown {
   const m = message as

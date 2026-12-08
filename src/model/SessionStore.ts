@@ -687,11 +687,7 @@ function applyPatch<T>(prev: T | undefined, patch: Patch<T>): T | undefined {
 }
 
 /** Tool-call merge: omitted = unchanged, `null` = cleared, value = replaced (content/locations replaced whole). */
-export function mergeToolCall(
-  prev: ToolCall | undefined,
-  toolCallId: string,
-  p: ToolCallPatch,
-): ToolCall {
+function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p: ToolCallPatch): ToolCall {
   const base: ToolCall = prev ? { ...prev } : { toolCallId, content: [], locations: [] };
   const tc: ToolCall = {
     ...base,

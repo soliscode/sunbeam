@@ -18,7 +18,3 @@ export const BUILTIN_HARNESSES: readonly BuiltinHarness[] = [
     registryIds: ['antigravity-acp'],
   },
 ];
-
-export function isBuiltinHarnessId(id: string): boolean {
-  return BUILTIN_HARNESSES.some((h) => h.id === id);
-}

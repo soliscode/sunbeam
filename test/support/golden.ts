@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 /** Golden files live in the source tree (`test/golden/`); test bundles run from `out/test/<suite>/`. */
-export const GOLDEN_DIR = path.resolve(__dirname, '..', '..', '..', 'test', 'golden');
+const GOLDEN_DIR = path.resolve(__dirname, '..', '..', '..', 'test', 'golden');
 
 /** Replaces run-specific values so dumps are comparable across runs and machines. */
 export function normalizeDump(dump: unknown, replacements: [string, string][]): unknown {
