@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AcpConnection, type AcpConnectionOptions } from '../../src/acp/AcpConnection';
+import { mementoAuthStore, rememberingAuthHandler } from '../../src/acp/authMemory';
 import { TrafficLog } from '../../src/acp/TrafficLog';
 import { type TrafficLevel } from '../../src/acp/trafficFormat';
 import { type SessionUpdateEvent } from '../../src/acp/types';
@@ -290,6 +291,45 @@ suite('AcpConnection against the mock agent', function () {
       assert.equal(asked, 1);
     });
   }
+
+  test('remembered sign-in method (#13): concurrent connections, one picker, then silent', async () => {
+    const memento = new Map<string, unknown>();
+    const store = mementoAuthStore({
+      get: (k) => memento.get(k),
+      update: (k, v) => {
+        memento.set(k, v);
+        return Promise.resolve();
+      },
+    });
+    let picks = 0;
+    const handler = rememberingAuthHandler<AcpConnection>(store, {
+      pick: async (_conn, methods) => {
+        picks++;
+        await new Promise((r) => setTimeout(r, 50));
+        return methods[0];
+      },
+      run: async (conn, method) => {
+        await conn.authenticate(method.id);
+        return true;
+      },
+    });
+    // Each mock agent process requires authentication on its own, like Antigravity.
+    const hs = await Promise.all([1, 2, 3].map(() => start('auth', dir, { authHandler: handler })));
+    open.push(...hs.map((h) => h.connection));
+    const sessions = await Promise.all(hs.map((h) => h.connection.newSession({ cwd: dir })));
+    assert.equal(sessions.length, 3);
+    assert.equal(picks, 1, 'one picker for three connections');
+    assert.equal(store.get('mock'), 'mock-login');
+    for (const h of hs)
+      assert.ok(
+        h.sink.lines.some((l) => l.includes('authenticate')),
+        'every connection authenticated itself',
+      );
+    const later = await start('auth', dir, { authHandler: handler });
+    open.push(later.connection);
+    await later.connection.newSession({ cwd: dir });
+    assert.equal(picks, 1, 'later connections sign in silently');
+  });
 
   test('auth declined → the original error surfaces', async () => {
     const h = await start('auth', dir, { authHandler: () => Promise.resolve(false) });

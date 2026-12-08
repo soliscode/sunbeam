@@ -86,6 +86,33 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #13 — Remember the chosen sign-in method per harness ✅
+
+Branch: `fix/13-remember-auth-method`.
+
+- `src/acp/authMemory.ts` (no VS Code API): `rememberingAuthHandler` wraps the sign-in UI.
+  - On an auth-required error (`-32000`) it first calls `authenticate` with the harness's remembered method. It
+    falls back to the picker when that fails or the agent no longer offers the method; either way the method is
+    forgotten.
+  - After a successful pick of an `agent`-type method, it remembers the method ID. Only the ID is stored, in
+    `globalState` under `soliscodeAiCoder.authMethods` (harness ID → method ID); never credentials. `terminal`
+    methods are not remembered: the agent's own login flow stores its credentials.
+  - Requests are queued per harness. When several sessions reconnect at startup, the first shows the picker and the
+    others reuse the method it remembered. Cancelling that picker also cancels the requests queued behind it, so
+    the user is not asked once per session. Other harnesses are not held up.
+  - Stored data is read as `unknown` and validated.
+- `src/acp/authentication.ts`: `createAuthHandler` (replaces `quickPickAuthHandler`) with the existing QuickPick and
+  `authenticate` / terminal flows; the remembered method is used without any UI and noted in the extension log.
+- New command **Forget Remembered Sign-in Methods…** (`soliscodeAiCoder.forgetAuthMethods`, user decision
+  2026-12-08): multi-select of the harnesses with a remembered method; the next sign-in for them asks again (e.g. to
+  switch accounts).
+- Tests: `test/unit/authMemory.test.ts` (7) and one test in `test/unit/acpConnection.test.ts`: three mock agent
+  processes that each require auth (like Antigravity) start together → one picker, all three authenticate, and a
+  later connection signs in silently. The Forget command's QuickPick is not covered by an automated test.
+- `npm run check:full` passes: 193 unit tests, 50 integration tests on VS Code 1.149.1, the packaging gate and the
+  VSIX smoke test.
+- Manual check with Antigravity still belongs to #9.
+
 ## #24 — File links in tool-call titles, harness icons on chat tabs ✅
 
 Branch: `fix/24-title-links-harness-icons`. Completes two overview §6.3 items left out of phase 6.
@@ -230,7 +257,7 @@ The store's 50 ms coalescing holds: about 35 tree refreshes for about 3,600 upda
 
 - #9: the manual check with the real harnesses should include a window reload and *Import Sessions from Harness…*.
 - #13: remembering the auth method matters more now. Startup reconnect can ask once per session for agents that
-  need `authenticate` on every new connection (Antigravity).
+  need `authenticate` on every new connection (Antigravity). → done (see #13 above).
 - #26: the unhandled `spawn /usr/bin/git ENOENT` rejection during the integration run is still there (predates
   phase 8).
 
@@ -292,8 +319,8 @@ Branch: `phase-7-new-session-worktrees` (#7).
    policy. `whenUnfocused` = window not focused OR the node's own chat tab not visible.
 8. **Window title**: VS Code has no API for an extension to change the window title, so only the chat tab title
    gets the "● " prefix.
-9. **Harness auth status** in the harness step: we do not know it before launching (nothing is remembered yet, #13),
-   so the step shows only launch errors (e.g. a missing binary).
+9. **Harness auth status** in the harness step: we do not know it before launching, so the step shows only launch
+   errors (e.g. a missing binary). #13 now remembers the sign-in method, but not whether it still works.
 10. **Back button in tests**: `BACK` is `Symbol.for('soliscodeAiCoder.back')`, so the test bundle and the extension
     bundle share it.
 11. **Group rows** are skipped by selection, so the Info Panel stays on the current session. Folder grouping puts a
@@ -776,8 +803,8 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 - Claude and Codex advertise list/resume/close/delete/additionalDirectories on v1.
 - Antigravity ACP (v1): load/list/resume, no close/delete; config categories `model`, `thought_level`, `mode`.
   It reads `~/.gemini/antigravity-acp/settings.json`, not the CLI's. Its stored login is only used once the client
-  calls `authenticate`, so the auth QuickPick will appear once per new connection until we remember the chosen
-  method (#13).
+  calls `authenticate`, so the auth QuickPick appeared once per new connection. #13 now remembers the chosen
+  method.
 - v2 has no `fs/write_text_file`, so modified files on v2 come from tool-call evidence only (#11).
 
 ### Open questions
