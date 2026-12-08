@@ -1,0 +1,52 @@
+{
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Start Agent",
+    "version": "1.0.0"
+  },
+  "configOptions": [
+    {
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "type": "select",
+      "currentValue": "opus",
+      "options": [
+        {
+          "value": "opus",
+          "name": "Opus"
+        },
+        {
+          "value": "sonnet",
+          "name": "Sonnet"
+        }
+      ]
+    },
+    {
+      "id": "fast",
+      "name": "Fast mode",
+      "category": "speed",
+      "type": "boolean",
+      "currentValue": false
+    }
+  ],
+  "commandReplies": {
+    "/remote-control": "Remote Control connected: https://example.invalid/session"
+  },
+  "protocolVersions": [2],
+  "sessionOptions": true,
+  "prompt": {
+    "v2": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-work",
+          "content": {
+            "type": "text",
+            "text": "working on it"
+          }
+        }
+      }
+    ]
+  }
+}

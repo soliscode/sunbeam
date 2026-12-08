@@ -11,8 +11,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
-import * as v1 from '@agentclientprotocol/sdk';
-import * as v2 from '@agentclientprotocol/sdk/experimental/v2';
+// Unstable entries: their request schemas keep initial `configOptions` (#28), which the stable ones strip.
+import * as v1 from '@agentclientprotocol/sdk/unstable';
+import * as v2 from '@agentclientprotocol/sdk/experimental/v2/unstable';
 
 type Json = Record<string, unknown>;
 
@@ -75,6 +76,16 @@ export interface Scenario {
   stderr?: string | undefined;
   /** v1 config options returned by `session/new`; `session/set_config_option` updates and returns them. */
   configOptions?: Json[] | undefined;
+  /**
+   * Advertise initial `configOptions` (#28; v1 `sessionCapabilities.options`, v2 `session.options`). `session/new`
+   * then applies them to `configOptions` in order, skipping unknown ids.
+   */
+  sessionOptions?: boolean | undefined;
+  /**
+   * Commands the agent serves itself (like Claude Agent ACP's `/remote-control`): a prompt whose text starts with
+   * the key ends the turn after replying with the text, without running the prompt steps.
+   */
+  commandReplies?: Record<string, string> | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -243,6 +254,7 @@ function v1Capabilities(): Json {
         close: {},
         delete: {},
         additionalDirectories: {},
+        ...(scenario.sessionOptions ? { options: {} } : {}),
       },
     }
   );
@@ -251,9 +263,35 @@ function v1Capabilities(): Json {
 function v2Capabilities(): Json {
   return (
     scenario.capabilities ?? {
-      session: { prompt: { embeddedContext: {} }, delete: {}, additionalDirectories: {} },
+      session: {
+        prompt: { embeddedContext: {} },
+        delete: {},
+        additionalDirectories: {},
+        ...(scenario.sessionOptions ? { options: {} } : {}),
+      },
     }
   );
+}
+
+/** Initial `configOptions` of a setup request (unstable; read raw), applied in order to the tracked options. */
+function applyInitialOptions(params: unknown, config: Json[] | undefined): void {
+  const entries = (params as { configOptions?: unknown }).configOptions;
+  if (!scenario.sessionOptions || !Array.isArray(entries) || !config) return;
+  for (const e of entries as Json[]) {
+    const option = config.find((o) => o['id'] === e['configId'] || o['configId'] === e['configId']);
+    if (option) option['currentValue'] = e['value'];
+  }
+}
+
+/** The reply of a command the agent serves itself, if the prompt is one. */
+function commandReply(prompt: readonly unknown[]): string | undefined {
+  const first = prompt[0] as { type?: unknown; text?: unknown } | undefined;
+  if (first?.type !== 'text' || typeof first.text !== 'string') return undefined;
+  const text = first.text;
+  const key = Object.keys(scenario.commandReplies ?? {}).find(
+    (k) => text === k || text.startsWith(`${k} `),
+  );
+  return key === undefined ? undefined : scenario.commandReplies?.[key];
 }
 
 function listResponse(cwd: string | null | undefined) {
@@ -301,6 +339,7 @@ const v1Agent = v1
       ? (JSON.parse(JSON.stringify(scenario.configOptions)) as Json[])
       : undefined;
     sessions.set(sessionId, { cwd: params.cwd, config });
+    applyInitialOptions(params, config);
     return {
       sessionId,
       ...(config ? { configOptions: config as unknown as v1.SessionConfigOption[] } : {}),
@@ -355,6 +394,14 @@ const v1Agent = v1
     if (scenario.crashOnPrompt) process.exit(3);
     const session = sessions.get(params.sessionId);
     if (!session) throw v1.RequestError.sessionNotFound(params.sessionId);
+    const reply = commandReply(params.prompt);
+    if (reply !== undefined) {
+      await client.notify('session/update', {
+        sessionId: params.sessionId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } },
+      });
+      return { stopReason: 'end_turn' };
+    }
     const controller = new AbortController();
     session.cancel = () => {
       controller.abort();
@@ -448,7 +495,14 @@ const v2Agent = v2
         });
       await notify({ sessionUpdate: 'user_message', messageId, content: params.prompt });
       await notify({ sessionUpdate: 'state_update', state: 'running' });
-      await runSteps(2, client, params.sessionId, controller.signal);
+      const reply = commandReply(params.prompt);
+      if (reply !== undefined)
+        await notify({
+          sessionUpdate: 'agent_message',
+          messageId: `reply-${messageId}`,
+          content: [{ type: 'text', text: reply }],
+        });
+      else await runSteps(2, client, params.sessionId, controller.signal);
       session.cancel = undefined;
       await notify({
         sessionUpdate: 'state_update',
