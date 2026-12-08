@@ -66,6 +66,7 @@ Where reality differs from the spec, follow reality and document it.
 - Prefer built-in VS Code functionality (TreeViews, diff/multi-diff editors, Git extension API,
   QuickPicks, Output channels) over custom UI. Webviews only for the chat view.
 - Unknown ACP update variants or enum values are logged and ignored, never thrown.
+- Run `npm run check` before every commit; a phase is done only when `npm run check:full` passes.
 
 ## Testing
 
@@ -78,8 +79,15 @@ Where reality differs from the spec, follow reality and document it.
 
 ## Commands
 
-- `npm run build` | `npm run watch` | `npm run lint` | `npm test` | `npm run package`
+- `npm run build` | `npm run watch` | `npm test` | `npm run package`
+- `npm run check` (format, types, lint, architecture, unused code, Markdown, spelling) |
+  `npm run check:full` (`check` + tests + packaging gate). Tools and configs: `docs/STATUS.md` → Tooling.
 - F5 launches the Extension Development Host.
+
+## Quality gate
+
+No CI pipeline yet. `npm run check:full` run locally is the quality gate; the lefthook hooks run the
+fast checks automatically.
 
 ## Safety rules
 

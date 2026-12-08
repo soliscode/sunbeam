@@ -52,8 +52,8 @@ the extension degrades gracefully on every failure, and it is ready to package a
 
 - `README.md` (features with screenshots/GIFs placeholders, harness setup for Claude Agent / Codex /
   Antigravity, settings table, privacy note: no telemetry), `CHANGELOG.md`, `LICENSE`.
-- `vsce package` produces a working `.vsix`; CI workflow (GitHub Actions) runs lint, unit and
-  integration tests (xvfb on Linux) on push/PR.
+- CI pipeline: out of scope for now. `npm run check:full` must pass locally, and `vsce package`
+  must produce a working `.vsix`.
 - `docs/ROADMAP.md` listing deferred items: diff-editor permission approvals, aggregate cost header,
   fork session, persistent agent host process, local-model harnesses (Harbor, MLX, Ollama via an ACP
   agent such as goose or a thin adapter), ACP v2 by default once stable.

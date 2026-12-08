@@ -11,6 +11,7 @@ eamodio
 elicitations
 gitdir
 GitLens
+Graphviz
 hubot
 launchable
 lefthook

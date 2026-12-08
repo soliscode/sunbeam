@@ -1,5 +1,62 @@
 # Status
 
+## Tooling
+
+Quality gate: `npm run check` (fast, fail-fast) and `npm run check:full` (`check` → `test` → `package:check`).
+No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `chore/static-analysis`
+(2026-12-08).
+
+| Tool | Config | Script | What it enforces |
+| --- | --- | --- | --- |
+| TypeScript 6.0 | `tsconfig.base.json`, `tsconfig.json` (extension), `test/tsconfig.json`, `src/chat/webview/tsconfig.json` (DOM only) | `typecheck` | `strict` + `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noPropertyAccessFromIndexSignature`, `useUnknownInCatchVariables` |
+| ESLint 10 + typescript-eslint 8 | `eslint.config.mjs` (flat, `projectService`) | `lint`, `lint:fix` | `strictTypeChecked` + `stylisticTypeChecked`; floating/misused promises, `switch-exhaustiveness-check`, `no-unsafe-*`, `no-explicit-any`; every `eslint-disable` needs a description; `no-unsanitized` in the webview; only `src/git/` may name `vscode.git` or spawn `git`; `eslint-config-prettier` last |
+| Prettier 3 | `.prettierrc`, `.prettierignore` | `format`, `format:check` | Width 100, single quotes, trailing commas. Markdown is owned by markdownlint, golden files are generated |
+| dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
+| Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
+| Packaging gate | `scripts/package-check.mjs`, `.vscodeignore` | `package:check` | VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB — `BUDGETS` in the script), warning-free `vsce package` |
+| markdownlint-cli2 | `.markdownlint-cli2.jsonc` | `lint:md` | Default rules; prose ≤ 120 columns (tables and code blocks exempt) |
+| cspell 10 | `cspell.json`, `project-words.txt` | `spell` | Code, config and docs spelling; project dictionary |
+| lefthook 2 | `lefthook.yml` | `prepare` (installs hooks) | pre-commit: Prettier (write + re-stage) then ESLint `--fix` on staged files; pre-push: `typecheck`, `arch` |
+
+Decisions and deviations:
+
+- **TypeScript 6.0.3, not 7.0.2.** TypeScript 7 (the native compiler) is the latest stable release, but
+  typescript-eslint 8.75 supports `typescript <6.1`; its TS 7 support needs the 7.1 dev line
+  (`@typescript/native`). Upgrade when typescript-eslint supports a stable TS 7.
+- **`exactOptionalPropertyTypes`**: internal optional properties are declared `prop?: T | undefined` where
+  "absent" and "undefined" mean the same, which is most of the model and protocol DTOs. Values passed to VS Code
+  and SDK types use conditional spreads instead.
+- **`noPropertyAccessFromIndexSignature`**: raw protocol payloads, `process.env` and other records use bracket
+  access (`u['title']`), which marks every untyped access.
+- **Untrusted input is typed as such**: settings (`soliscodeAiCoder.harnesses`), stored records and transcript
+  cache files are read as `unknown` and validated, which is why their defensive checks stay.
+- **Rule options instead of suppressions**:
+  - `restrict-template-expressions` allows numbers.
+  - `prefer-nullish-coalescing` ignores strings, where `||` deliberately treats `''` as unset.
+  - `no-non-null-assertion` is off in `test/`, because a wrong fixture assumption fails the test.
+- **Git-only rule**: imports are checked by dependency-cruiser (phase 5 must put the Git API typings and any
+  CLI wrapper under `src/git/api/`, `src/git/vendor/` or `src/git/cli/`). Literal `'vscode.git'` and
+  `spawn('git', …)` outside `src/git/` are blocked by ESLint.
+- **Webview placeholder**: `src/chat/webview/main.ts` is the phase 6 entry point. It is bundled to
+  `dist/webview.js` (browser IIFE) so that the webview tsconfig, `no-unsanitized`, the architecture rules and
+  the budget are already in force. The extension does not load it yet.
+- **Build** now empties `dist/` first, so source maps from a dev build never reach the VSIX.
+- **`LICENSE`**: added because `vsce package` warns without one. It is a minimal "all rights reserved"
+  notice matching `"license": "UNLICENSED"` — replace it with the intended license text.
+- **`arch:graph`** needs Graphviz (`dot`), which is not installed on the development machine
+  (`brew install graphviz`). `docs/architecture.svg` has not been generated yet.
+- **Markdown fixes**: whitespace and table style; angle-bracket placeholders in the specs (e.g.
+  `"message from \<title>"`) were escaped because Markdown rendered them as invisible HTML tags.
+- **CLAUDE.md** had no CI section to replace; the "Quality gate" text was added as a new section.
+- **TODO**: integration test asserting the chat webview HTML has a strict nonce-based CSP with no remote
+  sources. The chat view is phase 6 → #19.
+
+## Lint debt
+
+None. The codebase has no `eslint-disable` comments, no `@ts-ignore`/`@ts-expect-error`, and no Knip or
+dependency-cruiser exceptions beyond the documented entry points and the `dot` binary. The rule-option choices
+above are deliberate policy, not suppressions.
+
 ## Spec updates
 
 ### 2026-12-08 — Status icon table (overview §6.4)
