@@ -196,7 +196,8 @@
     "knip": "knip",
     "package:check": "node scripts/package-check.mjs",
     "lint:md": "markdownlint-cli2",
-    "spell": "cspell --no-progress \"**/*.{ts,mjs,cjs,json,md,yml,yaml}\" \".*rc\""
+    "spell": "cspell --no-progress \"**/*.{ts,mjs,cjs,json,md,yml,yaml}\" \".*rc\"",
+    "prepare": "lefthook install"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.13.2",
