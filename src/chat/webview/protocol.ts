@@ -76,6 +76,13 @@ export type ToolBlock =
   | { type: 'session'; sessionId: string; title: string }
   | { type: 'other'; text: string };
 
+/** A piece of a tool-call title; `link` marks a path that resolves to a file in the session's roots. */
+export interface TitlePart {
+  text: string;
+  /** `index` is what the webview sends back (`openTitlePath`); `path` is only shown as a tooltip. */
+  link?: { index: number; path: string; line?: number | undefined } | undefined;
+}
+
 export interface ChatLocation {
   path: string;
   label: string;
@@ -109,6 +116,8 @@ export type ChatItem = { id: string } & (
       kind: 'tool';
       toolCallId: string;
       title: string;
+      /** The title with file links; absent when it has none. */
+      titleParts?: TitlePart[] | undefined;
       toolKind: string;
       status: string;
       blocks: ToolBlock[];
@@ -206,6 +215,8 @@ export type WebviewMessage =
   | { type: 'removeAttachment'; id: string }
   | { type: 'openLocation'; toolCallId: string; index: number }
   | { type: 'openDiff'; toolCallId: string; index: number }
+  /** Link `index` of a tool call's title; the host re-resolves and re-checks the path. */
+  | { type: 'openTitlePath'; toolCallId: string; index: number }
   | { type: 'openChat'; sessionId: string }
   | { type: 'openInfo' }
   | { type: 'openLog' }

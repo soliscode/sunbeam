@@ -4,6 +4,7 @@ import { ConnectionManager } from './acp/ConnectionManager';
 import { QuickPickInteractionBroker } from './acp/QuickPickInteractionBroker';
 import { VscodeFileAccess } from './acp/VscodeFileAccess';
 import { registerDevCommands } from './devCommands';
+import { HarnessIconCache } from './harness/harnessIcons';
 import { HarnessRegistry } from './harness/HarnessRegistry';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { SessionService } from './model/SessionService';
@@ -171,6 +172,12 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   const links = new DefaultLinkService(store, gitService, log);
   // The chat's "Show in Session Info" needs the Sessions panel, which needs the chat: bound late.
   let focusInfo: (id: string) => void = () => undefined;
+  const icons = new HarnessIconCache(
+    vscode.Uri.joinPath(context.globalStorageUri, 'icons').fsPath,
+    (message) => {
+      log.warn(message);
+    },
+  );
   const chat = new ChatPanelManager({
     store,
     sessions,
@@ -179,6 +186,17 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     log,
     extensionUri: context.extensionUri,
     harnessDisplayName: (id) => registry.get(id)?.displayName,
+    tabIcon: async (id) => {
+      // The default icon is themed too: it is drawn in `currentColor`, which is black in a tab icon.
+      const files =
+        (await icons.forHarness(registry.get(id))) ??
+        (await icons.forSource({
+          kind: 'file',
+          path: vscode.Uri.joinPath(context.extensionUri, 'media', 'sessions.svg').fsPath,
+        }));
+      return files && { light: vscode.Uri.file(files.light), dark: vscode.Uri.file(files.dark) };
+    },
+    onDidChangeHarnesses: registry.onDidChange,
     focusInfo: (id) => {
       focusInfo(id);
     },

@@ -16,6 +16,7 @@ import {
   type TranscriptItem,
 } from '../model/types';
 import { filePatch } from '../links/patch';
+import { isWithinRoots } from '../util/roots';
 import { formatUsage, harnessName, sessionTitle, statusOf } from '../views/sessionPresentation';
 import { unifiedDiff } from './lineDiff';
 import {
@@ -24,6 +25,7 @@ import {
   type ChatView,
   type ConnectionBanner,
   type ElicitationFieldView,
+  type TitlePart,
   type ToolBlock,
 } from './webview/protocol';
 
@@ -45,6 +47,21 @@ export interface ChatContext {
   store: SessionStore;
   harnessDisplayName(harnessId: string): string | undefined;
   locale?: string | undefined;
+  /**
+   * Whether an absolute path is an existing file inside the roots: true / false, or undefined while unknown
+   * (the host checks asynchronously and re-renders). Without it, titles have no file links.
+   */
+  fileExists?: FileExists | undefined;
+}
+
+/** See `ChatContext.fileExists`; `roots` are the session's absolute roots (for the symlink check). */
+export type FileExists = (absPath: string, roots: readonly string[]) => boolean | undefined;
+
+type Roots = { cwd: string; additionalDirectories: readonly string[] } | undefined;
+
+/** The session's roots as absolute paths, cwd first. */
+function rootList(roots: Roots): string[] {
+  return roots ? [roots.cwd, ...roots.additionalDirectories].filter((r) => path.isAbsolute(r)) : [];
 }
 
 /** Display title of any node: session fallback chain, subagent title, else a short id. */
@@ -206,6 +223,102 @@ function toolBlocks(
   return blocks;
 }
 
+const MAX_TITLE_TOKENS = 10;
+const LEADING_MARKS = /^[`'"([{<]+/;
+const TRAILING_MARKS = /[`'")\]}>;:,.!?]+$/;
+/** A bare file name with an extension (`README.md`) or a dotfile (`.gitignore`). */
+const FILE_NAME = /^(?:[\w.-]*\w\.[A-Za-z0-9]{1,10}|\.[\w][\w.-]*)$/;
+
+/** A path-like token in a tool-call title (`src/a.ts`, `/abs/b.ts:12`, `README.md`), by offset. */
+export interface TitleToken {
+  start: number;
+  end: number;
+  path: string;
+  line?: number | undefined;
+}
+
+/** Path-like tokens of a title; pure text analysis, nothing is resolved or checked. */
+export function titlePathTokens(title: string): TitleToken[] {
+  const tokens: TitleToken[] = [];
+  for (const m of title.matchAll(/\S+/g)) {
+    if (tokens.length >= MAX_TITLE_TOKENS) break;
+    const raw = m[0];
+    const lead = LEADING_MARKS.exec(raw)?.[0].length ?? 0;
+    let body = raw.slice(lead).replace(TRAILING_MARKS, '');
+    const start = m.index + lead;
+    const end = start + body.length;
+    let line: number | undefined;
+    const withLine = /^(.+?):(\d+)(?::\d+)?$/.exec(body);
+    if (withLine?.[1] && withLine[2]) {
+      body = withLine[1];
+      line = Number(withLine[2]);
+    }
+    if (!body || body.includes('://') || body.startsWith('-')) continue;
+    if (!/[/\\]/.test(body) && !FILE_NAME.test(body)) continue;
+    tokens.push({ start, end, path: body, ...(line ? { line } : {}) });
+  }
+  return tokens;
+}
+
+/** Absolute candidates for a title path inside the session's roots (cwd first, then extra directories). */
+function titlePathCandidates(p: string, roots: Roots): string[] {
+  const all = rootList(roots);
+  const candidates = path.isAbsolute(p) ? [path.normalize(p)] : all.map((r) => path.resolve(r, p));
+  return [...new Set(candidates)].filter((c) => isWithinRoots(c, all));
+}
+
+/**
+ * The title split into text and file links: a token becomes link `n` (its index among the title's links)
+ * when one of its candidates is known to be an existing file. Undefined when the title has no links.
+ */
+export function titleParts(
+  title: string,
+  roots: Roots,
+  fileExists: FileExists | undefined,
+): TitlePart[] | undefined {
+  if (!fileExists) return undefined;
+  const all = rootList(roots);
+  const parts: TitlePart[] = [];
+  let pos = 0;
+  let index = 0;
+  for (const token of titlePathTokens(title)) {
+    const file = titlePathCandidates(token.path, roots).find((c) => fileExists(c, all) === true);
+    if (!file) continue;
+    if (token.start > pos) parts.push({ text: title.slice(pos, token.start) });
+    parts.push({
+      text: title.slice(token.start, token.end),
+      link: { index: index++, path: file, ...(token.line ? { line: token.line } : {}) },
+    });
+    pos = token.end;
+  }
+  if (!index) return undefined;
+  if (pos < title.length) parts.push({ text: title.slice(pos) });
+  return parts;
+}
+
+function toolTitle(tc: ToolCall): string {
+  return tc.title ?? tc.name ?? 'Tool call';
+}
+
+/**
+ * Link `index` of a tool call's title, resolved again on the host (the webview sends only the index), with
+ * the roots to re-check it against.
+ */
+export function titleLink(
+  ctx: ChatContext,
+  node: SessionNode,
+  toolCallId: string,
+  index: number,
+): { path: string; line?: number | undefined; roots: string[] } | undefined {
+  const tc = node.toolCalls.get(toolCallId);
+  if (!tc) return undefined;
+  const roots = ctx.store.effectiveRoots(node.id);
+  const link = titleParts(toolTitle(tc), roots, ctx.fileExists)?.find(
+    (p) => p.link?.index === index,
+  )?.link;
+  return link ? { path: link.path, line: link.line, roots: rootList(roots) } : undefined;
+}
+
 function locations(tc: ToolCall, cwd: string | undefined): ChatLocation[] {
   return tc.locations.map((l) => ({
     path: l.path,
@@ -313,7 +426,8 @@ function planTitle(type: string): string {
 /** Items in transcript order; items that render nothing (end_turn, unknown variants) are left out. */
 export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
   const { store } = ctx;
-  const cwd = store.effectiveRoots(node.id)?.cwd;
+  const roots = store.effectiveRoots(node.id);
+  const cwd = roots?.cwd;
   const lastPlanItem = new Map<string, TranscriptItem>();
   for (const t of node.transcript) if (t.kind === 'plan') lastPlanItem.set(t.planId, t);
   const items: ChatItem[] = [];
@@ -335,11 +449,14 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
       case 'toolCall': {
         const tc = node.toolCalls.get(t.toolCallId);
         if (!tc) break;
+        const title = toolTitle(tc);
+        const parts = titleParts(title, roots, ctx.fileExists);
         items.push({
           id,
           kind: 'tool',
           toolCallId: tc.toolCallId,
-          title: tc.title ?? tc.name ?? 'Tool call',
+          title,
+          ...(parts ? { titleParts: parts } : {}),
           toolKind: tc.kind ?? 'other',
           status: tc.status ?? 'pending',
           blocks: toolBlocks(store, node, tc, cwd),

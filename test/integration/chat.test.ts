@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { chatHtml, CHAT_VIEW_TYPE } from '../../src/chat/ChatPanels';
@@ -14,6 +15,7 @@ suite('Chat view (integration)', function () {
   let api: SolisCodeApi;
   let workspace: string;
   let sessionId: string;
+  let iconDir: string;
   const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
   const helper = () => `helper-${sessionId}`;
   const rendered = (id = sessionId) => api.chat.rendered(id);
@@ -38,6 +40,11 @@ suite('Chat view (integration)', function () {
     await fs.writeFile(path.join(workspace, 'chat.txt'), 'alpha\nBETA\ngamma\n');
     // Requests are answered through the chat cards, not a scripted broker.
     api.setInteractionBroker(undefined);
+    iconDir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-icon-'));
+    await fs.writeFile(
+      path.join(iconDir, 'mock.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4" fill="currentColor"/></svg>',
+    );
     const launch = mockLaunch('chat-v1');
     await config().update(
       'harnesses',
@@ -45,6 +52,7 @@ suite('Chat view (integration)', function () {
         {
           id: 'mock-chat',
           displayName: 'Mock chat',
+          icon: path.join(iconDir, 'mock.svg'),
           command: launch.command,
           args: launch.args,
           env: launch.env,
@@ -60,6 +68,7 @@ suite('Chat view (integration)', function () {
     for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await fs.rm(iconDir, { recursive: true, force: true });
   });
 
   test('the chat HTML has a strict nonce-based CSP (#19)', () => {
@@ -144,6 +153,40 @@ suite('Chat view (integration)', function () {
       'file opened',
     );
     assert.equal(vscode.window.activeTextEditor?.selection.active.line, 1, 'line 2 (1-based)');
+  });
+
+  test('a file path in a tool-call title is a link that opens the file (#24)', async () => {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await api.sessionsPanel.select(sessionId);
+    api.chat.open(sessionId);
+    // "Edit chat.txt": the host resolves chat.txt in the session's cwd, checks it, then renders the link.
+    await click(`[data-kind="tool"] [data-action="open-title-path"]`);
+    await waitFor(
+      () =>
+        vscode.window.activeTextEditor?.document.uri.fsPath === path.join(workspace, 'chat.txt'),
+      5000,
+      'file opened from the title',
+    );
+  });
+
+  test('the chat tab shows the harness icon, themed for light and dark (#24)', async () => {
+    const icon = () => api.chat.panelFor(sessionId)?.iconPath;
+    await waitFor(
+      () => {
+        const i = icon();
+        return !!i && !(i instanceof vscode.Uri) && i.dark.fsPath !== i.light.fsPath;
+      },
+      5000,
+      'harness icon applied',
+    );
+    const i = icon() as { light: vscode.Uri; dark: vscode.Uri };
+    const [light, dark] = await Promise.all([
+      fs.readFile(i.light.fsPath, 'utf8'),
+      fs.readFile(i.dark.fsPath, 'utf8'),
+    ]);
+    assert.match(light, /<circle r="4" fill="#[0-9A-F]{6}"\/>/);
+    assert.doesNotMatch(light + dark, /currentColor/);
+    assert.notEqual(light, dark);
   });
 
   test('the edit-diff link opens a diff of the single edit on virtual documents', async () => {
