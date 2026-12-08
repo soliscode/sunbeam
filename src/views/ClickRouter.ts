@@ -23,3 +23,49 @@ export class ClickRouter {
     return false;
   }
 }
+
+type Schedule = (fn: () => void, ms: number) => { cancel(): void };
+
+const realSchedule: Schedule = (fn, ms) => {
+  const t = setTimeout(fn, ms);
+  return {
+    cancel: () => {
+      clearTimeout(t);
+    },
+  };
+};
+
+/**
+ * Click handling when the single-click action changes the tree (drill-in re-roots the Info Panel, so a
+ * second click could never land on the same row): the single-click action waits out the double-click
+ * window and is cancelled when a second click on the same id arrives in time.
+ */
+export class DeferredClicks {
+  private pending: { id: string; timer: { cancel(): void } } | undefined;
+
+  constructor(
+    private readonly doubleClickMs: () => number,
+    private readonly schedule: Schedule = realSchedule,
+  ) {}
+
+  click(id: string, onSingle: () => void, onDouble: () => void): void {
+    const pending = this.pending;
+    if (pending?.id === id) {
+      pending.timer.cancel();
+      this.pending = undefined;
+      onDouble();
+      return;
+    }
+    pending?.timer.cancel();
+    const timer = this.schedule(() => {
+      this.pending = undefined;
+      onSingle();
+    }, this.doubleClickMs());
+    this.pending = { id, timer };
+  }
+
+  dispose(): void {
+    this.pending?.timer.cancel();
+    this.pending = undefined;
+  }
+}
