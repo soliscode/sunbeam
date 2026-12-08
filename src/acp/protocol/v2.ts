@@ -1,8 +1,11 @@
-import * as acp from '@agentclientprotocol/sdk/experimental/v2';
+// The unstable v2 entry: a superset of the stable schema. The stable client parses the `initialize` response and
+// would strip `capabilities.session.options` (initial `configOptions`, RFD "Session options", #28).
+import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable';
 import { toText } from '../../util/text';
 import { tapStream } from '../streamTap';
 import {
   type AuthMethodInfo,
+  type InitialConfigEntry,
   type InitializeOutcome,
   type ListSessionsResult,
   type NewSessionParams,
@@ -13,6 +16,7 @@ import {
   type SessionSetupResult,
 } from '../types';
 import {
+  metaField,
   present,
   ProtocolDowngradeError,
   toAgentInfo,
@@ -184,12 +188,32 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       ? { additionalDirectories: dirs }
       : {};
 
-  const resume = async (sessionId: string, roots: SessionRoots, replay: boolean) => {
+  /** v2 entries always carry `type`. Left out unless advertised. */
+  const initialOptions = (
+    entries: InitialConfigEntry[] | undefined,
+  ): Pick<acp.NewSessionRequest, 'configOptions'> =>
+    entries?.length && present(capabilities.session?.options)
+      ? {
+          configOptions: entries.map((e) =>
+            typeof e.value === 'boolean'
+              ? { configId: e.configId, type: 'boolean', value: e.value }
+              : { configId: e.configId, type: 'id', value: e.value },
+          ),
+        }
+      : {};
+
+  const resume = async (
+    sessionId: string,
+    roots: SessionRoots,
+    replay: boolean,
+    meta: Record<string, unknown> | undefined,
+  ) => {
     const params: acp.ResumeSessionRequest = {
       sessionId,
       cwd: roots.cwd,
       ...additional(roots.additionalDirectories),
       ...(replay ? { replayFrom: { type: 'start' } } : {}),
+      ...metaField(meta),
     };
     const res = await agent.request(acp.methods.agent.session.resume, params);
     return setup(sessionId, res);
@@ -253,6 +277,10 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           additionalDirectories: present(session?.additionalDirectories),
           promptImage: present(session?.prompt?.image),
           promptEmbeddedContext: present(session?.prompt?.embeddedContext),
+          // Not in the stable schema yet (RFD "Session options").
+          sessionOptions: present(
+            (session as Record<string, unknown> | null | undefined)?.['options'],
+          ),
         },
         authMethods,
       };
@@ -263,13 +291,18 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
     },
 
     async newSession(p: NewSessionParams) {
-      const params: acp.NewSessionRequest = { cwd: p.cwd, ...additional(p.additionalDirectories) };
+      const params: acp.NewSessionRequest = {
+        cwd: p.cwd,
+        ...additional(p.additionalDirectories),
+        ...initialOptions(p.configOptions),
+        ...metaField(p.meta),
+      };
       const res = await agent.request(acp.methods.agent.session.new, params);
       return setup(res.sessionId, res);
     },
 
-    loadSession: (sessionId, roots) => resume(sessionId, roots, true),
-    resumeSession: (sessionId, roots, replay) => resume(sessionId, roots, replay),
+    loadSession: (sessionId, roots, meta) => resume(sessionId, roots, true, meta),
+    resumeSession: (sessionId, roots, replay, meta) => resume(sessionId, roots, replay, meta),
 
     async listSessions(cwd, cursor): Promise<ListSessionsResult> {
       const params: acp.ListSessionsRequest = {

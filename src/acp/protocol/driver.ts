@@ -42,11 +42,17 @@ export interface ProtocolDriver {
   initialize(): Promise<InitializeOutcome>;
   authenticate(methodId: string): Promise<void>;
   newSession(params: NewSessionParams): Promise<SessionSetupResult>;
-  loadSession(sessionId: string, roots: SessionRoots): Promise<SessionSetupResult>;
+  /** `meta`: agent-specific `_meta`, sent again on every setup request (#28). */
+  loadSession(
+    sessionId: string,
+    roots: SessionRoots,
+    meta?: Record<string, unknown>,
+  ): Promise<SessionSetupResult>;
   resumeSession(
     sessionId: string,
     roots: SessionRoots,
     replay: boolean,
+    meta?: Record<string, unknown>,
   ): Promise<SessionSetupResult>;
   listSessions(cwd?: string, cursor?: string): Promise<ListSessionsResult>;
   closeSession(sessionId: string): Promise<void>;
@@ -79,6 +85,13 @@ export class UnsupportedOperationError extends Error {
 
 export function toContentBlocks(prompt: PromptInput): PromptBlock[] {
   return typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt;
+}
+
+/** `_meta` for a setup request, when there is any. */
+export function metaField(meta: Record<string, unknown> | undefined): {
+  _meta?: Record<string, unknown>;
+} {
+  return meta && Object.keys(meta).length ? { _meta: meta } : {};
 }
 
 /** ACP support markers: present (non-null, non-false) means supported. */

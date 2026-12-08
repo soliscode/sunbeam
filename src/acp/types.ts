@@ -21,6 +21,11 @@ export interface NormalizedAgentCapabilities {
   additionalDirectories: boolean;
   promptImage: boolean;
   promptEmbeddedContext: boolean;
+  /**
+   * Initial `configOptions` on `session/new` (RFD "Session options", unstable `unstable_session_options`; v1
+   * `sessionCapabilities.options`, v2 `capabilities.session.options`).
+   */
+  sessionOptions: boolean;
 }
 
 export interface AuthMethodInfo {
@@ -61,9 +66,19 @@ export interface SessionRoots {
   additionalDirectories: string[];
 }
 
+/** One initial config option (#28): applied in list order, as by `session/set_config_option`. */
+export interface InitialConfigEntry {
+  configId: string;
+  value: string | boolean;
+}
+
 export interface NewSessionParams {
   cwd: string;
   additionalDirectories?: string[] | undefined;
+  /** Sent only when the agent advertises `sessionOptions`; otherwise left out (the caller applies them). */
+  configOptions?: InitialConfigEntry[] | undefined;
+  /** Agent-specific `_meta` (passed through unchanged). */
+  meta?: Record<string, unknown> | undefined;
 }
 
 export interface SessionSetupResult {
