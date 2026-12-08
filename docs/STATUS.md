@@ -86,6 +86,30 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #26 — Unhandled `spawn /usr/bin/git ENOENT` in the integration run ✅
+
+Branch: `fix/26-git-enoent-rejection`.
+
+- **Source: the built-in Git extension, triggered by test teardown.** A temporary `ChildProcess.spawn` hook (not
+  committed) captured the call stacks. The Git extension's `Repository.status()` spawned git in the "outside the
+  workspace" worktree and the `.git-tests` repository after the Git integration suite had deleted them, while the
+  Git extension still had them open. One of those failed spawns surfaced as the unhandled rejection. Our `GitCli`
+  was not involved (it wraps every failure as `GitCliError: git … failed`); our own `status()` calls were already
+  caught.
+- **Fix in the tests** (as the acceptance asks): `test/support/gitClose.ts` `closeRepositories(dir)` closes the Git
+  extension's repositories at or under a folder with `git.close` (by root URI; the 1.106 API has no close method) and
+  waits for `onDidCloseRepository`. The Git integration and phase 7 suites call it before deleting their temporary
+  repositories and worktrees. The "outside the workspace" test first removes its subagent, so nothing reopens the
+  worktree.
+- **Hardening in `GitService`** (real use: a worktree removed outside VS Code):
+  - The `HEAD`/`index` watcher no longer asks for `status()` when the repository folder no longer exists.
+  - Each repository's watchers are disposed when the Git extension closes it (`onDidCloseRepository`). Before, they
+    lived until deactivation and kept poking closed repositories.
+- **Remaining, harmless:** one `status()` our watcher issued for the test's last `git checkout` can still run after
+  the worktree was deleted (the Git extension queues it). Its rejection is caught and logged at debug level.
+- `npm run check:full` passes (193 unit tests, 50 integration tests on VS Code 1.149.1, packaging gate, VSIX smoke
+  test), and its log has no `ENOENT` and no unhandled rejection.
+
 ## #13 — Remember the chosen sign-in method per harness ✅
 
 Branch: `fix/13-remember-auth-method`.
@@ -259,7 +283,7 @@ The store's 50 ms coalescing holds: about 35 tree refreshes for about 3,600 upda
 - #13: remembering the auth method matters more now. Startup reconnect can ask once per session for agents that
   need `authenticate` on every new connection (Antigravity). → done (see #13 above).
 - #26: the unhandled `spawn /usr/bin/git ENOENT` rejection during the integration run is still there (predates
-  phase 8).
+  phase 8). → fixed (see #26 above).
 
 ## Phase 7 — New Session flow, worktrees, session management, attention ✅
 
@@ -332,7 +356,7 @@ Branch: `phase-7-new-session-worktrees` (#7).
 
 - #9: the manual check with the real harnesses should include New Session → New worktree and cleanup.
 - #26: an unhandled `spawn /usr/bin/git ENOENT` rejection during the Session Info integration suite. It also
-  happens on `main`, so it predates phase 7.
+  happens on `main`, so it predates phase 7. → fixed (see #26 above).
 
 ## Phase 6 — Chat view ✅
 
