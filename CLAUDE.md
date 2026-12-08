@@ -5,6 +5,7 @@ and supervising several AI coding sessions (Claude Agent, Codex, Antigravity) th
 Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Explorer views.
 
 ## Read first
+
 - `docs/specs/00-overview.md` is the single source of truth: decisions, ACP mapping, data model,
   UI behavior, git/link rules, phase plan. Read it fully at the start of every session.
 - `docs/STATUS.md` records what has been built, deviations from the spec, and open questions.
@@ -12,6 +13,7 @@ Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Ex
 - Work on one phase at a time: `docs/specs/0N-<name>.md`. Do not start the next phase unless asked.
 
 ## Workflow
+
 - One branch per phase: `phase-N-<short-name>` off `main`. Never commit directly to `main`.
 - Commit in small, reviewable steps with clear messages (imperative mood, e.g. "Add ACP traffic log").
 - A phase is done only when its acceptance criteria pass and `npm run build`, `npm run lint`
@@ -21,8 +23,10 @@ Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Ex
   instead of guessing. Small implementation choices: decide, then note them in `docs/STATUS.md`.
 
 ## Work tracking (GitLab work items)
+
 All future work lives as work items in the GitLab project `soliscode/soliscode-ai-coder`
-(https://gitlab.com/soliscode/soliscode-ai-coder/-/work_items). Use them both to find work and to capture it.
+(<https://gitlab.com/soliscode/soliscode-ai-coder/-/work_items>). Use them both to find work and to capture it.
+
 - **Finding work:** at the start of a session, list the open work items. Pick up items labelled
   `workflow::in-progress` first, then `workflow::planned`. Each phase is an Issue (#1 Phase 1 … #8 Phase 8);
   its follow-ups are child Tasks.
@@ -36,17 +40,20 @@ All future work lives as work items in the GitLab project `soliscode/soliscode-a
   questions (`#N`), so STATUS records the outcome and the work item tracks the task.
 
 ## Verify, don't assume
+
 The ACP protocol, VS Code API and GitLens change often. Before relying on any of these, check the
 live source and record differences in `docs/STATUS.md`:
-- ACP docs: https://agentclientprotocol.com/llms.txt (v1 and v2 schema pages, Subagents, Plans,
+
+- ACP docs: <https://agentclientprotocol.com/llms.txt> (v1 and v2 schema pages, Subagents, Plans,
   Session Config Options, Session List/Resume).
 - ACP TypeScript SDK: current npm package name and version.
-- ACP Registry JSON: https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json
+- ACP Registry JSON: <https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json>
 - VS Code API for the engine version in `package.json`; built-in Git extension API typings.
 - GitLens and built-in Source Control Graph command IDs (`vscode.commands.getCommands(true)`).
 Where reality differs from the spec, follow reality and document it.
 
 ## Conventions
+
 - TypeScript strict mode, esbuild bundle, ESLint + Prettier. No `any` without a comment explaining why.
 - All command, setting, view and context-key IDs use the prefix `soliscodeAiCoder`
   (e.g. `soliscodeAiCoder.newSession`, `soliscodeAiCoder.sessions`).
@@ -61,6 +68,7 @@ Where reality differs from the spec, follow reality and document it.
 - Unknown ACP update variants or enum values are logged and ignored, never thrown.
 
 ## Testing
+
 - Unit tests for pure logic (adapters, state derivation, subagent patch rules, config labels,
   merge-base resolution, click timing).
 - Integration tests with `@vscode/test-electron` against the scriptable mock ACP agent in
@@ -69,10 +77,12 @@ Where reality differs from the spec, follow reality and document it.
 - Integration tests on Linux run under `xvfb-run -a`.
 
 ## Commands
+
 - `npm run build` | `npm run watch` | `npm run lint` | `npm test` | `npm run package`
 - F5 launches the Extension Development Host.
 
 ## Safety rules
+
 - Never auto-approve ACP permission requests; always surface them to the user.
 - Restrict `fs/*` requests to the session's effective roots (cwd + additionalDirectories).
 - Never delete worktrees, branches or files the extension did not create; destructive actions

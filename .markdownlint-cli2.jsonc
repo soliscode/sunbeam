@@ -1,0 +1,12 @@
+// markdownlint-cli2 — https://github.com/DavidAnson/markdownlint-cli2 (`npm run lint:md`)
+{
+  "globs": ["**/*.md"],
+  "ignores": ["node_modules/**", "dist/**", "out/**", ".vscode-test/**"],
+  "config": {
+    "default": true,
+    // Prose wraps at 120 (as in the specs); tables and code blocks may be wider.
+    "MD013": { "line_length": 120, "tables": false, "code_blocks": false },
+    // Specs repeat headings such as "Acceptance criteria" under different parents.
+    "MD024": { "siblings_only": true },
+  },
+}

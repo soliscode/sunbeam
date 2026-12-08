@@ -1,9 +1,11 @@
 # Phase 4 — Session Info Panel (branch, plan, modified files, subagents, drill-in)
 
 ## Before you start
+
 Read `docs/specs/00-overview.md` (§6.2, §3.5, §3.6) and `docs/STATUS.md`.
 
 ## Goal
+
 A Session Info Panel in the secondary side bar that shows the selected session's branch, plans,
 modified files and subagents, with drill-in to subagents that have their own worktree and a Back
 action. Link targets are wired to `LinkService` stubs; phase 5 implements the real Git/diff actions.
@@ -11,6 +13,7 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
 ## Requirements
 
 ### 1. Placement
+
 - TreeView `soliscodeAiCoder.info` ("Session Info"). Contribute it to the **secondary side bar** if the
   targeted `engines.vscode` supports a secondary-side-bar view container contribution; otherwise
   contribute a second container and on first activation offer (once) to move it with the built-in
@@ -19,6 +22,7 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
 - Welcome content when nothing is selected: "Select a session".
 
 ### 2. Root sections for the focused node (session or drilled subagent)
+
 1. **Branch** — row `⎇ <branch>` with description `base: <baseRef>`; `contextValue`
    `soliscodeAiCoder.info.branch`. If detached HEAD: show short SHA. If not a git repo: omit section.
    (Branch/base come from `GitService` — stub returns values from the record in this phase.)
@@ -37,12 +41,14 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
    `soliscodeAiCoder.info.subagent.worktree`; others `soliscodeAiCoder.info.subagent`.
 
 ### 3. Click behavior in this panel (reuse `ClickRouter`)
+
 - Subagent with own worktree: single click → **drill in**; double click → open its chat.
 - Subagent without worktree: single click → select/highlight only; double click → open chat.
 - Context menu on subagents: Open Chat, Cancel (only if `canCancel`; sends `session/cancel` with
   the child id), Copy Session ID, and for worktree subagents "Focus Info" (same as drill-in).
 
 ### 4. Drill-in navigation
+
 - A drill stack in `SelectionService`: `[rootSessionId, childId, grandchildId…]`.
 - Drill-in pushes; view `description` shows breadcrumb `Parent › Child` (titles, truncated);
   view `title` stays "Session Info".
@@ -55,14 +61,17 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
   Panel "follow selection" rule.
 
 ### 5. Live updates
+
 - Subscribe to store events for the focused node and its descendants only; debounce; keep expansion
   state via stable ids (`<nodeId>/<section>/<key>`).
 - Running plan entry uses `loading~spin`.
 
 ## Out of scope
+
 Real git data and diff/graph opening (phase 5), chat (phase 6).
 
 ## Acceptance criteria
+
 - Integration tests with mock scenario: two plans (items + markdown) render and update; removal
   hides one; modified files appear from diff content and from `edit` tool call locations; nested
   subagents render with states, including "no state"; drilling into a worktree subagent re-roots the

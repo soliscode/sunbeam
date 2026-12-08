@@ -3,6 +3,7 @@
 ## Spec updates
 
 ### 2026-12-08 — Status icon table (overview §6.4)
+
 - Added overview §6.4: one status icon table for both panels, the chat header and the status bar. Built-in
   codicons with theme colors, a distinct shape per state, the state repeated in the tooltip text, and only active
   states animate. Adds new states for unseen result, error/refusal, cancelled, reconnecting, subagent without a
@@ -30,7 +31,7 @@ Options, Session Modes, Session Usage RFD, v2 migration guide.
 ### What was built
 
 | Area | Files |
-|---|---|
+| --- | --- |
 | Data model | `src/model/types.ts` (overview §5: `SessionRecord`, `SessionLive`, `SubagentNode`, config/plan/tool-call/file/transcript types) |
 | Internal events | `src/model/events.ts` — `MessageChunk`, `MessageUpsert`, `ToolCallUpsert`, `ToolCallContentChunk`, `PlanUpsert`, `PlanRemoved`, `ConfigOptionsReplaced`, `ModesReplaced`, `ModeChanged`, `TitleChanged`, `UsageChanged`, `SubagentUpsert`, `SessionMessage`, `StateChanged`, `Notice`, `Compaction`, `CommandsChanged`, `ReplayComplete`, `Unknown` |
 | Adapters | `src/model/adapters/adapters.ts` (`ProtocolAdapterV1`, `ProtocolAdapterV2`), `common.ts` (normalizers, `safeAdapt`: a failing mapping becomes an `Unknown` event, never a throw) |
@@ -108,7 +109,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 ### What was built
 
 | Area | Files |
-|---|---|
+| --- | --- |
 | Scaffold | `package.json` (engine `^1.106.0`, activation on Sessions view + `onStartupFinished`, limited untrusted-workspace support), `tsconfig.json` (strict), `scripts/build.mjs` (esbuild: extension, test bundles, mock agent), `eslint.config.mjs`, `.prettierrc.json`, `.vscode/launch.json` (F5) |
 | Harness registry | `src/harness/` — `types.ts` (`HarnessDefinition` incl. `modelProvider` pass-through), `builtins.ts`, `resolve.ts` (registry → launch spec, settings merge, `${env:…}`/`${userHome}`/`${workspaceFolder}`/`${cwd}` templates), `registryCache.ts` (global-storage cache, ≤ daily refresh, offline), `binaryInstaller.ts` (download + sha256 + extract), `HarnessRegistry.ts`; command `soliscodeAiCoder.showHarnesses` (+ `refreshRegistry`) |
 | ACP connection | `src/acp/AcpConnection.ts` (spawn without shell, negotiation, auth retry, typed methods, `onSessionUpdate`, `onDisconnected`, close-before-kill), `protocol/driver.ts`, `protocol/v1.ts`, `protocol/v2.ts` (all v1/v2 wire differences), `processTransport.ts`, `streamTap.ts`, `authentication.ts` |
@@ -132,7 +133,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
   account quota):
 
   | Harness | v1 | v2 requested | Notes |
-  |---|---|---|---|
+  | --- | --- | --- | --- |
   | Claude Agent (`@agentclientprotocol/claude-agent-acp@0.115.1`) | ✅ session created | ✅ negotiates v2 | auth methods: 2 × `terminal` |
   | Codex (`@agentclientprotocol/codex-acp@2.13.0`) | ✅ session created | ✅ negotiates v2 | auth methods: 3 × `agent` |
   | Antigravity (`antigravity-acp` 1.5.2, registry **binary**) | ✅ after `authenticate("oauth-personal")` (re-used the stored Antigravity CLI credentials silently) | ✅ falls back to v1 (see deviation 15) | first real use of the binary installer: download, sha256, unzip and launch all worked; auth methods are 4 × `agent` |

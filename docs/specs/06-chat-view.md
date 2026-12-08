@@ -1,10 +1,12 @@
 # Phase 6 — Chat view (editor tab per session)
 
 ## Before you start
+
 Read `docs/specs/00-overview.md` (§6.3, §3.3, §3.4, §3.5) and `docs/STATUS.md`. Read the ACP docs on
 Content, Tool Calls, Slash Commands, Elicitation and the permission request schema.
 
 ## Goal
+
 Double-click (or Open Chat) on any session or subagent opens a webview editor tab with its rendered
 transcript; top-level sessions can be prompted; permissions and elicitations are answered inline;
 transcript items link out to files, per-edit diffs and other sessions' chats.
@@ -12,6 +14,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 ## Requirements
 
 ### 1. ChatPanelManager
+
 - `open(sessionId)`: create or reveal a `WebviewPanel` (viewType `soliscodeAiCoder.chat`), one per id,
   in the active editor group (configurable later). `reveal(sessionId, {preserveFocus})` only if it
   exists (used by "follow selection" in both panels).
@@ -21,6 +24,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   incremental patches after, so hidden tabs cost nothing.
 
 ### 2. Webview app
+
 - Framework-light (plain TS + lit or Preact; bundle with esbuild). Strict CSP with nonce, no remote
   resources, `localResourceRoots` limited to the extension's media folder.
 - Theme with VS Code CSS variables and codicons (`@vscode/codicons`). Use `@vscode-elements` or
@@ -32,14 +36,15 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     collapsible body with content blocks: text/markdown, **diff** (compact inline unified diff +
     "Open diff" link), **terminal output** (monospace, ANSI colors, streamed, exit status).
   - Plan snapshot cards when plans change (collapsed by default; latest expanded).
-  - `session_message` items: "↘ from <sender title>" / "↗ to <recipient title>" with a link to the
-    other session's chat; subagent announcements: "Started subagent <title>" with link.
+  - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
+    other session's chat; subagent announcements: "Started subagent \<title>" with link.
   - Notices and compaction status lines; errors and stop reasons (`max_tokens`, `refusal`, …).
 - Virtualize or window the list for long transcripts (>2k items stays smooth).
 - Header: title, state pill, harness · model, usage mini-bar; buttons: Cancel (when running and
   allowed), Open Info (selects session in panels), Open Protocol Log.
 
 ### 3. Links out (webview → `postMessage` → extension → `LinkService`)
+
 - Tool-call `locations` (`path`, `line`) → open file at line (`selection` range).
 - Diff content → `openEditDiff`: `vscode.diff` of two read-only virtual docs (`soliscode-edit:` URIs
   holding `oldText` / `newText`), titled `<file> (edit by <session title>)`; new file → empty left.
@@ -48,6 +53,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 - Never let the webview open arbitrary URIs; validate every message (type + session ownership).
 
 ### 4. Prompting (top-level sessions only)
+
 - Multi-line input; Enter sends, Shift+Enter newline; disabled with a reason when disconnected.
 - Slash-command completion from `available_commands_update` (name, description, input hint).
 - `@file` mention: QuickPick of workspace files → attached as ACP resource link content blocks
@@ -59,6 +65,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   prompt-lifecycle rules (prompt returns on insertion; completion arrives via `state_update`).
 
 ### 5. Permissions & elicitation (replace the phase-1 QuickPick broker)
+
 - Permission request → card in the requesting session's transcript showing tool call title/kind,
   rawInput summary, and one button per option (`allow_once`, `allow_always`, `reject_once`,
   `reject_always` with distinct styling). Card resolves to the chosen option label.
@@ -73,13 +80,16 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 - Turn cancellation answers pending requests with `cancelled`.
 
 ### 6. Subagent tabs
-Read-only banner: "Subagent of <parent title> — read-only". No input box. Cancel button only if
+
+Read-only banner: "Subagent of \<parent title> — read-only". No input box. Cancel button only if
 `capabilities.cancel`. Link "Open parent chat".
 
 ## Out of scope
+
 Diff-editor approvals for edits (deferred), forking.
 
 ## Acceptance criteria
+
 - Integration tests (mock agent): double-click opens tab; second double-click reveals same tab;
   streaming chunks render in order; tool call status transitions; terminal output streams; location
   link opens file at line (assert active editor + selection); edit-diff link opens a diff tab with

@@ -1,6 +1,7 @@
 # SolisCode AI Coder (VS Code extension) — Product & Technical Specification
 
-> Name: **SolisCode AI Coder** — repo and extension package name `soliscode-ai-coder`, display name "SolisCode AI Coder", command/setting/view ID prefix `soliscodeAiCoder`.
+> Name: **SolisCode AI Coder** — repo and extension package name `soliscode-ai-coder`, display name
+> "SolisCode AI Coder", command/setting/view ID prefix `soliscodeAiCoder`.
 > This file is the single source of truth. Every phase prompt (`01-…` to `08-…`) assumes the
 > coding agent has read this file first. If a phase prompt and this file disagree, this file wins
 > unless the phase prompt says it is deliberately overriding it.
@@ -21,7 +22,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 ## 2. Key decisions (already made — do not revisit without asking)
 
 | # | Decision |
-|---|----------|
+| --- | ---------- |
 | D1 | The extension **launches agents itself** as an ACP client (agents are subprocesses over stdio) and provides a chat view per session. It cannot observe sessions started elsewhere (e.g. in a terminal) except by resuming them over ACP. |
 | D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `soliscodeAiCoder.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
 | D3 | Initial harnesses: **Claude Agent, Codex, Antigravity** (Google Antigravity replaced Gemini CLI on 2026-12-08, by user decision). Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. |
@@ -35,10 +36,11 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 
 ## 3. ACP facts this design depends on
 
-Verify against https://agentclientprotocol.com (index: `/llms.txt`, schema: `/protocol/v1/schema.md`,
+Verify against <https://agentclientprotocol.com> (index: `/llms.txt`, schema: `/protocol/v1/schema.md`,
 `/protocol/v2/schema.md`) before implementing each phase — the protocol evolves.
 
 ### 3.1 Connection & capabilities
+
 - Client sends `initialize` with `protocolVersion`, `clientCapabilities`, `clientInfo`. Response has
   `protocolVersion`, `agentCapabilities`, **`agentInfo`** (harness name/title/version), `authMethods`.
 - Client capabilities we advertise (v1): `fs` (read/write text file), `terminal`, **`subagents: {}`**,
@@ -47,14 +49,16 @@ Verify against https://agentclientprotocol.com (index: `/llms.txt`, schema: `/pr
   `.close`, `.delete`, (unstable) `.status`.
 
 ### 3.2 Session lifecycle methods
+
 `session/new` (`cwd`, `mcpServers`, `additionalDirectories`) → `sessionId`, `configOptions`, `modes`;
 `session/load`, `session/resume`, `session/list` (returns `SessionInfo`: `sessionId`, `cwd`, `title`,
 `updatedAt`, `additionalDirectories`), `session/close`, `session/delete`, `session/prompt` →
 `stopReason`, `session/cancel`, `session/set_mode`, `session/set_config_option`.
 
 ### 3.3 `session/update` variants we consume
+
 | Variant | Used for |
-|---|---|
+| --- | --- |
 | `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk` (`messageId`) | Chat transcript |
 | `tool_call`, `tool_call_update` (`toolCallId`, `title`, `kind`, `status`, `content`, `locations`, `rawInput`, `rawOutput`) | Transcript, modified files, links |
 | `plan` (legacy, flat `entries`) and `plan_update` / `plan_removed` (`planId`; `type: "items"` with `entries`, or `type: "markdown"` with `content`, optional `path`) | Plan section |
@@ -73,10 +77,12 @@ Each option: `id` (v2: `configId`), `name`, `category`, `description`, `type` (`
 `currentValue` + flat or grouped `options`, or `boolean`).
 
 ### 3.4 Agent → client requests we must serve
+
 `session/request_permission` (options with `kind`: `allow_once|allow_always|reject_once|reject_always`),
 `elicitation/create`, `fs/read_text_file`, `fs/write_text_file`, `terminal/*` (v1).
 
 ### 3.5 Subagent rules (important)
+
 - A child is announced via `subagent_update` on the **parent's** session; later updates patch it
   (omit = unchanged, `null` = clear/inherit). Nesting to any depth; exactly one parent.
 - Child `state.state` ∈ `running | requires_action | idle | unknown` (+ `stopReason`, `error`).
@@ -90,8 +96,9 @@ Each option: `id` (v2: `configId`), `name`, `category`, `description`, `type` (`
 - After connection loss, stop presenting `running`/`requires_action` as confirmed.
 
 ### 3.6 What ACP does NOT give us (derived by the extension)
+
 | Need | Source |
-|---|---|
+| --- | --- |
 | Top-level running state in v1 | Derived: `requires_action` if a `request_permission` / `elicitation` for that session is pending; else `running` if a `session/prompt` is in flight; else `idle`. `unknown` when disconnected. (v2: `state_update`.) |
 | Branch | `git` in the session's `cwd` via the built-in Git extension API. |
 | Base branch & start commit | Recorded by the extension at session creation. |
@@ -102,7 +109,7 @@ Each option: `id` (v2: `configId`), `name`, `category`, `description`, `type` (`
 
 ## 4. Architecture
 
-```
+```text
 extension.ts
  ├─ harness/       HarnessRegistry (ACP Registry JSON + settings), launch specs, Custom command
  ├─ acp/           AcpConnection (one per agent process), ProtocolAdapterV1, ProtocolAdapterV2,
@@ -118,6 +125,7 @@ extension.ts
 ```
 
 Rules:
+
 - **One agent process per top-level session** (crash isolation, simple cwd). Keep `AcpConnection`
   able to host multiple sessions so this can change later. A short-lived connection per harness is
   used for `session/list` discovery.
@@ -170,15 +178,18 @@ interface SubagentNode { id; parentId; title?; description?; cwd?; additionalDir
 ## 6. UI specification
 
 ### 6.1 Sessions Panel (primary side bar, TreeView `soliscodeAiCoder.sessions`)
+
 Top-level sessions only. Each session is a collapsible tree item.
 
 **Collapsed row** (label + description + icon + tooltip):
+
 - Icon = run state, per the **Status icon table** in §6.4. Pinned is not a state: it is shown as a
   `$(pinned)` prefix in the description, never in the icon slot.
 - Label = title (`titleOverride` → `session_info_update.title` → basename of `cwd`).
 - Description = `<harness> · <model>`.
 
 **Expanded children** (same info stays on the parent row):
+
 - `Session ID` (copy on click), `Working directory` (reveal in Explorer / open in new window via menu)
 - `Mode`, `Model`, `Model config`, `Speed`, `Thought level` — one row each, shown only if the
   agent exposes that category (or legacy modes for Mode). Click → QuickPick to change it
@@ -194,6 +205,7 @@ Delete Session (if supported), Copy Session ID, Reveal Working Directory, Open P
 View title actions: New Session, Group By ▸, Filter ▸, Show Archived toggle, Refresh.
 
 ### 6.2 Session Info Panel (secondary side bar, TreeView `soliscodeAiCoder.info`)
+
 Shows the selected session — or, after drill-in, a subagent. Sections (collapsible root nodes):
 
 1. **Branch** — `⎇ feature/x  (base: main)`. Click → branch graph (D8). Context: Open All Changes
@@ -218,27 +230,29 @@ title **Back** action (`arrow-left`, only when context key `soliscodeAiCoder.inf
 one level. Selecting a different session in the Sessions Panel resets the drill stack.
 
 ### 6.3 Chat view (editor tab per session; WebviewPanel)
+
 - Title = session title; icon = harness icon; one panel per session id; reused if open.
 - Renders: user messages, agent messages (markdown, sanitized), collapsible thoughts, tool calls
   (title, kind icon, status, collapsible content incl. diffs and terminal output), plan snapshots,
-  `session_message` (parent↔child) as distinct "message from <title>" items, notices/compaction.
+  `session_message` (parent↔child) as distinct "message from \<title>" items, notices/compaction.
 - **Links out:** tool-call `locations` → open file at line; diff content → diff of that single edit
   (`oldText`/`newText` as virtual docs); subagent spawn/message → that subagent's chat tab.
   Links post a message to the extension, which calls `LinkService` (never open URIs from the webview).
 - Top-level sessions: prompt box (multi-line, Enter to send, Shift+Enter newline), slash-command
   completion from `available_commands_update`, Cancel button while running, inline permission
   request cards (buttons per option) and elicitation forms.
-- Subagent tabs: read-only banner "Subagent of <parent> — read-only", only Cancel if allowed.
+- Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.
 - Theming via VS Code CSS variables; Content-Security-Policy with nonce; restore across reload with
   `WebviewPanelSerializer`.
 
 ### 6.4 Status icon table (used by both panels, chat header and status bar)
+
 All icons are built-in codicons, set as `new vscode.ThemeIcon(id, new vscode.ThemeColor(color))`, so
 they adapt to every theme. Each state has a distinct **shape** (not only a color), and the state is
 always repeated in text in the tooltip for screen readers. Only active states animate.
 
 | State | Codicon | Theme color | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Running | `loading~spin` | `charts.blue` | Foreground work in progress |
 | Requires action (needs you) | `bell-dot` | `charts.yellow` | Pending permission/elicitation; also shown on a parent when any descendant needs action (aggregate state) |
 | Idle, new result unseen | `pass-filled` | `charts.green` | Turn ended (`end_turn`) and the user hasn't opened the chat tab since |
@@ -259,6 +273,7 @@ store the timestamp of the last viewed turn per session (persisted with the sess
 ## 7. Git & link behavior
 
 All Git access goes through the built-in Git extension API (`vscode.extensions.getExtension('vscode.git').exports.getAPI(1)`).
+
 - **Base ref recording (at session creation):** `baseRef` = current branch of `cwd`; if a new
   worktree/branch is created for the session, `baseRef` = the branch it was created from. For a
   subagent worktree, `baseRef` = parent's branch. Also record `startCommit` = HEAD.
@@ -276,6 +291,7 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   "Copy branch name").
 
 ## 8. Cross-cutting
+
 - **Attention:** TreeView `badge` on Sessions view = count of sessions (incl. subagents) in
   `requires_action`; status bar item `$(hubot) 2 running · 1 needs you` → click focuses the first
   needing action; OS-visible notification (`showInformationMessage` with "Open") when a session
@@ -298,7 +314,7 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
 ## 9. Phase plan
 
 | Phase | File | Outcome |
-|---|---|---|
+| --- | --- | --- |
 | 1 | `01-scaffold-acp-connection.md` | Extension skeleton, harness registry, ACP connection, client handlers, protocol traffic log, mock agent |
 | 2 | `02-session-model.md` | SessionStore, v1/v2 adapters, state derivation, subagents, plans, usage, config, modified-file tracking, persistence of records |
 | 3 | `03-sessions-panel.md` | Sessions TreeView, collapsed/expanded rows, config QuickPicks, click routing, session commands |
@@ -312,6 +328,7 @@ Each phase must leave the extension buildable, lint-clean, with passing tests, a
 `docs/STATUS.md` with what was built, what deviated from this spec, and open questions.
 
 ## 10. Glossary
+
 - **Harness** — the agent program speaking ACP (Claude Agent adapter, codex-acp, Antigravity ACP server …).
 - **Session** — an ACP session (top-level) owned by this extension.
 - **Subagent** — an ACP child session announced via `subagent_update`.
