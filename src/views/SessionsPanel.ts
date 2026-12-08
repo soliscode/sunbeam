@@ -60,6 +60,10 @@ export class SessionsPanel implements vscode.Disposable {
       this.treeView,
       this.treeView.onDidChangeSelection((e) => {
         const element = e.selection[0];
+        // The tree reports an empty selection late when the selected row disappears (a removed session),
+        // possibly after another session was selected programmatically: keep a selection that still exists.
+        const current = selection.sessionId;
+        if (!element && current && this.deps.store.get(current)) return;
         selection.set(element?.sessionId);
         // Selecting a session reveals its chat tab if one exists; it never opens a new one.
         if (element?.type === 'session') chat.reveal(element.sessionId, true);

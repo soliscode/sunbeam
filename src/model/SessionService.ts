@@ -14,11 +14,21 @@ interface ConnectionProvider {
   connect(harnessId: string, sessionCwd: string): Promise<AcpConnection>;
 }
 
+/**
+ * Records where a session starts (overview §7): the current branch (`baseRef`) and HEAD (`startCommit`) of
+ * its cwd. Implemented by `git/`; the model only knows this port.
+ */
+export interface BaseRefSource {
+  capture(cwd: string): Promise<{ baseRef?: string; startCommit?: string }>;
+}
+
 export interface SessionServiceOptions {
   store: SessionStore;
   connections: ConnectionProvider;
   records: RecordPersistence;
   transcripts?: TranscriptCache | undefined;
+  /** Records base branch and start commit at session creation (phase 5 `GitService`). */
+  baseRefs?: BaseRefSource | undefined;
   logger: Logger;
   now?: (() => Date) | undefined;
 }
@@ -68,11 +78,13 @@ export class SessionService {
       throw err;
     }
     const at = this.now().toISOString();
+    const base = (await this.options.baseRefs?.capture(cwd).catch(() => undefined)) ?? {};
     const record: SessionRecord = {
       id: setup.sessionId,
       harnessId,
       cwd,
       additionalDirectories,
+      ...base,
       pinned: false,
       archived: false,
       createdAt: at,

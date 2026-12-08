@@ -208,12 +208,17 @@ export class SessionStore {
     this.schedule();
   }
 
-  /** Current branch of a top-level session (from `GitService`; phase 5). */
+  /** Current branch of a session or subagent (from `GitService`). */
   setBranch(id: string, branch: string | undefined): void {
-    const s = this.getSession(id);
-    if (!s || s.branch === branch) return;
-    s.branch = branch;
+    const node = this.nodes.get(id);
+    if (!node || node.branch === branch) return;
+    node.branch = branch;
     this.changed(id, 'branch');
+  }
+
+  /** Git state of the node's repository changed (commits, branch switch): views re-read git data. */
+  gitChanged(id: string): void {
+    if (this.nodes.has(id)) this.changed(id, 'branch');
   }
 
   updateRecord(id: string, patch: Partial<Omit<SessionRecord, 'id'>>): SessionRecord | undefined {

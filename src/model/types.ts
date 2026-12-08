@@ -207,6 +207,8 @@ export interface SessionData {
   /** IDs of direct children (subagents). */
   children: string[];
   reportedState?: ReportedState | undefined;
+  /** Current git branch of the node's cwd (from `GitService`); undefined when detached or unknown. */
+  branch?: string | undefined;
   /** The agent has sent at least one plan for this session (even if all were removed since). */
   hasHadPlan?: boolean | undefined;
 }
@@ -226,7 +228,6 @@ export interface SessionLive extends SessionData {
   promptInFlight: boolean;
   /** Session operations the agent supports (known once connected). */
   capabilities?: SessionCapabilities | undefined;
-  branch?: string | undefined;
 }
 
 export interface SubagentNode extends SessionData {

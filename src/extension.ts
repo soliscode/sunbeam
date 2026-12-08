@@ -9,15 +9,14 @@ import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { SessionService } from './model/SessionService';
 import { SessionStore } from './model/SessionStore';
 import { TrackingBroker } from './model/TrackingBroker';
-import { FsWorktreeProbe } from './model/worktreeProbe';
 import { type InteractionBroker } from './acp/InteractionBroker';
 import { PlaceholderChatPanels, type ChatPanels } from './chat/ChatPanels';
 import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
 import { SessionsPanel } from './views/SessionsPanel';
 import { InfoPanel } from './views/InfoPanel';
-import { RecordGitService } from './git/GitService';
-import { DefaultLinkService } from './links/LinkService';
+import { VscodeGitService, type GitService } from './git/GitService';
+import { DefaultLinkService, type LinkService } from './links/LinkService';
 import { sessionTitle } from './views/sessionPresentation';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
@@ -29,6 +28,8 @@ export interface SolisCodeApi {
   /** Replaces the user-facing broker; pending requests are still tracked in the store. */
   setInteractionBroker(broker: InteractionBroker): void;
   sessionsPanel: SessionsPanel;
+  git: GitService;
+  links: LinkService;
   infoPanel: InfoPanel;
   selection: SelectionService;
   chat: ChatPanels;
@@ -50,7 +51,16 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   context.subscriptions.push(registry);
   void registry.refresh();
 
-  const store = new SessionStore({ logger: log, worktreeProbe: new FsWorktreeProbe() });
+  // The store asks git whether a subagent's cwd is a worktree root, and git needs the store: the probe
+  // closure refers to `gitService`, which exists before the store can call it.
+  const store: SessionStore = new SessionStore({
+    logger: log,
+    worktreeProbe: {
+      isWorktreeRoot: (dir: string): Promise<boolean> => gitService.isWorktreeRoot(dir),
+    },
+  });
+  const gitService: VscodeGitService = new VscodeGitService(store, log);
+  context.subscriptions.push(gitService);
   context.subscriptions.push({
     dispose: () => {
       store.dispose();
@@ -77,7 +87,14 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     authHandler: quickPickAuthHandler,
     clientInfo: { name: 'soliscode-ai-coder', title: 'SolisCode AI Coder', version },
   });
-  sessions = new SessionService({ store, connections: manager, records, transcripts, logger: log });
+  sessions = new SessionService({
+    store,
+    connections: manager,
+    records,
+    transcripts,
+    baseRefs: gitService,
+    logger: log,
+  });
   // Persisted sessions appear disconnected (`unknown`) until reconnect (phase 8).
   for (const record of records.load()) store.addSession(record, { connected: false });
 
@@ -96,13 +113,13 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     prompter: () => prompter,
     log,
   });
-  const links = new DefaultLinkService(store, log);
+  const links = new DefaultLinkService(store, gitService, log);
   const infoPanel = new InfoPanel({
     store,
     sessions,
     selection,
     chat,
-    git: new RecordGitService(store),
+    git: gitService,
     links,
     log,
   });
@@ -154,6 +171,8 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     },
     sessionsPanel,
     infoPanel,
+    git: gitService,
+    links,
     selection,
     chat,
     setPrompter: (p) => {
