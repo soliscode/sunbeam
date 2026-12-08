@@ -2,7 +2,7 @@ import { RequestError } from '@agentclientprotocol/sdk';
 import { Emitter } from '../util/emitter';
 import { type Logger } from '../util/logger';
 import { type InteractionBroker } from './InteractionBroker';
-import { isAllowedPath, sliceLines } from './roots';
+import { isAllowedPath, sliceLines } from '../util/roots';
 import {
   type CreateTerminalParams,
   type TerminalExit,

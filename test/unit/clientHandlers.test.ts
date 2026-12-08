@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ClientHandlers } from '../../src/acp/ClientHandlers';
-import { isAllowedPath, isWithinRoots, sliceLines } from '../../src/acp/roots';
+import { isAllowedPath, isWithinRoots, sliceLines } from '../../src/util/roots';
 import { TerminalManager, truncateFromStart } from '../../src/acp/TerminalManager';
 import { MemoryLogger, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
 
