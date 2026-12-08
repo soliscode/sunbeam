@@ -467,7 +467,7 @@ export class SessionsPanel implements vscode.Disposable {
     try {
       const session = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `Starting ${plan.harnessName}…` },
-        () => sessions.startSession(plan.harnessId, cwd, [], origin),
+        () => sessions.startSession(plan.harnessId, cwd, [], origin, { presetId: plan.presetId }),
       );
       sessionId = session.id;
     } catch (err) {
@@ -487,12 +487,11 @@ export class SessionsPanel implements vscode.Disposable {
     );
     await this.select(sessionId);
     this.deps.chat.open(sessionId);
-    if (plan.prompt) {
-      sessions.prompt(sessionId, plan.prompt).catch((err: unknown) => {
-        log.error(`Initial prompt failed: ${errorMessage(err)}`);
-        void vscode.window.showErrorMessage(`The initial prompt failed: ${errorMessage(err)}`);
-      });
-    }
+    // Startup commands of the harness / preset (#28), then the initial prompt.
+    sessions.runStartup(sessionId, { initialPrompt: plan.prompt }).catch((err: unknown) => {
+      log.error(`Initial prompt failed: ${errorMessage(err)}`);
+      void vscode.window.showErrorMessage(`The initial prompt failed: ${errorMessage(err)}`);
+    });
     return sessionId;
   }
 

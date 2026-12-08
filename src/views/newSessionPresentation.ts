@@ -2,6 +2,7 @@
  * Pure QuickPick contents of the New Session flow (phase 7). No VS Code API; unit-tested in plain Node.
  */
 import path from 'node:path';
+import { type StartOptionsSpec, type StartPreset } from '../harness/startOptions';
 import { type SessionRecord } from '../model/types';
 import { type PickItem } from './sessionPresentation';
 
@@ -176,4 +177,47 @@ export function importItems(
       detail: c.sessionId,
       value: c.sessionId,
     }));
+}
+
+/** The "no preset" choice of the Start Options step (#28): only the harness defaults. */
+export const DEFAULTS_PRESET = '';
+
+/** One line describing start options, e.g. `mode = plan · /remote-control (again on reconnect) · _meta`. */
+function describeStartOptions(o: StartOptionsSpec | undefined): string {
+  if (!o) return '';
+  return [
+    ...o.configOptions.map((c) => `${c.configId} = ${String(c.value)}`),
+    ...o.startupCommands.map((c) =>
+      c.rerunOnReconnect ? `${c.text} (again on reconnect)` : c.text,
+    ),
+    ...(o.meta && Object.keys(o.meta).length ? ['_meta'] : []),
+  ].join(' · ');
+}
+
+/** Start Options step: the harness defaults first, then its presets; `active` is picked. */
+export function presetItems(
+  harness: {
+    startDefaults?: StartOptionsSpec | undefined;
+    startPresets?: readonly StartPreset[] | undefined;
+  },
+  active: string | undefined,
+): PickItem[] {
+  const defaults = describeStartOptions(harness.startDefaults);
+  return [
+    {
+      label: 'Defaults',
+      description: defaults || 'start as configured',
+      value: DEFAULTS_PRESET,
+      picked: !active,
+    },
+    ...(harness.startPresets ?? []).map((p) => ({
+      label: p.label,
+      description: p.description,
+      detail:
+        [defaults && `${defaults} +`, describeStartOptions(p)].filter(Boolean).join(' ') ||
+        undefined,
+      value: p.id,
+      picked: active === p.id,
+    })),
+  ];
 }

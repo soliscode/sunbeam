@@ -1,3 +1,5 @@
+import { type StartOptionsSpec, type StartPreset } from './startOptions';
+
 /** Where the harness process runs. `session` = the session's cwd (default). */
 type CwdPolicy = 'session' | 'workspace' | 'home';
 
@@ -53,6 +55,10 @@ export interface HarnessDefinition {
   protocolPreference?: 1 | 2 | undefined;
   modelProvider?: ModelProviderDescriptor | undefined;
   registry?: RegistryInfo | undefined;
+  /** Start options applied to every new session (#28). */
+  startDefaults?: StartOptionsSpec | undefined;
+  /** Named start options offered in New Session (#28): built-in ones, then the settings' (same id replaces). */
+  startPresets?: StartPreset[] | undefined;
 }
 
 /** One entry of the `soliscodeAiCoder.harnesses` setting. */
@@ -66,6 +72,10 @@ export interface HarnessSetting {
   cwdPolicy?: CwdPolicy | undefined;
   protocolPreference?: 1 | 2 | undefined;
   modelProvider?: ModelProviderDescriptor | undefined;
+  /** Raw (validated by `parseStartOptions`). */
+  startOptions?: unknown;
+  /** Raw (validated by `parseStartPresets`). */
+  presets?: unknown;
 }
 
 // ---- ACP Registry JSON (v1) — shape verified against the live registry on 2026-12-08 ----

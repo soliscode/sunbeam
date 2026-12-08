@@ -71,6 +71,39 @@ Add any ACP agent, or override a built-in one, with `soliscodeAiCoder.harnesses`
 Commands run without a shell. `args` and `env` support `${env:NAME}`, `${userHome}`, `${workspaceFolder}` and
 `${cwd}`.
 
+### Session start options
+
+Each harness entry can set what its new sessions start with, and named presets to pick in **New Session**
+(step "Start Options"):
+
+```jsonc
+"soliscodeAiCoder.harnesses": [
+  {
+    "id": "claude-agent",
+    "startOptions": { "configOptions": { "mode": "default" } },
+    "presets": [
+      {
+        "id": "plan-sonnet",
+        "label": "Plan with Sonnet",
+        "configOptions": { "mode": "plan", "model": "sonnet" },
+        "startupCommands": ["/context"]
+      }
+    ]
+  }
+]
+```
+
+- `configOptions`: initial config options by ID (mode, model, effort, …), in order. Sent with `session/new` when
+  the agent supports it, else set right after the session starts. Options the agent does not have are skipped.
+- `meta`: agent-specific `_meta` for `session/new`, `session/load` and `session/resume`, passed through unchanged
+  (Claude Agent: `{ "claudeCode": { "options": { … } } }`).
+- `startupCommands`: prompts or slash commands sent before the initial prompt. With
+  `{ "text": "…", "rerunOnReconnect": true }` a command is sent again after the session reconnects.
+
+A preset adds to `startOptions`: its options and `meta` win, its commands run after the defaults'. Claude Agent has a
+built-in **Remote Control** preset (`/remote-control`, sent again after a reconnect); a preset with the id
+`remote-control` replaces it.
+
 ## Settings
 
 | Setting | Default | What it does |

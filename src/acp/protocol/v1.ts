@@ -1,7 +1,9 @@
 import * as acp from '@agentclientprotocol/sdk';
+import type * as acpUnstable from '@agentclientprotocol/sdk/unstable';
 import { tapStream } from '../streamTap';
 import {
   type AuthMethodInfo,
+  type InitialConfigEntry,
   type InitializeOutcome,
   type ListSessionsResult,
   type NewSessionParams,
@@ -12,6 +14,7 @@ import {
   type SessionSetupResult,
 } from '../types';
 import {
+  metaField,
   present,
   toAgentInfo,
   toContentBlocks,
@@ -193,6 +196,21 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       ? { additionalDirectories: dirs }
       : {};
 
+  /** v1 entries: `type` only for booleans (an id value is the default). Left out unless advertised. */
+  const initialOptions = (
+    entries: InitialConfigEntry[] | undefined,
+  ): { configOptions?: acpUnstable.InitialSessionConfigOption[] } =>
+    entries?.length &&
+    present((capabilities.sessionCapabilities as Record<string, unknown> | undefined)?.['options'])
+      ? {
+          configOptions: entries.map((e) =>
+            typeof e.value === 'boolean'
+              ? { configId: e.configId, type: 'boolean', value: e.value }
+              : { configId: e.configId, value: e.value },
+          ),
+        }
+      : {};
+
   return {
     version: 1,
     closed: conn.closed,
@@ -242,6 +260,8 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           additionalDirectories: present(sc.additionalDirectories),
           promptImage: !!capabilities.promptCapabilities?.image,
           promptEmbeddedContext: !!capabilities.promptCapabilities?.embeddedContext,
+          // Not in the stable schema yet (RFD "Session options").
+          sessionOptions: present((sc as Record<string, unknown>)['options']),
         },
         authMethods,
       };
@@ -252,30 +272,36 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
     },
 
     async newSession(p: NewSessionParams) {
-      const res = await agent.request(acp.methods.agent.session.new, {
+      // Stable request plus the unstable `configOptions` (the binding sends params as given).
+      const params: acp.NewSessionRequest & Pick<acpUnstable.NewSessionRequest, 'configOptions'> = {
         cwd: p.cwd,
         mcpServers: [],
         ...additional(p.additionalDirectories),
-      });
+        ...initialOptions(p.configOptions),
+        ...metaField(p.meta),
+      };
+      const res = await agent.request(acp.methods.agent.session.new, params);
       return setup(res.sessionId, res);
     },
 
-    async loadSession(sessionId, roots: SessionRoots) {
+    async loadSession(sessionId, roots: SessionRoots, meta) {
       const res = await agent.request(acp.methods.agent.session.load, {
         sessionId,
         cwd: roots.cwd,
         mcpServers: [],
         ...additional(roots.additionalDirectories),
+        ...metaField(meta),
       });
       return setup(sessionId, res);
     },
 
-    async resumeSession(sessionId, roots: SessionRoots) {
+    async resumeSession(sessionId, roots: SessionRoots, _replay, meta) {
       const res = await agent.request(acp.methods.agent.session.resume, {
         sessionId,
         cwd: roots.cwd,
         mcpServers: [],
         ...additional(roots.additionalDirectories),
+        ...metaField(meta),
       });
       return setup(sessionId, res);
     },

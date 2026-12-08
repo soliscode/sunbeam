@@ -341,23 +341,30 @@ export class AcpConnection {
   }
 
   /** `session/load` (v1, replays history). On v2 this is `session/resume` with replay from the start. */
-  async loadSession(sessionId: string, roots: SessionRoots): Promise<SessionSetupResult> {
+  /** `meta`: agent-specific `_meta`, sent again on load and resume (#28). */
+  async loadSession(
+    sessionId: string,
+    roots: SessionRoots,
+    meta?: Record<string, unknown>,
+  ): Promise<SessionSetupResult> {
     this.assertConnected();
     if (!this.capabilities.loadSession) throw new Error('Agent does not support session/load');
     // Register first: the agent replays history (and may issue fs requests) before responding.
     this.registerSession(sessionId, roots);
-    return this.withAuth(() => this.driver().loadSession(sessionId, roots));
+    return this.withAuth(() => this.driver().loadSession(sessionId, roots, meta));
   }
 
   async resumeSession(
     sessionId: string,
     roots: SessionRoots,
-    options: { replay?: boolean } = {},
+    options: { replay?: boolean; meta?: Record<string, unknown> | undefined } = {},
   ): Promise<SessionSetupResult> {
     this.assertConnected();
     if (!this.capabilities.resumeSession) throw new Error('Agent does not support session/resume');
     this.registerSession(sessionId, roots);
-    return this.withAuth(() => this.driver().resumeSession(sessionId, roots, !!options.replay));
+    return this.withAuth(() =>
+      this.driver().resumeSession(sessionId, roots, !!options.replay, options.meta),
+    );
   }
 
   async listSessions(cwd?: string, cursor?: string): Promise<ListSessionsResult> {

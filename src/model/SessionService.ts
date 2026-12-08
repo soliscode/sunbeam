@@ -11,6 +11,7 @@ import { Limiter } from '../util/limiter';
 import { errorMessage, type Logger } from '../util/logger';
 import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
 import { normalizeConfigOptions } from './adapters/common';
+import { type StartOptions } from '../harness/startOptions';
 import { LEGACY_MODE_OPTION_ID } from './config';
 import {
   cacheSnapshot,
@@ -77,6 +78,11 @@ export interface SessionServiceOptions {
   reconnectConcurrency?: (() => number) | undefined;
   /** Whether a working directory still exists (tests replace it). */
   directoryExists?: ((dir: string) => Promise<boolean>) | undefined;
+  /**
+   * Start options of a harness (#28): its defaults merged with preset `presetId`. Read again at every reconnect,
+   * so `_meta` and re-run commands follow the current settings.
+   */
+  startOptions?: ((harnessId: string, presetId: string | undefined) => StartOptions) | undefined;
 }
 
 /** How reconnecting a session ended. */
@@ -148,11 +154,18 @@ export class SessionService {
       SessionRecord,
       'baseRef' | 'startCommit' | 'createdWorktree' | 'createdBranch' | 'worktreeRepo'
     > = {},
+    start: { presetId?: string | undefined } = {},
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
+    const opts = this.startOptionsFor(harnessId, start.presetId);
     let setup: SessionSetupResult;
     try {
-      setup = await connection.newSession({ cwd, additionalDirectories });
+      setup = await connection.newSession({
+        cwd,
+        additionalDirectories,
+        configOptions: opts.configOptions,
+        meta: opts.meta,
+      });
     } catch (err) {
       await connection.shutdown();
       throw err;
@@ -169,6 +182,7 @@ export class SessionService {
       additionalDirectories,
       ...base,
       ...Object.fromEntries(Object.entries(origin).filter(([, v]) => v !== undefined)),
+      ...(start.presetId ? { startPresetId: start.presetId } : {}),
       pinned: false,
       archived: false,
       createdAt: at,
@@ -185,7 +199,80 @@ export class SessionService {
       connected: true,
     });
     this.attach(connection, setup);
+    // Agents without initial `configOptions` (RFD "Session options"): set them one by one, as the user would.
+    if (!connection.capabilities.sessionOptions && opts.configOptions.length)
+      await this.applyConfigOptions(node.id, opts.configOptions);
     return node;
+  }
+
+  private startOptionsFor(harnessId: string, presetId: string | undefined): StartOptions {
+    return (
+      this.options.startOptions?.(harnessId, presetId) ?? { configOptions: [], startupCommands: [] }
+    );
+  }
+
+  /**
+   * Initial config options through `session/set_config_option` (or `set_mode` for agents with legacy modes only).
+   * Options the agent does not have, and refused values, are logged and skipped; the rest still apply.
+   */
+  private async applyConfigOptions(
+    id: string,
+    entries: StartOptions['configOptions'],
+  ): Promise<void> {
+    const { store, logger } = this.options;
+    for (const entry of entries) {
+      const node = store.getSession(id);
+      if (!node) return;
+      try {
+        if (node.configOptions.some((o) => o.id === entry.configId))
+          await this.setConfig(id, entry.configId, entry.value);
+        else if (entry.configId === 'mode' && node.modes && typeof entry.value === 'string')
+          await this.setConfig(id, LEGACY_MODE_OPTION_ID, entry.value);
+        else logger.info(`Session ${id}: start option "${entry.configId}" is not offered; skipped`);
+      } catch (err) {
+        logger.warn(
+          `Session ${id}: start option "${entry.configId}" = ${String(entry.value)} refused: ${errorMessage(err)}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Sends the session's startup commands (#28) in order, then `initialPrompt`. After a reconnect only the
+   * commands marked `rerunOnReconnect` run. A failing command is reported in the transcript and the rest still
+   * run, so the initial prompt is never lost.
+   */
+  async runStartup(
+    id: string,
+    options: { initialPrompt?: string | undefined; reconnect?: boolean } = {},
+  ): Promise<void> {
+    const node = this.requireTopLevel(id, 'Starting');
+    const { startupCommands } = this.startOptionsFor(
+      node.record.harnessId,
+      node.record.startPresetId,
+    );
+    const commands = options.reconnect
+      ? startupCommands.filter((c) => c.rerunOnReconnect)
+      : startupCommands;
+    for (const command of commands) {
+      try {
+        await this.prompt(id, command.text);
+      } catch (err) {
+        this.options.logger.warn(
+          `Session ${id}: startup command ${command.text} failed: ${errorMessage(err)}`,
+        );
+        if (!this.options.store.getSession(id)?.connected) return;
+        this.options.store.apply(id, [
+          {
+            type: 'Notice',
+            severity: 'warning',
+            title: `Startup command ${command.text} failed`,
+            description: errorMessage(err),
+          },
+        ]);
+      }
+    }
+    if (options.initialPrompt) await this.prompt(id, options.initialPrompt);
   }
 
   /** Starts feeding updates of `setup.sessionId` (and its subagents) from `connection` into the store. */
@@ -354,16 +441,18 @@ export class SessionService {
       return 'cannotReconnect';
     }
     const roots = { cwd, additionalDirectories };
+    // `_meta` again: the agent starts a new process for the session (Claude Code reads its options then).
+    const { meta } = this.startOptionsFor(harnessId, node.record.startPresetId);
     // v1 resume never replays; v2 resume replays from the start; load always replays.
     let replay = method === 'load' || connection.protocolVersion === 2;
     store.beginReconnect(id, replay ? 'replay' : 'keep');
     this.listen(connection, id);
     try {
       let setup: SessionSetupResult;
-      if (method === 'load') setup = await connection.loadSession(id, roots);
+      if (method === 'load') setup = await connection.loadSession(id, roots, meta);
       else {
         try {
-          setup = await connection.resumeSession(id, roots, { replay });
+          setup = await connection.resumeSession(id, roots, { replay, meta });
         } catch (err) {
           if (!replay || errorCode(err) !== INVALID_PARAMS || !connection.isConnected) throw err;
           // The agent does not support this `replayFrom`: resume without history, show the cache instead.
@@ -371,7 +460,7 @@ export class SessionService {
           replay = false;
           store.endReplay(id, false);
           await this.rehydrate(id);
-          setup = await connection.resumeSession(id, roots, { replay: false });
+          setup = await connection.resumeSession(id, roots, { replay: false, meta });
         }
       }
       if (replay) store.endReplay(id, true);
@@ -393,6 +482,10 @@ export class SessionService {
       this.applySetup({ ...setup, sessionId: id });
       store.addDivider(id, replay ? 'History replayed by the agent — reconnected' : 'Reconnected');
       this.scheduleCache(id);
+      // State that ended with the old process (e.g. Remote Control): not awaited, a turn may take long.
+      this.runStartup(id, { reconnect: true }).catch((err: unknown) => {
+        logger.warn(`Session ${id}: startup commands after reconnect failed: ${errorMessage(err)}`);
+      });
       return method === 'load' ? 'loaded' : 'resumed';
     } catch (err) {
       logger.warn(`Reconnecting ${id} (${method}) failed: ${errorMessage(err)}`);

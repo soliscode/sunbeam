@@ -1,0 +1,173 @@
+/**
+ * Session start options (#28): what a new session of a harness starts with — initial config options (mode, model,
+ * …), agent-specific `_meta` for the setup requests, and startup commands such as `/remote-control`. Each harness
+ * has defaults and named presets (settings `soliscodeAiCoder.harnesses[].startOptions` / `.presets`, plus built-in
+ * presets). Pure: no VS Code API.
+ */
+
+/** A prompt sent right after the session is set up, before the initial prompt. */
+interface StartupCommand {
+  text: string;
+  /** Sent again after a reconnect (state that ends with the agent process, such as Remote Control). */
+  rerunOnReconnect: boolean;
+}
+
+interface InitialConfigOption {
+  configId: string;
+  value: string | boolean;
+}
+
+/** Start options as configured (defaults, or one preset). */
+export interface StartOptionsSpec {
+  /** In the order given: an option can decide what a later one may pick (model before effort). */
+  configOptions: InitialConfigOption[];
+  /** Merged into `_meta` of `session/new`, `session/load` and `session/resume`. */
+  meta?: Record<string, unknown> | undefined;
+  startupCommands: StartupCommand[];
+}
+
+export interface StartPreset extends StartOptionsSpec {
+  id: string;
+  label: string;
+  description?: string | undefined;
+}
+
+/** What a session starts with: the harness defaults merged with the chosen preset. */
+export type StartOptions = StartOptionsSpec;
+
+const EMPTY: StartOptions = { configOptions: [], startupCommands: [] };
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Validates start options from the settings (untrusted input). Invalid parts are reported through `warn` and left
+ * out; nothing throws.
+ */
+export function parseStartOptions(
+  raw: unknown,
+  where: string,
+  warn: (message: string) => void,
+): StartOptionsSpec | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    warn(`${where}: expected an object; ignored.`);
+    return undefined;
+  }
+  const configOptions: InitialConfigOption[] = [];
+  const config = raw['configOptions'];
+  if (config !== undefined) {
+    if (!isRecord(config))
+      warn(`${where}.configOptions: expected an object of configId → value; ignored.`);
+    else
+      for (const [configId, value] of Object.entries(config)) {
+        if (typeof value === 'string' || typeof value === 'boolean')
+          configOptions.push({ configId, value });
+        else warn(`${where}.configOptions.${configId}: expected a string or boolean; ignored.`);
+      }
+  }
+  let meta: Record<string, unknown> | undefined;
+  if (raw['meta'] !== undefined) {
+    if (isRecord(raw['meta'])) meta = raw['meta'];
+    else warn(`${where}.meta: expected an object; ignored.`);
+  }
+  const startupCommands: StartupCommand[] = [];
+  const commands = raw['startupCommands'];
+  if (commands !== undefined) {
+    if (!Array.isArray(commands)) warn(`${where}.startupCommands: expected an array; ignored.`);
+    else
+      commands.forEach((c: unknown, i) => {
+        if (typeof c === 'string' && c.trim())
+          startupCommands.push({ text: c.trim(), rerunOnReconnect: false });
+        else if (isRecord(c) && typeof c['text'] === 'string' && c['text'].trim())
+          startupCommands.push({
+            text: c['text'].trim(),
+            rerunOnReconnect: c['rerunOnReconnect'] === true,
+          });
+        else
+          warn(
+            `${where}.startupCommands[${i}]: expected a string or { text, rerunOnReconnect }; ignored.`,
+          );
+      });
+  }
+  return { configOptions, ...(meta ? { meta } : {}), startupCommands };
+}
+
+/** Validates presets from the settings; entries without an `id` are reported and left out. */
+export function parseStartPresets(
+  raw: unknown,
+  where: string,
+  warn: (message: string) => void,
+): StartPreset[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    warn(`${where}: expected an array; ignored.`);
+    return [];
+  }
+  const presets: StartPreset[] = [];
+  raw.forEach((p: unknown, i) => {
+    const at = `${where}[${i}]`;
+    if (!isRecord(p) || typeof p['id'] !== 'string' || !p['id'].trim()) {
+      warn(`${at}: a preset needs an "id"; ignored.`);
+      return;
+    }
+    const spec = parseStartOptions(p, at, warn) ?? EMPTY;
+    const id = p['id'].trim();
+    presets.push({
+      ...spec,
+      id,
+      label: typeof p['label'] === 'string' && p['label'].trim() ? p['label'].trim() : id,
+      description: typeof p['description'] === 'string' ? p['description'] : undefined,
+    });
+  });
+  return presets;
+}
+
+/** Presets by id: later lists replace earlier entries with the same id (settings over built-ins). */
+export function mergePresets(...lists: readonly StartPreset[][]): StartPreset[] {
+  const byId = new Map<string, StartPreset>();
+  for (const list of lists) for (const p of list) byId.set(p.id, p);
+  return [...byId.values()];
+}
+
+/** Deep merge of plain objects; `over` wins, arrays and other values are replaced. */
+function mergeMeta(
+  base: Record<string, unknown> | undefined,
+  over: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!base) return over;
+  if (!over) return base;
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    const b = out[k];
+    out[k] = isRecord(b) && isRecord(v) ? mergeMeta(b, v) : v;
+  }
+  return out;
+}
+
+/**
+ * The start options of a session: harness defaults, then the preset (its config options win per `configId`, its
+ * `_meta` is merged over the defaults', its commands run after the defaults'). An unknown preset id means the
+ * defaults only.
+ */
+export function resolveStartOptions(
+  harness: {
+    startDefaults?: StartOptionsSpec | undefined;
+    startPresets?: readonly StartPreset[] | undefined;
+  },
+  presetId: string | undefined,
+): StartOptions {
+  const defaults = harness.startDefaults ?? EMPTY;
+  const preset = presetId ? harness.startPresets?.find((p) => p.id === presetId) : undefined;
+  if (!preset) return defaults;
+  const config = new Map(defaults.configOptions.map((o) => [o.configId, o.value]));
+  // An overridden option keeps its place; new ones follow (order matters: model before effort).
+  for (const o of preset.configOptions) config.set(o.configId, o.value);
+  const meta = mergeMeta(defaults.meta, preset.meta);
+  return {
+    configOptions: [...config].map(([configId, value]) => ({ configId, value })),
+    ...(meta ? { meta } : {}),
+    startupCommands: [...defaults.startupCommands, ...preset.startupCommands],
+  };
+}

@@ -149,6 +149,7 @@ interface SessionRecord {            // persisted
   title?: string;                    // last agent-reported title (kept for disconnected sessions)
   baseRef?: string; startCommit?: string;
   createdWorktree?: string; createdBranch?: string; worktreeRepo?: string; // phase 7: only these are cleaned up
+  startPresetId?: string;            // #28: start preset chosen in New Session (reconnect re-sends its _meta/commands)
   pinned: boolean; archived: boolean; group?: string;
   createdAt: string;
   lastSeenAt: string;                // last activity received from the session
@@ -304,7 +305,8 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   (default `true`), otherwise on first open. Chat transcript is rebuilt from load replay when
   available; otherwise a cached transcript (bounded) from storage is shown with a "history from
   cache" marker.
-- **Settings** (namespace `soliscodeAiCoder`): `harnesses` (array of harness overrides/custom commands),
+- **Settings** (namespace `soliscodeAiCoder`): `harnesses` (array of harness overrides/custom commands, each with
+  optional `startOptions` and `presets` for session start options, #28),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB), `notifications`,
   `notifyOnTurnEnd` (default `false`), `doubleClickMs` (default 400),
