@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict';
+import {
+  chatItems,
+  chatView,
+  elicitationFields,
+  type ChatContext,
+} from '../../src/chat/chatPresentation';
+import { parseWebviewMessage } from '../../src/chat/webviewMessages';
+import { type InteractionBroker } from '../../src/acp/InteractionBroker';
+import { SessionStore } from '../../src/model/SessionStore';
+import { TrackingBroker } from '../../src/model/TrackingBroker';
+import { type SessionRecord } from '../../src/model/types';
+import { MemoryLogger } from '../support/fakes';
+
+function record(id: string): SessionRecord {
+  return {
+    id,
+    harnessId: 'mock',
+    cwd: '/repo',
+    additionalDirectories: [],
+    pinned: false,
+    archived: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function setup(): { store: SessionStore; ctx: ChatContext } {
+  const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+  store.addSession(record('s'), { connected: true });
+  return { store, ctx: { store, harnessDisplayName: () => 'Mock Harness' } };
+}
+
+suite('chat view model', () => {
+  test('messages, tool calls with diff / terminal / locations, plans, subagents, stop reasons', () => {
+    const { store, ctx } = setup();
+    store.apply('s', [
+      { type: 'MessageUpsert', role: 'user', messageId: 'u1', text: 'hi' },
+      { type: 'MessageChunk', role: 'agent', messageId: 'a1', text: 'Hel' },
+      { type: 'MessageChunk', role: 'agent', messageId: 'a1', text: 'lo' },
+      { type: 'MessageChunk', role: 'thought', messageId: 't1', text: 'hmm' },
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 'c1',
+        replace: true,
+        patch: {
+          title: 'Edit a.txt',
+          kind: 'edit',
+          status: 'in_progress',
+          content: [
+            { type: 'diff', path: '/repo/a.txt', oldText: 'x\n', newText: 'y\n' },
+            { type: 'terminal', terminalId: 't-1' },
+            { type: 'content', content: { type: 'text', text: '**done**' } },
+          ],
+          locations: [{ path: '/repo/a.txt', line: 3 }],
+        },
+      },
+      {
+        type: 'TerminalUpsert',
+        terminalId: 't-1',
+        command: 'npm test',
+        outputBase64: Buffer.from('ok\n').toString('base64'),
+        exitStatus: { exitCode: 0, signal: null },
+      },
+      { type: 'PlanUpsert', plan: { planId: 'p', type: 'items', entries: [{ content: 'step' }] } },
+      { type: 'SubagentUpsert', childId: 'child', patch: { title: 'Helper' } },
+      { type: 'StateChanged', state: { state: 'running' } },
+      { type: 'StateChanged', state: { state: 'idle', stopReason: 'max_tokens' } },
+    ]);
+    const node = store.get('s')!;
+    const items = chatItems(ctx, node);
+    assert.deepEqual(
+      items.map((i) => i.kind),
+      ['user', 'agent', 'thought', 'tool', 'plan', 'subagent', 'turnEnd'],
+    );
+    const agent = items[1];
+    assert.ok(agent?.kind === 'agent');
+    assert.equal(agent.text, 'Hello', 'chunks merge in order');
+    const tool = items[3];
+    assert.ok(tool?.kind === 'tool');
+    assert.equal(tool.status, 'in_progress');
+    assert.deepEqual(tool.locations, [{ path: '/repo/a.txt', line: 3, label: 'a.txt:3' }]);
+    assert.deepEqual(
+      tool.blocks.map((b) => b.type),
+      ['diff', 'terminal', 'markdown'],
+    );
+    const diff = tool.blocks[0];
+    assert.ok(diff?.type === 'diff');
+    assert.deepEqual(diff.lines, ['@@ -1,1 +1,1 @@', '-x', '+y']);
+    const terminal = tool.blocks[1];
+    assert.ok(terminal?.type === 'terminal');
+    assert.equal(terminal.output, 'ok\n');
+    assert.equal(terminal.running, false);
+    assert.equal(terminal.exitCode, 0);
+    const sub = items[5];
+    assert.ok(sub?.kind === 'subagent');
+    assert.equal(sub.title, 'Helper');
+    const end = items[6];
+    assert.ok(end?.kind === 'turnEnd' && end.error);
+    // Ids are stable across calls; only changed items differ.
+    const again = chatItems(ctx, node);
+    assert.deepEqual(
+      again.map((i) => i.id),
+      items.map((i) => i.id),
+    );
+  });
+
+  test('v2 terminal chunks decode per chunk without breaking multi-byte characters', () => {
+    const { store, ctx } = setup();
+    const bytes = Buffer.from('price €5');
+    store.apply('s', [
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 'c',
+        replace: false,
+        patch: { content: [{ type: 'terminal', terminalId: 't' }] },
+      },
+      {
+        type: 'TerminalOutputChunk',
+        terminalId: 't',
+        dataBase64: bytes.subarray(0, 7).toString('base64'),
+      },
+      {
+        type: 'TerminalOutputChunk',
+        terminalId: 't',
+        dataBase64: bytes.subarray(7).toString('base64'),
+      },
+    ]);
+    const tool = chatItems(ctx, store.get('s')!)[0];
+    assert.ok(tool?.kind === 'tool');
+    const t = tool.blocks[0];
+    assert.ok(t?.type === 'terminal');
+    assert.equal(t.output, 'price €5');
+    assert.equal(t.running, true);
+  });
+
+  test('v2 diff blocks come from the git patch; the compaction summary is kept', () => {
+    const { store, ctx } = setup();
+    store.apply('s', [
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 'c',
+        replace: false,
+        patch: {
+          content: [
+            {
+              type: 'diff',
+              changes: [{ operation: 'modify', path: '/repo/a.txt' }],
+              patch: {
+                format: 'git_patch',
+                text: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-x\n+y\n',
+              },
+            },
+          ],
+        },
+      },
+      { type: 'Compaction', compactionId: 'k', status: 'completed' },
+      { type: 'CompactionSummaryChunk', compactionId: 'k', text: 'summary' },
+    ]);
+    const [tool, compaction] = chatItems(ctx, store.get('s')!);
+    assert.ok(tool?.kind === 'tool');
+    const diff = tool.blocks[0];
+    assert.ok(diff?.type === 'diff');
+    assert.deepEqual(diff.lines, ['-x', '+y']);
+    assert.equal(diff.label, 'a.txt');
+    assert.ok(compaction?.kind === 'compaction');
+    assert.equal(compaction.summary, 'summary');
+  });
+
+  test('header and composer: connected idle session, then a subagent', () => {
+    const { store, ctx } = setup();
+    store.apply('s', [{ type: 'SubagentUpsert', childId: 'c', patch: { title: 'Child' } }]);
+    const top = chatView(ctx, store.get('s')!);
+    assert.equal(top.composer.visible, true);
+    assert.equal(top.composer.enabled, true);
+    assert.match(top.header.subtitle, /Mock Harness/);
+    const child = chatView(ctx, store.get('c')!);
+    assert.equal(child.composer.visible, false, 'subagents are read-only');
+    assert.deepEqual(child.header.subagentOf, { parentId: 's', parentTitle: 'repo' });
+    store.setConnected('s', false);
+    const off = chatView(ctx, store.get('s')!);
+    assert.equal(off.composer.enabled, false);
+    assert.match(off.composer.disabledReason ?? '', /Disconnected/);
+  });
+
+  test('elicitation fields: enum, oneOf, number, boolean, multi-select, string', () => {
+    const fields = elicitationFields({
+      properties: {
+        color: { type: 'string', enum: ['r', 'b'], enumNames: ['Red', 'Blue'] },
+        size: { type: 'string', oneOf: [{ const: 's', title: 'Small' }] },
+        n: { type: 'integer', default: 2 },
+        ok: { type: 'boolean' },
+        tags: { type: 'array', items: { enum: ['a', 'b'] } },
+        name: { type: 'string', format: 'email', title: 'Email' },
+      },
+      required: ['color'],
+    });
+    assert.deepEqual(
+      fields.map((f) => [f.name, f.type, f.required]),
+      [
+        ['color', 'enum', true],
+        ['size', 'enum', false],
+        ['n', 'integer', false],
+        ['ok', 'boolean', false],
+        ['tags', 'multi', false],
+        ['name', 'string', false],
+      ],
+    );
+    const color = fields[0];
+    assert.ok(color?.type === 'enum');
+    assert.deepEqual(color.options, [
+      { value: 'r', label: 'Red' },
+      { value: 'b', label: 'Blue' },
+    ]);
+  });
+});
+
+suite('v1 prompt echo (#18)', () => {
+  test('an echoed user_message_chunk during the turn is dropped; other user chunks are kept', () => {
+    const { store } = setup();
+    const s = store.getSession('s')!;
+    s.protocolVersion = 1;
+    store.setPromptInFlight('s', true);
+    store.apply('s', [
+      { type: 'MessageUpsert', role: 'user', messageId: 'local-9', text: 'fix the bug' },
+      { type: 'MessageChunk', role: 'user', text: 'fix the ' },
+      { type: 'MessageChunk', role: 'user', text: 'bug' },
+    ]);
+    const users = () => s.transcript.filter((t) => t.kind === 'message' && t.role === 'user');
+    assert.equal(users().length, 1, 'echo swallowed');
+    store.apply('s', [{ type: 'MessageChunk', role: 'user', text: 'something else' }]);
+    assert.equal(users().length, 2, 'a different user chunk is shown');
+  });
+});
+
+suite('chat webview messages (untrusted input)', () => {
+  test('valid messages pass; malformed ones are rejected', () => {
+    assert.deepEqual(parseWebviewMessage({ type: 'send', text: 'hi', attachmentIds: ['a1'] }), {
+      type: 'send',
+      text: 'hi',
+      attachmentIds: ['a1'],
+    });
+    assert.equal(parseWebviewMessage({ type: 'send', text: 1, attachmentIds: [] }), undefined);
+    assert.equal(parseWebviewMessage({ type: 'openDiff', toolCallId: 'c', index: 1.5 }), undefined);
+    assert.equal(parseWebviewMessage({ type: 'runCommand', command: 'rm -rf' }), undefined);
+    assert.equal(parseWebviewMessage('ready'), undefined);
+    assert.deepEqual(
+      parseWebviewMessage({
+        type: 'answerElicitation',
+        key: 'k',
+        action: 'accept',
+        content: { a: 1, b: ['x'] },
+      }),
+      { type: 'answerElicitation', key: 'k', action: 'accept', content: { a: 1, b: ['x'] } },
+    );
+    assert.equal(
+      parseWebviewMessage({
+        type: 'answerElicitation',
+        key: 'k',
+        action: 'accept',
+        content: { a: { nested: 1 } },
+      }),
+      undefined,
+    );
+    assert.equal(
+      parseWebviewMessage({ type: 'answerElicitation', key: 'k', action: 'maybe' }),
+      undefined,
+    );
+  });
+});
+
+suite('interaction broker (chat cards)', () => {
+  const never: InteractionBroker = {
+    requestPermission: () => new Promise(() => undefined),
+    elicit: () => new Promise(() => undefined),
+  };
+  const request = {
+    sessionId: 's',
+    title: 'Run tests?',
+    options: [
+      { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+      { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+    ],
+    raw: {},
+  };
+
+  test('a card answers with an offered option; the transcript keeps the outcome', async () => {
+    const { store } = setup();
+    const broker = new TrackingBroker(store, never);
+    const answer = broker.requestPermission(request, new AbortController().signal);
+    const [key] = broker.pendingKeys;
+    assert.ok(key);
+    assert.equal(store.get('s')?.state, 'requires_action');
+    assert.equal(broker.answerPermission(key, 'not-offered'), false, 'unknown options are refused');
+    assert.equal(broker.answerPermission(key, 'yes'), true);
+    assert.deepEqual(await answer, { outcome: 'selected', optionId: 'yes' });
+    assert.equal(store.interaction(key)?.outcome, 'Allow');
+    assert.equal(store.get('s')?.pendingRequests.length, 0);
+    assert.equal(broker.answerPermission(key, 'no'), false, 'answered once');
+  });
+
+  test('turn cancellation answers pending requests with cancelled', async () => {
+    const { store } = setup();
+    const broker = new TrackingBroker(store, never);
+    const abort = new AbortController();
+    const answer = broker.requestPermission(request, abort.signal);
+    const elicit = broker.elicit(
+      { sessionId: 's', mode: 'form', message: 'Name?', raw: {} },
+      abort.signal,
+    );
+    abort.abort();
+    assert.deepEqual(await answer, { outcome: 'cancelled' });
+    assert.deepEqual(await elicit, { action: 'cancel' });
+    const outcomes = [...(store.get('s')?.interactions.values() ?? [])].map((i) => i.outcome);
+    assert.deepEqual(outcomes, ['Cancelled', 'Cancelled']);
+  });
+
+  test('requests of unknown sessions go to the fallback broker', async () => {
+    const { store } = setup();
+    const fallback: InteractionBroker = {
+      requestPermission: () => Promise.resolve({ outcome: 'selected', optionId: 'no' }),
+      elicit: () => Promise.resolve({ action: 'decline' }),
+    };
+    const broker = new TrackingBroker(store, fallback);
+    assert.deepEqual(
+      await broker.requestPermission(
+        { ...request, sessionId: 'other' },
+        new AbortController().signal,
+      ),
+      { outcome: 'selected', optionId: 'no' },
+    );
+    assert.deepEqual(
+      await broker.elicit({ mode: 'form', message: 'x', raw: {} }, new AbortController().signal),
+      { action: 'decline' },
+      'session-less elicitation',
+    );
+  });
+});

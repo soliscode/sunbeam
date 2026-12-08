@@ -1,0 +1,479 @@
+/**
+ * Chat view model (overview §6.3, phase 6 §2): maps a session or subagent node to what the webview renders.
+ * Pure — no VS Code API — so it is unit-tested in plain Node. Item ids are stable across updates (one id per
+ * transcript item object), so the host can send only changed items.
+ */
+import path from 'node:path';
+import { modelLabel } from '../model/config';
+import { type SessionStore } from '../model/SessionStore';
+import {
+  type ElicitationSchema,
+  type Interaction,
+  type SessionNode,
+  type TerminalState,
+  type ToolCall,
+  type TranscriptItem,
+} from '../model/types';
+import { filePatch } from '../links/patch';
+import { formatUsage, harnessName, sessionTitle, statusOf } from '../views/sessionPresentation';
+import { unifiedDiff } from './lineDiff';
+import {
+  type ChatItem,
+  type ChatLocation,
+  type ChatView,
+  type ElicitationFieldView,
+  type ToolBlock,
+} from './webview/protocol';
+
+const ERROR_STOP_REASONS = new Set(['error', 'refusal', 'max_tokens', 'max_turn_requests']);
+const MAX_DIFF_LINES = 400;
+const MAX_SUMMARY = 400;
+
+let nextId = 1;
+const ids = new WeakMap<object, string>();
+
+/** Stable id for a transcript item object (items are mutated in place, never replaced). */
+function idOf(item: object): string {
+  let id = ids.get(item);
+  if (!id) ids.set(item, (id = `i${nextId++}`));
+  return id;
+}
+
+export interface ChatContext {
+  store: SessionStore;
+  harnessDisplayName(harnessId: string): string | undefined;
+  locale?: string | undefined;
+}
+
+/** Display title of any node: session fallback chain, subagent title, else a short id. */
+export function nodeTitle(store: SessionStore, id: string): string {
+  const node = store.get(id);
+  if (!node) return id.slice(0, 8);
+  if (node.kind === 'session') return sessionTitle(node);
+  return node.title ?? node.description ?? id.slice(0, 8);
+}
+
+function relative(cwd: string | undefined, file: string): string {
+  if (!cwd) return file;
+  const rel = path.relative(cwd, file);
+  return rel.startsWith('..') || path.isAbsolute(rel) ? file : rel;
+}
+
+function summarize(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 1);
+  return text.length > MAX_SUMMARY ? `${text.slice(0, MAX_SUMMARY)}…` : text;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** A string (or number) field of untyped agent data; `fallback` otherwise. */
+function text(...candidates: unknown[]): string {
+  for (const c of candidates) {
+    if (typeof c === 'string') return c;
+    if (typeof c === 'number' || typeof c === 'boolean') return String(c);
+  }
+  return '';
+}
+
+/** Markdown for one ACP content block (text, resource link, embedded resource). */
+function blockText(block: unknown): ToolBlock {
+  if (!isRecord(block)) return { type: 'other', text: String(block) };
+  switch (block['type']) {
+    case 'text':
+      return { type: 'markdown', text: text(block['text']) };
+    case 'image':
+      return { type: 'image', mimeType: text(block['mimeType'], 'image') };
+    case 'resource_link': {
+      const name = text(block['title'], block['name'], block['uri']);
+      return { type: 'markdown', text: `📎 ${name}` };
+    }
+    case 'resource': {
+      const res = block['resource'];
+      const body = isRecord(res) ? text(res['text']) : '';
+      const uri = isRecord(res) ? text(res['uri']) : '';
+      return { type: 'markdown', text: `📎 ${uri}\n\n\`\`\`\n${body}\n\`\`\`` };
+    }
+    default:
+      return { type: 'other', text: `[${text(block['type'])}]` };
+  }
+}
+
+function capLines(lines: string[]): string[] {
+  return lines.length > MAX_DIFF_LINES
+    ? [...lines.slice(0, MAX_DIFF_LINES), `@… ${lines.length - MAX_DIFF_LINES} more lines`]
+    : lines;
+}
+
+function terminalBlock(terminalId: string, t: TerminalState | undefined): ToolBlock {
+  return {
+    type: 'terminal',
+    terminalId,
+    command: t?.command,
+    output: t?.output ?? '',
+    running: t?.exitStatus === undefined,
+    exitCode: t?.exitStatus?.exitCode,
+    signal: t?.exitStatus?.signal,
+  };
+}
+
+/** Blocks of a tool call's content (v1 and v2 shapes). */
+function toolBlocks(
+  store: SessionStore,
+  node: SessionNode,
+  tc: ToolCall,
+  cwd: string | undefined,
+): ToolBlock[] {
+  const blocks: ToolBlock[] = [];
+  tc.content.forEach((raw, index) => {
+    if (!isRecord(raw)) return;
+    switch (raw['type']) {
+      case 'content':
+        blocks.push(blockText(raw['content']));
+        return;
+      case 'diff': {
+        if (typeof raw['path'] === 'string') {
+          // v1: old/new text.
+          const oldText = typeof raw['oldText'] === 'string' ? raw['oldText'] : '';
+          const diff = unifiedDiff(oldText, text(raw['newText']));
+          blocks.push({
+            type: 'diff',
+            path: raw['path'],
+            label: `${relative(cwd, raw['path'])}${raw['oldText'] == null ? ' (new file)' : ''}`,
+            lines: capLines(diff.lines),
+            index,
+            added: diff.added,
+            removed: diff.removed,
+          });
+          return;
+        }
+        // v2: changes + optional git patch.
+        const changes = Array.isArray(raw['changes']) ? raw['changes'] : [];
+        const patch = isRecord(raw['patch']) ? raw['patch'] : undefined;
+        const patchText =
+          patch?.['format'] === 'git_patch' && typeof patch['text'] === 'string'
+            ? patch['text']
+            : undefined;
+        for (const change of changes) {
+          if (!isRecord(change) || typeof change['path'] !== 'string') continue;
+          const file = patchText ? filePatch(patchText, change['path']) : undefined;
+          const lines = file?.hunks.flatMap((h) => h.lines) ?? [];
+          const op = text(change['operation'], 'modify');
+          const oldPath = typeof change['oldPath'] === 'string' ? change['oldPath'] : undefined;
+          blocks.push({
+            type: 'diff',
+            path: change['path'],
+            label: `${oldPath ? `${relative(cwd, oldPath)} → ` : ''}${relative(cwd, change['path'])}${op === 'modify' ? '' : ` (${op})`}`,
+            lines: capLines(lines),
+            index,
+            added: lines.filter((l) => l.startsWith('+')).length,
+            removed: lines.filter((l) => l.startsWith('-')).length,
+          });
+        }
+        return;
+      }
+      case 'terminal': {
+        const terminalId = text(raw['terminalId']);
+        blocks.push(terminalBlock(terminalId, node.terminals.get(terminalId)));
+        return;
+      }
+      case 'session': {
+        const sessionId = text(raw['sessionId']);
+        blocks.push({ type: 'session', sessionId, title: nodeTitle(store, sessionId) });
+        return;
+      }
+      default:
+        blocks.push({ type: 'other', text: `[${text(raw['type'])}]` });
+    }
+  });
+  return blocks;
+}
+
+function locations(tc: ToolCall, cwd: string | undefined): ChatLocation[] {
+  return tc.locations.map((l) => ({
+    path: l.path,
+    line: l.line,
+    label: `${relative(cwd, l.path)}${l.line ? `:${l.line}` : ''}`,
+  }));
+}
+
+function options(schema: Record<string, unknown>): { value: string; label: string }[] | undefined {
+  if (Array.isArray(schema['enum'])) {
+    const names = Array.isArray(schema['enumNames']) ? schema['enumNames'] : [];
+    return schema['enum'].map((v, i) => ({ value: String(v), label: String(names[i] ?? v) }));
+  }
+  const alts = Array.isArray(schema['oneOf'])
+    ? schema['oneOf']
+    : Array.isArray(schema['anyOf'])
+      ? schema['anyOf']
+      : undefined;
+  return alts
+    ?.filter(isRecord)
+    .map((a) => ({ value: String(a['const']), label: String(a['title'] ?? a['const']) }));
+}
+
+/** Form fields of a flat elicitation schema (string / number / integer / boolean / enum / multi-select). */
+export function elicitationFields(schema: ElicitationSchema | undefined): ElicitationFieldView[] {
+  if (!schema) return [];
+  return Object.entries(schema.properties).map(([name, p]): ElicitationFieldView => {
+    const base = {
+      name,
+      title: typeof p['title'] === 'string' ? p['title'] : name,
+      description: typeof p['description'] === 'string' ? p['description'] : undefined,
+      required: schema.required.includes(name),
+    };
+    const type = p['type'];
+    if (type === 'array') {
+      const items = isRecord(p['items']) ? p['items'] : {};
+      return {
+        ...base,
+        type: 'multi',
+        options: options(items) ?? [],
+        default: Array.isArray(p['default']) ? p['default'].map(String) : undefined,
+      };
+    }
+    const choices = options(p);
+    if (choices)
+      return {
+        ...base,
+        type: 'enum',
+        options: choices,
+        default: typeof p['default'] === 'string' ? p['default'] : undefined,
+      };
+    if (type === 'number' || type === 'integer')
+      return {
+        ...base,
+        type,
+        default: typeof p['default'] === 'number' ? p['default'] : undefined,
+      };
+    if (type === 'boolean')
+      return {
+        ...base,
+        type: 'boolean',
+        default: typeof p['default'] === 'boolean' ? p['default'] : undefined,
+      };
+    return {
+      ...base,
+      type: 'string',
+      format: typeof p['format'] === 'string' ? p['format'] : undefined,
+      default: typeof p['default'] === 'string' ? p['default'] : undefined,
+    };
+  });
+}
+
+function interactionItem(node: SessionNode, i: Interaction, id: string): ChatItem {
+  if (i.detail.kind === 'permission') {
+    const tc = i.detail.toolCallId ? node.toolCalls.get(i.detail.toolCallId) : undefined;
+    return {
+      id,
+      kind: 'permission',
+      key: i.key,
+      title: i.detail.title,
+      description: i.detail.description,
+      toolTitle: tc?.title,
+      inputSummary: summarize(tc?.rawInput),
+      options: i.detail.options,
+      outcome: i.outcome,
+    };
+  }
+  return {
+    id,
+    kind: 'elicitation',
+    key: i.key,
+    message: i.detail.message,
+    mode: i.detail.mode,
+    fields: elicitationFields(i.detail.schema),
+    url: i.detail.url,
+    outcome: i.outcome,
+    completed: i.completed === true,
+  };
+}
+
+function planTitle(type: string): string {
+  return type === 'markdown' ? 'Plan document' : 'Plan';
+}
+
+/** Items in transcript order; items that render nothing (end_turn, unknown variants) are left out. */
+export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
+  const { store } = ctx;
+  const cwd = store.effectiveRoots(node.id)?.cwd;
+  const lastPlanItem = new Map<string, TranscriptItem>();
+  for (const t of node.transcript) if (t.kind === 'plan') lastPlanItem.set(t.planId, t);
+  const items: ChatItem[] = [];
+  for (const t of node.transcript) {
+    const id = idOf(t);
+    switch (t.kind) {
+      case 'message':
+        if (t.role === 'user')
+          items.push({
+            id,
+            kind: 'user',
+            text: t.text,
+            attachments: (t.attachments ?? []).map((a) =>
+              isRecord(a) ? text(a['title'], a['name'], a['uri']) : '',
+            ),
+          });
+        else items.push({ id, kind: t.role === 'agent' ? 'agent' : 'thought', text: t.text });
+        break;
+      case 'toolCall': {
+        const tc = node.toolCalls.get(t.toolCallId);
+        if (!tc) break;
+        items.push({
+          id,
+          kind: 'tool',
+          toolCallId: tc.toolCallId,
+          title: tc.title ?? tc.name ?? 'Tool call',
+          toolKind: tc.kind ?? 'other',
+          status: tc.status ?? 'pending',
+          blocks: toolBlocks(store, node, tc, cwd),
+          locations: locations(tc, cwd),
+          canCancel: tc.canCancel === true,
+        });
+        break;
+      }
+      case 'plan': {
+        const plan = node.plans.get(t.planId);
+        const latest = lastPlanItem.get(t.planId) === t;
+        if (t.removed || !plan) {
+          items.push({
+            id,
+            kind: 'plan',
+            planId: t.planId,
+            title: 'Plan removed',
+            latest,
+            removed: true,
+          });
+          break;
+        }
+        items.push({
+          id,
+          kind: 'plan',
+          planId: t.planId,
+          title: planTitle(plan.type),
+          latest,
+          removed: false,
+          ...(plan.type === 'items' && 'entries' in plan
+            ? {
+                entries: plan.entries.map((e) => ({
+                  content: e.content,
+                  status: e.status ?? 'pending',
+                  priority: e.priority,
+                })),
+              }
+            : {}),
+          ...(plan.type === 'markdown' && 'content' in plan ? { markdown: plan.content } : {}),
+        });
+        break;
+      }
+      case 'sessionMessage': {
+        const outgoing = t.senderSessionId === node.id;
+        const otherId = outgoing ? t.recipientSessionId : t.senderSessionId;
+        items.push({
+          id,
+          kind: 'sessionMessage',
+          direction: outgoing ? 'to' : 'from',
+          otherId,
+          otherTitle: otherId ? nodeTitle(store, otherId) : 'unknown session',
+          text: t.text,
+        });
+        break;
+      }
+      case 'subagent':
+        items.push({
+          id,
+          kind: 'subagent',
+          childId: t.childId,
+          title: nodeTitle(store, t.childId),
+        });
+        break;
+      case 'notice':
+        items.push({
+          id,
+          kind: 'notice',
+          severity: t.severity,
+          title: t.title,
+          description: t.description,
+        });
+        break;
+      case 'compaction':
+        items.push({
+          id,
+          kind: 'compaction',
+          status: t.status ?? 'in_progress',
+          error: t.error,
+          summary: t.summary,
+        });
+        break;
+      case 'turnEnd':
+        if (t.stopReason && t.stopReason !== 'end_turn')
+          items.push({
+            id,
+            kind: 'turnEnd',
+            stopReason: t.stopReason,
+            error: ERROR_STOP_REASONS.has(t.stopReason),
+          });
+        break;
+      case 'interaction': {
+        const interaction = node.interactions.get(t.key);
+        if (interaction) items.push(interactionItem(node, interaction, id));
+        break;
+      }
+      case 'unknown':
+        break;
+    }
+  }
+  return items;
+}
+
+/** Header, composer and pending cards of a node's chat. */
+export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
+  const { store } = ctx;
+  const status = statusOf(store, node);
+  const root = store.rootOf(node.id);
+  const harness = root ? harnessName(root, ctx.harnessDisplayName(root.record.harnessId)) : '';
+  const model = modelLabel(node) ?? (root ? modelLabel(root) : undefined);
+  const connected = root?.connected === true;
+  const running = node.state === 'running' || node.state === 'requires_action';
+  const isSession = node.kind === 'session';
+  const inFlight = node.kind === 'session' && node.promptInFlight;
+  return {
+    sessionId: node.id,
+    header: {
+      title: nodeTitle(store, node.id),
+      statusIcon: status.icon,
+      statusColor: status.color,
+      statusLabel: status.label,
+      subtitle: [harness, model].filter((p) => !!p).join(' · '),
+      usage: node.usage
+        ? {
+            used: node.usage.used,
+            size: node.usage.size,
+            text: formatUsage(node.usage, ctx.locale),
+          }
+        : undefined,
+      canCancel: connected && running && (node.kind === 'session' || node.canCancel),
+      subagentOf:
+        node.kind === 'subagent'
+          ? { parentId: node.parentId, parentTitle: nodeTitle(store, node.parentId) }
+          : undefined,
+    },
+    composer: {
+      visible: isSession,
+      enabled: isSession && connected && !inFlight,
+      disabledReason: !connected
+        ? 'Disconnected — reconnect the session to send prompts.'
+        : inFlight
+          ? 'The agent is working on the current turn.'
+          : undefined,
+      running: inFlight || running,
+      commands: node.commands.map((c) => ({
+        name: c.name,
+        description: c.description ?? '',
+        hint: c.inputHint,
+      })),
+    },
+    pendingKeys: node.pendingRequests.map((r) => r.key),
+  };
+}
