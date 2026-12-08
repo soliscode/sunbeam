@@ -10,7 +10,7 @@
 ## 1. Purpose
 
 A VS Code extension for running and supervising **several AI coding sessions at once**, across
-different harnesses (Claude Agent, Codex, Gemini CLI first), using the
+different harnesses (Claude Agent, Codex, Antigravity first), using the
 **Agent Client Protocol (ACP)** as the only integration surface with the agents.
 
 Its differentiator is not the chat. Existing ACP extensions are chat-first. This extension is
@@ -24,7 +24,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 |---|----------|
 | D1 | The extension **launches agents itself** as an ACP client (agents are subprocesses over stdio) and provides a chat view per session. It cannot observe sessions started elsewhere (e.g. in a terminal) except by resuming them over ACP. |
 | D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `soliscodeAiCoder.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
-| D3 | Initial harnesses: **Claude Agent, Codex, Gemini CLI**. Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. |
+| D3 | Initial harnesses: **Claude Agent, Codex, Antigravity** (Google Antigravity replaced Gemini CLI on 2026-12-08, by user decision). Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. |
 | D4 | Panels are **native VS Code TreeViews**, not webviews. Double-click is detected by click timing. |
 | D5 | Sessions Panel lives in the **primary side bar**; Session Info Panel in the **secondary side bar** (to the right). |
 | D6 | Chat view = **one editor-area webview tab per session** showing a **rendered transcript**. |
@@ -285,7 +285,7 @@ Each phase must leave the extension buildable, lint-clean, with passing tests, a
 `docs/STATUS.md` with what was built, what deviated from this spec, and open questions.
 
 ## 10. Glossary
-- **Harness** — the agent program speaking ACP (Claude Agent adapter, codex-acp, Gemini CLI …).
+- **Harness** — the agent program speaking ACP (Claude Agent adapter, codex-acp, Antigravity ACP server …).
 - **Session** — an ACP session (top-level) owned by this extension.
 - **Subagent** — an ACP child session announced via `subagent_update`.
 - **Merge-base** — common ancestor of the session branch and its recorded base branch.

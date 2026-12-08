@@ -34,8 +34,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
   |---|---|---|---|
   | Claude Agent (`@agentclientprotocol/claude-agent-acp@0.115.1`) | ✅ session created | ✅ negotiates v2 | auth methods: 2 × `terminal` |
   | Codex (`@agentclientprotocol/codex-acp@2.13.0`) | ✅ session created | ✅ negotiates v2 | auth methods: 3 × `agent` |
-  | Gemini CLI (`@google/gemini-cli@0.72.1 --acp`) | ⚠️ starts, `session/new` → `-32000` auth required | selects v1 → our v2→v1 reconnect works | not authenticated on this machine; the auth QuickPick path is triggered as designed |
-  | Google Antigravity (`antigravity-acp` 1.5.2, registry **binary**) — not a built-in, checked on request | ✅ after `authenticate("oauth-personal")` (re-used the stored Antigravity CLI credentials silently) | ✅ falls back to v1 (see deviation 15) | first real use of the binary installer: download, sha256, unzip and launch all worked; auth methods are 4 × `agent` |
+  | Antigravity (`antigravity-acp` 1.5.2, registry **binary**) | ✅ after `authenticate("oauth-personal")` (re-used the stored Antigravity CLI credentials silently) | ✅ falls back to v1 (see deviation 15) | first real use of the binary installer: download, sha256, unzip and launch all worked; auth methods are 4 × `agent` |
 
   **Still to do by a reviewer:** F5 → "Dev: Start Session" / "Dev: Send Prompt" with each agent through the UI.
 
@@ -44,8 +43,8 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 1. **SDK**: `@agentclientprotocol/sdk@2.13.2` (pinned). It uses an app API (`client()` / `agent()`, `onRequest`,
    `connect(stream)`) instead of the old `ClientSideConnection`. v1 = default import, v2 =
    `@agentclientprotocol/sdk/experimental/v2` (Preview). `zod` is a required peer dependency.
-2. **Registry IDs differ from our IDs**: `claude-agent` → `claude-acp`, `codex` → `codex-acp`, `gemini-cli` →
-   `gemini` (mapping in `harness/builtins.ts`). Distribution kinds seen: `npx`, `binary` (per-platform
+2. **Registry IDs differ from our IDs**: `claude-agent` → `claude-acp`, `codex` → `codex-acp`, `antigravity` →
+   `antigravity-acp` (mapping in `harness/builtins.ts`). Distribution kinds seen: `npx`, `binary` (per-platform
    `archive` + `cmd` + `sha256`), `uvx`. Preference: npx → binary for this platform → uvx; anything else gives an
    error with a "Configure command…" action.
 3. **ACP v2 removes client `fs/*` and `terminal/*`** (and the `fs`/`terminal`/`plan`/`subagents` client
@@ -63,7 +62,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
    questions).
 6. **Negotiation fallback**: when v2 is requested and the agent selects v1, a v1-only agent may not accept a
    repeated `initialize`, and the v2 SDK cannot parse a v1 response. We kill the process and reconnect with a v1
-   `initialize` (verified with Gemini CLI).
+   `initialize` (verified with Gemini CLI and Antigravity).
 7. **Unknown update variants on v1**: the v1 SDK rejects unknown `session/update` variants before handlers run.
    The stream tap logs the original message, then renames such notifications to
    `_soliscode/unknown_session_update`, which the SDK delivers (in order) to our fallback handler. They are emitted
@@ -94,6 +93,13 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
     driver treats such a response as "agent selected v1" and reconnects with v1. The v1 driver always reports v1,
     whatever number the agent echoes. Covered by the `misreport-v2` mock scenario.
 
+16. **D3 changed (user decision, 2026-12-08): Antigravity replaces Gemini CLI** as the third built-in harness
+    (`antigravity`, registry `antigravity-acp`). The overview, phase specs, CLAUDE.md and README are updated.
+    Antigravity is distributed only as a registry `binary`, so it is downloaded (sha256-verified) into global
+    storage on first launch. Binaries exist for macOS, Linux and Windows. Gemini CLI can still be added as a
+    custom harness (`npx --yes @google/gemini-cli --acp`). Before the swap, Gemini CLI 0.72.1 was checked: it starts
+    and negotiates v1 only, and it was not authenticated on this machine.
+
 ### Small implementation choices
 
 - Root checks are lexical **and** symlink-resolved (`realpath`), so links inside a root cannot escape it.
@@ -109,8 +115,6 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 
 - Codex sends a non-standard config option category `collaboration_mode`. Phase 2 should map unknown categories
   to `other` and log them. Claude sends `model_config` (`ultracode`).
-- Gemini CLI 0.72.1 (v1): `loadSession` only — no `session/list`, `resume` or `close`. Phase 8 reconnect must use
-  `session/load` for it.
 - Claude and Codex advertise list/resume/close/delete/additionalDirectories on v1.
 
 - Antigravity ACP (v1): load/list/resume, no close/delete; config categories `model`, `thought_level`, `mode`.
@@ -120,9 +124,6 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 
 ### Open questions
 
-0. **Antigravity as a harness**: it is in the ACP Registry (`antigravity-acp`, binary only) and works. D3 lists only
-   Claude Agent, Codex and Gemini CLI. Should Antigravity become a built-in (replace or join Gemini CLI)? Until
-   then it can be added as a custom harness in settings.
 
 1. **v2 single-edit diff** (overview §6.3, phase 6): v2 diffs carry a git patch instead of `oldText`/`newText`.
    Proposal: reconstruct the old text by reverse-applying the patch to the current file. Fallback: show the patch

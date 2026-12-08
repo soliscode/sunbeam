@@ -1,7 +1,7 @@
 # SolisCode AI Coder
 
 A VS Code extension (package `soliscode-ai-coder`, display name "SolisCode AI Coder") for running
-and supervising several AI coding sessions (Claude Agent, Codex, Gemini CLI) through the
+and supervising several AI coding sessions (Claude Agent, Codex, Antigravity) through the
 Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Explorer views.
 
 ## Read first

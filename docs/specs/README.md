@@ -1,7 +1,7 @@
 # SolisCode AI Coder — specification prompts
 
 These files specify a VS Code extension for supervising several AI coding sessions (Claude Agent,
-Codex, Gemini CLI to start with) through the Agent Client Protocol, with deep links into VS Code's
+Codex, Antigravity to start with) through the Agent Client Protocol, with deep links into VS Code's
 own Git, diff and Explorer views.
 
 ## How to use them
