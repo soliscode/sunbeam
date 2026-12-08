@@ -154,6 +154,8 @@ Branch: `phase-7-new-session-worktrees` (#7).
 ### Follow-ups
 
 - #9: the manual check with the real harnesses should include New Session → New worktree and cleanup.
+- #26: an unhandled `spawn /usr/bin/git ENOENT` rejection during the Session Info integration suite. It also
+  happens on `main`, so it predates phase 7.
 
 ## Phase 6 — Chat view ✅
 
