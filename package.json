@@ -20,7 +20,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onView:soliscodeAiCoder.sessions",
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:soliscodeAiCoder.chat"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -300,6 +301,18 @@
         "title": "Copy Relative Path",
         "category": "SolisCode AI Coder",
         "icon": "$(copy)"
+      },
+      {
+        "command": "soliscodeAiCoder.respondToPendingRequest",
+        "title": "Respond to Pending Request\u2026",
+        "category": "SolisCode AI Coder",
+        "icon": "$(bell-dot)"
+      },
+      {
+        "command": "soliscodeAiCoder.addSelectionToChat",
+        "title": "Add Selection to Chat",
+        "category": "SolisCode AI Coder",
+        "icon": "$(comment-discussion)"
       }
     ],
     "menus": {
@@ -411,6 +424,10 @@
         {
           "command": "soliscodeAiCoder.info.copyRelativeFilePath",
           "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.addSelectionToChat",
+          "when": "editorHasSelection"
         }
       ],
       "view/title": [
@@ -626,6 +643,13 @@
           "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
           "group": "3_copy@2"
         }
+      ],
+      "editor/context": [
+        {
+          "command": "soliscodeAiCoder.addSelectionToChat",
+          "when": "editorHasSelection",
+          "group": "9_soliscode@1"
+        }
       ]
     },
     "configuration": {
@@ -812,6 +836,9 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.13.2",
+    "@vscode/codicons": "0.0.46-24",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
