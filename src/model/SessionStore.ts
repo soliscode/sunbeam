@@ -165,7 +165,9 @@ export class SessionStore {
 
   addSession(
     record: SessionRecord,
-    info: Partial<Pick<SessionLive, 'protocolVersion' | 'agentInfo'>> & { connected: boolean },
+    info: Partial<Pick<SessionLive, 'protocolVersion' | 'agentInfo' | 'capabilities'>> & {
+      connected: boolean;
+    },
   ): SessionLive {
     const existing = this.getSession(record.id);
     const node: SessionLive = existing ?? {
@@ -179,6 +181,7 @@ export class SessionStore {
     node.title ??= record.title;
     node.protocolVersion = info.protocolVersion ?? node.protocolVersion;
     node.agentInfo = info.agentInfo ?? node.agentInfo;
+    node.capabilities = info.capabilities ?? node.capabilities;
     node.connected = info.connected;
     this.nodes.set(record.id, node);
     this.recompute(record.id);

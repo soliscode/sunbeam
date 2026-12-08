@@ -28,6 +28,8 @@ scriptable
 sess
 soliscode
 ultracode
+unarchive
+unarchived
 undoable
 upserted
 upserts

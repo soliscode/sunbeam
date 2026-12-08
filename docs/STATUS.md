@@ -84,6 +84,61 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## Phase 3 — Sessions Panel ✅
+
+Branch: `phase-3-sessions-panel` (#3).
+
+### What was built
+
+| Area | Files |
+| --- | --- |
+| Contribution | `package.json`: activity-bar container `soliscodeAiCoder` (`media/sessions.svg`), TreeView `soliscodeAiCoder.sessions`, welcome view with a New Session button, title actions (New Session, Refresh, Show/Hide Archived, built-in Collapse All), session and field context menus, Enter keybinding, setting `soliscodeAiCoder.doubleClickMs` |
+| Presentation (pure) | `src/views/sessionPresentation.ts`: §6.4 status icons, title fallback chain, `<harness> · <model>` description with `$(pinned)`, usage/cost formatting (`Intl.NumberFormat`, non-ISO units such as `credits`), field rows, context-value tokens, sorting, QuickPick items |
+| Tree | `src/views/SessionsTreeProvider.ts`: stable element objects and `TreeItem.id`s; coalesced refresh (root only when order or visibility may change, otherwise only the changed session) |
+| Panel | `src/views/SessionsPanel.ts` (tree view, selection, commands), `ClickRouter.ts`, `SelectionService.ts`, `Prompter.ts` |
+| Chat placeholder | `src/chat/ChatPanels.ts`: one static webview tab per session ("arrives in phase 6"), revealed on selection and opened on double click / Enter / Open Chat; marks the result as seen while visible |
+| Model | `SessionLive.capabilities` (close/delete), `SessionService.delete` |
+| Tests | `test/unit/sessionsPanel.test.ts` (click timing with a fake clock, §6.4 table, formatting, field rows, QuickPick items, context values, sorting); `test/integration/sessionsPanel.test.ts` (7 tests); mock scenarios `panel-v1`, `panel-child` |
+
+### Acceptance criteria
+
+- `npm run check:full` passes: 99 unit tests and 15 integration tests; the integration suite also passes on
+  VS Code 1.106.0.
+- Integration tests (mock agent):
+  - rows update live with title, harness and model changes;
+  - only the categories the agent exposes get rows (no Model Config here);
+  - changing Model through the QuickPick sends `session/set_config_option` with `configId: "model"` and
+    `value: "qwen"` (checked in the traffic log), and the row updates from the response;
+  - usage shows `54k / 200k (27%) · —` when the cost is unknown;
+  - a subagent's pending permission shows `bell-dot` on the parent while the parent itself is running.
+- Unit test for `ClickRouter` single vs double click timing (fake clock).
+- Selection reveals an existing (placeholder) chat tab with `preserveFocus: true` and never opens one; a double
+  click opens one.
+
+### Decisions and deviations
+
+1. **Status icon precedence** (§6.4 does not order the rows): reconnecting → needs action (aggregate) →
+   disconnected → no state → running (aggregate) → archived → cancelled → error stop reasons → unseen → idle.
+   A parent that is idle while a child runs shows the spinner, with "a subagent is running" in the tooltip.
+2. **Context values** are space-separated tokens (`soliscodeAiCoder.session active pinned connected
+   deletable needsAction …`), matched with `viewItem =~ /\btoken\b/`. Cancel Turn appears only when active,
+   Close Session only when connected, Delete Session only when connected and the agent supports
+   `session/delete`.
+3. **Delete Session** confirms first. It then calls `session/delete`, stops the agent process and removes the
+   record and the transcript cache.
+4. **Usage row** appears only once the agent reports usage. The cost uses up to 4 decimals below 1 (`$0.045`).
+5. **Dev commands**: Start Session and Stop Session are removed (superseded by New Session and Close Session).
+   "Dev: Send Prompt" stays, but only in the session context menu in development mode, because it is the only
+   way to prompt before phase 6. "Dev: Dump Session Store" stays in the palette in development mode.
+6. **New Session** (minimal until phase 7): pick a harness, then a workspace folder (or a folder dialog). It
+   selects the new row. Launch failures show the "Configure command…" action (`showLaunchError`).
+7. **Prompter seam**: QuickPicks, input boxes and confirmations go through a `Prompter`, so integration tests
+   script the answers. The QuickPick contents come from the unit-tested `configPickItems`.
+8. **Activity-bar icon**: our own simple SVG rather than a copied codicon, which would need CC-BY attribution.
+9. **Enter** opens the chat when the Sessions view has focus and no input is focused. It is not covered by an
+   automated test (VS Code cannot send key presses to a tree in the test host).
+10. **Sorting** uses the aggregate state, so a session whose subagent needs input moves up too.
+
 ## Phase 2 — Session model, protocol adapters, state derivation ✅
 
 Branch: `phase-2-session-model` (#2). Live docs re-checked on 2026-12-08: Subagents, Agent Plan, Session Config

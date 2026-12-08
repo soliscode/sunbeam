@@ -82,6 +82,10 @@ export class SessionService {
     const node = this.options.store.addSession(record, {
       protocolVersion: connection.protocolVersion,
       agentInfo: connection.agentInfo,
+      capabilities: {
+        close: connection.capabilities.closeSession,
+        delete: connection.capabilities.deleteSession,
+      },
       connected: true,
     });
     this.attach(connection, setup);
@@ -211,6 +215,23 @@ export class SessionService {
     await connection?.shutdown();
     this.options.store.setConnected(id, false);
     this.options.records.upsert(node.record);
+  }
+
+  /**
+   * `session/delete` (agent must support it): removes the session from the agent's history, stops its process
+   * and forgets the session locally (record and transcript cache). Irreversible — callers confirm first.
+   */
+  async delete(id: string): Promise<void> {
+    const node = this.requireTopLevel(id, 'Deleting');
+    if (!node.capabilities?.delete)
+      throw new Error('This agent does not support deleting sessions');
+    const connection = this.connectionFor(id);
+    await connection.deleteSession(id);
+    await connection.shutdown();
+    this.detach(id);
+    this.options.store.removeSession(id);
+    this.options.records.remove(id);
+    await this.options.transcripts?.remove(id);
   }
 
   async dispose(): Promise<void> {

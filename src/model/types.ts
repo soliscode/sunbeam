@@ -209,6 +209,11 @@ export interface SessionData {
   reportedState?: ReportedState | undefined;
 }
 
+interface SessionCapabilities {
+  close: boolean;
+  delete: boolean;
+}
+
 export interface SessionLive extends SessionData {
   kind: 'session';
   record: SessionRecord;
@@ -217,6 +222,8 @@ export interface SessionLive extends SessionData {
     { name: string; title?: string | undefined; version?: string | undefined } | undefined;
   connected: boolean;
   promptInFlight: boolean;
+  /** Session operations the agent supports (known once connected). */
+  capabilities?: SessionCapabilities | undefined;
   branch?: string | undefined;
 }
 

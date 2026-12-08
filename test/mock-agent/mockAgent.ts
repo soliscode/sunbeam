@@ -22,7 +22,7 @@ export type Step =
       /** Send on another session ID (e.g. a subagent's, for nested subagents). */ sessionId?:
         string | undefined;
     }
-  | { permission: Json }
+  | { permission: Json; /** Ask on another session ID (e.g. a subagent's). */ sessionId?: string }
   | { readFile: { path: string; line?: number | undefined; limit?: number | undefined } }
   | { writeFile: { path: string; content: string } }
   | {
@@ -66,6 +66,8 @@ export interface Scenario {
   misreportVersion?: boolean | undefined;
   /** Write this line to stderr at startup (traffic log test). */
   stderr?: string | undefined;
+  /** v1 config options returned by `session/new`; `session/set_config_option` updates and returns them. */
+  configOptions?: Json[] | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -76,7 +78,10 @@ if (!scenarioPath) {
 const scenario = JSON.parse(readFileSync(scenarioPath, 'utf8')) as Scenario;
 if (scenario.stderr) process.stderr.write(`${scenario.stderr}\n`);
 
-const sessions = new Map<string, { cwd: string; cancel?: (() => void) | undefined }>();
+const sessions = new Map<
+  string,
+  { cwd: string; cancel?: (() => void) | undefined; config?: Json[] | undefined }
+>();
 let nextSession = 1;
 let nextMessage = 1;
 let authenticated = !scenario.requireAuth;
@@ -142,7 +147,7 @@ async function runSteps(
         });
       } else if ('permission' in step) {
         const res = (await peer.request('session/request_permission', {
-          sessionId,
+          sessionId: step.sessionId ?? sessionId,
           ...step.permission,
         })) as {
           outcome: { outcome: string; optionId?: string | undefined };
@@ -248,9 +253,13 @@ const v1Agent = v1
   .onRequest(v1.methods.agent.session.new, ({ params }) => {
     if (!authenticated) throw v1.RequestError.authRequired();
     const sessionId = newSessionId();
-    sessions.set(sessionId, { cwd: params.cwd });
+    const config = scenario.configOptions
+      ? (JSON.parse(JSON.stringify(scenario.configOptions)) as Json[])
+      : undefined;
+    sessions.set(sessionId, { cwd: params.cwd, config });
     return {
       sessionId,
+      ...(config ? { configOptions: config as unknown as v1.SessionConfigOption[] } : {}),
       modes: {
         currentModeId: 'default',
         availableModes: [
@@ -288,7 +297,13 @@ const v1Agent = v1
     return {};
   })
   .onRequest(v1.methods.agent.session.setMode, () => ({}))
-  .onRequest(v1.methods.agent.session.setConfigOption, () => ({ configOptions: [] }))
+  .onRequest(v1.methods.agent.session.setConfigOption, ({ params }) => {
+    // Update the tracked option and answer with the full set (the client replaces its options with it).
+    const config = sessions.get(params.sessionId)?.config ?? [];
+    const option = config.find((o) => o['id'] === params.configId);
+    if (option) option['currentValue'] = params.value;
+    return { configOptions: config as unknown as v1.SessionConfigOption[] };
+  })
   .onRequest(v1.methods.agent.session.prompt, async ({ params, client }) => {
     if (scenario.crashOnPrompt) process.exit(3);
     const session = sessions.get(params.sessionId);

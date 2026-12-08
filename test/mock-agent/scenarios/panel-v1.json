@@ -1,0 +1,105 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Agent",
+    "version": "1.0.0"
+  },
+  "configOptions": [
+    {
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "type": "select",
+      "currentValue": "opus",
+      "options": [
+        {
+          "group": "anthropic",
+          "name": "Anthropic",
+          "options": [
+            {
+              "value": "opus",
+              "name": "Opus"
+            },
+            {
+              "value": "sonnet",
+              "name": "Sonnet"
+            }
+          ]
+        },
+        {
+          "group": "local",
+          "name": "Local",
+          "options": [
+            {
+              "value": "qwen",
+              "name": "Qwen"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "effort",
+      "name": "Effort",
+      "category": "thought_level",
+      "type": "select",
+      "currentValue": "high",
+      "options": [
+        {
+          "value": "high",
+          "name": "High"
+        },
+        {
+          "value": "low",
+          "name": "Low"
+        }
+      ]
+    },
+    {
+      "id": "fast",
+      "name": "Fast mode",
+      "category": "speed",
+      "type": "boolean",
+      "currentValue": false
+    }
+  ],
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "title": "Panel session"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 53000,
+          "size": 200000,
+          "cost": {
+            "amount": 0.045,
+            "currency": "USD"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 54000,
+          "size": 200000
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m1",
+          "content": {
+            "type": "text",
+            "text": "done"
+          }
+        }
+      }
+    ]
+  }
+}

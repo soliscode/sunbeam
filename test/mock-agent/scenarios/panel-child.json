@@ -1,0 +1,48 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Agent",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-1",
+          "title": "Worker",
+          "state": {
+            "state": "running"
+          }
+        }
+      },
+      {
+        "sessionId": "child-1",
+        "permission": {
+          "toolCall": {
+            "toolCallId": "c1",
+            "title": "Run tests"
+          },
+          "options": [
+            {
+              "optionId": "allow",
+              "name": "Allow",
+              "kind": "allow_once"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-1",
+          "state": {
+            "state": "idle",
+            "stopReason": "end_turn"
+          }
+        }
+      }
+    ]
+  }
+}

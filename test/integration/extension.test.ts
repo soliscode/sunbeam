@@ -77,7 +77,7 @@ suite('Extension (integration)', () => {
     for (const id of [
       'soliscodeAiCoder.showHarnesses',
       'soliscodeAiCoder.showProtocolLog',
-      'soliscodeAiCoder.dev.startSession',
+      'soliscodeAiCoder.newSession',
       'soliscodeAiCoder.dev.prompt',
       'soliscodeAiCoder.dev.dumpStore',
     ]) {
