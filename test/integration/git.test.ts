@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { closeRepositories } from '../support/gitClose';
 import { type SolisCodeApi } from '../../src/extension';
 import { type SessionRecord, type SubagentNode } from '../../src/model/types';
 import { infoFileUri } from '../../src/views/FileDecorations';
@@ -73,6 +74,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
       if (id.startsWith('git-session-')) api.store.removeSession(id);
     }
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await closeRepositories(base);
     await fs.rm(base, { recursive: true, force: true });
   });
 
@@ -274,6 +276,9 @@ suite('Git integration and links (integration, temp repositories)', function () 
         'branch switch in an outside worktree picked up',
       );
     } finally {
+      // Nothing may reopen the worktree's repository once it is closed: forget the subagent first.
+      api.store.removeSession(`${S}-outside-child`);
+      await closeRepositories(outside);
       git(repo, 'worktree', 'remove', '--force', path.join(outside, 'wt'));
       await fs.rm(outside, { recursive: true, force: true });
     }
