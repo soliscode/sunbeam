@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type ChangedFile, type GitService } from '../git/GitService';
@@ -26,8 +27,18 @@ export type InfoElement =
   | { type: 'noPlan'; nodeId: string }
   | { type: 'file'; nodeId: string; path: string; status?: string | undefined; branchView: boolean }
   | { type: 'branchChangesUnavailable'; nodeId: string }
+  /** A problem with the node's working directory (missing folder, removed worktree), shown above the sections. */
+  | { type: 'warning'; nodeId: string; message: string }
   /** `sessionId` is the subagent's own id (so shared commands can take the element). */
   | { type: 'subagent'; nodeId: string; sessionId: string };
+
+async function isDirectory(p: string): Promise<boolean> {
+  try {
+    return (await fs.stat(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 export const INFO_CLICK = 'soliscodeAiCoder.info.click';
 export const INFO_OPEN_PLAN = 'soliscodeAiCoder.info.openPlan';
@@ -59,6 +70,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     private readonly decorations: InfoFileDecorations,
     /** `soliscodeAiCoder.modifiedFiles.defaultView === 'branch'`. */
     private readonly branchViewByDefault: () => boolean,
+    private readonly log?: ((message: string) => void) | undefined,
   ) {
     this.disposables.push(
       selection.onDidChange(() => {
@@ -128,7 +140,20 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       case 'noPlan':
       case 'file':
       case 'branchChangesUnavailable':
+      case 'warning':
         return [];
+    }
+  }
+
+  /** Git lookups never throw into the tree: a failure (repository deleted, git gone) hides the git parts. */
+  private async safely<T>(what: string, op: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await op();
+    } catch (err) {
+      this.log?.(
+        `Session Info: ${what} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return undefined;
     }
   }
 
@@ -138,7 +163,15 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     if (!node) return [];
     const nodeId = node.id;
     const sections: InfoElement[] = [];
-    if (await this.git.branchInfo(nodeId))
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const cwdExists = cwd ? await isDirectory(cwd) : false;
+    if (cwd && !cwdExists) {
+      sections.push({
+        type: 'warning',
+        nodeId,
+        message: `Working directory not found: ${cwd}`,
+      });
+    } else if (await this.safely('branch', () => this.git.branchInfo(nodeId)))
       sections.push({ type: 'section', nodeId, section: 'branch' });
     if (visiblePlans(node).length || showNoPlan(node)) {
       sections.push({ type: 'section', nodeId, section: 'plan' });
@@ -154,7 +187,11 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
    */
   private async files(node: SessionNode): Promise<InfoElement[]> {
     const nodeId = node.id;
-    const changes: ChangedFile[] | undefined = await this.git.branchChanges(nodeId);
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const changes: ChangedFile[] | undefined =
+      cwd && (await isDirectory(cwd))
+        ? await this.safely('branch changes', () => this.git.branchChanges(nodeId))
+        : undefined;
     const branchView = this.showsBranchChanges;
     let rows: InfoElement[];
     if (branchView) {
@@ -222,7 +259,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       case 'section':
         return this.sectionItem(node, element.section);
       case 'branch': {
-        const info = await this.git.branchInfo(node.id);
+        const info = await this.safely('branch', () => this.git.branchInfo(node.id));
         const item = new vscode.TreeItem(info?.branch ?? info?.detachedSha ?? '—');
         item.iconPath = new vscode.ThemeIcon('git-branch');
         item.id = `${base}/branch/row`;
@@ -286,9 +323,22 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       case 'file':
         return this.fileItem(node, element);
       case 'branchChangesUnavailable': {
-        const item = new vscode.TreeItem('All branch changes need the Git integration (phase 5)');
+        const item = new vscode.TreeItem(
+          'All branch changes are unavailable (no git repository, or Git is disabled)',
+        );
         item.id = `${base}/files/unavailable`;
         item.iconPath = new vscode.ThemeIcon('info');
+        return item;
+      }
+      case 'warning': {
+        const item = new vscode.TreeItem(element.message);
+        item.id = `${base}/warning`;
+        item.iconPath = new vscode.ThemeIcon(
+          'warning',
+          new vscode.ThemeColor('problemsWarningIcon.foreground'),
+        );
+        item.tooltip = element.message;
+        item.contextValue = 'soliscodeAiCoder.info.warning';
         return item;
       }
       case 'subagent':

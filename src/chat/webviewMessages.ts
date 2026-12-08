@@ -16,6 +16,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'openInfo':
     case 'openLog':
     case 'openParent':
+    case 'reconnect':
       return { type: m['type'] };
     case 'send':
       return isString(m['text']) &&

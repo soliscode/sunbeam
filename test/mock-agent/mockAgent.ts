@@ -35,7 +35,9 @@ export type Step =
     }
   | { elicit: Json }
   | { sleep: number }
-  | { waitForCancel: true };
+  | { waitForCancel: true }
+  /** Exit the process with `code` after `afterMs` (not awaited: later steps run meanwhile) — a mid-turn crash. */
+  | { exit: number; afterMs?: number | undefined };
 
 export interface Scenario {
   protocolVersions: (1 | 2)[];
@@ -59,6 +61,11 @@ export interface Scenario {
   prompt: { v1?: Step[] | undefined; v2?: Step[] | undefined };
   /** Updates replayed on `session/load` (v1) / `session/resume` with replay (v2). */
   replay?: { v1?: Json[] | undefined; v2?: Json[] | undefined } | undefined;
+  /**
+   * Live updates sent right after `session/load` / `session/resume` responded (e.g. re-announcing subagents).
+   * Each may carry `onSession` to send it on another session (a child's).
+   */
+  afterSetup?: { v1?: Json[] | undefined; v2?: Json[] | undefined } | undefined;
   stopReason?: string | undefined;
   /** Exit the process (code 3) when a prompt arrives — simulates a crash. */
   crashOnPrompt?: boolean | undefined;
@@ -202,6 +209,9 @@ async function runSteps(
           ...step.elicit,
         })) as Json;
         await say(`elicit:${JSON.stringify(res)}`);
+      } else if ('exit' in step) {
+        const code = step.exit;
+        setTimeout(() => process.exit(code), step.afterMs ?? 0);
       } else if ('sleep' in step) {
         await sleep(step.sleep);
       } else if ('waitForCancel' in step) {
@@ -246,9 +256,28 @@ function v2Capabilities(): Json {
   );
 }
 
-function listResponse() {
+function listResponse(cwd: string | null | undefined) {
   const created = [...sessions.entries()].map(([sessionId, s]) => ({ sessionId, cwd: s.cwd }));
-  return { sessions: [...(scenario.listSessions ?? []), ...created] };
+  // `${cwd}` in scripted sessions is the requested folder, so tests can list sessions "in the workspace".
+  const scripted = expand(scenario.listSessions ?? [], { cwd: cwd ?? '' });
+  return { sessions: [...scripted, ...created].filter((s) => !cwd || s.cwd === cwd) };
+}
+
+/** Sends `afterSetup` updates shortly after the setup response (the SDK sends the response first). */
+function afterSetup(version: 1 | 2, peer: Peer, sessionId: string, cwd: string): void {
+  const updates = expand(
+    (version === 1 ? scenario.afterSetup?.v1 : scenario.afterSetup?.v2) ?? [],
+    { cwd, sessionId },
+  );
+  if (!updates.length) return;
+  setTimeout(() => {
+    void (async () => {
+      for (const u of updates) {
+        const { onSession, ...update } = u as Json & { onSession?: string };
+        await peer.notify('session/update', { sessionId: onSession ?? sessionId, update });
+      }
+    })();
+  }, 50);
 }
 
 // ---------------- v1 ----------------
@@ -285,7 +314,9 @@ const v1Agent = v1
     };
   })
   .onRequest(v1.methods.agent.session.load, async ({ params, client }) => {
+    if (!v1Capabilities()['loadSession']) throw v1.RequestError.methodNotFound('session/load');
     sessions.set(params.sessionId, { cwd: params.cwd });
+    afterSetup(1, client, params.sessionId, params.cwd);
     for (const update of expand(scenario.replay?.v1 ?? [], {
       cwd: params.cwd,
       sessionId: params.sessionId,
@@ -297,11 +328,12 @@ const v1Agent = v1
     }
     return {};
   })
-  .onRequest(v1.methods.agent.session.resume, ({ params }) => {
+  .onRequest(v1.methods.agent.session.resume, ({ params, client }) => {
     sessions.set(params.sessionId, { cwd: params.cwd });
+    afterSetup(1, client, params.sessionId, params.cwd);
     return {};
   })
-  .onRequest(v1.methods.agent.session.list, () => listResponse())
+  .onRequest(v1.methods.agent.session.list, ({ params }) => listResponse(params.cwd))
   .onRequest(v1.methods.agent.session.close, ({ params }) => {
     sessions.get(params.sessionId)?.cancel?.();
     sessions.delete(params.sessionId);
@@ -384,9 +416,10 @@ const v2Agent = v2
       sessionId: params.sessionId,
       update: { sessionUpdate: 'state_update', state: 'idle' },
     });
+    afterSetup(2, client, params.sessionId, params.cwd);
     return {};
   })
-  .onRequest(v2.methods.agent.session.list, () => listResponse())
+  .onRequest(v2.methods.agent.session.list, ({ params }) => listResponse(params.cwd))
   .onRequest(v2.methods.agent.session.close, ({ params }) => {
     sessions.get(params.sessionId)?.cancel?.();
     sessions.delete(params.sessionId);

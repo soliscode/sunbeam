@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { importSessions } from './ImportSessions';
 import { type ChatPanels } from '../chat/ChatPanels';
 import { type WorktreeService } from '../git/WorktreeService';
 import { type HarnessRegistry, showLaunchError } from '../harness/HarnessRegistry';
@@ -272,6 +273,33 @@ export class SessionsPanel implements vscode.Disposable {
         filter: { states: [], harnesses: [], needsAttention: false, text: '' },
       }));
     });
+    register('soliscodeAiCoder.reconnectSession', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      if (!session) return;
+      const outcome = await sessions.reconnect(session.id);
+      const issue = this.deps.store.getSession(session.id)?.issue;
+      if (outcome === 'failed' && issue?.kind === 'failed')
+        void vscode.window.showErrorMessage(`Reconnect failed: ${issue.message}`);
+      else if (outcome === 'missingFolder')
+        void vscode.window.showWarningMessage(
+          `The working directory ${session.record.cwd} no longer exists.`,
+        );
+      else if (outcome === 'cannotReconnect')
+        void vscode.window.showWarningMessage(
+          'This agent cannot resume or load sessions; the session stays read-only.',
+        );
+      return outcome;
+    });
+    register('soliscodeAiCoder.reconnectAll', () => sessions.reconnectAll());
+    register('soliscodeAiCoder.importSessions', () =>
+      importSessions({
+        sessions,
+        registry: this.deps.registry,
+        prompter: this.deps.prompter,
+        log: this.deps.log,
+        folders: () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+      }),
+    );
     register('soliscodeAiCoder.cancelTurn', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.run('Cancel', () => sessions.cancel(session.id));

@@ -62,6 +62,9 @@ export class InfoPanel implements vscode.Disposable {
         vscode.workspace
           .getConfiguration('soliscodeAiCoder')
           .get<string>('modifiedFiles.defaultView', 'agent') === 'branch',
+      (message) => {
+        deps.log.warn(message);
+      },
     );
     this.treeView = vscode.window.createTreeView(INFO_VIEW_ID, { treeDataProvider: this.provider });
     this.clicks = new DeferredClicks(() =>

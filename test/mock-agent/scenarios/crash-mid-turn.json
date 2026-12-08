@@ -1,0 +1,27 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-crash", "title": "Mock Crash", "version": "1.0.0" },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-run",
+          "title": "Run the build",
+          "kind": "execute",
+          "status": "in_progress"
+        }
+      },
+      { "exit": 3, "afterMs": 300 },
+      {
+        "permission": {
+          "toolCall": { "toolCallId": "call-run", "title": "Run the build" },
+          "options": [
+            { "optionId": "allow", "name": "Allow once", "kind": "allow_once" },
+            { "optionId": "reject", "name": "Reject", "kind": "reject_once" }
+          ]
+        }
+      }
+    ]
+  }
+}

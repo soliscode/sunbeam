@@ -11,7 +11,12 @@ import {
   modelLabel,
 } from '../../src/model/config';
 import { ModifiedFilesTracker } from '../../src/model/ModifiedFilesTracker';
-import { RECORDS_KEY, RecordPersistence, TranscriptCache } from '../../src/model/persistence';
+import {
+  cacheSnapshot,
+  RECORDS_KEY,
+  RecordPersistence,
+  TranscriptCache,
+} from '../../src/model/persistence';
 import {
   emptySessionData,
   type ModifiedFile,
@@ -294,13 +299,14 @@ suite('persistence', () => {
 
   test('transcript cache keeps the last N items per session', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-tc-'));
-    const cache = new TranscriptCache(dir, new MemoryLogger(), 10, 3);
-    const items = Array.from({ length: 5 }, (_, i) => ({
+    const cache = new TranscriptCache(dir, new MemoryLogger(), 10);
+    const node = emptySessionData('s/1');
+    node.transcript = Array.from({ length: 5 }, (_, i) => ({
       kind: 'message' as const,
       role: 'agent' as const,
       text: `m${i}`,
     }));
-    cache.schedule('s/1', items);
+    cache.schedule('s/1', () => cacheSnapshot(node, 3));
     await cache.flush();
     const loaded = await cache.load('s/1');
     assert.deepEqual(

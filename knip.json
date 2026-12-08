@@ -6,6 +6,8 @@
     "test/unit/**/*.test.ts",
     "test/integration/index.ts",
     "test/integration/**/*.test.ts",
+    "test/smoke/index.ts",
+    "test/smoke/**/*.test.ts",
     "test/mock-agent/mockAgent.ts",
     "scripts/*.mjs"
   ],

@@ -6,7 +6,13 @@
 import path from 'node:path';
 import { getConfig, getOtherConfig, type ConfigView } from '../model/config';
 import { type SessionStore } from '../model/SessionStore';
-import { type ConfigCategory, type Cost, type SessionLive, type SessionNode } from '../model/types';
+import {
+  type ConfigCategory,
+  type ConnectionIssue,
+  type Cost,
+  type SessionLive,
+  type SessionNode,
+} from '../model/types';
 
 export interface StatusPresentation {
   /** Codicon ID (with `~spin` for active states). */
@@ -19,13 +25,29 @@ export interface StatusPresentation {
 
 const ERROR_STOP_REASONS = new Set(['error', 'refusal', 'max_tokens', 'max_turn_requests']);
 
+/** Why a session is disconnected, in words (tooltips, chat header); undefined when nothing specific is known. */
+export function issueLabel(issue: ConnectionIssue | undefined): string | undefined {
+  switch (issue?.kind) {
+    case undefined:
+    case 'reconnecting':
+      return undefined;
+    case 'missingFolder':
+      return 'working directory missing';
+    case 'cannotReconnect':
+      return 'the agent cannot resume sessions';
+    case 'exited':
+      return issue.signal
+        ? `agent exited (signal ${issue.signal})`
+        : `agent exited (code ${issue.code ?? 'unknown'})`;
+    case 'failed':
+      return 'reconnect failed';
+  }
+}
+
 /** Status icon per the §6.4 table. Uses the aggregate state so a parent shows a descendant needing action. */
-export function statusOf(
-  store: SessionStore,
-  node: SessionNode,
-  options: { reconnecting?: boolean } = {},
-): StatusPresentation {
-  if (options.reconnecting) {
+export function statusOf(store: SessionStore, node: SessionNode): StatusPresentation {
+  const root = node.kind === 'session' ? node : store.rootOf(node.id);
+  if (node.kind === 'session' && root?.issue?.kind === 'reconnecting') {
     return { icon: 'sync~spin', color: 'charts.blue', label: 'Reconnecting' };
   }
   const aggregate = store.aggregateState(node.id);
@@ -42,7 +64,12 @@ export function statusOf(
     return { icon: 'archive', color: 'disabledForeground', label: 'Archived' };
   }
   if (node.state === 'unknown') {
-    return { icon: 'debug-disconnect', color: 'disabledForeground', label: 'Disconnected' };
+    const why = issueLabel(root?.issue);
+    return {
+      icon: 'debug-disconnect',
+      color: 'disabledForeground',
+      label: why ? `Disconnected — ${why}` : 'Disconnected',
+    };
   }
   if (node.state === undefined) {
     return { icon: 'ellipsis', color: 'disabledForeground', label: 'No state reported' };
@@ -252,6 +279,7 @@ export function sessionContextValue(store: SessionStore, session: SessionLive): 
   tokens.push(session.record.pinned ? 'pinned' : 'unpinned');
   tokens.push(session.record.archived ? 'archived' : 'unarchived');
   if (session.connected) tokens.push('connected');
+  else if (session.issue?.kind !== 'reconnecting') tokens.push('disconnected');
   if (session.connected && session.capabilities?.delete) tokens.push('deletable');
   if (store.aggregateState(session.id) === 'requires_action') tokens.push('needsAction');
   return tokens.join(' ');

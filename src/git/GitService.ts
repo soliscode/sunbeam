@@ -238,6 +238,13 @@ export class VscodeGitService implements GitService, vscode.Disposable {
   private async repoFor(dir: string): Promise<Repository | undefined> {
     const api = await this.gitApi();
     if (!api) return undefined;
+    // A deleted folder (e.g. a worktree removed outside VS Code) has no repository; without this check the
+    // Git extension would answer with an enclosing repository, or a stale one.
+    try {
+      if (!(await fs.stat(dir)).isDirectory()) return undefined;
+    } catch {
+      return undefined;
+    }
     const uri = vscode.Uri.file(dir);
     const known = api.getRepository(uri);
     if (known) {

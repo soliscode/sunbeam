@@ -6,6 +6,7 @@ import { ModifiedFilesTracker } from './ModifiedFilesTracker';
 import { deriveState, mostUrgent } from './stateDeriver';
 import {
   emptySessionData,
+  type ConnectionIssue,
   type Interaction,
   type InteractionDetail,
   type PendingRequest,
@@ -16,6 +17,7 @@ import {
   type SubagentNode,
   type TerminalExitStatus,
   type TerminalState,
+  type CachedHistory,
   type ToolCall,
   type TranscriptItem,
 } from './types';
@@ -51,6 +53,8 @@ export interface SessionStoreOptions {
   worktreeProbe?: WorktreeProbe | undefined;
   /** Max transcript items kept in memory per session (oldest dropped). */
   maxTranscript?: number | undefined;
+  /** Max terminal output kept per terminal, in characters (the start is dropped; default 1 MiB). */
+  maxTerminalOutput?: (() => number) | undefined;
   now?: (() => Date) | undefined;
 }
 
@@ -58,12 +62,11 @@ type MessageItem = Extract<TranscriptItem, { kind: 'message' }>;
 
 /** Maximum number of recent transcript items searched when merging message chunks. */
 const MERGE_WINDOW = 50;
-/** Terminal output kept per terminal for the chat (the tail). */
-const MAX_TERMINAL_OUTPUT = 512 * 1024;
+/** Default terminal output kept per terminal for the chat (the tail). */
+export const DEFAULT_MAX_TERMINAL_OUTPUT = 1024 * 1024;
 
-function capOutput(text: string): string {
-  return text.length > MAX_TERMINAL_OUTPUT ? text.slice(-MAX_TERMINAL_OUTPUT) : text;
-}
+/** How a reconnect treats the existing transcript: rebuilt from a replay, or kept (resume without replay). */
+export type ReconnectMode = 'replay' | 'keep';
 
 function decodeBase64(data: string): string {
   return Buffer.from(data, 'base64').toString('utf8');
@@ -85,6 +88,10 @@ export class SessionStore {
   private readonly decoders = new Map<string, TextDecoder>();
   /** Echoed v1 prompt text seen so far in the turn in flight, by session. */
   private readonly echoes = new Map<string, string>();
+  /** Top-level sessions whose history is being replayed (`session/load`, v2 resume with replay). */
+  private readonly replaying = new Set<string>();
+  /** Subagent IDs already flagged as colliding with another session's node (#20), so it is noted once. */
+  private readonly collisions = new Set<string>();
 
   private readonly sessionEmitter = new Emitter<SessionChange>();
   private readonly treeEmitter = new Emitter<void>();
@@ -257,11 +264,108 @@ export class SessionStore {
     this.changed(id, 'state');
   }
 
+  /** Reconnect progress, or why the session is disconnected (undefined clears it). */
+  setIssue(id: string, issue: ConnectionIssue | undefined): void {
+    const s = this.getSession(id);
+    if (!s) return;
+    s.issue = issue;
+    this.changed(id, 'connection', 'state');
+  }
+
+  /** Sessions currently reconnecting (status bar progress). */
+  reconnectingCount(): number {
+    return this.topLevel().filter((s) => s.issue?.kind === 'reconnecting').length;
+  }
+
+  /**
+   * Shows a session's cached transcript (phase 8) while it is disconnected: the items, the tool calls, plans
+   * and request cards they refer to, and the modified files those tool calls evidence. Requests that were still
+   * pending when the cache was written can no longer be answered.
+   */
+  hydrate(id: string, cached: CachedHistory): void {
+    const s = this.getSession(id);
+    if (!s || s.transcript.length) return;
+    s.transcript = [
+      { kind: 'divider', label: 'Earlier history from local cache' },
+      ...cached.items.slice(-this.maxTranscript),
+    ];
+    for (const tc of cached.toolCalls) {
+      s.toolCalls.set(tc.toolCallId, tc);
+      this.tracker(id)?.onToolCall(tc);
+    }
+    for (const p of cached.plans) s.plans.set(p.planId, p);
+    if (cached.plans.length) s.hasHadPlan = true;
+    for (const i of cached.interactions)
+      s.interactions.set(i.key, { ...i, outcome: i.outcome ?? 'Not answered' });
+    s.history = 'cache';
+    this.changed(id, 'transcript', 'toolCalls', 'plans', 'files');
+  }
+
+  /**
+   * Prepares a top-level session for re-attachment (phase 8). Subagents are dropped: the agent re-announces
+   * the ones that still exist, and children not re-announced are not shown. `replay` clears the transcript
+   * and everything derived from it, which the agent's history replay rebuilds; until `endReplay`, subagent
+   * updates are historical and grant no capabilities or confirmed state.
+   */
+  beginReconnect(id: string, mode: ReconnectMode): void {
+    const s = this.getSession(id);
+    if (!s) return;
+    for (const child of [...s.children]) this.removeSession(child);
+    s.children = [];
+    s.pendingRequests = [];
+    s.promptInFlight = false;
+    s.reportedState = undefined;
+    this.echoes.delete(id);
+    if (mode === 'replay') {
+      s.transcript = [];
+      s.toolCalls.clear();
+      s.plans.clear();
+      s.modifiedFiles.clear();
+      s.terminals.clear();
+      s.interactions.clear();
+      s.hasHadPlan = undefined;
+      this.trackers.delete(id);
+      for (const key of [...this.decoders.keys()])
+        if (key.startsWith(`${id}|`)) this.decoders.delete(key);
+      this.replaying.add(id);
+    }
+    this.recompute(id);
+    this.changed(id, 'transcript', 'toolCalls', 'plans', 'files', 'subagents', 'pending', 'state');
+  }
+
+  /**
+   * The replay of a reconnect ended: `completed` when the response arrived or the v2 `replay_complete` marker
+   * on the root; false when it was abandoned (the transcript is incomplete and will be replaced).
+   */
+  endReplay(id: string, completed: boolean): void {
+    const s = this.getSession(id);
+    if (!s || !this.replaying.delete(id)) return;
+    if (completed) s.history = 'replay';
+    else {
+      s.transcript = [];
+      s.history = undefined;
+    }
+    this.changed(id, 'transcript');
+  }
+
+  isReplaying(id: string): boolean {
+    return this.replaying.has(id);
+  }
+
+  /** Adds a divider line to a node's transcript (e.g. "Reconnected"). */
+  addDivider(id: string, label: string): void {
+    const node = this.nodes.get(id);
+    if (!node) return;
+    this.pushTranscript(node, { kind: 'divider', label });
+    this.changed(id, 'transcript');
+  }
+
   /** Connection up/down for a top-level session's whole tree. Down → every session in the tree is `unknown`. */
   setConnected(rootId: string, connected: boolean): void {
     const root = this.getSession(rootId);
     if (!root) return;
     root.connected = connected;
+    if (connected) root.issue = undefined;
     if (!connected) root.promptInFlight = false;
     for (const id of this.subtree(rootId)) {
       this.recompute(id);
@@ -352,7 +456,7 @@ export class SessionStore {
     const node = this.nodes.get(sessionId);
     if (!node) return;
     const t = this.terminal(node, terminalId);
-    t.output = capOutput(t.output + chunk);
+    this.setOutput(t, t.output + chunk);
     this.changed(sessionId, 'transcript');
   }
 
@@ -361,6 +465,15 @@ export class SessionStore {
     if (!node) return;
     this.terminal(node, terminalId).exitStatus = exit;
     this.changed(sessionId, 'transcript');
+  }
+
+  /** Keeps the tail of terminal output within the cap and marks it truncated. */
+  private setOutput(t: TerminalState, text: string): void {
+    const max = this.options.maxTerminalOutput?.() ?? DEFAULT_MAX_TERMINAL_OUTPUT;
+    if (text.length > max) {
+      t.output = text.slice(-max);
+      t.truncated = true;
+    } else t.output = text;
   }
 
   private terminal(node: SessionNode, terminalId: string): TerminalState {
@@ -583,7 +696,10 @@ export class SessionStore {
         if (e.cwd !== undefined) t.cwd = e.cwd ?? undefined;
         if (e.outputBase64 !== undefined) {
           this.decoders.delete(`${id}|${e.terminalId}`);
-          t.output = e.outputBase64 === null ? '' : capOutput(decodeBase64(e.outputBase64));
+          if (e.outputBase64 === null) {
+            t.output = '';
+            t.truncated = undefined;
+          } else this.setOutput(t, decodeBase64(e.outputBase64));
         }
         if (e.exitStatus !== undefined) t.exitStatus = e.exitStatus ?? undefined;
         if (e.canCancel !== undefined) t.canCancel = e.canCancel === true;
@@ -596,7 +712,8 @@ export class SessionStore {
         let decoder = this.decoders.get(key);
         if (!decoder) this.decoders.set(key, (decoder = new TextDecoder('utf-8')));
         // Each chunk is decoded on its own; the streaming decoder keeps split UTF-8 sequences intact.
-        t.output = capOutput(
+        this.setOutput(
+          t,
           t.output + decoder.decode(Buffer.from(e.dataBase64, 'base64'), { stream: true }),
         );
         this.changed(id, 'transcript');
@@ -620,6 +737,8 @@ export class SessionStore {
           return;
         }
       case 'ReplayComplete':
+        // v2: the root's marker ends its replay; children have their own markers (nothing to do for them).
+        if (node.kind === 'session') this.endReplay(id, true);
         return;
       case 'Unknown':
         this.pushTranscript(node, { kind: 'unknown', variant: e.variant, raw: e.raw });
@@ -658,10 +777,33 @@ export class SessionStore {
       return;
     }
     if (child && child.parentId !== parent.id) {
+      const otherRoot = this.rootOf(child.id)?.id;
+      if (otherRoot !== undefined && otherRoot !== this.rootOf(parent.id)?.id) {
+        // #20: ACP IDs are only unique per agent; another session's agent already uses this ID.
+        if (!this.collisions.has(childId)) {
+          this.collisions.add(childId);
+          log.warn(
+            `Ignored subagent ${childId} announced by ${parent.id}: the ID is already used by session ${otherRoot}`,
+          );
+          this.pushTranscript(parent, {
+            kind: 'notice',
+            severity: 'warning',
+            title: 'A subagent could not be shown',
+            description: `Its ID (${childId}) is already used by another session.`,
+          });
+          this.changed(parent.id, 'transcript');
+        }
+        return;
+      }
       log.warn(
         `Rejected subagent_update: ${childId} already belongs to ${child.parentId}, not ${parent.id} (no reparenting)`,
       );
       return;
+    }
+    const rootId = this.rootOf(parent.id)?.id;
+    if (rootId !== undefined && this.replaying.has(rootId)) {
+      // Historical (replayed) announcements grant no capabilities and no confirmed state (ACP subagents).
+      patch = { ...patch, canCancel: undefined, state: undefined };
     }
     if (!child) {
       if (this.isAncestor(childId, parent.id)) {

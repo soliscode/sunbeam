@@ -6,7 +6,7 @@ import { type PromptAttachment, type SessionService } from '../model/SessionServ
 import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
 import { type SessionNode } from '../model/types';
-import { errorMessage, type Logger } from '../util/logger';
+import { type Logger } from '../util/logger';
 import { chatItems, chatView, nodeTitle, type ChatContext } from './chatPresentation';
 import { isString, parseWebviewMessage } from './webviewMessages';
 import {
@@ -43,6 +43,8 @@ export interface ChatPanelDeps {
   /** Shows the node in the Sessions and Session Info panels. */
   focusInfo(nodeId: string): void;
   showProtocolLog(sessionId: string): void;
+  /** Reports a failed action (throttled toast, details in the logs). */
+  reportError(sessionId: string, err: unknown): void;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -120,7 +122,7 @@ class ChatPanel implements vscode.Disposable {
           return;
         }
         this.handle(msg).catch((err: unknown) => {
-          void vscode.window.showErrorMessage(errorMessage(err));
+          deps.reportError(sessionId, err);
         });
       }),
       panel.onDidChangeViewState((e) => {
@@ -312,6 +314,9 @@ class ChatPanel implements vscode.Disposable {
       case 'openInfo':
         deps.focusInfo(this.sessionId);
         return;
+      case 'reconnect':
+        if (deps.store.getSession(this.sessionId)) await deps.sessions.reconnect(this.sessionId);
+        return;
       case 'openLog': {
         const root = deps.store.rootOf(this.sessionId);
         if (root) deps.showProtocolLog(root.id);
@@ -479,6 +484,7 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
   }
 
   open(sessionId: string, options: { scrollToRequest?: string | undefined } = {}): void {
+    void this.deps.sessions.reconnectIfRestored(sessionId);
     if (!this.reveal(sessionId, false)) {
       const panel = vscode.window.createWebviewPanel(
         CHAT_VIEW_TYPE,

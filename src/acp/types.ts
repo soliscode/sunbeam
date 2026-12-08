@@ -74,7 +74,7 @@ export interface SessionSetupResult {
   raw: unknown;
 }
 
-interface ListedSession {
+export interface ListedSession {
   sessionId: string;
   cwd: string;
   title?: string | undefined;

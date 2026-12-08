@@ -7,7 +7,7 @@ import { registerDevCommands } from './devCommands';
 import { HarnessRegistry } from './harness/HarnessRegistry';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { SessionService } from './model/SessionService';
-import { SessionStore } from './model/SessionStore';
+import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
 import { TrackingBroker } from './model/TrackingBroker';
 import { type InteractionBroker } from './acp/InteractionBroker';
 import { ChatPanelManager } from './chat/ChatPanels';
@@ -20,6 +20,9 @@ import { VscodeGitService, type GitService } from './git/GitService';
 import { DefaultLinkService, type LinkService } from './links/LinkService';
 import { WorktreeService } from './git/WorktreeService';
 import { AttentionService } from './attention/AttentionService';
+import { ErrorNotifier } from './attention/ErrorNotifier';
+import { nodeTitle } from './chat/chatPresentation';
+import { type ConnectionIssue } from './model/types';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
 export interface SolisCodeApi {
@@ -42,6 +45,13 @@ export interface SolisCodeApi {
   /** Where session records and the Sessions view state persist (tests check what survives a reload). */
   workspaceState: vscode.Memento;
   log: vscode.LogOutputChannel;
+  errors: ErrorNotifier;
+  /**
+   * Tests: what a window reload does to sessions — every agent process stops, the store forgets all sessions,
+   * then they are restored from the persisted records and cache and (per `reconnectOnStartup`) reconnected.
+   * Resolves when the restore is done; the returned reconnects can be awaited too.
+   */
+  simulateReload(): Promise<{ reconnected: Promise<unknown> }>;
 }
 
 let manager: ConnectionManager | undefined;
@@ -59,8 +69,11 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
 
   // The store asks git whether a subagent's cwd is a worktree root, and git needs the store: the probe
   // closure refers to `gitService`, which exists before the store can call it.
+  const settings = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
   const store: SessionStore = new SessionStore({
     logger: log,
+    maxTerminalOutput: () =>
+      settings().get<number>('transcript.maxTerminalOutput', DEFAULT_MAX_TERMINAL_OUTPUT),
     worktreeProbe: {
       isWorktreeRoot: (dir: string): Promise<boolean> => gitService.isWorktreeRoot(dir),
     },
@@ -101,9 +114,58 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     transcripts,
     baseRefs: gitService,
     logger: log,
+    cacheItems: () => settings().get<number>('transcript.cacheItems', 500),
+    reconnectConcurrency: () => settings().get<number>('reconnectConcurrency', 3),
   });
-  // Persisted sessions appear disconnected (`unknown`) until reconnect (phase 8).
-  for (const record of records.load()) store.addSession(record, { connected: false });
+  const errors = new ErrorNotifier({
+    log,
+    title: (id) => nodeTitle(store, id),
+    showProtocolLog: (id) => {
+      void manager?.showProtocolLog(id);
+    },
+  });
+  // Persisted sessions appear disconnected (`unknown`) with their cached transcript, then reconnect (phase 8).
+  const sessionService = sessions;
+  const restoreAndReconnect = async (): Promise<{ reconnected: Promise<unknown> }> => {
+    await sessionService.restore();
+    if (!settings().get<boolean>('reconnectOnStartup', true))
+      return { reconnected: Promise.resolve() };
+    if (!vscode.workspace.isTrusted) {
+      log.info('Reconnecting sessions waits for workspace trust.');
+      return { reconnected: Promise.resolve() };
+    }
+    const reconnected = sessionService.reconnectAll().then((outcomes) => {
+      const failed = outcomes.filter((o) => o === 'failed').length;
+      if (failed)
+        void vscode.window.showWarningMessage(
+          `${failed} session${failed === 1 ? '' : 's'} could not be reconnected. They are shown as disconnected.`,
+        );
+    });
+    return { reconnected };
+  };
+  void restoreAndReconnect();
+  context.subscriptions.push(
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      if (settings().get<boolean>('reconnectOnStartup', true)) void sessionService.reconnectAll();
+    }),
+  );
+  // An agent that exits unexpectedly: a throttled toast (the chat shows a banner with Reconnect).
+  const lastIssue = new Map<string, ConnectionIssue['kind'] | undefined>();
+  context.subscriptions.push(
+    store.onDidChangeSession((c) => {
+      if (!c.keys.includes('connection')) return;
+      const issue = store.getSession(c.sessionId)?.issue;
+      const before = lastIssue.get(c.sessionId);
+      lastIssue.set(c.sessionId, issue?.kind);
+      if (issue?.kind === 'exited' && before !== 'exited')
+        errors.report(
+          c.sessionId,
+          new Error(
+            `The agent exited (${issue.signal ? `signal ${issue.signal}` : `code ${issue.code ?? 'unknown'}`}).`,
+          ),
+        );
+    }),
+  );
 
   const selection = new SelectionService();
   const links = new DefaultLinkService(store, gitService, log);
@@ -122,6 +184,9 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     },
     showProtocolLog: (id) => {
       void manager?.showProtocolLog(id);
+    },
+    reportError: (id, err) => {
+      errors.report(id, err);
     },
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
@@ -230,12 +295,27 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     attention,
     workspaceState: context.workspaceState,
     log,
+    errors,
+    simulateReload: async () => {
+      const ids = store.topLevel().map((s) => s.id);
+      await Promise.all(ids.map((id) => sessionService.close(id).catch(() => undefined)));
+      store.flush();
+      await records.flush();
+      await transcripts.flush();
+      for (const id of ids) store.removeSession(id);
+      store.flush();
+      return restoreAndReconnect();
+    },
   };
 }
 
+/**
+ * Writes pending records and transcript caches first, then `session/close` for every session (when the agent
+ * supports it, with a short timeout) and stops the agent processes.
+ */
 export async function deactivate(): Promise<void> {
-  await manager?.dispose();
   await sessions?.dispose();
+  await manager?.dispose();
   manager = undefined;
   sessions = undefined;
 }

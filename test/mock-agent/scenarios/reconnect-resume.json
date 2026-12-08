@@ -1,0 +1,73 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-resume", "title": "Mock Resume", "version": "1.0.0" },
+  "agentCapabilities": {
+    "loadSession": false,
+    "sessionCapabilities": { "list": {}, "resume": {}, "close": {} }
+  },
+  "listSessions": [
+    {
+      "sessionId": "cli-session-1",
+      "cwd": "${cwd}",
+      "title": "Started in a CLI",
+      "updatedAt": "2026-12-08T09:00:00Z"
+    }
+  ],
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-live",
+          "content": { "type": "text", "text": "live answer" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-edit",
+          "title": "Edit a.txt",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/a.txt",
+              "oldText": "line1\n",
+              "newText": "line1 changed\n"
+            }
+          ],
+          "rawOutput": { "big": "not cached" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "gone-${sessionId}",
+          "title": "Finished helper",
+          "state": { "state": "idle", "stopReason": "end_turn" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "kept-${sessionId}",
+          "title": "Long-running helper",
+          "state": { "state": "running" },
+          "capabilities": { "cancel": {} }
+        }
+      }
+    ]
+  },
+  "afterSetup": {
+    "v1": [
+      {
+        "sessionUpdate": "subagent_update",
+        "sessionId": "kept-${sessionId}",
+        "title": "Long-running helper",
+        "state": { "state": "running" },
+        "capabilities": { "cancel": {} }
+      }
+    ]
+  }
+}

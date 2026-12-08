@@ -231,6 +231,24 @@ export class AcpConnection {
   get isConnected(): boolean {
     return !this.disconnected && !this.disposed;
   }
+
+  /**
+   * Resolves when the connection is known to be gone, or after `graceMs`. A request that failed because the
+   * agent died can reject before the process exit is reported; callers wait for this before deciding whether
+   * the failure was a protocol error or a crash.
+   */
+  async settle(graceMs = 250): Promise<void> {
+    if (!this.isConnected) return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(done, graceMs);
+      const sub = this.disconnectEmitter.event(done);
+      function done() {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve();
+      }
+    });
+  }
   /** Display name per overview §3.6: `agentInfo.title ?? agentInfo.name`, else the harness name. */
   get displayName(): string {
     return this.init.agentInfo?.title ?? this.init.agentInfo?.name ?? this.options.harnessName;

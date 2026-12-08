@@ -137,3 +137,43 @@ export function sourceItems(
   const active = chosen ?? current ?? head;
   return items.map((i) => (i.value === active ? { ...i, picked: true } : i));
 }
+
+/** A session the harness reported through `session/list` (Import Sessions from Harness…). */
+export interface ImportCandidate {
+  sessionId: string;
+  cwd: string;
+  title?: string | undefined;
+  updatedAt?: string | undefined;
+}
+
+/**
+ * Multi-select items for importing harness sessions: most recently updated first, labelled by title (else the
+ * short id), with the folder relative to its workspace folder when inside one. Nothing is preselected.
+ */
+export function importItems(
+  candidates: readonly ImportCandidate[],
+  workspaceFolders: readonly string[],
+): PickItem[] {
+  const folderLabel = (cwd: string) => {
+    for (const root of workspaceFolders) {
+      const rel = path.relative(root, cwd);
+      if (!rel) return path.basename(root);
+      if (!rel.startsWith('..') && !path.isAbsolute(rel))
+        return path.join(path.basename(root), rel);
+    }
+    return cwd;
+  };
+  return [...candidates]
+    .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
+    .map((c) => ({
+      label: c.title?.trim() || c.sessionId.slice(0, 8),
+      description: [
+        folderLabel(c.cwd),
+        c.updatedAt ? c.updatedAt.slice(0, 16).replace('T', ' ') : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      detail: c.sessionId,
+      value: c.sessionId,
+    }));
+}

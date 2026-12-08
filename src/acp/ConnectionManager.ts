@@ -120,6 +120,12 @@ export class ConnectionManager implements vscode.Disposable {
         c.trafficLog.show();
         return;
       }
+      // The agent exited: its log is kept, show the latest one of the session.
+      const last = [...this.logs].reverse().find((l) => l.boundSession === sessionId);
+      if (last) {
+        last.show();
+        return;
+      }
     }
     const items = this.all.flatMap((c) => {
       const ids = c.sessionIds;

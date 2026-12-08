@@ -1,13 +1,43 @@
+import { promises as fs } from 'node:fs';
 import { type AcpConnection } from '../acp/AcpConnection';
-import { type PromptBlock, type PromptResult, type SessionSetupResult } from '../acp/types';
-import { type Disposable } from '../util/emitter';
+import {
+  type ListedSession,
+  type PromptBlock,
+  type PromptResult,
+  type SessionSetupResult,
+} from '../acp/types';
+import { Emitter, type Disposable } from '../util/emitter';
+import { Limiter } from '../util/limiter';
 import { errorMessage, type Logger } from '../util/logger';
-import { createAdapter } from './adapters/adapters';
+import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
 import { normalizeConfigOptions } from './adapters/common';
 import { LEGACY_MODE_OPTION_ID } from './config';
-import { type RecordPersistence, type TranscriptCache } from './persistence';
+import {
+  cacheSnapshot,
+  DEFAULT_TRANSCRIPT_CACHE_ITEMS,
+  type RecordPersistence,
+  type TranscriptCache,
+} from './persistence';
 import { type SessionStore } from './SessionStore';
 import { type SessionLive, type SessionRecord } from './types';
+
+/** JSON-RPC "invalid params": a v2 agent rejecting an unsupported `replayFrom`. */
+const INVALID_PARAMS = -32602;
+/** Pages of `session/list` read at most per folder when importing. */
+const MAX_LIST_PAGES = 20;
+
+function errorCode(err: unknown): number | undefined {
+  const code = (err as { code?: unknown } | undefined)?.code;
+  return typeof code === 'number' ? code : undefined;
+}
+
+async function isDirectory(p: string): Promise<boolean> {
+  try {
+    return (await fs.stat(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 /** The part of `ConnectionManager` the service needs (keeps this module VS Code-free and testable). */
 interface ConnectionProvider {
@@ -41,7 +71,17 @@ export interface SessionServiceOptions {
   baseRefs?: BaseRefSource | undefined;
   logger: Logger;
   now?: (() => Date) | undefined;
+  /** Items kept in the transcript cache per session (setting `transcript.cacheItems`). */
+  cacheItems?: (() => number) | undefined;
+  /** Agent launches allowed at once when reconnecting (default 3). */
+  reconnectConcurrency?: (() => number) | undefined;
+  /** Whether a working directory still exists (tests replace it). */
+  directoryExists?: ((dir: string) => Promise<boolean>) | undefined;
 }
+
+/** How reconnecting a session ended. */
+export type ReconnectOutcome =
+  'resumed' | 'loaded' | 'alreadyConnected' | 'missingFolder' | 'cannotReconnect' | 'failed';
 
 /**
  * Feeds the `SessionStore` from ACP connections and performs session actions on behalf of the UI. Views read
@@ -49,24 +89,47 @@ export interface SessionServiceOptions {
  */
 export class SessionService {
   private readonly connections = new Map<string, AcpConnection>();
+  private readonly adapters = new Map<string, ProtocolAdapter>();
   private readonly subscriptions = new Map<string, Disposable[]>();
   private readonly disposables: Disposable[] = [];
   private readonly now: () => Date;
   private promptSeq = 0;
+  private readonly reconnects = new Map<string, Promise<ReconnectOutcome>>();
+  /** Sessions restored from an earlier window that no reconnect was attempted for yet. */
+  private readonly restored = new Set<string>();
+  private readonly limiter: Limiter;
+  private readonly reconnectEmitter = new Emitter<void>();
+  /** Reconnects started, finished or queued (status bar progress). */
+  readonly onDidChangeReconnects = this.reconnectEmitter.event;
 
   constructor(private readonly options: SessionServiceOptions) {
     this.now = options.now ?? (() => new Date());
-    const { store, records, transcripts } = options;
+    this.limiter = new Limiter(options.reconnectConcurrency ?? (() => 3));
+    const { store, records } = options;
     this.disposables.push(
       store.onDidChangeRecord((r) => {
         records.upsert(r);
       }),
       store.onDidChangeSession((c) => {
-        const node = store.getSession(c.sessionId);
-        if (node && transcripts && c.keys.includes('transcript'))
-          transcripts.schedule(node.id, node.transcript);
+        // A replay in progress must not overwrite the cache: if it fails, the cache is shown again.
+        if (c.keys.includes('transcript') && !store.isReplaying(c.sessionId))
+          this.scheduleCache(c.sessionId);
       }),
     );
+  }
+
+  private scheduleCache(id: string): void {
+    const { store, transcripts } = this.options;
+    const node = store.getSession(id);
+    if (!node || !transcripts) return;
+    const limit = this.options.cacheItems?.() ?? DEFAULT_TRANSCRIPT_CACHE_ITEMS;
+    if (limit <= 0) return;
+    transcripts.schedule(id, () => cacheSnapshot(node, limit));
+  }
+
+  /** Reconnects running and waiting for a launch slot. */
+  get reconnectProgress(): { running: number; waiting: number } {
+    return { running: this.limiter.running, waiting: this.limiter.waiting };
   }
 
   get store(): SessionStore {
@@ -127,11 +190,25 @@ export class SessionService {
 
   /** Starts feeding updates of `setup.sessionId` (and its subagents) from `connection` into the store. */
   attach(connection: AcpConnection, setup: SessionSetupResult): void {
+    this.listen(connection, setup.sessionId);
+    this.applySetup(setup);
+  }
+
+  private applySetup(setup: SessionSetupResult): void {
+    const adapter = this.adapters.get(setup.sessionId);
+    if (adapter) this.options.store.apply(setup.sessionId, adapter.adaptSetup(setup));
+  }
+
+  /**
+   * Subscribes to `connection` for session `id` and its subagents. Done before `session/load` or a replaying
+   * resume, because the agent replays history before it responds.
+   */
+  private listen(connection: AcpConnection, id: string): void {
     const { store, logger } = this.options;
-    const id = setup.sessionId;
+    this.detach(id);
     const adapter = createAdapter(connection.protocolVersion, logger);
+    this.adapters.set(id, adapter);
     this.connections.set(id, connection);
-    store.apply(id, adapter.adaptSetup(setup));
     const subs: Disposable[] = [
       connection.onSessionUpdate((e) => {
         // Updates arrive under the id of the session they belong to (a child's under the child id).
@@ -153,6 +230,15 @@ export class SessionService {
       connection.onDisconnected((e) => {
         logger.info(`Session ${id} disconnected: ${e.reason}`);
         store.setConnected(id, false);
+        // A crash: tool calls stay as last reported; pending requests were cancelled by the connection.
+        if (!e.expected) {
+          store.setIssue(
+            id,
+            e.exit?.error
+              ? { kind: 'failed', message: e.exit.error.message }
+              : { kind: 'exited', code: e.exit?.code, signal: e.exit?.signal },
+          );
+        }
         this.detach(id);
       }),
     ];
@@ -163,6 +249,223 @@ export class SessionService {
     for (const s of this.subscriptions.get(id) ?? []) s.dispose();
     this.subscriptions.delete(id);
     this.connections.delete(id);
+    this.adapters.delete(id);
+  }
+
+  // ---------------- restore and reconnect (phase 8) ----------------
+
+  private directoryExists(dir: string): Promise<boolean> {
+    return (this.options.directoryExists ?? isDirectory)(dir);
+  }
+
+  /**
+   * Shows every persisted session as disconnected, with its cached transcript (window reload). Sessions whose
+   * working directory is gone are marked "missing folder".
+   */
+  async restore(): Promise<void> {
+    const { store, records, transcripts } = this.options;
+    for (const record of records.load()) {
+      if (store.get(record.id)) continue;
+      store.addSession(record, { connected: false });
+      this.restored.add(record.id);
+    }
+    await Promise.all(
+      store.topLevel().map(async (s) => {
+        if (s.connected) return;
+        if (!(await this.directoryExists(s.record.cwd)))
+          store.setIssue(s.id, { kind: 'missingFolder', path: s.record.cwd });
+        const cached = await transcripts?.load(s.id);
+        // Re-read: a reconnect may have finished while the cache was loading.
+        if (cached && !store.getSession(s.id)?.connected) store.hydrate(s.id, cached);
+      }),
+    );
+  }
+
+  /** Reconnects every non-archived, disconnected session (at most `reconnectConcurrency` launches at once). */
+  async reconnectAll(): Promise<ReconnectOutcome[]> {
+    const targets = this.options.store
+      .topLevel()
+      .filter((s) => !s.connected && !s.record.archived && s.issue?.kind !== 'missingFolder');
+    return Promise.all(targets.map((s) => this.reconnect(s.id)));
+  }
+
+  /**
+   * Re-attaches a disconnected session: launches its harness in the recorded cwd, then `session/resume` (v2
+   * with history replay) or else `session/load` (history replay). An agent with neither marks the session
+   * "cannot reconnect" and its cached transcript stays read-only. Concurrent calls share one attempt.
+   */
+  reconnect(id: string): Promise<ReconnectOutcome> {
+    const running = this.reconnects.get(id);
+    if (running) return running;
+    this.restored.delete(id);
+    const node = this.options.store.getSession(id);
+    // Shown as reconnecting while it waits for a launch slot too.
+    if (node && !node.connected) this.options.store.setIssue(id, { kind: 'reconnecting' });
+    const attempt = this.limiter
+      .run(() =>
+        this.doReconnect(id).catch((err: unknown): ReconnectOutcome => {
+          this.options.logger.warn(`Reconnecting ${id} failed: ${errorMessage(err)}`);
+          this.options.store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
+          return 'failed';
+        }),
+      )
+      .finally(() => {
+        this.reconnects.delete(id);
+        this.reconnectEmitter.fire();
+      });
+    this.reconnects.set(id, attempt);
+    this.reconnectEmitter.fire();
+    return attempt;
+  }
+
+  /**
+   * Without auto-reconnect, the first Open Chat of a session restored from an earlier window reconnects it.
+   * Undefined when nothing was started (already attempted, connected, archived, or not restored).
+   */
+  reconnectIfRestored(id: string): Promise<ReconnectOutcome> | undefined {
+    const node = this.options.store.getSession(id);
+    if (!this.restored.has(id) || !node || node.connected || node.record.archived) return undefined;
+    if (node.issue?.kind === 'missingFolder') return undefined;
+    return this.reconnect(id);
+  }
+
+  private async doReconnect(id: string): Promise<ReconnectOutcome> {
+    const { store, logger, transcripts } = this.options;
+    const node = this.requireTopLevel(id, 'Reconnecting');
+    if (node.connected) return 'alreadyConnected';
+    const { harnessId, cwd, additionalDirectories } = node.record;
+    if (!(await this.directoryExists(cwd))) {
+      store.setIssue(id, { kind: 'missingFolder', path: cwd });
+      return 'missingFolder';
+    }
+    let connection: AcpConnection;
+    try {
+      connection = await this.options.connections.connect(harnessId, cwd);
+    } catch (err) {
+      logger.warn(`Reconnecting ${id} failed: ${errorMessage(err)}`);
+      store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
+      return 'failed';
+    }
+    const caps = connection.capabilities;
+    const method = caps.resumeSession ? 'resume' : caps.loadSession ? 'load' : undefined;
+    if (!method) {
+      await connection.shutdown();
+      store.setIssue(id, { kind: 'cannotReconnect' });
+      return 'cannotReconnect';
+    }
+    const roots = { cwd, additionalDirectories };
+    // v1 resume never replays; v2 resume replays from the start; load always replays.
+    let replay = method === 'load' || connection.protocolVersion === 2;
+    store.beginReconnect(id, replay ? 'replay' : 'keep');
+    this.listen(connection, id);
+    try {
+      let setup: SessionSetupResult;
+      if (method === 'load') setup = await connection.loadSession(id, roots);
+      else {
+        try {
+          setup = await connection.resumeSession(id, roots, { replay });
+        } catch (err) {
+          if (!replay || errorCode(err) !== INVALID_PARAMS || !connection.isConnected) throw err;
+          // The agent does not support this `replayFrom`: resume without history, show the cache instead.
+          logger.info(`Session ${id}: resume with replay refused (${errorMessage(err)}); retrying`);
+          replay = false;
+          store.endReplay(id, false);
+          await this.rehydrate(id);
+          setup = await connection.resumeSession(id, roots, { replay: false });
+        }
+      }
+      if (replay) store.endReplay(id, true);
+      const current = store.getSession(id);
+      if (!current) {
+        await connection.shutdown();
+        return 'failed';
+      }
+      store.addSession(current.record, {
+        protocolVersion: connection.protocolVersion,
+        agentInfo: connection.agentInfo,
+        capabilities: {
+          close: connection.capabilities.closeSession,
+          delete: connection.capabilities.deleteSession,
+        },
+        connected: true,
+      });
+      store.setConnected(id, true);
+      this.applySetup({ ...setup, sessionId: id });
+      store.addDivider(id, replay ? 'History replayed by the agent — reconnected' : 'Reconnected');
+      this.scheduleCache(id);
+      return method === 'load' ? 'loaded' : 'resumed';
+    } catch (err) {
+      logger.warn(`Reconnecting ${id} (${method}) failed: ${errorMessage(err)}`);
+      this.detach(id);
+      await connection.shutdown();
+      store.endReplay(id, false);
+      transcripts?.cancel(id);
+      if (replay) await this.rehydrate(id);
+      store.setConnected(id, false);
+      store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
+      return 'failed';
+    }
+  }
+
+  /** Shows the cached transcript again after a replay was abandoned. */
+  private async rehydrate(id: string): Promise<void> {
+    const { store, transcripts } = this.options;
+    const cached = await transcripts?.load(id);
+    if (cached) store.hydrate(id, cached);
+  }
+
+  /**
+   * Sessions the harness knows for `cwds` (`session/list`, through a short-lived connection), minus the ones
+   * already in the panel. Throws when the agent does not support listing.
+   */
+  async listHarnessSessions(harnessId: string, cwds: string[]): Promise<ListedSession[]> {
+    const first = cwds[0];
+    if (!first) return [];
+    const connection = await this.options.connections.connect(harnessId, first);
+    try {
+      if (!connection.capabilities.listSessions)
+        throw new Error(`${connection.displayName} cannot list its sessions (no session/list).`);
+      const found = new Map<string, ListedSession>();
+      for (const cwd of cwds) {
+        let cursor: string | undefined;
+        for (let page = 0; page < MAX_LIST_PAGES; page++) {
+          const res = await connection.listSessions(cwd, cursor);
+          for (const s of res.sessions)
+            if (!this.options.store.get(s.sessionId)) found.set(s.sessionId, s);
+          cursor = res.nextCursor;
+          if (cursor === undefined) break;
+        }
+      }
+      return [...found.values()];
+    } finally {
+      await connection.shutdown();
+    }
+  }
+
+  /**
+   * Adds a session found by `session/list` (e.g. started in a CLI) to the panel and reconnects it. The base
+   * branch is the current branch of its cwd, as for a new session.
+   */
+  async importSession(harnessId: string, listed: ListedSession): Promise<ReconnectOutcome> {
+    const { store, records } = this.options;
+    if (store.get(listed.sessionId)) return this.reconnect(listed.sessionId);
+    const at = this.now().toISOString();
+    const base = (await this.options.baseRefs?.capture(listed.cwd).catch(() => undefined)) ?? {};
+    const record: SessionRecord = {
+      id: listed.sessionId,
+      harnessId,
+      cwd: listed.cwd,
+      additionalDirectories: listed.additionalDirectories ?? [],
+      ...(listed.title ? { title: listed.title } : {}),
+      ...base,
+      pinned: false,
+      archived: false,
+      createdAt: at,
+      lastSeenAt: listed.updatedAt ?? at,
+    };
+    records.upsert(record);
+    store.addSession(record, { connected: false });
+    return this.reconnect(record.id);
   }
 
   private connectionFor(id: string): AcpConnection {
@@ -224,6 +527,8 @@ export class SessionService {
       if (connection.protocolVersion === 1) store.recordTurnEnd(id, result.stopReason);
       return result;
     } catch (err) {
+      // A crash: the request can fail before the exit is reported. Never invent a turn end for it.
+      await connection.settle();
       if (connection.protocolVersion === 1 && connection.isConnected)
         store.recordTurnEnd(id, 'error', errorMessage(err));
       throw err;
@@ -322,9 +627,14 @@ export class SessionService {
     await this.options.transcripts?.remove(id);
   }
 
+  /** Stops listening and writes pending records and transcript caches (deactivate; connections close after). */
   async dispose(): Promise<void> {
+    // Changes still inside the store's debounce window must reach the cache too.
+    for (const s of this.options.store.topLevel())
+      if (s.transcript.length && !this.options.store.isReplaying(s.id)) this.scheduleCache(s.id);
     for (const d of this.disposables) d.dispose();
     for (const id of [...this.subscriptions.keys()]) this.detach(id);
+    this.reconnectEmitter.dispose();
     await this.options.records.flush();
     await this.options.transcripts?.flush();
   }

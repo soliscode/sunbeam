@@ -2,7 +2,8 @@
 
 ## Tooling
 
-Quality gate: `npm run check` (fast, fail-fast) and `npm run check:full` (`check` → `test` → `package:check`).
+Quality gate: `npm run check` (fast, fail-fast) and `npm run check:full` (`check` → `test` → `package:check` →
+`package:smoke`).
 No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `chore/static-analysis`
 (2026-12-08).
 
@@ -14,6 +15,7 @@ No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `
 | dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
 | Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
 | Packaging gate | `scripts/package-check.mjs`, `scripts/third-party-notices.mjs`, `scripts/bundles.mjs`, `.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB — `BUDGETS` in the script), warning-free `vsce package` |
+| VSIX smoke test | `scripts/vsix-smoke.mjs`, `test/smoke/` | `package:smoke` | The packaged VSIX installs into a clean VS Code and its panels work against the mock agent (phase 8) |
 | markdownlint-cli2 | `.markdownlint-cli2.jsonc` | `lint:md` | Default rules; prose ≤ 120 columns (tables and code blocks exempt) |
 | cspell 10 | `cspell.json`, `project-words.txt` | `spell` | Code, config and docs spelling; project dictionary |
 | lefthook 2 | `lefthook.yml` | `prepare` (installs hooks) | pre-commit: Prettier (write + re-stage) then ESLint `--fix` on staged files; pre-push: `typecheck`, `arch` |
@@ -84,7 +86,96 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
-## Phase 7 — New Session flow, worktrees, session management, attention (in review)
+## Phase 8 — Reconnect after reload, resilience, packaging (in review)
+
+Branch: `phase-8-reconnect-hardening` (#8; also closes #20). Live ACP docs re-checked on 2026-12-08: Session List,
+Session Resume / Load, Session Close, v2 Resume Replay and the `replay_complete` marker, Subagents (resuming).
+
+### What was built
+
+| Area | Files |
+| --- | --- |
+| Reconnect | `SessionService.restore()` shows every persisted session as disconnected with its cached transcript, and marks a missing cwd. `reconnect(id)` launches the harness in the recorded cwd and tries, in order: `session/resume` (v2 with `replayFrom: {type: "start"}`, retried without replay on `-32602`); `session/load` (history replay); else "cannot reconnect". Concurrent calls share one attempt. `reconnectAll()` (non-archived, not missing) is limited by `src/util/limiter.ts` (setting `reconnectConcurrency`, default 3). `reconnectIfRestored()`: without auto-reconnect, the first Open Chat of a restored session reconnects it. |
+| Model | `SessionLive.issue` (`reconnecting`, `missingFolder`, `cannotReconnect`, `exited` with code or signal, `failed`) and `history` (`replay`/`cache`); `divider` transcript items. Store: `setIssue`, `hydrate` (cached items, tool calls, plans, request cards; modified files rebuilt from the cached tool calls), `beginReconnect` (drops subagents; `replay` also clears the history), `endReplay` (response or the root's `replay_complete`), `addDivider`, `reconnectingCount`. |
+| Transcript cache | `persistence.ts`: cache file version 2 also stores the tool calls (without `rawOutput`), plans and interactions its items refer to; version 1 files are still read. Setting `transcript.cacheItems` (0 = off). A replay never overwrites the cache until it completed, and an abandoned replay shows the cache again. |
+| Resilience | Crash → `issue: exited`, chat banner "Agent exited (code N)" with **Reconnect** and **Protocol log**. Pending cards are cancelled by the connection, tool calls stay as last reported, and terminals without an exit status show "no exit status (disconnected)". A prompt that fails because the agent died no longer records an invented `error` turn end (`AcpConnection.settle()`). `ErrorNotifier` (`src/attention/`): one toast per session per minute with *Show Protocol Log*; startup reconnect failures are summarized in one warning. The Info panel shows a warning row instead of git sections when the cwd or worktree is gone; `GitService.repoFor` refuses missing folders; git lookups in the tree never throw. Terminal output cap is now a setting (`transcript.maxTerminalOutput`, 1 MiB) with a "truncated" marker. Deactivate writes pending caches (including changes still inside the store's debounce window), then `session/close` with a 2 s timeout, then kills. |
+| UI | Status icon `sync~spin` while reconnecting (queued sessions too); "Disconnected — \<reason>" labels; `disconnected` context token; **Reconnect** in the context menu and inline; **Reconnect All Sessions** and **Import Sessions from Harness…** in the view menu; status bar `$(sync~spin) reconnecting N · …`. |
+| Import | `src/views/ImportSessions.ts` + `importItems` (pure): pick a harness, `session/list` per workspace folder (short-lived connection, paginated, known sessions left out), multi-select, then each picked session gets a record (base ref captured as for a new session) and is reconnected. |
+| Packaging and docs | `README.md` (features with screenshot placeholders, harness setup, settings table, privacy: no telemetry), `CHANGELOG.md`, `docs/ROADMAP.md`. `scripts/vsix-smoke.mjs` (`npm run package:smoke`, now part of `check:full`): packages the VSIX, installs it with the VS Code CLI into empty extensions and user-data folders, and runs `test/smoke/` against the installed copy. |
+| Tests | `test/unit/phase8.test.ts` (16, including the reload acceptance against real mock agent processes), `test/integration/phase8.test.ts` (4), `test/smoke/vsix.test.ts` (1). Mock agent: `exit` step (mid-turn crash), `afterSetup` live updates after load/resume (re-announcement), `${cwd}` in listed sessions with cwd filtering; scenarios `reconnect-resume`, `reconnect-load`, `reconnect-none`, `reconnect-v2`, `crash-mid-turn`, `stream`. |
+
+### Acceptance criteria
+
+- `npm run check:full` passes: 170 unit tests, 48 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+  smoke test. On 1.106.0, 47 integration tests pass and 1 is pending (#22, as before).
+- Reload (unit test against mock agent processes, and integration test through the real views with
+  `api.simulateReload()`, which runs the same restore/reconnect path as activation):
+  - resume (v1): the cached transcript stays, followed by "Reconnected". Only the re-announced subagent is shown, with
+    its live `cancel` capability; a child that is not re-announced is gone;
+  - load (v1): the replay replaces the cache ("History replayed by the agent — reconnected"). The replayed
+    `subagent_update` grants no cancel and no state until the live re-announcement after the response;
+  - neither: "cannot reconnect", the cached transcript is read-only (composer disabled, banner);
+  - missing cwd: "missing folder" without a launch, a warning row in the Session Info panel;
+  - v2: resume with replay ends at `replay_complete`, followed by the idle `state_update`;
+  - without `reconnectOnStartup`, opening the chat reconnects a restored session;
+  - concurrency: 5 sessions with a limit of 2 → at most 2 launches at once; queued sessions show as reconnecting.
+- Crash (unit and integration): killing the mock agent mid-turn while a permission card is open → state `unknown`,
+  issue `exited` code 3, banner "Agent exited (code 3).", the card is cancelled, the tool call stays `in_progress`,
+  no turn end is invented, one toast. Clicking **Reconnect** in the chat resumes the session and clears the
+  banner.
+- `.vsix`: `npm run package:smoke` installs the packaged VSIX into a clean VS Code. The Sessions panel row, the
+  Session Info sections and the chat webview (served from the packaged bundle) all work against the mock agent.
+
+### Performance (20 concurrent streaming sessions)
+
+`test/integration/phase8.test.ts` runs 20 sessions of the `stream` scenario at once. Each streams 150 message
+chunks plus 30 usage and plan updates over about 1.6 s, roughly 3,600 updates in total. On an Apple Silicon Mac
+(three runs):
+
+| VS Code | Wall time | Extension-host CPU | Sessions-tree refreshes | Info-tree refreshes |
+| --- | --- | --- | --- | --- |
+| 1.149.1 | 1.71–1.75 s | 271–466 ms (16–27 %) | 34–35 | 34 |
+| 1.106.0 | 1.72 s | 327 ms (19 %) | 35 | 34 |
+
+The store's 50 ms coalescing holds: about 35 tree refreshes for about 3,600 updates. The test asserts at most
+2 × (wall time / 50 ms) + 20 refreshes.
+
+### Decisions and deviations
+
+1. **#20 (session ID collisions), user decision: detect and flag.** Store keys stay ACP IDs. Reconnect drops a
+   session's subagents before the agent re-announces them, so the same IDs come back cleanly. A real collision
+   with another session's tree is logged once, adds a warning notice to the announcing session's transcript, and is
+   refused. A reparenting attempt within one tree is still rejected as before.
+2. **Resume before load** (spec order), even when an agent supports both. On v1 that means no replay: the cached
+   transcript is shown, followed by a "Reconnected" divider. On v2, resume always asks for a replay from the start.
+3. **Replayed items are marked with dividers**, not per item: the replay is followed by "History replayed by the
+   agent — reconnected", and a cached history starts with "Earlier history from local cache".
+4. **Replayed subagents are shown** (v2: "a replayed `subagent_update` counts" as an announcement), without
+   capabilities or state. Children that are neither replayed nor re-announced are not shown.
+5. **Queued reconnects show as reconnecting** (`sync~spin`), so the panel shows the whole batch in progress; the
+   status bar counts them.
+6. **The cache stores referenced tool calls, plans and cards** (format version 2), otherwise a cached transcript
+   would show messages only. Request cards that were still open show "Not answered".
+7. **Terminal cap in characters** (1 MiB default), not bytes: the store holds decoded text. v1 client terminals still
+   use their own byte limit (`outputByteLimit`) for what the agent receives.
+8. **`api.simulateReload()`** is part of the extension API as a test seam. VS Code cannot reload the extension host
+   from a test, so it closes all sessions, forgets them and runs the activation restore path.
+9. **VSIX smoke test** uses the installed extension folder as the development path, so VS Code runs exactly the
+   packaged files (the test checks `extensionPath`). `check:full` now ends with `package:smoke`.
+10. **Each reconnect opens a new protocol log channel** with the same name; *Show Protocol Log* opens the newest.
+    Tracked in #27.
+11. **Workspace trust**: without trust, startup reconnect waits and runs when trust is granted.
+
+### Follow-ups
+
+- #27: one protocol log channel per session across reconnects.
+- #9: the manual check with the real harnesses should include a window reload and *Import Sessions from Harness…*.
+- #13: remembering the auth method matters more now. Startup reconnect can ask once per session for agents that
+  need `authenticate` on every new connection (Antigravity).
+- #26: the unhandled `spawn /usr/bin/git ENOENT` rejection during the integration run is still there (predates
+  phase 8).
+
+## Phase 7 — New Session flow, worktrees, session management, attention ✅
 
 Branch: `phase-7-new-session-worktrees` (#7).
 
