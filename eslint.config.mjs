@@ -11,7 +11,14 @@ import tseslint from 'typescript-eslint';
 const WEBVIEW = 'src/chat/webview/**/*.ts';
 
 export default defineConfig(
-  globalIgnores(['dist/', 'out/', '.vscode-test/', 'node_modules/', '**/*.vsix']),
+  globalIgnores([
+    'dist/',
+    'out/',
+    '.vscode-test/',
+    'node_modules/',
+    '**/*.vsix',
+    'src/git/vendor/',
+  ]),
   {
     linterOptions: { reportUnusedDisableDirectives: 'error' },
   },

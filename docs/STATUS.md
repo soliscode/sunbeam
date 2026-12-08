@@ -84,6 +84,88 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## Phase 5 — Git integration and links ✅
+
+Branch: `phase-5-git-and-diff-links` (#5, also closes #17).
+
+### What was built
+
+| Area | Files |
+| --- | --- |
+| Git API typings | `src/git/vendor/git.d.ts`: vendored `extensions/git/src/api/git.d.ts` from VS Code `release/1.106` (MIT header kept), excluded from ESLint, Prettier and cspell instead of suppressing rules |
+| Merge-base (pure) | `src/git/mergeBase.ts`: `resolveMergeBase` in the §7 order (branch == baseRef → start commit; merge-base with baseRef; default branch `origin/HEAD` → `main` → `master`; start commit; HEAD) and `statusLetter` for the Git extension's `Status` enum |
+| GitService | `src/git/GitService.ts` (`VscodeGitService`): waits for the Git extension; one-time message and hidden git sections when it is missing or disabled; opens nested repositories and worktrees with `openRepository`; `isWorktreeRoot` for the store; `capture` records `baseRef`/`startCommit` at session creation; worktree-subagent bases (in memory); merge-base cache per (root, HEAD, base); branch changes = `diffWith(mergeBase)` + untracked; branch and change events on repository state changes |
+| Links | `src/links/LinkService.ts`: file diff vs merge-base (empty side for added/deleted, agent's previous text outside a repository), `vscode.changes` multi-diff, Open File, Changes vs HEAD, Reveal in Explorer / Source Control, Copy Path / Relative Path / Branch Name, Markdown plans in the Markdown preview; `src/links/branchGraph.ts`: GitLens Commit Graph or built-in Source Control Graph, with "Copy Branch Name" when neither exists |
+| Info Panel | Branch row menu (Open All Changes, Open in Built-in Graph, Copy Branch Name); file row menu and inline Open File (`$(go-to-file)`); "all branch changes" view with git status letters (`src/views/FileDecorations.ts`, scoped by a URI query so Explorer and SCM are untouched), "agent" marker, toggle remembered per session, default from the new setting `soliscodeAiCoder.modifiedFiles.defaultView` (`agent` \| `branch`) |
+| Tests | `test/unit/git.test.ts` (9), `test/integration/git.test.ts` (9, temporary repositories and worktrees), `test/support/gitRepo.ts`; the extension and Info Panel suites now use a real repository and worktree instead of a fake `.git` |
+
+### Acceptance criteria
+
+- `npm run check:full` passes: 117 unit tests and 31 integration tests on VS Code stable (1.149.1). On 1.106.0,
+  30 pass and the outside-workspace worktree test is skipped (see deviation 4).
+- Integration tests on temporary repositories (base branch, feature branch, worktree):
+  - merge-base resolution, including branch == base (start commit) and the deleted-base fallback to `main`;
+  - the file diff's left side is a `git:` URI at the merge-base (`TabInputTextDiff`); added files get an empty
+    left side and deleted files an empty right side;
+  - the multi-diff opens titled `feature vs merge-base (<sha7>)`. `TabInputTextMultiDiff` is not in the 1.106
+    API, so the test checks the tab label, where VS Code appends the file count ("(4 files)");
+  - a worktree subagent gets its own branch, base (the parent's branch) and merge-base (the parent's tip);
+  - a branch switch in the repository updates the Info Panel;
+  - the all-branch-changes view shows A/M/D/U letters and the "agent" marker, and the toggle is per session.
+- GitLens path: `openBranchGraph` takes its VS Code calls (`getExtension`, `executeCommand`, `getCommands`) as
+  a parameter. Unit tests stub GitLens as installed and check that it is activated and that
+  `gitlens.showInCommitGraph` is called with the branch reference. Further tests cover the detached-HEAD
+  fallback (`gitlens.showGraph`), the built-in graph without GitLens or with "built-in only", and no graph at
+  all.
+
+### Decisions and deviations
+
+1. **GitLens 19.7.0**:
+   - `gitlens.showInCommitGraph` takes `{ ref: GitBranchReference }`, i.e.
+     `{ refType: 'branch', id, name, ref, remote: false, repoPath }`. `repoPath` selects the repository or
+     worktree.
+   - Without a branch (detached HEAD) we fall back to `gitlens.showGraph`.
+   - Commands are checked with `getCommands` after activating GitLens, so a renamed command degrades to the
+     built-in graph.
+2. **Built-in Source Control Graph** (`workbench.scm.history`, focus command `workbench.scm.history.focus`):
+   - It always shows the *active* repository, and no API or command argument selects one.
+   - We open the repository (so it appears in SCM) and focus the view; the user may need to pick the
+     repository in the view.
+   - "Reveal in Source Control" likewise opens the repository and focuses the SCM view; VS Code has no command
+     to reveal a resource there. Tracked in #21.
+3. **The Git extension misses some `.git` changes**: it did not notice a branch switch in a nested repository
+   inside an ignored folder, nor in a repository outside the workspace folders. `GitService` therefore watches
+   `HEAD` and `index` in every opened repository's git directory (a `gitdir:` file for worktrees). A change
+   triggers `repository.status()`, debounced per repository.
+4. **Repositories outside the workspace on VS Code 1.106**: the Git extension's API refuses them as "parent
+   folder" repositories (unless `git.openRepositoryInParentFolders` is `always`). Their git sections stay
+   hidden. VS Code 1.149 opens them, including worktrees of open repositories. Tracked in #22.
+5. **Worktree subagent base** is resolved on demand, the first time anything asks: the parent's branch from
+   git and the worktree's HEAD, kept in memory. Store events are debounced, so recording it from the worktree
+   event alone raced the panels.
+6. **Merge-base cache**: we never cache while the repository's HEAD is unknown (state still loading). A freshly
+   opened repository gets one `status()` before it is used.
+7. **Untracked files**: with the default `git.untrackedChanges: "mixed"` they come in `workingTreeChanges` with
+   status `UNTRACKED`, not in `untrackedChanges`; both are read.
+8. **Markdown plans**: `markdown.showPreview` runs unconditionally, so the extension activates on the command.
+   It is not listed by `getCommands` before activation, so the earlier check always fell back to plain text.
+   Plain text remains the fallback if the command fails.
+9. **Sessions view selection**: when the selected row disappears, the tree reports an empty selection late,
+   sometimes after another session was selected programmatically. Such an empty selection no longer clears a
+   selection that still exists.
+10. **Tests and VS Code 1.149**: from the extension host, `undo` no longer acts on the active editor, even for a
+    user edit; `main` fails the same way. The test now undoes the agent edit and, if that has no effect,
+    checks that `undo` also ignores a user edit before skipping. On 1.106 the full assertion still runs.
+    Tracked in #23.
+11. **Test helpers**: `MOCHA_GREP=<pattern> npm run test:integration` runs matching integration tests only.
+
+### Follow-ups
+
+- #21: select the session's repository in the built-in Source Control Graph and reveal resources in SCM (VS Code
+  API gap).
+- #22: git information for sessions whose repository is outside the workspace folders on older VS Code.
+- #23: drive `undo` in integration tests on VS Code 1.149+.
+
 ## Phase 4 — Session Info Panel ✅
 
 Branch: `phase-4-session-info-panel` (#4).

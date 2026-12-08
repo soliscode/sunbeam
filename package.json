@@ -246,6 +246,60 @@
         "title": "Open Branch Graph",
         "category": "SolisCode AI Coder",
         "icon": "$(git-branch)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openAllChanges",
+        "title": "Open All Changes",
+        "category": "SolisCode AI Coder",
+        "icon": "$(diff-multiple)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openInBuiltInGraph",
+        "title": "Open in Built-in Graph",
+        "category": "SolisCode AI Coder",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.copyBranchName",
+        "title": "Copy Branch Name",
+        "category": "SolisCode AI Coder",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openFileOnly",
+        "title": "Open File",
+        "category": "SolisCode AI Coder",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.openChangesVsHead",
+        "title": "Open Changes vs HEAD",
+        "category": "SolisCode AI Coder",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.revealFileInExplorer",
+        "title": "Reveal in Explorer",
+        "category": "SolisCode AI Coder",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.revealFileInScm",
+        "title": "Reveal in Source Control",
+        "category": "SolisCode AI Coder",
+        "icon": "$(source-control)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.copyFilePath",
+        "title": "Copy Path",
+        "category": "SolisCode AI Coder",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "soliscodeAiCoder.info.copyRelativeFilePath",
+        "title": "Copy Relative Path",
+        "category": "SolisCode AI Coder",
+        "icon": "$(copy)"
       }
     ],
     "menus": {
@@ -321,6 +375,42 @@
         {
           "command": "soliscodeAiCoder.info.showAgentChanges",
           "when": "soliscodeAiCoder.info.branchChanges"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openAllChanges",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openInBuiltInGraph",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copyBranchName",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openFileOnly",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openChangesVsHead",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.revealFileInExplorer",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.revealFileInScm",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copyFilePath",
+          "when": "false"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copyRelativeFilePath",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -485,6 +575,56 @@
           "command": "soliscodeAiCoder.info.openBranchGraph",
           "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
           "group": "1_open@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openAllChanges",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "group": "1_open@2"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openInBuiltInGraph",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "group": "1_open@3"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copyBranchName",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openFileOnly",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "group": "inline"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openFileOnly",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "group": "1_open@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.openChangesVsHead",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "group": "1_open@2"
+        },
+        {
+          "command": "soliscodeAiCoder.info.revealFileInExplorer",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "group": "2_reveal@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.revealFileInScm",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "group": "2_reveal@2"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copyFilePath",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "soliscodeAiCoder.info.copyRelativeFilePath",
+          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "group": "3_copy@2"
         }
       ]
     },
@@ -579,6 +719,19 @@
           "minimum": 100,
           "maximum": 2000,
           "description": "Two clicks on the same session within this many milliseconds open its chat (double click)."
+        },
+        "soliscodeAiCoder.modifiedFiles.defaultView": {
+          "type": "string",
+          "enum": [
+            "agent",
+            "branch"
+          ],
+          "default": "agent",
+          "enumDescriptions": [
+            "Files the agent changed (from its tool calls).",
+            "Every change on the branch since the merge-base, plus untracked files."
+          ],
+          "description": "What the Modified Files section of the Session Info panel shows by default (the toggle is remembered per session)."
         }
       }
     },

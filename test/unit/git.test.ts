@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { resolveMergeBase, statusLetter, type MergeBaseOps } from '../../src/git/mergeBase';
+import {
+  BUILTIN_GRAPH_FOCUS,
+  GITLENS_ID,
+  GITLENS_SHOW_GRAPH,
+  GITLENS_SHOW_IN_GRAPH,
+  openBranchGraph,
+  type GraphDeps,
+} from '../../src/links/branchGraph';
+
+function ops(options: {
+  branch?: string;
+  head?: string;
+  refs?: string[];
+  mergeBases?: Record<string, string>;
+}): MergeBaseOps {
+  const refs = new Set(options.refs ?? []);
+  return {
+    currentBranch: () => options.branch,
+    head: () => options.head,
+    refExists: (ref) => Promise.resolve(refs.has(ref)),
+    mergeBase: (a) => Promise.resolve(options.mergeBases?.[a]),
+    defaultBranch: () =>
+      Promise.resolve(['origin/HEAD', 'main', 'master'].find((r) => refs.has(r))),
+  };
+}
+
+suite('merge-base resolution (overview §7)', () => {
+  test('merge-base of baseRef and HEAD', async () => {
+    const r = await resolveMergeBase(
+      { baseRef: 'main', startCommit: 's0' },
+      ops({ branch: 'feature', head: 'h', refs: ['main', 's0'], mergeBases: { main: 'mb1' } }),
+    );
+    assert.deepEqual(r, { sha: 'mb1', source: 'merge-base', against: 'main' });
+  });
+
+  test('working directly on the base branch uses the start commit (else HEAD)', async () => {
+    assert.deepEqual(
+      await resolveMergeBase(
+        { baseRef: 'main', startCommit: 's0' },
+        ops({ branch: 'main', head: 'h', refs: ['main', 's0'], mergeBases: { main: 'h' } }),
+      ),
+      { sha: 's0', source: 'start-commit' },
+    );
+    assert.deepEqual(
+      await resolveMergeBase(
+        { baseRef: 'main' },
+        ops({ branch: 'main', head: 'h', refs: ['main'] }),
+      ),
+      { sha: 'h', source: 'head' },
+    );
+  });
+
+  test('deleted base → default branch (origin/HEAD, main, master) → start commit → HEAD', async () => {
+    assert.deepEqual(
+      await resolveMergeBase(
+        { baseRef: 'gone', startCommit: 's0' },
+        ops({
+          branch: 'feature',
+          head: 'h',
+          refs: ['origin/HEAD', 'main', 's0'],
+          mergeBases: { 'origin/HEAD': 'mb2' },
+        }),
+      ),
+      { sha: 'mb2', source: 'default-branch', against: 'origin/HEAD' },
+    );
+    assert.deepEqual(
+      await resolveMergeBase(
+        { baseRef: 'gone', startCommit: 's0' },
+        ops({
+          branch: 'feature',
+          head: 'h',
+          refs: ['master', 's0'],
+          mergeBases: { master: 'mb3' },
+        }),
+      ),
+      { sha: 'mb3', source: 'default-branch', against: 'master' },
+    );
+    assert.deepEqual(
+      await resolveMergeBase(
+        { baseRef: 'gone', startCommit: 's0' },
+        ops({ branch: 'feature', head: 'h', refs: ['s0'] }),
+      ),
+      { sha: 's0', source: 'start-commit' },
+    );
+    assert.deepEqual(await resolveMergeBase({}, ops({ branch: 'feature', head: 'h' })), {
+      sha: 'h',
+      source: 'head',
+    });
+    assert.equal(await resolveMergeBase({}, ops({})), undefined, 'no repository state at all');
+  });
+
+  test('on the default branch itself there is no default-branch merge-base', async () => {
+    assert.deepEqual(
+      await resolveMergeBase(
+        { startCommit: 's0' },
+        ops({ branch: 'main', head: 'h', refs: ['main', 's0'], mergeBases: { main: 'h' } }),
+      ),
+      { sha: 's0', source: 'start-commit' },
+    );
+  });
+
+  test('status letters from the Git extension Status enum', () => {
+    assert.deepEqual([1, 5, 6, 3, 4, 7, 9, 0, 18].map(statusLetter), [
+      'A',
+      'M',
+      'D',
+      'R',
+      'C',
+      'U',
+      'A',
+      'M',
+      'M',
+    ]);
+  });
+});
+
+suite('branch graph launcher', () => {
+  function deps(options: { gitlens?: boolean; active?: boolean; commands: string[] }) {
+    const calls: unknown[][] = [];
+    let activated = false;
+    const d: GraphDeps = {
+      getExtension: (id) =>
+        options.gitlens && id === GITLENS_ID
+          ? {
+              isActive: options.active ?? false,
+              activate: () => {
+                activated = true;
+                return Promise.resolve();
+              },
+            }
+          : undefined,
+      executeCommand: (command, ...args) => {
+        calls.push([command, ...args]);
+        return Promise.resolve();
+      },
+      getCommands: () => Promise.resolve(options.commands),
+    };
+    return { d, calls, activated: () => activated };
+  }
+
+  test('GitLens installed: activates it and shows the branch in its Commit Graph', async () => {
+    const t = deps({
+      gitlens: true,
+      commands: [GITLENS_SHOW_IN_GRAPH, GITLENS_SHOW_GRAPH, BUILTIN_GRAPH_FOCUS],
+    });
+    const outcome = await openBranchGraph({ branch: 'feature/x', repoRoot: '/repo' }, t.d);
+    assert.equal(outcome, 'gitlens');
+    assert.equal(t.activated(), true);
+    assert.deepEqual(t.calls, [
+      [
+        GITLENS_SHOW_IN_GRAPH,
+        {
+          ref: {
+            refType: 'branch',
+            id: '/repo|heads/feature/x',
+            name: 'feature/x',
+            ref: 'feature/x',
+            remote: false,
+            repoPath: '/repo',
+          },
+        },
+      ],
+    ]);
+  });
+
+  test('GitLens with a detached HEAD opens its graph without a branch', async () => {
+    const t = deps({
+      gitlens: true,
+      active: true,
+      commands: [GITLENS_SHOW_IN_GRAPH, GITLENS_SHOW_GRAPH],
+    });
+    assert.equal(await openBranchGraph({ repoRoot: '/repo' }, t.d), 'gitlens');
+    assert.deepEqual(t.calls, [[GITLENS_SHOW_GRAPH]]);
+  });
+
+  test('without GitLens (or built-in only) the Source Control Graph is focused', async () => {
+    const without = deps({ commands: [BUILTIN_GRAPH_FOCUS] });
+    assert.equal(await openBranchGraph({ branch: 'b', repoRoot: '/r' }, without.d), 'builtin');
+    assert.deepEqual(without.calls, [[BUILTIN_GRAPH_FOCUS]]);
+    const builtInOnly = deps({
+      gitlens: true,
+      commands: [GITLENS_SHOW_IN_GRAPH, BUILTIN_GRAPH_FOCUS],
+    });
+    assert.equal(
+      await openBranchGraph({ branch: 'b', repoRoot: '/r' }, builtInOnly.d, { builtInOnly: true }),
+      'builtin',
+    );
+    assert.equal(builtInOnly.activated(), false, 'GitLens untouched');
+  });
+
+  test('no graph command at all degrades to "unavailable"', async () => {
+    const t = deps({ commands: [] });
+    assert.equal(await openBranchGraph({ branch: 'b', repoRoot: '/r' }, t.d), 'unavailable');
+    assert.deepEqual(t.calls, []);
+  });
+});

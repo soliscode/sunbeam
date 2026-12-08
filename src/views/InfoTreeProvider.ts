@@ -1,5 +1,6 @@
+import path from 'node:path';
 import * as vscode from 'vscode';
-import { type GitService } from '../git/GitService';
+import { type ChangedFile, type GitService } from '../git/GitService';
 import { type SessionStore } from '../model/SessionStore';
 import { type Plan, type SessionNode } from '../model/types';
 import {
@@ -11,6 +12,7 @@ import {
   subagentRow,
   visiblePlans,
 } from './infoPresentation';
+import { infoFileUri, type InfoFileDecorations } from './FileDecorations';
 import { type SelectionService } from './SelectionService';
 
 export type InfoSection = 'branch' | 'plan' | 'files' | 'subagents';
@@ -22,7 +24,7 @@ export type InfoElement =
   | { type: 'planEntry'; nodeId: string; planId: string; index: number }
   | { type: 'planDoc'; nodeId: string; planId: string }
   | { type: 'noPlan'; nodeId: string }
-  | { type: 'file'; nodeId: string; path: string }
+  | { type: 'file'; nodeId: string; path: string; status?: string | undefined; branchView: boolean }
   | { type: 'branchChangesUnavailable'; nodeId: string }
   /** `sessionId` is the subagent's own id (so shared commands can take the element). */
   | { type: 'subagent'; nodeId: string; sessionId: string };
@@ -47,12 +49,16 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
   private readonly emitter = new vscode.EventEmitter<InfoElement | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   private readonly disposables: { dispose(): void }[] = [this.emitter];
-  private branchChanges = false;
+  /** Agent ⇄ all-branch-changes view, remembered per top-level session. */
+  private readonly branchView = new Map<string, boolean>();
 
   constructor(
     private readonly store: SessionStore,
     private readonly selection: SelectionService,
     private readonly git: GitService,
+    private readonly decorations: InfoFileDecorations,
+    /** `soliscodeAiCoder.modifiedFiles.defaultView === 'branch'`. */
+    private readonly branchViewByDefault: () => boolean,
   ) {
     this.disposables.push(
       selection.onDidChange(() => {
@@ -66,12 +72,15 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     );
   }
 
+  /** Whether the selected session's Modified Files show all branch changes (else agent changes). */
   get showsBranchChanges(): boolean {
-    return this.branchChanges;
+    const root = this.selection.sessionId;
+    return (root ? this.branchView.get(root) : undefined) ?? this.branchViewByDefault();
   }
 
   setBranchChanges(show: boolean): void {
-    this.branchChanges = show;
+    const root = this.selection.sessionId;
+    if (root) this.branchView.set(root, show);
     this.refresh();
   }
 
@@ -102,16 +111,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
               : plans.map((p) => ({ type: 'plan', nodeId, planId: p.planId }));
           }
           case 'files':
-            if (this.branchChanges) {
-              const changes = await this.git.branchChanges(nodeId);
-              if (!changes) return [{ type: 'branchChangesUnavailable', nodeId }];
-              return changes.map((c) => ({ type: 'file', nodeId, path: c.path }));
-            }
-            return fileRows(node, this.store.effectiveRoots(nodeId)?.cwd).map((r) => ({
-              type: 'file',
-              nodeId,
-              path: r.path,
-            }));
+            return this.files(node);
           case 'subagents':
             return this.subagents(nodeId);
         }
@@ -146,6 +146,50 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     sections.push({ type: 'section', nodeId, section: 'files' });
     if (node.children.length) sections.push({ type: 'section', nodeId, section: 'subagents' });
     return sections;
+  }
+
+  /**
+   * Agent view: files evidenced by tool calls, with the git status letter when the file is in the branch diff.
+   * Branch view: every change vs the merge-base plus untracked files.
+   */
+  private async files(node: SessionNode): Promise<InfoElement[]> {
+    const nodeId = node.id;
+    const changes: ChangedFile[] | undefined = await this.git.branchChanges(nodeId);
+    const branchView = this.showsBranchChanges;
+    let rows: InfoElement[];
+    if (branchView) {
+      if (!changes) {
+        this.decorations.set(nodeId, []);
+        return [{ type: 'branchChangesUnavailable', nodeId }];
+      }
+      rows = changes.map((c) => ({
+        type: 'file',
+        nodeId,
+        path: c.path,
+        status: c.status,
+        branchView,
+      }));
+    } else {
+      const status = new Map((changes ?? []).map((c) => [c.path, c.status]));
+      rows = fileRows(node, this.store.effectiveRoots(nodeId)?.cwd).map((r) => {
+        const kind = node.modifiedFiles.get(r.path)?.kind;
+        const fallback = kind === 'added' ? 'A' : kind === 'deleted' ? 'D' : 'M';
+        return {
+          type: 'file',
+          nodeId,
+          path: r.path,
+          status: status.get(r.path) ?? fallback,
+          branchView,
+        };
+      });
+    }
+    this.decorations.set(
+      nodeId,
+      rows.flatMap((r) =>
+        r.type === 'file' && r.status ? [[r.path, r.status] as [string, string]] : [],
+      ),
+    );
+    return rows;
   }
 
   private planChildren(nodeId: string, plan: Plan): InfoElement[] {
@@ -240,7 +284,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         return item;
       }
       case 'file':
-        return this.fileItem(node, element.path);
+        return this.fileItem(node, element);
       case 'branchChangesUnavailable': {
         const item = new vscode.TreeItem('All branch changes need the Git integration (phase 5)');
         item.id = `${base}/files/unavailable`;
@@ -260,7 +304,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     item.id = `${node.id}/${section}`;
     item.contextValue = `soliscodeAiCoder.info.section.${section}`;
     if (section === 'files') {
-      item.description = this.branchChanges
+      item.description = this.showsBranchChanges
         ? 'all branch changes'
         : `${node.modifiedFiles.size} by the agent`;
     } else if (section === 'subagents') {
@@ -272,14 +316,19 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     return item;
   }
 
-  private fileItem(node: SessionNode, filePath: string): vscode.TreeItem {
-    const row = fileRows(node, this.store.effectiveRoots(node.id)?.cwd).find(
-      (r) => r.path === filePath,
-    );
-    const item = new vscode.TreeItem(vscode.Uri.file(filePath));
-    item.label = row?.label ?? filePath;
-    item.id = `${node.id}/files/${filePath}`;
-    item.description = row?.description ?? '';
+  private fileItem(
+    node: SessionNode,
+    element: Extract<InfoElement, { type: 'file' }>,
+  ): vscode.TreeItem {
+    const filePath = element.path;
+    const cwd = this.store.effectiveRoots(node.id)?.cwd;
+    const agentFile = node.modifiedFiles.get(filePath);
+    const row = fileRows(node, cwd).find((r) => r.path === filePath);
+    const item = new vscode.TreeItem(infoFileUri(node.id, filePath));
+    const rel = cwd ? path.relative(cwd, filePath) : filePath;
+    item.label = row?.label ?? (rel.startsWith('..') ? filePath : rel);
+    item.id = `${node.id}/files/${element.branchView ? 'branch' : 'agent'}/${filePath}`;
+    item.description = element.branchView ? (agentFile ? 'agent' : '') : (row?.description ?? '');
     item.tooltip = row?.tooltip ?? filePath;
     item.contextValue = 'soliscodeAiCoder.info.file';
     item.command = {

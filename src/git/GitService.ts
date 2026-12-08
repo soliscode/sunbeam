@@ -1,4 +1,17 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { type BaseRefSource } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
+import { FsWorktreeProbe, type WorktreeProbe } from '../model/worktreeProbe';
+import { errorMessage, type Logger } from '../util/logger';
+import {
+  resolveMergeBase,
+  statusLetter,
+  type MergeBaseResult,
+  type StatusLetter,
+} from './mergeBase';
+import { type API, type GitExtension, type Repository } from './vendor/git';
 
 /** Branch shown in the Session Info Panel. `branch` undefined + `detachedSha` = detached HEAD. */
 export interface BranchInfo {
@@ -8,35 +21,422 @@ export interface BranchInfo {
 }
 
 export interface ChangedFile {
+  /** Absolute path in the working tree. */
   path: string;
-  status: string;
+  status: StatusLetter;
+  /** For renames: the path at the merge-base. */
+  originalPath?: string | undefined;
+}
+
+/** Git access for the panels and links (overview §7). All `vscode.git` use lives in `src/git/`. */
+export interface GitService extends WorktreeProbe, BaseRefSource {
+  /** Branch info for a session or subagent; undefined when its cwd is not in a git repository. */
+  branchInfo(nodeId: string): Promise<BranchInfo | undefined>;
+  /** Merge-base of the node's branch and its recorded base (cached per cwd, HEAD and base). */
+  mergeBase(nodeId: string): Promise<MergeBaseResult | undefined>;
+  /** All changes vs the merge-base, incl. untracked; undefined when git is unavailable. */
+  branchChanges(nodeId: string): Promise<ChangedFile[] | undefined>;
+  /** Repository root containing a file or directory, if any. */
+  repositoryRoot(fileOrDir: string): Promise<string | undefined>;
+  /** Whether `file` exists at `ref` in its repository. */
+  existsAt(file: string, ref: string): Promise<boolean>;
+  toGitUri(file: string, ref: string): vscode.Uri;
+}
+
+const DEFAULT_BRANCH_CANDIDATES = ['origin/HEAD', 'main', 'master'];
+
+async function realpath(p: string): Promise<string> {
+  try {
+    return await fs.realpath(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/** The git directory of a repository or linked worktree (`.git` directory, or the `gitdir:` of a `.git` file). */
+async function resolveGitDir(root: string): Promise<string | undefined> {
+  const dotGit = path.join(root, '.git');
+  try {
+    if ((await fs.stat(dotGit)).isDirectory()) return dotGit;
+    const match = /^gitdir:\s*(.+)$/m.exec(await fs.readFile(dotGit, 'utf8'));
+    return match?.[1] ? path.resolve(root, match[1].trim()) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isInside(root: string, p: string): boolean {
+  const rel = path.relative(root, p);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 /**
- * Git access for the panels (overview §7). Phase 5 implements it with the built-in Git extension API;
- * until then `RecordGitService` answers from the session record.
+ * `GitService` on the built-in Git extension API v1. When the Git extension is disabled or missing, every
+ * query answers "no repository" (git sections hide) and a one-time message explains why.
  */
-export interface GitService {
-  /** Branch info for a session or subagent; undefined when its cwd is not a git repository (or unknown). */
-  branchInfo(nodeId: string): Promise<BranchInfo | undefined>;
-  /** All changes on the branch vs the merge-base; undefined when unavailable. */
-  branchChanges(nodeId: string): Promise<ChangedFile[] | undefined>;
-}
+export class VscodeGitService implements GitService, vscode.Disposable {
+  private api: API | undefined;
+  private ready: Promise<API | undefined> | undefined;
+  private warned = false;
+  private readonly mergeBaseCache = new Map<string, Promise<MergeBaseResult | undefined>>();
+  /** In-memory base of worktree subagents (overview §7): parent's branch + worktree HEAD at first sight. */
+  private readonly subagentBase = new Map<string, { baseRef?: string; startCommit?: string }>();
+  private readonly watched = new WeakSet<Repository>();
+  private readonly disposables: { dispose(): void }[] = [];
+  /** Debounce timers per repository, so a change in one repo never swallows another's refresh. */
+  private readonly refreshTimers = new Map<Repository, ReturnType<typeof setTimeout>>();
 
-/** Phase-4 stub: branch/base from the session record; no git process, no Git extension. */
-export class RecordGitService implements GitService {
-  constructor(private readonly store: SessionStore) {}
-
-  branchInfo(nodeId: string): Promise<BranchInfo | undefined> {
-    const s = this.store.getSession(nodeId);
-    if (!s) return Promise.resolve(undefined);
-    const { baseRef, startCommit } = s.record;
-    if (s.branch) return Promise.resolve({ branch: s.branch, baseRef });
-    if (startCommit) return Promise.resolve({ detachedSha: startCommit.slice(0, 7), baseRef });
-    return Promise.resolve(undefined);
+  constructor(
+    private readonly store: SessionStore,
+    private readonly logger: Logger,
+  ) {
+    this.disposables.push(
+      store.onDidChangeSession((c) => {
+        if (
+          c.keys.includes('worktree') ||
+          c.keys.includes('subagents') ||
+          c.keys.includes('record')
+        ) {
+          void this.syncNode(c.sessionId);
+        }
+      }),
+    );
   }
 
-  branchChanges(): Promise<ChangedFile[] | undefined> {
-    return Promise.resolve(undefined);
+  /** The Git extension API, once enabled and initialized; undefined when git is unavailable. */
+  private async gitApi(): Promise<API | undefined> {
+    this.ready ??= this.loadApi();
+    return this.ready;
+  }
+
+  private async loadApi(): Promise<API | undefined> {
+    const ext = vscode.extensions.getExtension<GitExtension>('vscode.git');
+    if (!ext) {
+      this.unavailable('the built-in Git extension is not installed');
+      return;
+    }
+    try {
+      const exports = ext.isActive ? ext.exports : await ext.activate();
+      if (!exports.enabled) {
+        this.unavailable('the built-in Git extension is disabled (git.enabled)');
+        return;
+      }
+      const api = exports.getAPI(1);
+      if (api.state !== 'initialized') {
+        await new Promise<void>((resolve) => {
+          const sub = api.onDidChangeState((s) => {
+            if (s === 'initialized') {
+              sub.dispose();
+              resolve();
+            }
+          });
+        });
+      }
+      this.api = api;
+      for (const repo of api.repositories) this.watch(repo);
+      this.disposables.push(
+        api.onDidOpenRepository((repo) => {
+          this.watch(repo);
+        }),
+      );
+      return api;
+    } catch (err) {
+      this.unavailable(errorMessage(err));
+      return;
+    }
+  }
+
+  private unavailable(reason: string): undefined {
+    this.logger.warn(`Git integration unavailable: ${reason}`);
+    if (!this.warned) {
+      this.warned = true;
+      void vscode.window.showInformationMessage(
+        `SolisCode AI Coder: branch, merge-base and diff links are hidden because ${reason}.`,
+      );
+    }
+    return undefined;
+  }
+
+  /** Repository state changes (commits, branch switches) → refresh branches and drop cached merge-bases. */
+  private watch(repo: Repository): void {
+    if (this.watched.has(repo)) return;
+    this.watched.add(repo);
+    void this.watchGitDir(repo);
+    this.disposables.push(
+      repo.state.onDidChange(() => {
+        clearTimeout(this.refreshTimers.get(repo));
+        this.refreshTimers.set(
+          repo,
+          setTimeout(() => {
+            this.refreshTimers.delete(repo);
+            void this.refreshRepo(repo);
+          }, 100),
+        );
+      }),
+    );
+  }
+
+  /**
+   * The Git extension misses `.git` changes of repositories outside the workspace folders (agent worktrees
+   * often live there) and of nested repositories in ignored folders: watch HEAD and index of every opened
+   * repository and ask the extension to re-read its status (debounced; a redundant status is harmless).
+   */
+  private async watchGitDir(repo: Repository): Promise<void> {
+    const root = repo.rootUri.fsPath;
+    const gitDir = await resolveGitDir(root);
+    if (!gitDir) return;
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,index}'),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poke = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        repo.status().catch((err: unknown) => {
+          this.logger.debug(`git status of ${root} failed: ${errorMessage(err)}`);
+        });
+      }, 100);
+    };
+    this.disposables.push(
+      watcher,
+      watcher.onDidChange(poke),
+      watcher.onDidCreate(poke),
+      watcher.onDidDelete(poke),
+      {
+        dispose: () => {
+          clearTimeout(timer);
+        },
+      },
+    );
+  }
+
+  private async refreshRepo(repo: Repository): Promise<void> {
+    const root = await realpath(repo.rootUri.fsPath);
+    for (const key of [...this.mergeBaseCache.keys()])
+      if (key.startsWith(`${root}|`)) this.mergeBaseCache.delete(key);
+    for (const session of this.store.topLevel()) {
+      for (const id of this.store.subtree(session.id)) {
+        const cwd = this.store.effectiveRoots(id)?.cwd;
+        if (!cwd || !isInside(root, await realpath(cwd))) continue;
+        const own = await this.repoFor(cwd);
+        if (!own || (await realpath(own.rootUri.fsPath)) !== root) continue;
+        this.store.setBranch(id, repo.state.HEAD?.name);
+        this.store.gitChanged(id);
+      }
+    }
+  }
+
+  /** The repository containing `dir`; opens it in SCM when it is a worktree not opened yet. */
+  private async repoFor(dir: string): Promise<Repository | undefined> {
+    const api = await this.gitApi();
+    if (!api) return undefined;
+    const uri = vscode.Uri.file(dir);
+    const known = api.getRepository(uri);
+    if (known) {
+      // getRepository answers with the closest enclosing repo; a nested worktree must be opened itself.
+      const knownRoot = await realpath(known.rootUri.fsPath);
+      if (!(await this.hasDotGit(dir, knownRoot))) return known;
+    }
+    try {
+      const opened = (await api.openRepository(uri)) ?? undefined;
+      if (opened) {
+        this.watch(opened);
+        // A freshly opened repository has no state yet (HEAD, changes): load it before answering.
+        if (!opened.state.HEAD) await opened.status();
+      }
+      return opened ?? known ?? undefined;
+    } catch {
+      return known ?? undefined;
+    }
+  }
+
+  /** True when a `.git` entry between `dir` and `knownRoot` (exclusive) marks a nested repo or worktree. */
+  private async hasDotGit(dir: string, knownRoot: string): Promise<boolean> {
+    let current = await realpath(dir);
+    while (current !== knownRoot && isInside(knownRoot, current)) {
+      try {
+        await fs.stat(path.join(current, '.git'));
+        return true;
+      } catch {
+        current = path.dirname(current);
+      }
+    }
+    return false;
+  }
+
+  /** Repository root containing a file or directory. */
+  async repositoryRoot(fileOrDir: string): Promise<string | undefined> {
+    let dir = path.dirname(fileOrDir);
+    try {
+      if ((await fs.stat(fileOrDir)).isDirectory()) dir = fileOrDir;
+    } catch {
+      // A deleted file: use its parent directory.
+    }
+    const repo = await this.repoFor(dir);
+    return repo?.rootUri.fsPath;
+  }
+
+  async isWorktreeRoot(dir: string): Promise<boolean> {
+    // Without the Git extension, fall back to looking for a `.git` entry.
+    if (!(await this.gitApi())) return new FsWorktreeProbe().isWorktreeRoot(dir);
+    const repo = await this.repoFor(dir);
+    if (!repo) return false;
+    return (await realpath(repo.rootUri.fsPath)) === (await realpath(dir));
+  }
+
+  /** `BaseRefSource`: current branch and HEAD of `cwd` at session creation. */
+  async capture(cwd: string): Promise<{ baseRef?: string; startCommit?: string }> {
+    const repo = await this.repoFor(cwd);
+    const head = repo?.state.HEAD;
+    return {
+      ...(head?.name ? { baseRef: head.name } : {}),
+      ...(head?.commit ? { startCommit: head.commit } : {}),
+    };
+  }
+
+  /** Updates branches in a subtree and records the base of worktree subagents seen for the first time. */
+  private async syncNode(id: string): Promise<void> {
+    for (const nodeId of this.store.subtree(id)) {
+      const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+      const repo = cwd ? await this.repoFor(cwd) : undefined;
+      if (!repo) continue;
+      this.store.setBranch(nodeId, repo.state.HEAD?.name);
+      if ((await this.base(nodeId, repo))?.recorded) this.store.gitChanged(nodeId);
+    }
+  }
+
+  /**
+   * Base of a node: the session record's, or for a worktree subagent the parent's branch and the worktree
+   * HEAD the first time it is asked for (in memory, overview §7). Resolved on demand so callers never race
+   * the store's debounced worktree event. `recorded` is true when this call recorded a subagent base.
+   */
+  private async base(
+    nodeId: string,
+    repo: Repository,
+  ): Promise<
+    | ({ baseRef?: string | undefined; startCommit?: string | undefined } & { recorded?: boolean })
+    | undefined
+  > {
+    const node = this.store.get(nodeId);
+    if (!node) return undefined;
+    if (node.kind === 'session')
+      return { baseRef: node.record.baseRef, startCommit: node.record.startCommit };
+    const known = this.subagentBase.get(nodeId);
+    if (known || !node.isWorktree) return known ?? {};
+    const head = repo.state.HEAD?.commit;
+    if (!head) return {}; // repository state not loaded yet: record later
+    // Ask git for the parent's branch rather than the store, which may not have it yet.
+    const parentCwd = this.store.effectiveRoots(node.parentId)?.cwd;
+    const parentRepo = parentCwd ? await this.repoFor(parentCwd) : undefined;
+    const parentBranch = parentRepo?.state.HEAD?.name ?? this.store.get(node.parentId)?.branch;
+    const again = this.subagentBase.get(nodeId);
+    if (again) return again; // recorded meanwhile
+    const recorded = { ...(parentBranch ? { baseRef: parentBranch } : {}), startCommit: head };
+    this.subagentBase.set(nodeId, recorded);
+    return { ...recorded, recorded: true };
+  }
+
+  async branchInfo(nodeId: string): Promise<BranchInfo | undefined> {
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const repo = cwd ? await this.repoFor(cwd) : undefined;
+    if (!repo) return undefined;
+    const head = repo.state.HEAD;
+    const baseRef = (await this.base(nodeId, repo))?.baseRef;
+    if (head?.name) return { branch: head.name, baseRef };
+    return { detachedSha: head?.commit?.slice(0, 7), baseRef };
+  }
+
+  async mergeBase(nodeId: string): Promise<MergeBaseResult | undefined> {
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const repo = cwd ? await this.repoFor(cwd) : undefined;
+    if (!repo) return undefined;
+    const { baseRef, startCommit } = (await this.base(nodeId, repo)) ?? {};
+    const base = { baseRef, startCommit };
+    const root = await realpath(repo.rootUri.fsPath);
+    const key = `${root}|${repo.state.HEAD?.commit ?? ''}|${base.baseRef ?? ''}|${base.startCommit ?? ''}`;
+    // Never cache without a known HEAD: the repository state may still be loading.
+    let cached = repo.state.HEAD?.commit ? this.mergeBaseCache.get(key) : undefined;
+    if (!cached) {
+      cached = resolveMergeBase(base, {
+        currentBranch: () => repo.state.HEAD?.name,
+        head: () => repo.state.HEAD?.commit,
+        refExists: async (ref) => {
+          try {
+            await repo.getCommit(ref);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        mergeBase: async (a, b) => {
+          try {
+            return await repo.getMergeBase(a, b);
+          } catch {
+            return undefined;
+          }
+        },
+        defaultBranch: async () => {
+          for (const ref of DEFAULT_BRANCH_CANDIDATES) {
+            try {
+              await repo.getCommit(ref);
+              return ref;
+            } catch {
+              // try the next candidate
+            }
+          }
+          return undefined;
+        },
+      });
+      if (repo.state.HEAD?.commit) this.mergeBaseCache.set(key, cached);
+    }
+    return cached;
+  }
+
+  async branchChanges(nodeId: string): Promise<ChangedFile[] | undefined> {
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const repo = cwd ? await this.repoFor(cwd) : undefined;
+    const base = await this.mergeBase(nodeId);
+    if (!repo || !base) return undefined;
+    const changes = await repo.diffWith(base.sha);
+    const files: ChangedFile[] = changes.map((c) => ({
+      path: c.uri.fsPath,
+      status: statusLetter(c.status),
+      ...(c.renameUri ? { originalPath: c.originalUri.fsPath } : {}),
+    }));
+    // Untracked files are in `untrackedChanges` or, with the default `git.untrackedChanges: "mixed"`, in
+    // `workingTreeChanges` with status UNTRACKED (7).
+    const seen = new Set(files.map((f) => f.path));
+    const untracked = [
+      ...repo.state.untrackedChanges,
+      ...repo.state.workingTreeChanges.filter((c) => (c.status as number) === 7),
+    ];
+    for (const u of untracked) {
+      if (!seen.has(u.uri.fsPath)) {
+        seen.add(u.uri.fsPath);
+        files.push({ path: u.uri.fsPath, status: 'U' });
+      }
+    }
+    return files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  async existsAt(file: string, ref: string): Promise<boolean> {
+    const repo = await this.repoFor(path.dirname(file));
+    if (!repo) return false;
+    try {
+      await repo.show(ref, file);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  toGitUri(file: string, ref: string): vscode.Uri {
+    const uri = vscode.Uri.file(file);
+    return this.api ? this.api.toGitUri(uri, ref) : uri;
+  }
+
+  dispose(): void {
+    for (const timer of this.refreshTimers.values()) clearTimeout(timer);
+    for (const d of this.disposables) d.dispose();
   }
 }

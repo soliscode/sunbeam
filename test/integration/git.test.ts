@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { type SolisCodeApi } from '../../src/extension';
+import { type SessionRecord, type SubagentNode } from '../../src/model/types';
+import { infoFileUri } from '../../src/views/FileDecorations';
+import { type InfoElement } from '../../src/views/InfoTreeProvider';
+import { waitFor } from '../support/fakes';
+import { commitFile, git } from '../support/gitRepo';
+
+const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+
+function record(id: string, cwd: string, extra: Partial<SessionRecord>): SessionRecord {
+  const at = new Date().toISOString();
+  return {
+    id,
+    harnessId: 'git-test',
+    cwd,
+    additionalDirectories: [],
+    pinned: false,
+    archived: false,
+    createdAt: at,
+    lastSeenAt: at,
+    ...extra,
+  };
+}
+
+suite('Git integration and links (integration, temp repositories)', function () {
+  this.timeout(60_000);
+  let api: SolisCodeApi;
+  let base: string;
+  let repo: string;
+  let worktree: string;
+  let m1: string;
+  let featureTip: string;
+  const S = `git-session-${Date.now()}`;
+
+  const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    // Inside the workspace folder: VS Code 1.106's Git extension does not open repositories outside the
+    // workspace through the API (they count as "parent folder" repositories). Outside worktrees: last test.
+    const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    await fs.mkdir(path.join(workspace, '.git-tests'), { recursive: true });
+    base = await fs.realpath(await fs.mkdtemp(path.join(workspace, '.git-tests', 'run-')));
+    repo = path.join(base, 'repo');
+    await fs.mkdir(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    await fs.writeFile(path.join(repo, 'c.txt'), 'c1\n');
+    m1 = commitFile(repo, 'a.txt', 'a1\n', 'base');
+    git(repo, 'checkout', '-q', '-b', 'feature');
+    commitFile(repo, 'a.txt', 'a2\n', 'modify a');
+    commitFile(repo, 'b.txt', 'b\n', 'add b');
+    git(repo, 'rm', '-q', 'c.txt');
+    git(repo, 'commit', '-q', '-m', 'delete c');
+    featureTip = git(repo, 'rev-parse', 'HEAD');
+    await fs.writeFile(path.join(repo, 'u.txt'), 'untracked\n');
+
+    // A session that started on `feature` right after it branched from main.
+    api.store.addSession(record(S, repo, { baseRef: 'main', startCommit: m1 }), {
+      connected: false,
+    });
+    await waitFor(() => api.store.get(S)?.branch === 'feature', 15_000, 'branch from the Git API');
+  });
+
+  suiteTeardown(async () => {
+    for (const id of api.store.topLevel().map((s) => s.id)) {
+      if (id.startsWith('git-session-')) api.store.removeSession(id);
+    }
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await fs.rm(base, { recursive: true, force: true });
+  });
+
+  test('merge-base: baseRef vs HEAD; on the base branch → start commit; deleted base → default branch', async () => {
+    assert.deepEqual(await api.git.mergeBase(S), {
+      sha: m1,
+      source: 'merge-base',
+      against: 'main',
+    });
+
+    const onBase = path.join(base, 'on-base');
+    await fs.mkdir(onBase);
+    git(onBase, 'init', '-q', '-b', 'main');
+    const first = commitFile(onBase, 'x.txt', '1\n', 'one');
+    commitFile(onBase, 'x.txt', '2\n', 'two');
+    const S2 = `${S}-on-base`;
+    api.store.addSession(record(S2, onBase, { baseRef: 'main', startCommit: first }), {
+      connected: false,
+    });
+    assert.deepEqual(await api.git.mergeBase(S2), { sha: first, source: 'start-commit' });
+
+    const S3 = `${S}-gone`;
+    api.store.addSession(record(S3, repo, { baseRef: 'deleted-branch', startCommit: m1 }), {
+      connected: false,
+    });
+    assert.deepEqual(await api.git.mergeBase(S3), {
+      sha: m1,
+      source: 'default-branch',
+      against: 'main',
+    });
+  });
+
+  test('all branch changes: committed and uncommitted vs the merge-base, plus untracked', async () => {
+    const changes = await api.git.branchChanges(S);
+    assert.deepEqual(
+      changes?.map((c) => [path.basename(c.path), c.status]),
+      [
+        ['a.txt', 'M'],
+        ['b.txt', 'A'],
+        ['c.txt', 'D'],
+        ['u.txt', 'U'],
+      ],
+    );
+  });
+
+  test('file diff opens against the merge-base; added and deleted files get an empty side', async () => {
+    await api.links.openFileDiff(S, path.join(repo, 'a.txt'));
+    let input = activeTab()?.input;
+    assert.ok(input instanceof vscode.TabInputTextDiff, 'a diff editor');
+    assert.equal(input.original.scheme, 'git');
+    assert.equal(
+      (JSON.parse(input.original.query) as { ref: string }).ref,
+      m1,
+      'left side at the merge-base',
+    );
+    assert.equal(input.modified.fsPath, path.join(repo, 'a.txt'));
+    assert.equal(activeTab()?.label, 'a.txt (merge-base ↔ working tree)');
+
+    await api.links.openFileDiff(S, path.join(repo, 'b.txt'));
+    input = activeTab()?.input;
+    assert.ok(input instanceof vscode.TabInputTextDiff);
+    assert.equal(input.original.scheme, 'soliscode-edit', 'added: empty left side');
+
+    await api.links.openFileDiff(S, path.join(repo, 'c.txt'));
+    input = activeTab()?.input;
+    assert.ok(input instanceof vscode.TabInputTextDiff);
+    assert.equal(input.original.scheme, 'git');
+    assert.equal(input.modified.scheme, 'soliscode-edit', 'deleted: empty right side');
+
+    await api.links.openChangesVsHead(path.join(repo, 'a.txt'));
+    input = activeTab()?.input;
+    assert.ok(input instanceof vscode.TabInputTextDiff);
+    assert.equal((JSON.parse(input.original.query) as { ref: string }).ref, 'HEAD');
+  });
+
+  test('Open All Changes opens a multi-diff titled with the branch and merge-base', async () => {
+    await api.links.openAllChanges(S);
+    await waitFor(
+      () => activeTab()?.label.startsWith('feature vs merge-base') === true,
+      5000,
+      'multi-diff',
+    );
+    // VS Code appends the file count; `TabInputTextMultiDiff` is not in the 1.106 API, so the label is
+    // the observable part: modified, added, deleted and untracked files.
+    assert.equal(activeTab()?.label, `feature vs merge-base (${m1.slice(0, 7)}) (4 files)`);
+  });
+
+  test('a worktree subagent gets its own branch, base (parent branch) and merge-base', async () => {
+    worktree = path.join(base, 'repo-wt');
+    git(repo, 'worktree', 'add', '-q', '-b', 'wt-branch', worktree);
+    const child = `${S}-wt-child`;
+    api.store.apply(S, [{ type: 'SubagentUpsert', childId: child, patch: { cwd: worktree } }]);
+    await waitFor(
+      () => (api.store.get(child) as SubagentNode | undefined)?.isWorktree === true,
+      15_000,
+      'isWorktree',
+    );
+    await waitFor(() => api.store.get(child)?.branch === 'wt-branch', 15_000, 'worktree branch');
+    const info = await api.git.branchInfo(child);
+    assert.deepEqual(info, { branch: 'wt-branch', baseRef: 'feature' });
+    commitFile(worktree, 'w.txt', 'w\n', 'work in worktree');
+    await waitFor(() => api.store.get(child)?.branch === 'wt-branch', 5000, 'still on wt-branch');
+    const mb = await api.git.mergeBase(child);
+    assert.deepEqual(mb, { sha: featureTip, source: 'merge-base', against: 'feature' });
+  });
+
+  test('Modified Files: all-branch-changes view with status letters, agent marker, per-session toggle', async () => {
+    const files = async () => {
+      const provider = api.infoPanel.provider;
+      const sections = await provider.getChildren();
+      const section = sections.find(
+        (e: InfoElement) => e.type === 'section' && e.section === 'files',
+      );
+      assert.ok(section, 'Modified Files section');
+      const out: [string, string][] = [];
+      for (const row of await provider.getChildren(section)) {
+        if (row.type !== 'file') continue;
+        const item = await provider.getTreeItem(row);
+        const label = typeof item.label === 'string' ? item.label : (item.label?.label ?? '');
+        out.push([label, typeof item.description === 'string' ? item.description : '']);
+      }
+      return out;
+    };
+    api.store.recordFileWrite(S, path.join(repo, 'a.txt'));
+    api.store.flush();
+    await api.sessionsPanel.select(S);
+    assert.equal(api.infoPanel.provider.showsBranchChanges, false, 'default view: agent');
+    assert.deepEqual(
+      (await files()).map(([label]) => label),
+      ['a.txt'],
+    );
+    await vscode.commands.executeCommand('soliscodeAiCoder.info.showBranchChanges');
+    assert.deepEqual(await files(), [
+      ['a.txt', 'agent'],
+      ['b.txt', ''],
+      ['c.txt', ''],
+      ['u.txt', ''],
+    ]);
+    const letter = (name: string) =>
+      api.infoPanel.decorations.provideFileDecoration(infoFileUri(S, path.join(repo, name)))?.badge;
+    assert.deepEqual(['a.txt', 'b.txt', 'c.txt', 'u.txt'].map(letter), ['M', 'A', 'D', 'U']);
+    assert.equal(
+      api.infoPanel.decorations.provideFileDecoration(vscode.Uri.file(path.join(repo, 'a.txt'))),
+      undefined,
+      'Explorer and SCM URIs are never decorated',
+    );
+
+    // The toggle is remembered per session.
+    await api.sessionsPanel.select(`${S}-on-base`);
+    assert.equal(api.infoPanel.provider.showsBranchChanges, false);
+    await api.sessionsPanel.select(S);
+    assert.equal(api.infoPanel.provider.showsBranchChanges, true);
+    await vscode.commands.executeCommand('soliscodeAiCoder.info.showAgentChanges');
+  });
+
+  test('a branch switch in the repository updates the Info panel', async () => {
+    await api.sessionsPanel.select(S);
+    const branchRow = async () => {
+      const sections = await api.infoPanel.provider.getChildren();
+      const branch = sections.find(
+        (e: InfoElement) => e.type === 'section' && e.section === 'branch',
+      );
+      if (!branch) return undefined;
+      const [row] = await api.infoPanel.provider.getChildren(branch);
+      return row ? (await api.infoPanel.provider.getTreeItem(row)).label : undefined;
+    };
+    assert.equal(await branchRow(), 'feature');
+    git(repo, 'checkout', '-q', '-b', 'feature-2');
+    await waitFor(
+      () => api.store.get(S)?.branch === 'feature-2',
+      20_000,
+      'branch switch picked up',
+    );
+    assert.equal(await branchRow(), 'feature-2');
+  });
+
+  test('a worktree outside the workspace folders is watched for branch switches', async function () {
+    const outside = await fs.realpath(
+      await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-git-wt-')),
+    );
+    try {
+      const wt = path.join(outside, 'wt');
+      git(repo, 'worktree', 'add', '-q', '-b', 'outside-branch', wt);
+      if (!(await api.git.repositoryRoot(wt))) {
+        // VS Code 1.106's Git extension refuses repositories outside the workspace: git sections hide.
+        this.skip();
+      }
+      const child = `${S}-outside-child`;
+      api.store.apply(S, [{ type: 'SubagentUpsert', childId: child, patch: { cwd: wt } }]);
+      await waitFor(
+        () => api.store.get(child)?.branch === 'outside-branch',
+        15_000,
+        'outside branch',
+      );
+      git(wt, 'checkout', '-q', '-b', 'outside-branch-2');
+      await waitFor(
+        () => api.store.get(child)?.branch === 'outside-branch-2',
+        20_000,
+        'branch switch in an outside worktree picked up',
+      );
+    } finally {
+      git(repo, 'worktree', 'remove', '--force', path.join(outside, 'wt'));
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('the built-in Source Control Graph command exists and opens', async () => {
+    const commands = await vscode.commands.getCommands(true);
+    assert.ok(commands.includes('workbench.scm.history.focus'));
+    await api.links.openInBuiltInGraph(S);
+  });
+});
