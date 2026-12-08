@@ -1,0 +1,208 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Agent", "version": "1.0.0" },
+  "stderr": "mock agent starting (token=sk-should-not-matter)",
+  "listSessions": [{ "sessionId": "old-session-1", "cwd": "/tmp/old", "title": "Earlier work" }],
+  "replay": {
+    "v1": [
+      { "sessionUpdate": "user_message_chunk", "content": { "type": "text", "text": "earlier prompt" } },
+      { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "earlier answer" } }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "m-thought",
+          "content": { "type": "text", "text": "thinking" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": { "type": "text", "text": "Hello from mock" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-1",
+          "title": "Edit a.txt",
+          "kind": "edit",
+          "status": "pending",
+          "content": [
+            { "type": "diff", "path": "${cwd}/a.txt", "oldText": "line1\n", "newText": "line1 changed\n" }
+          ],
+          "locations": [{ "path": "${cwd}/a.txt", "line": 1 }],
+          "rawInput": { "file": "a.txt" }
+        }
+      },
+      {
+        "permission": {
+          "toolCall": { "toolCallId": "call-1", "title": "Edit a.txt" },
+          "options": [
+            { "optionId": "allow", "name": "Allow once", "kind": "allow_once" },
+            { "optionId": "reject", "name": "Reject", "kind": "reject_once" }
+          ]
+        }
+      },
+      { "readFile": { "path": "${cwd}/a.txt", "line": 2, "limit": 1 } },
+      { "writeFile": { "path": "${cwd}/out/b.txt", "content": "written by mock\n" } },
+      { "readFile": { "path": "/etc/hosts" } },
+      { "terminal": { "command": "/bin/sh", "args": ["-c", "echo hello-terminal"] } },
+      { "update": { "sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed" } },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            { "content": "Legacy step", "priority": "high", "status": "in_progress" },
+            { "content": "Another", "priority": "low", "status": "pending" }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "plan-items",
+            "entries": [{ "content": "Write tests", "priority": "medium", "status": "completed" }]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "markdown",
+            "planId": "plan-md",
+            "content": "# Plan\n- do it",
+            "path": "${cwd}/PLAN.md"
+          }
+        }
+      },
+      { "update": { "sessionUpdate": "plan_removed", "planId": "plan-items" } },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 53000,
+          "size": 200000,
+          "cost": { "amount": 0.045, "currency": "USD" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "config_option_update",
+          "configOptions": [
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [
+                { "value": "default", "name": "Default" },
+                { "value": "plan", "name": "Plan" }
+              ]
+            },
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "big",
+              "options": [
+                { "value": "big", "name": "Big Model" },
+                { "value": "small", "name": "Small Model" }
+              ]
+            },
+            {
+              "id": "effort",
+              "name": "Model config",
+              "category": "model_config",
+              "type": "select",
+              "currentValue": "1m",
+              "options": [{ "value": "1m", "name": "1M context" }]
+            },
+            { "id": "fast", "name": "Speed", "category": "speed", "type": "boolean", "currentValue": false },
+            {
+              "id": "thinking",
+              "name": "Thought level",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "high",
+              "options": [
+                { "value": "high", "name": "High" },
+                { "value": "low", "name": "Low" }
+              ]
+            },
+            {
+              "id": "sandbox",
+              "name": "Sandbox",
+              "category": "other",
+              "type": "boolean",
+              "currentValue": true
+            }
+          ]
+        }
+      },
+      { "update": { "sessionUpdate": "current_mode_update", "currentModeId": "plan" } },
+      {
+        "update": {
+          "sessionUpdate": "available_commands_update",
+          "availableCommands": [{ "name": "review", "description": "Review changes" }]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "title": "Mock session title",
+          "updatedAt": "2026-12-08T10:00:00Z"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-1",
+          "title": "Explorer",
+          "description": "Searches the code base",
+          "cwd": "${cwd}/.worktrees/child-1",
+          "state": { "state": "running" },
+          "capabilities": { "cancel": {} }
+        }
+      },
+      {
+        "sessionId": "child-1",
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "grandchild-1",
+          "title": "Nested helper",
+          "state": { "state": "idle", "stopReason": "end_turn" }
+        }
+      },
+      { "update": { "sessionUpdate": "notice", "severity": "info", "title": "Heads up" } },
+      { "update": { "sessionUpdate": "compaction_update", "compactionId": "c-1", "status": "completed" } },
+      { "update": { "sessionUpdate": "future_variant", "payload": 42 } },
+      {
+        "elicit": {
+          "mode": "form",
+          "message": "Pick a color",
+          "requestedSchema": {
+            "type": "object",
+            "properties": { "color": { "type": "string", "enum": ["red", "blue"] } },
+            "required": ["color"]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-2",
+          "content": { "type": "text", "text": "Done" }
+        }
+      }
+    ]
+  }
+}

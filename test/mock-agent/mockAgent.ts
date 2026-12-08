@@ -1,0 +1,356 @@
+/**
+ * Scriptable mock ACP agent (agent side of the official SDK), driven by a JSON scenario file.
+ *
+ *   node mockAgent.js <scenario.json>
+ *
+ * Negotiates v1 and/or v2 per scenario (`protocolVersions`) through the SDK's protocol router. During
+ * `session/prompt` it runs the scenario's `prompt` steps for the negotiated version: scripted session updates,
+ * permission / elicitation requests and (v1) fs / terminal requests. Results of client-served requests are
+ * echoed back as `agent_message_chunk` text (`permission:<optionId>`, `read:<content>`, …) so tests can check them.
+ * Strings in steps may use `${cwd}` and `${sessionId}`.
+ */
+import { readFileSync } from 'node:fs';
+import { Readable, Writable } from 'node:stream';
+import * as v1 from '@agentclientprotocol/sdk';
+import * as v2 from '@agentclientprotocol/sdk/experimental/v2';
+
+type Json = Record<string, unknown>;
+
+export type Step =
+  | {
+      update: Json;
+      /** Send on another session ID (e.g. a subagent's, for nested subagents). */ sessionId?: string;
+    }
+  | { permission: Json }
+  | { readFile: { path: string; line?: number; limit?: number } }
+  | { writeFile: { path: string; content: string } }
+  | { terminal: { command: string; args?: string[]; outputByteLimit?: number; cwd?: string } }
+  | { elicit: Json }
+  | { sleep: number }
+  | { waitForCancel: true };
+
+export interface Scenario {
+  protocolVersions: Array<1 | 2>;
+  agentInfo?: { name: string; title?: string; version: string };
+  /** v1 `agentCapabilities` / v2 `capabilities` to advertise (defaults: everything supported). */
+  agentCapabilities?: Json;
+  capabilities?: Json;
+  /** v1 auth methods (`id`) / v2 auth methods (`methodId`). */
+  authMethods?: Json[];
+  /** When true, session/new fails with -32000 until `authenticate` / `auth/login` succeeded. */
+  requireAuth?: boolean;
+  listSessions?: Array<{ sessionId: string; cwd: string; title?: string; updatedAt?: string }>;
+  /** Steps per protocol version, run on each `session/prompt`. */
+  prompt: { v1?: Step[]; v2?: Step[] };
+  /** Updates replayed on `session/load` (v1) / `session/resume` with replay (v2). */
+  replay?: { v1?: Json[]; v2?: Json[] };
+  stopReason?: string;
+  /** Exit the process (code 3) when a prompt arrives — simulates a crash. */
+  crashOnPrompt?: boolean;
+  /** Write this line to stderr at startup (traffic log test). */
+  stderr?: string;
+}
+
+const scenarioPath = process.argv[2];
+if (!scenarioPath) {
+  process.stderr.write('usage: mockAgent <scenario.json>\n');
+  process.exit(2);
+}
+const scenario = JSON.parse(readFileSync(scenarioPath, 'utf8')) as Scenario;
+if (scenario.stderr) process.stderr.write(`${scenario.stderr}\n`);
+
+const sessions = new Map<string, { cwd: string; cancel?: () => void }>();
+let nextSession = 1;
+let nextMessage = 1;
+let authenticated = !scenario.requireAuth;
+
+function expand<T>(value: T, vars: Record<string, string>): T {
+  if (typeof value === 'string') {
+    return value.replace(/\$\{(\w+)\}/g, (m, k: string) => vars[k] ?? m) as T;
+  }
+  if (Array.isArray(value)) return value.map((v) => expand(v, vars)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expand(v, vars)])) as T;
+  }
+  return value;
+}
+
+function newSessionId(): string {
+  return `mock-session-${nextSession++}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String((err as { message?: unknown })?.message ?? err);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Minimal request/notify surface shared by the v1 and v2 agent contexts. */
+interface Peer {
+  request(method: string, params: unknown): Promise<unknown>;
+  notify(method: string, params: unknown): Promise<void>;
+}
+
+async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: AbortSignal): Promise<void> {
+  const session = sessions.get(sessionId)!;
+  const vars = { cwd: session.cwd, sessionId };
+  const steps = expand((version === 1 ? scenario.prompt.v1 : scenario.prompt.v2) ?? [], vars);
+  const say = (text: string) =>
+    peer.notify('session/update', {
+      sessionId,
+      update:
+        version === 1
+          ? { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }
+          : {
+              sessionUpdate: 'agent_message_chunk',
+              messageId: `echo-${nextMessage++}`,
+              content: { type: 'text', text },
+            },
+    });
+
+  for (const step of steps) {
+    if (signal.aborted) return;
+    try {
+      if ('update' in step) {
+        await peer.notify('session/update', { sessionId: step.sessionId ?? sessionId, update: step.update });
+      } else if ('permission' in step) {
+        const res = (await peer.request('session/request_permission', { sessionId, ...step.permission })) as {
+          outcome: { outcome: string; optionId?: string };
+        };
+        await say(
+          `permission:${res.outcome.outcome === 'selected' ? res.outcome.optionId : res.outcome.outcome}`,
+        );
+      } else if ('readFile' in step) {
+        const res = (await peer.request('fs/read_text_file', { sessionId, ...step.readFile })) as {
+          content: string;
+        };
+        await say(`read:${res.content}`);
+      } else if ('writeFile' in step) {
+        await peer.request('fs/write_text_file', { sessionId, ...step.writeFile });
+        await say(`wrote:${step.writeFile.path}`);
+      } else if ('terminal' in step) {
+        const { terminalId } = (await peer.request('terminal/create', { sessionId, ...step.terminal })) as {
+          terminalId: string;
+        };
+        const exit = (await peer.request('terminal/wait_for_exit', { sessionId, terminalId })) as {
+          exitCode?: number;
+        };
+        const out = (await peer.request('terminal/output', { sessionId, terminalId })) as {
+          output: string;
+          truncated: boolean;
+        };
+        await peer.request('terminal/release', { sessionId, terminalId });
+        await say(`terminal:${exit.exitCode}:${out.truncated ? 'truncated:' : ''}${out.output.trim()}`);
+      } else if ('elicit' in step) {
+        const res = (await peer.request('elicitation/create', { sessionId, ...step.elicit })) as Json;
+        await say(`elicit:${JSON.stringify(res)}`);
+      } else if ('sleep' in step) {
+        await sleep(step.sleep);
+      } else if ('waitForCancel' in step) {
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+      }
+    } catch (err) {
+      await say(`error:${errMsg(err)}`);
+    }
+  }
+}
+
+function v1Capabilities(): Json {
+  return (
+    scenario.agentCapabilities ?? {
+      loadSession: true,
+      promptCapabilities: { image: false, embeddedContext: true },
+      sessionCapabilities: { list: {}, resume: {}, close: {}, delete: {}, additionalDirectories: {} },
+    }
+  );
+}
+
+function v2Capabilities(): Json {
+  return (
+    scenario.capabilities ?? {
+      session: { prompt: { embeddedContext: {} }, delete: {}, additionalDirectories: {} },
+    }
+  );
+}
+
+function listResponse() {
+  const created = [...sessions.entries()].map(([sessionId, s]) => ({ sessionId, cwd: s.cwd }));
+  return { sessions: [...(scenario.listSessions ?? []), ...created] };
+}
+
+// ---------------- v1 ----------------
+
+const v1Agent = v1
+  .agent({ name: 'mock-agent-v1' })
+  .onRequest(v1.methods.agent.initialize, () => ({
+    protocolVersion: 1,
+    agentInfo: scenario.agentInfo ?? { name: 'mock-agent', title: 'Mock Agent', version: '1.0.0' },
+    agentCapabilities: v1Capabilities() as v1.AgentCapabilities,
+    authMethods: (scenario.authMethods ?? []) as v1.AuthMethod[],
+  }))
+  .onRequest(v1.methods.agent.authenticate, () => {
+    authenticated = true;
+    return {};
+  })
+  .onRequest(v1.methods.agent.session.new, ({ params }) => {
+    if (!authenticated) throw v1.RequestError.authRequired();
+    const sessionId = newSessionId();
+    sessions.set(sessionId, { cwd: params.cwd });
+    return {
+      sessionId,
+      modes: {
+        currentModeId: 'default',
+        availableModes: [
+          { id: 'default', name: 'Default' },
+          { id: 'plan', name: 'Plan' },
+        ],
+      },
+    };
+  })
+  .onRequest(v1.methods.agent.session.load, async ({ params, client }) => {
+    sessions.set(params.sessionId, { cwd: params.cwd });
+    for (const update of expand(scenario.replay?.v1 ?? [], {
+      cwd: params.cwd,
+      sessionId: params.sessionId,
+    })) {
+      await client.notify('session/update', {
+        sessionId: params.sessionId,
+        update: update as v1.SessionUpdate,
+      });
+    }
+    return {};
+  })
+  .onRequest(v1.methods.agent.session.resume, ({ params }) => {
+    sessions.set(params.sessionId, { cwd: params.cwd });
+    return {};
+  })
+  .onRequest(v1.methods.agent.session.list, () => listResponse())
+  .onRequest(v1.methods.agent.session.close, ({ params }) => {
+    sessions.get(params.sessionId)?.cancel?.();
+    sessions.delete(params.sessionId);
+    return {};
+  })
+  .onRequest(v1.methods.agent.session.delete, ({ params }) => {
+    sessions.delete(params.sessionId);
+    return {};
+  })
+  .onRequest(v1.methods.agent.session.setMode, () => ({}))
+  .onRequest(v1.methods.agent.session.setConfigOption, () => ({ configOptions: [] }))
+  .onRequest(v1.methods.agent.session.prompt, async ({ params, client }) => {
+    if (scenario.crashOnPrompt) process.exit(3);
+    const session = sessions.get(params.sessionId);
+    if (!session) throw v1.RequestError.sessionNotFound(params.sessionId);
+    const controller = new AbortController();
+    session.cancel = () => controller.abort();
+    await runSteps(1, client as unknown as Peer, params.sessionId, controller.signal);
+    session.cancel = undefined;
+    return {
+      stopReason: controller.signal.aborted
+        ? 'cancelled'
+        : ((scenario.stopReason ?? 'end_turn') as v1.StopReason),
+    };
+  })
+  .onNotification(v1.methods.agent.session.cancel, ({ params }) =>
+    sessions.get(params.sessionId)?.cancel?.(),
+  );
+
+// ---------------- v2 ----------------
+
+const v2Agent = v2
+  .agent({ name: 'mock-agent-v2' })
+  .onRequest(v2.methods.agent.initialize, () => ({
+    protocolVersion: 2,
+    info: scenario.agentInfo ?? { name: 'mock-agent', title: 'Mock Agent', version: '2.0.0' },
+    capabilities: v2Capabilities() as v2.AgentCapabilities,
+    authMethods: (scenario.authMethods ?? []) as v2.AuthMethod[],
+  }))
+  .onRequest(v2.methods.agent.auth.login, () => {
+    authenticated = true;
+    return {};
+  })
+  .onRequest(v2.methods.agent.auth.logout, () => {
+    authenticated = !scenario.requireAuth;
+    return {};
+  })
+  .onRequest(v2.methods.agent.session.new, ({ params }) => {
+    if (!authenticated) throw v2.RequestError.authRequired();
+    const sessionId = newSessionId();
+    sessions.set(sessionId, { cwd: params.cwd });
+    return { sessionId };
+  })
+  .onRequest(v2.methods.agent.session.resume, async ({ params, client }) => {
+    sessions.set(params.sessionId, { cwd: params.cwd });
+    if (params.replayFrom) {
+      for (const update of expand(scenario.replay?.v2 ?? [], {
+        cwd: params.cwd,
+        sessionId: params.sessionId,
+      })) {
+        await client.notify('session/update', {
+          sessionId: params.sessionId,
+          update: update as v2.SessionUpdate,
+        });
+      }
+      await client.notify('session/update', {
+        sessionId: params.sessionId,
+        update: { sessionUpdate: 'replay_complete' },
+      });
+    }
+    await client.notify('session/update', {
+      sessionId: params.sessionId,
+      update: { sessionUpdate: 'state_update', state: 'idle' },
+    });
+    return {};
+  })
+  .onRequest(v2.methods.agent.session.list, () => listResponse())
+  .onRequest(v2.methods.agent.session.close, ({ params }) => {
+    sessions.get(params.sessionId)?.cancel?.();
+    sessions.delete(params.sessionId);
+    return {};
+  })
+  .onRequest(v2.methods.agent.session.delete, ({ params }) => {
+    sessions.delete(params.sessionId);
+    return {};
+  })
+  .onRequest(v2.methods.agent.session.setConfigOption, () => ({ configOptions: [] }))
+  .onRequest(v2.methods.agent.session.prompt, ({ params, client }) => {
+    if (scenario.crashOnPrompt) process.exit(3);
+    const session = sessions.get(params.sessionId);
+    if (!session) throw v2.RequestError.sessionNotFound(params.sessionId);
+    const messageId = `user-${nextMessage++}`;
+    const controller = new AbortController();
+    session.cancel = () => controller.abort();
+    // v2: respond on insertion; the turn runs afterwards and ends with an idle state_update.
+    void (async () => {
+      const notify = (update: Json) =>
+        client.notify('session/update', { sessionId: params.sessionId, update: update as v2.SessionUpdate });
+      await notify({ sessionUpdate: 'user_message', messageId, content: params.prompt });
+      await notify({ sessionUpdate: 'state_update', state: 'running' });
+      await runSteps(2, client as unknown as Peer, params.sessionId, controller.signal);
+      session.cancel = undefined;
+      await notify({
+        sessionUpdate: 'state_update',
+        state: 'idle',
+        stopReason: controller.signal.aborted ? 'cancelled' : (scenario.stopReason ?? 'end_turn'),
+      });
+    })().catch((err) => process.stderr.write(`mock prompt failed: ${errMsg(err)}\n`));
+    return { messageId };
+  })
+  .onNotification(v2.methods.agent.session.cancel, ({ params }) =>
+    sessions.get(params.sessionId)?.cancel?.(),
+  );
+
+// ---------------- wiring ----------------
+
+const router = v2.agentProtocolRouter();
+if (scenario.protocolVersions.includes(1)) router.withV1(v1Agent);
+if (scenario.protocolVersions.includes(2)) router.withV2(v2Agent);
+
+const stream = v2.ndJsonStream(
+  Writable.toWeb(process.stdout) as unknown as WritableStream<Uint8Array>,
+  Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>,
+);
+const connection = router.connect(stream);
+void connection.closed.then(() => process.exit(0));

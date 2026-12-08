@@ -1,0 +1,173 @@
+{
+  "protocolVersions": [1, 2],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Agent", "version": "2.0.0" },
+  "replay": {
+    "v2": [
+      {
+        "sessionUpdate": "user_message",
+        "messageId": "old-user",
+        "content": [{ "type": "text", "text": "earlier prompt" }]
+      },
+      {
+        "sessionUpdate": "agent_message",
+        "messageId": "old-agent",
+        "content": [{ "type": "text", "text": "earlier answer" }]
+      }
+    ]
+  },
+  "prompt": {
+    "v2": [
+      {
+        "update": {
+          "sessionUpdate": "agent_thought_chunk",
+          "messageId": "m-thought",
+          "content": { "type": "text", "text": "thinking" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": { "type": "text", "text": "Hello from mock" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-1",
+          "title": "Edit a.txt",
+          "kind": "edit",
+          "status": "pending",
+          "content": [
+            {
+              "type": "diff",
+              "changes": [{ "operation": "modify", "path": "${cwd}/a.txt" }],
+              "patch": {
+                "format": "git_patch",
+                "text": "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-line1\n+line1 changed\n"
+              }
+            }
+          ],
+          "locations": [{ "path": "${cwd}/a.txt", "line": 1 }]
+        }
+      },
+      {
+        "permission": {
+          "title": "Edit a.txt",
+          "subject": { "type": "tool_call", "toolCall": { "toolCallId": "call-1", "title": "Edit a.txt" } },
+          "options": [
+            { "optionId": "allow", "name": "Allow once", "kind": "allow_once" },
+            { "optionId": "reject", "name": "Reject", "kind": "reject_once" }
+          ]
+        }
+      },
+      { "update": { "sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed" } },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "plan-items",
+            "entries": [{ "content": "Write tests", "priority": "medium", "status": "in_progress" }]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": { "type": "markdown", "planId": "plan-md", "content": "# Plan\n- do it" }
+        }
+      },
+      { "update": { "sessionUpdate": "plan_removed", "planId": "plan-items" } },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 1000,
+          "size": 200000,
+          "cost": { "amount": 0.01, "currency": "USD" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "config_option_update",
+          "configOptions": [
+            {
+              "configId": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "default",
+              "options": [{ "value": "default", "name": "Default" }]
+            },
+            {
+              "configId": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "big",
+              "options": [{ "value": "big", "name": "Big Model" }]
+            },
+            {
+              "configId": "effort",
+              "name": "Model config",
+              "category": "model_config",
+              "type": "select",
+              "currentValue": "1m",
+              "options": [{ "value": "1m", "name": "1M context" }]
+            },
+            {
+              "configId": "fast",
+              "name": "Speed",
+              "category": "speed",
+              "type": "boolean",
+              "currentValue": false
+            },
+            {
+              "configId": "thinking",
+              "name": "Thought level",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "high",
+              "options": [{ "value": "high", "name": "High" }]
+            },
+            {
+              "configId": "sandbox",
+              "name": "Sandbox",
+              "category": "other",
+              "type": "boolean",
+              "currentValue": true
+            }
+          ]
+        }
+      },
+      { "update": { "sessionUpdate": "session_info_update", "title": "Mock v2 title" } },
+      {
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "child-1",
+          "title": "Explorer",
+          "cwd": "${cwd}/.worktrees/child-1",
+          "state": { "state": "running" },
+          "capabilities": { "cancel": {} }
+        }
+      },
+      {
+        "sessionId": "child-1",
+        "update": {
+          "sessionUpdate": "subagent_update",
+          "sessionId": "grandchild-1",
+          "title": "Nested helper",
+          "state": { "state": "unknown" }
+        }
+      },
+      { "update": { "sessionUpdate": "_future_variant", "payload": 42 } },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-2",
+          "content": { "type": "text", "text": "Done" }
+        }
+      }
+    ]
+  }
+}

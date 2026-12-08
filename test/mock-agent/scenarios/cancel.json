@@ -1,0 +1,30 @@
+{
+  "protocolVersions": [1, 2],
+  "prompt": {
+    "v1": [
+      {
+        "permission": {
+          "toolCall": {
+            "toolCallId": "c",
+            "title": "Run"
+          },
+          "options": [
+            {
+              "optionId": "allow",
+              "name": "Allow",
+              "kind": "allow_once"
+            }
+          ]
+        }
+      },
+      {
+        "waitForCancel": true
+      }
+    ],
+    "v2": [
+      {
+        "waitForCancel": true
+      }
+    ]
+  }
+}
