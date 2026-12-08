@@ -19,38 +19,53 @@ type Json = Record<string, unknown>;
 export type Step =
   | {
       update: Json;
-      /** Send on another session ID (e.g. a subagent's, for nested subagents). */ sessionId?: string;
+      /** Send on another session ID (e.g. a subagent's, for nested subagents). */ sessionId?:
+        string | undefined;
     }
   | { permission: Json }
-  | { readFile: { path: string; line?: number; limit?: number } }
+  | { readFile: { path: string; line?: number | undefined; limit?: number | undefined } }
   | { writeFile: { path: string; content: string } }
-  | { terminal: { command: string; args?: string[]; outputByteLimit?: number; cwd?: string } }
+  | {
+      terminal: {
+        command: string;
+        args?: string[] | undefined;
+        outputByteLimit?: number | undefined;
+        cwd?: string | undefined;
+      };
+    }
   | { elicit: Json }
   | { sleep: number }
   | { waitForCancel: true };
 
 export interface Scenario {
-  protocolVersions: Array<1 | 2>;
-  agentInfo?: { name: string; title?: string; version: string };
+  protocolVersions: (1 | 2)[];
+  agentInfo?: { name: string; title?: string | null; version: string } | undefined;
   /** v1 `agentCapabilities` / v2 `capabilities` to advertise (defaults: everything supported). */
-  agentCapabilities?: Json;
-  capabilities?: Json;
+  agentCapabilities?: Json | undefined;
+  capabilities?: Json | undefined;
   /** v1 auth methods (`id`) / v2 auth methods (`methodId`). */
-  authMethods?: Json[];
+  authMethods?: Json[] | undefined;
   /** When true, session/new fails with -32000 until `authenticate` / `auth/login` succeeded. */
-  requireAuth?: boolean;
-  listSessions?: Array<{ sessionId: string; cwd: string; title?: string; updatedAt?: string }>;
+  requireAuth?: boolean | undefined;
+  listSessions?:
+    | {
+        sessionId: string;
+        cwd: string;
+        title?: string | undefined;
+        updatedAt?: string | undefined;
+      }[]
+    | undefined;
   /** Steps per protocol version, run on each `session/prompt`. */
-  prompt: { v1?: Step[]; v2?: Step[] };
+  prompt: { v1?: Step[] | undefined; v2?: Step[] | undefined };
   /** Updates replayed on `session/load` (v1) / `session/resume` with replay (v2). */
-  replay?: { v1?: Json[]; v2?: Json[] };
-  stopReason?: string;
+  replay?: { v1?: Json[] | undefined; v2?: Json[] | undefined } | undefined;
+  stopReason?: string | undefined;
   /** Exit the process (code 3) when a prompt arrives — simulates a crash. */
-  crashOnPrompt?: boolean;
+  crashOnPrompt?: boolean | undefined;
   /** v1 agent that echoes `protocolVersion: 2` with a v1-shaped body (seen in Google Antigravity ACP 1.5.2). */
-  misreportVersion?: boolean;
+  misreportVersion?: boolean | undefined;
   /** Write this line to stderr at startup (traffic log test). */
-  stderr?: string;
+  stderr?: string | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -61,7 +76,7 @@ if (!scenarioPath) {
 const scenario = JSON.parse(readFileSync(scenarioPath, 'utf8')) as Scenario;
 if (scenario.stderr) process.stderr.write(`${scenario.stderr}\n`);
 
-const sessions = new Map<string, { cwd: string; cancel?: () => void }>();
+const sessions = new Map<string, { cwd: string; cancel?: (() => void) | undefined }>();
 let nextSession = 1;
 let nextMessage = 1;
 let authenticated = !scenario.requireAuth;
@@ -70,7 +85,7 @@ function expand<T>(value: T, vars: Record<string, string>): T {
   if (typeof value === 'string') {
     return value.replace(/\$\{(\w+)\}/g, (m, k: string) => vars[k] ?? m) as T;
   }
-  if (Array.isArray(value)) return value.map((v) => expand(v, vars)) as T;
+  if (Array.isArray(value)) return (value as unknown[]).map((v) => expand(v, vars)) as T;
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expand(v, vars)])) as T;
   }
@@ -82,7 +97,9 @@ function newSessionId(): string {
 }
 
 function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String((err as { message?: unknown })?.message ?? err);
+  return err instanceof Error
+    ? err.message
+    : String((err as { message?: unknown } | null)?.message ?? err);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -93,7 +110,12 @@ interface Peer {
   notify(method: string, params: unknown): Promise<void>;
 }
 
-async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: AbortSignal): Promise<void> {
+async function runSteps(
+  version: 1 | 2,
+  peer: Peer,
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<void> {
   const session = sessions.get(sessionId)!;
   const vars = { cwd: session.cwd, sessionId };
   const steps = expand((version === 1 ? scenario.prompt.v1 : scenario.prompt.v2) ?? [], vars);
@@ -114,10 +136,16 @@ async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: A
     if (signal.aborted) return;
     try {
       if ('update' in step) {
-        await peer.notify('session/update', { sessionId: step.sessionId ?? sessionId, update: step.update });
+        await peer.notify('session/update', {
+          sessionId: step.sessionId ?? sessionId,
+          update: step.update,
+        });
       } else if ('permission' in step) {
-        const res = (await peer.request('session/request_permission', { sessionId, ...step.permission })) as {
-          outcome: { outcome: string; optionId?: string };
+        const res = (await peer.request('session/request_permission', {
+          sessionId,
+          ...step.permission,
+        })) as {
+          outcome: { outcome: string; optionId?: string | undefined };
         };
         await say(
           `permission:${res.outcome.outcome === 'selected' ? res.outcome.optionId : res.outcome.outcome}`,
@@ -131,27 +159,41 @@ async function runSteps(version: 1 | 2, peer: Peer, sessionId: string, signal: A
         await peer.request('fs/write_text_file', { sessionId, ...step.writeFile });
         await say(`wrote:${step.writeFile.path}`);
       } else if ('terminal' in step) {
-        const { terminalId } = (await peer.request('terminal/create', { sessionId, ...step.terminal })) as {
+        const { terminalId } = (await peer.request('terminal/create', {
+          sessionId,
+          ...step.terminal,
+        })) as {
           terminalId: string;
         };
         const exit = (await peer.request('terminal/wait_for_exit', { sessionId, terminalId })) as {
-          exitCode?: number;
+          exitCode?: number | undefined;
         };
         const out = (await peer.request('terminal/output', { sessionId, terminalId })) as {
           output: string;
           truncated: boolean;
         };
         await peer.request('terminal/release', { sessionId, terminalId });
-        await say(`terminal:${exit.exitCode}:${out.truncated ? 'truncated:' : ''}${out.output.trim()}`);
+        await say(
+          `terminal:${exit.exitCode}:${out.truncated ? 'truncated:' : ''}${out.output.trim()}`,
+        );
       } else if ('elicit' in step) {
-        const res = (await peer.request('elicitation/create', { sessionId, ...step.elicit })) as Json;
+        const res = (await peer.request('elicitation/create', {
+          sessionId,
+          ...step.elicit,
+        })) as Json;
         await say(`elicit:${JSON.stringify(res)}`);
       } else if ('sleep' in step) {
         await sleep(step.sleep);
       } else if ('waitForCancel' in step) {
         await new Promise<void>((resolve) => {
           if (signal.aborted) resolve();
-          signal.addEventListener('abort', () => resolve(), { once: true });
+          signal.addEventListener(
+            'abort',
+            () => {
+              resolve();
+            },
+            { once: true },
+          );
         });
       }
     } catch (err) {
@@ -165,7 +207,13 @@ function v1Capabilities(): Json {
     scenario.agentCapabilities ?? {
       loadSession: true,
       promptCapabilities: { image: false, embeddedContext: true },
-      sessionCapabilities: { list: {}, resume: {}, close: {}, delete: {}, additionalDirectories: {} },
+      sessionCapabilities: {
+        list: {},
+        resume: {},
+        close: {},
+        delete: {},
+        additionalDirectories: {},
+      },
     }
   );
 }
@@ -190,7 +238,7 @@ const v1Agent = v1
   .onRequest(v1.methods.agent.initialize, () => ({
     protocolVersion: scenario.misreportVersion ? 2 : 1,
     agentInfo: scenario.agentInfo ?? { name: 'mock-agent', title: 'Mock Agent', version: '1.0.0' },
-    agentCapabilities: v1Capabilities() as v1.AgentCapabilities,
+    agentCapabilities: v1Capabilities(),
     authMethods: (scenario.authMethods ?? []) as v1.AuthMethod[],
   }))
   .onRequest(v1.methods.agent.authenticate, () => {
@@ -246,8 +294,10 @@ const v1Agent = v1
     const session = sessions.get(params.sessionId);
     if (!session) throw v1.RequestError.sessionNotFound(params.sessionId);
     const controller = new AbortController();
-    session.cancel = () => controller.abort();
-    await runSteps(1, client as unknown as Peer, params.sessionId, controller.signal);
+    session.cancel = () => {
+      controller.abort();
+    };
+    await runSteps(1, client, params.sessionId, controller.signal);
     session.cancel = undefined;
     return {
       stopReason: controller.signal.aborted
@@ -266,7 +316,7 @@ const v2Agent = v2
   .onRequest(v2.methods.agent.initialize, () => ({
     protocolVersion: 2,
     info: scenario.agentInfo ?? { name: 'mock-agent', title: 'Mock Agent', version: '2.0.0' },
-    capabilities: v2Capabilities() as v2.AgentCapabilities,
+    capabilities: v2Capabilities(),
     authMethods: (scenario.authMethods ?? []) as v2.AuthMethod[],
   }))
   .onRequest(v2.methods.agent.auth.login, () => {
@@ -323,21 +373,26 @@ const v2Agent = v2
     if (!session) throw v2.RequestError.sessionNotFound(params.sessionId);
     const messageId = `user-${nextMessage++}`;
     const controller = new AbortController();
-    session.cancel = () => controller.abort();
+    session.cancel = () => {
+      controller.abort();
+    };
     // v2: respond on insertion; the turn runs afterwards and ends with an idle state_update.
     void (async () => {
       const notify = (update: Json) =>
-        client.notify('session/update', { sessionId: params.sessionId, update: update as v2.SessionUpdate });
+        client.notify('session/update', {
+          sessionId: params.sessionId,
+          update: update as v2.SessionUpdate,
+        });
       await notify({ sessionUpdate: 'user_message', messageId, content: params.prompt });
       await notify({ sessionUpdate: 'state_update', state: 'running' });
-      await runSteps(2, client as unknown as Peer, params.sessionId, controller.signal);
+      await runSteps(2, client, params.sessionId, controller.signal);
       session.cancel = undefined;
       await notify({
         sessionUpdate: 'state_update',
         state: 'idle',
         stopReason: controller.signal.aborted ? 'cancelled' : (scenario.stopReason ?? 'end_turn'),
       });
-    })().catch((err) => process.stderr.write(`mock prompt failed: ${errMsg(err)}\n`));
+    })().catch((err: unknown) => process.stderr.write(`mock prompt failed: ${errMsg(err)}\n`));
     return { messageId };
   })
   .onNotification(v2.methods.agent.session.cancel, ({ params }) =>
@@ -351,7 +406,7 @@ if (scenario.protocolVersions.includes(1)) router.withV1(v1Agent);
 if (scenario.protocolVersions.includes(2)) router.withV2(v2Agent);
 
 const stream = v2.ndJsonStream(
-  Writable.toWeb(process.stdout) as unknown as WritableStream<Uint8Array>,
+  Writable.toWeb(process.stdout),
   Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>,
 );
 const connection = router.connect(stream);

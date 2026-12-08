@@ -3,7 +3,7 @@ import { redact } from './redact';
 export type Direction = 'out' | 'in';
 export type TrafficLevel = 'off' | 'info' | 'trace';
 
-export const MAX_PAYLOAD_BYTES = 8 * 1024;
+const MAX_PAYLOAD_BYTES = 8 * 1024;
 
 const ARROW: Record<Direction, string> = { out: '→', in: '←' };
 
@@ -16,7 +16,9 @@ interface JsonRpcLike {
 }
 
 function asRecord(v: unknown): Record<string, unknown> | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  return v && typeof v === 'object' && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 }
 
 /** One-line summary of a JSON-RPC message, e.g. `→ #3 session/prompt (sess 1a2b3c4d)`. */
@@ -24,27 +26,28 @@ export function summarize(direction: Direction, message: unknown, methodForId?: 
   const m = (asRecord(message) ?? {}) as JsonRpcLike;
   const arrow = ARROW[direction];
   const params = asRecord(m.params);
-  const session = typeof params?.sessionId === 'string' ? ` (sess ${params.sessionId.slice(0, 8)})` : '';
+  const session =
+    typeof params?.['sessionId'] === 'string' ? ` (sess ${params['sessionId'].slice(0, 8)})` : '';
   if (m.method !== undefined && m.id !== undefined && m.id !== null) {
-    return `${arrow} #${m.id} ${m.method}${session}`;
+    return `${arrow} #${String(m.id)} ${m.method}${session}`;
   }
   if (m.method !== undefined) {
-    const update = asRecord(params?.update);
-    const kind = typeof update?.sessionUpdate === 'string' ? ` ${update.sessionUpdate}` : '';
+    const update = asRecord(params?.['update']);
+    const kind = typeof update?.['sessionUpdate'] === 'string' ? ` ${update['sessionUpdate']}` : '';
     return `${arrow} ${m.method}${kind}${session}`;
   }
   const method = methodForId ? ` ${methodForId}` : '';
   if (m.error) {
-    return `${arrow} #${m.id}${method} error ${m.error.code ?? ''} ${m.error.message ?? ''}`.trimEnd();
+    return `${arrow} #${String(m.id)}${method} error ${m.error.code === undefined ? '' : String(m.error.code)} ${m.error.message ?? ''}`.trimEnd();
   }
-  return `${arrow} #${m.id}${method} ok`;
+  return `${arrow} #${String(m.id)}${method} ok`;
 }
 
 /** Pretty-printed, redacted payload, truncated past 8 KB with a marker. */
 export function formatPayload(message: unknown, maxBytes = MAX_PAYLOAD_BYTES): string {
   let text: string;
   try {
-    text = JSON.stringify(redact(message), null, 2) ?? String(message);
+    text = JSON.stringify(redact(message), null, 2);
   } catch {
     text = String(message);
   }

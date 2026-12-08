@@ -1,24 +1,12 @@
 {
+  // Extension host code (Node + VS Code API). The chat webview and the tests have their own tsconfig.json
+  // (src/chat/webview/, test/); typescript-eslint's projectService picks the nearest one per file.
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    // DOM provides the WHATWG stream types used by the ACP SDK's declarations.
     "lib": ["ES2023", "DOM"],
-    "types": ["node", "vscode", "mocha"],
-    "strict": true,
-    "noImplicitOverride": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "exactOptionalPropertyTypes": false,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "verbatimModuleSyntax": false,
-    "rootDir": ".",
-    "noEmit": true
+    "types": ["node", "vscode"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/chat/webview/**"]
 }

@@ -6,13 +6,6 @@ export interface Logger {
   debug(message: string): void;
 }
 
-export const nullLogger: Logger = {
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-  debug: () => undefined,
-};
-
 export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string')

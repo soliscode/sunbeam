@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/extension.ts!",
+    "src/chat/webview/main.ts!",
+    "test/unit/**/*.test.ts",
+    "test/integration/index.ts",
+    "test/integration/**/*.test.ts",
+    "test/mock-agent/mockAgent.ts",
+    "scripts/*.mjs"
+  ],
+  "project": ["src/**/*.ts!", "test/**/*.ts", "scripts/**/*.mjs"],
+  "ignoreBinaries": ["dot"]
+}

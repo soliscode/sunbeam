@@ -10,14 +10,18 @@ function serializeNode(store: SessionStore, node: SessionNode): Record<string, u
   for (const c of CATEGORIES) {
     const v = getConfig(node, c);
     if (v)
-      config[c] = { id: v.option.id, label: v.currentLabel, ...(v.legacyMode ? { legacyMode: true } : {}) };
+      config[c] = {
+        id: v.option.id,
+        label: v.currentLabel,
+        ...(v.legacyMode ? { legacyMode: true } : {}),
+      };
   }
   const other = getOtherConfig(node).map((v) => ({
     id: v.option.id,
     label: v.currentLabel,
     ...(v.option.rawCategory ? { rawCategory: v.option.rawCategory } : {}),
   }));
-  if (other.length) config.other = other;
+  if (other.length) config['other'] = other;
 
   const base = {
     id: node.id,
@@ -65,6 +69,6 @@ function serializeNode(store: SessionStore, node: SessionNode): Record<string, u
 }
 
 /** The whole store as JSON-serializable data (debug dump, golden tests). */
-export function dumpStore(store: SessionStore): { sessions: Array<Record<string, unknown>> } {
+export function dumpStore(store: SessionStore): { sessions: Record<string, unknown>[] } {
   return { sessions: store.topLevel().map((s) => serializeNode(store, s)) };
 }

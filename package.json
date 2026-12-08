@@ -4,11 +4,11 @@
   "description": "Run and supervise several AI coding sessions (Claude Agent, Codex, Antigravity) through the Agent Client Protocol.",
   "version": "0.0.1",
   "publisher": "soliscode",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git@gitlab.com:soliscode/soliscode-ai-coder.git"
+    "url": "https://gitlab.com/soliscode/soliscode-ai-coder.git"
   },
   "engines": {
     "vscode": "^1.106.0"
@@ -182,31 +182,51 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "typecheck": "tsc -p . --noEmit",
-    "lint": "tsc -p . --noEmit && eslint . && prettier --check .",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test && tsc -p src/chat/webview",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "arch": "depcruise src --config .dependency-cruiser.cjs",
+    "arch:graph": "depcruise src --config .dependency-cruiser.cjs --include-only '^src' --output-type dot | dot -T svg -o docs/architecture.svg",
+    "knip": "knip",
+    "lint:md": "markdownlint-cli2",
+    "spell": "cspell --no-progress \"**/*.{ts,mjs,cjs,json,md,yml,yaml}\" \".*rc\"",
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm run arch && npm run knip && npm run lint:md && npm run spell",
+    "check:full": "npm run check && npm test && npm run package:check",
     "test": "npm run build && npm run test:unit && npm run test:integration",
     "test:unit": "mocha --ui tdd \"out/test/unit/**/*.test.js\"",
     "test:integration": "node scripts/run-integration.mjs",
-    "package": "npm run build -- --production && vsce package --no-dependencies"
+    "package": "npm run build -- --production && vsce package --no-dependencies",
+    "notices": "node scripts/third-party-notices.mjs",
+    "package:check": "node scripts/third-party-notices.mjs --check && node scripts/package-check.mjs",
+    "prepare": "lefthook install"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.13.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@eslint/js": "^10.0.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.0.0",
     "@types/vscode": "~1.106.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
+    "cspell": "^10.7.0",
+    "dependency-cruiser": "^18.9.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-no-unsanitized": "^4.1.5",
+    "globals": "^17.15.0",
+    "knip": "^6.53.0",
+    "lefthook": "^2.3.2",
+    "markdownlint-cli2": "^0.24.2",
     "mocha": "^12.0.3",
     "prettier": "^3.10.2",
-    "typescript": "^6.0.0",
+    "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0"
   }
 }

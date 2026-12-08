@@ -15,7 +15,10 @@ suite('session roots', () => {
     assert.equal(isWithinRoots('/repo/../etc/passwd', ['/repo']), false);
     assert.equal(isWithinRoots('/extra/x', ['/repo', '/extra']), true);
     assert.equal(isWithinRoots('relative/path', ['/repo']), false);
-    assert.equal(isWithinRoots('C:\\Repo\\a.txt', ['c:\\repo'], 'win32'), process.platform === 'win32');
+    assert.equal(
+      isWithinRoots('C:\\Repo\\a.txt', ['c:\\repo'], 'win32'),
+      process.platform === 'win32',
+    );
   });
 
   test('symlinks cannot escape the roots', async function () {
@@ -68,11 +71,18 @@ suite('ClientHandlers', () => {
     handlers.dispose();
     await fs.rm(dir, { recursive: true, force: true });
   });
-  suiteTeardown(() => terminals.dispose());
+  suiteTeardown(() => {
+    terminals.dispose();
+  });
 
   test('reads with line/limit and rejects outside roots or unknown sessions', async () => {
     assert.deepEqual(
-      await handlers.readTextFile({ sessionId: 's1', path: path.join(dir, 'a.txt'), line: 2, limit: 1 }),
+      await handlers.readTextFile({
+        sessionId: 's1',
+        path: path.join(dir, 'a.txt'),
+        line: 2,
+        limit: 1,
+      }),
       { content: '2\n' },
     );
     await assert.rejects(
@@ -101,7 +111,12 @@ suite('ClientHandlers', () => {
   test('pending permissions resolve as cancelled when the session is cancelled', async () => {
     broker.permissionAnswer = 'wait';
     const pending = handlers.requestPermission(
-      { sessionId: 's1', title: 't', options: [{ optionId: 'a', name: 'A', kind: 'allow_once' }], raw: {} },
+      {
+        sessionId: 's1',
+        title: 't',
+        options: [{ optionId: 'a', name: 'A', kind: 'allow_once' }],
+        raw: {},
+      },
       new AbortController().signal,
     );
     await waitFor(() => handlers.pendingInteractionCount === 1);
@@ -113,22 +128,30 @@ suite('ClientHandlers', () => {
   test('a request-level abort ($/cancel_request) cancels an elicitation', async () => {
     const controller = new AbortController();
     broker.elicit = (_req: unknown, signal?: AbortSignal) =>
-      new Promise((resolve) =>
-        signal!.addEventListener('abort', () => resolve({ action: 'accept', content: {} })),
-      );
+      new Promise((resolve) => {
+        signal!.addEventListener('abort', () => {
+          resolve({ action: 'accept', content: {} });
+        });
+      });
     const pending = handlers.elicit(
       { sessionId: 's1', message: 'm', mode: 'form', raw: {} },
       controller.signal,
     );
     controller.abort();
-    assert.deepEqual(await pending, { action: 'cancel' }, 'aborted interactions never report accept');
+    assert.deepEqual(
+      await pending,
+      { action: 'cancel' },
+      'aborted interactions never report accept',
+    );
   });
 });
 
 suite('TerminalManager', function () {
   this.timeout(10_000);
   const tm = new TerminalManager();
-  suiteTeardown(() => tm.dispose());
+  suiteTeardown(() => {
+    tm.dispose();
+  });
 
   test('runs a command with args, env and cwd; captures output and exit', async function () {
     if (process.platform === 'win32') this.skip();
@@ -175,7 +198,9 @@ suite('TerminalManager', function () {
       { sessionId: 's', command: '/bin/sh', args: ['-c', 'sleep 30'] },
       os.tmpdir(),
     );
-    assert.throws(() => tm.kill('other', terminalId), /Unknown terminal/);
+    assert.throws(() => {
+      tm.kill('other', terminalId);
+    }, /Unknown terminal/);
     tm.kill('s', terminalId);
     const exit = await tm.waitForExit('s', terminalId);
     assert.equal(exit.signal, 'SIGTERM');

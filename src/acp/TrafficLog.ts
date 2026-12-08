@@ -31,12 +31,12 @@ interface Entry {
  * line per message plus stderr; `trace` additionally logs the redacted, pretty-printed payload.
  */
 export class TrafficLog {
-  private sink?: LogSink;
+  private sink?: LogSink | undefined;
   private buffer: Entry[] = [];
   private dropped = 0;
-  private sessionId?: string;
+  private sessionId?: string | undefined;
   private readonly methodsById = new Map<string, string>();
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
 
   constructor(
@@ -45,8 +45,10 @@ export class TrafficLog {
     private readonly sinkFactory: LogSinkFactory,
     private readonly level: () => TrafficLevel,
   ) {
-    this.timer = setTimeout(() => this.open(), BIND_TIMEOUT_MS);
-    this.timer.unref?.();
+    this.timer = setTimeout(() => {
+      this.open();
+    }, BIND_TIMEOUT_MS);
+    this.timer.unref();
   }
 
   get channelName(): string {
@@ -60,7 +62,7 @@ export class TrafficLog {
 
   /** Names the channel after the session; opens it (flushing buffered entries). */
   bindSession(sessionId: string): void {
-    if (!this.sessionId) this.sessionId = sessionId;
+    this.sessionId ??= sessionId;
     this.open();
   }
 

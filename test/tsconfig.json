@@ -1,0 +1,9 @@
+{
+  // Unit, integration and mock-agent code. Imports from src/ are type-checked as part of this program.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node", "vscode", "mocha"]
+  },
+  "include": ["**/*.ts"]
+}

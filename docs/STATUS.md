@@ -1,8 +1,70 @@
 # Status
 
+## Tooling
+
+Quality gate: `npm run check` (fast, fail-fast) and `npm run check:full` (`check` → `test` → `package:check`).
+No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `chore/static-analysis`
+(2026-12-08).
+
+| Tool | Config | Script | What it enforces |
+| --- | --- | --- | --- |
+| TypeScript 6.0 | `tsconfig.base.json`, `tsconfig.json` (extension), `test/tsconfig.json`, `src/chat/webview/tsconfig.json` (DOM only) | `typecheck` | `strict` + `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noPropertyAccessFromIndexSignature`, `useUnknownInCatchVariables` |
+| ESLint 10 + typescript-eslint 8 | `eslint.config.mjs` (flat, `projectService`) | `lint`, `lint:fix` | `strictTypeChecked` + `stylisticTypeChecked`; floating/misused promises, `switch-exhaustiveness-check`, `no-unsafe-*`, `no-explicit-any`; every `eslint-disable` needs a description; `no-unsanitized` in the webview; only `src/git/` may name `vscode.git` or spawn `git`; `eslint-config-prettier` last |
+| Prettier 3 | `.prettierrc`, `.prettierignore` | `format`, `format:check` | Width 100, single quotes, trailing commas. Markdown is owned by markdownlint, golden files are generated |
+| dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
+| Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
+| Packaging gate | `scripts/package-check.mjs`, `scripts/third-party-notices.mjs`, `scripts/bundles.mjs`, `.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB — `BUDGETS` in the script), warning-free `vsce package` |
+| markdownlint-cli2 | `.markdownlint-cli2.jsonc` | `lint:md` | Default rules; prose ≤ 120 columns (tables and code blocks exempt) |
+| cspell 10 | `cspell.json`, `project-words.txt` | `spell` | Code, config and docs spelling; project dictionary |
+| lefthook 2 | `lefthook.yml` | `prepare` (installs hooks) | pre-commit: Prettier (write + re-stage) then ESLint `--fix` on staged files; pre-push: `typecheck`, `arch` |
+
+Decisions and deviations:
+
+- **TypeScript 6.0.3, not 7.0.2.** TypeScript 7 (the native compiler) is the latest stable release, but
+  typescript-eslint 8.75 supports `typescript <6.1`; its TS 7 support needs the 7.1 dev line
+  (`@typescript/native`). Upgrade when typescript-eslint supports a stable TS 7.
+- **`exactOptionalPropertyTypes`**: internal optional properties are declared `prop?: T | undefined` where
+  "absent" and "undefined" mean the same, which is most of the model and protocol DTOs. Values passed to VS Code
+  and SDK types use conditional spreads instead.
+- **`noPropertyAccessFromIndexSignature`**: raw protocol payloads, `process.env` and other records use bracket
+  access (`u['title']`), which marks every untyped access.
+- **Untrusted input is typed as such**: settings (`soliscodeAiCoder.harnesses`), stored records and transcript
+  cache files are read as `unknown` and validated, which is why their defensive checks stay.
+- **Rule options instead of suppressions**:
+  - `restrict-template-expressions` allows numbers.
+  - `prefer-nullish-coalescing` ignores strings, where `||` deliberately treats `''` as unset.
+  - `no-non-null-assertion` is off in `test/`, because a wrong fixture assumption fails the test.
+- **Git-only rule**: imports are checked by dependency-cruiser (phase 5 must put the Git API typings and any
+  CLI wrapper under `src/git/api/`, `src/git/vendor/` or `src/git/cli/`). Literal `'vscode.git'` and
+  `spawn('git', …)` outside `src/git/` are blocked by ESLint.
+- **Webview placeholder**: `src/chat/webview/main.ts` is the phase 6 entry point. It is bundled to
+  `dist/webview.js` (browser IIFE) so that the webview tsconfig, `no-unsanitized`, the architecture rules and
+  the budget are already in force. The extension does not load it yet.
+- **Build** now empties `dist/` first, so source maps from a dev build never reach the VSIX.
+- **License: MIT** (user decision, 2026-12-08), copyright "the SolisCode AI Coder contributors": the norm for
+  VS Code extensions, and compatible with the bundled dependencies.
+  - The VSIX ships `LICENSE` and `THIRD_PARTY_NOTICES.md`. The notices are generated from esbuild's metafile
+    (`npm run notices`), currently @agentclientprotocol/sdk (Apache-2.0) and zod (MIT), and `package:check` fails
+    when the file is out of date.
+  - `package.json` `repository` uses the HTTPS URL, so `vsce` can resolve README links.
+- **`arch:graph`** writes `docs/architecture.svg` (Graphviz `dot` required). Regenerate it after structural
+  changes.
+- **Markdown fixes**: whitespace and table style; angle-bracket placeholders in the specs (e.g.
+  `"message from \<title>"`) were escaped because Markdown rendered them as invisible HTML tags.
+- **CLAUDE.md** had no CI section to replace; the "Quality gate" text was added as a new section.
+- **TODO**: integration test asserting the chat webview HTML has a strict nonce-based CSP with no remote
+  sources. The chat view is phase 6 → #19.
+
+## Lint debt
+
+None. The codebase has no `eslint-disable` comments, no `@ts-ignore`/`@ts-expect-error`, and no Knip or
+dependency-cruiser exceptions beyond the documented entry points and the `dot` binary. The rule-option choices
+above are deliberate policy, not suppressions.
+
 ## Spec updates
 
 ### 2026-12-08 — Status icon table (overview §6.4)
+
 - Added overview §6.4: one status icon table for both panels, the chat header and the status bar. Built-in
   codicons with theme colors, a distinct shape per state, the state repeated in the tooltip text, and only active
   states animate. Adds new states for unseen result, error/refusal, cancelled, reconnecting, subagent without a
@@ -30,7 +92,7 @@ Options, Session Modes, Session Usage RFD, v2 migration guide.
 ### What was built
 
 | Area | Files |
-|---|---|
+| --- | --- |
 | Data model | `src/model/types.ts` (overview §5: `SessionRecord`, `SessionLive`, `SubagentNode`, config/plan/tool-call/file/transcript types) |
 | Internal events | `src/model/events.ts` — `MessageChunk`, `MessageUpsert`, `ToolCallUpsert`, `ToolCallContentChunk`, `PlanUpsert`, `PlanRemoved`, `ConfigOptionsReplaced`, `ModesReplaced`, `ModeChanged`, `TitleChanged`, `UsageChanged`, `SubagentUpsert`, `SessionMessage`, `StateChanged`, `Notice`, `Compaction`, `CommandsChanged`, `ReplayComplete`, `Unknown` |
 | Adapters | `src/model/adapters/adapters.ts` (`ProtocolAdapterV1`, `ProtocolAdapterV2`), `common.ts` (normalizers, `safeAdapt`: a failing mapping becomes an `Unknown` event, never a throw) |
@@ -108,7 +170,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 ### What was built
 
 | Area | Files |
-|---|---|
+| --- | --- |
 | Scaffold | `package.json` (engine `^1.106.0`, activation on Sessions view + `onStartupFinished`, limited untrusted-workspace support), `tsconfig.json` (strict), `scripts/build.mjs` (esbuild: extension, test bundles, mock agent), `eslint.config.mjs`, `.prettierrc.json`, `.vscode/launch.json` (F5) |
 | Harness registry | `src/harness/` — `types.ts` (`HarnessDefinition` incl. `modelProvider` pass-through), `builtins.ts`, `resolve.ts` (registry → launch spec, settings merge, `${env:…}`/`${userHome}`/`${workspaceFolder}`/`${cwd}` templates), `registryCache.ts` (global-storage cache, ≤ daily refresh, offline), `binaryInstaller.ts` (download + sha256 + extract), `HarnessRegistry.ts`; command `soliscodeAiCoder.showHarnesses` (+ `refreshRegistry`) |
 | ACP connection | `src/acp/AcpConnection.ts` (spawn without shell, negotiation, auth retry, typed methods, `onSessionUpdate`, `onDisconnected`, close-before-kill), `protocol/driver.ts`, `protocol/v1.ts`, `protocol/v2.ts` (all v1/v2 wire differences), `processTransport.ts`, `streamTap.ts`, `authentication.ts` |
@@ -132,7 +194,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
   account quota):
 
   | Harness | v1 | v2 requested | Notes |
-  |---|---|---|---|
+  | --- | --- | --- | --- |
   | Claude Agent (`@agentclientprotocol/claude-agent-acp@0.115.1`) | ✅ session created | ✅ negotiates v2 | auth methods: 2 × `terminal` |
   | Codex (`@agentclientprotocol/codex-acp@2.13.0`) | ✅ session created | ✅ negotiates v2 | auth methods: 3 × `agent` |
   | Antigravity (`antigravity-acp` 1.5.2, registry **binary**) | ✅ after `authenticate("oauth-personal")` (re-used the stored Antigravity CLI credentials silently) | ✅ falls back to v1 (see deviation 15) | first real use of the binary installer: download, sha256, unzip and launch all worked; auth methods are 4 × `agent` |

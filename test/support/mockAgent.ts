@@ -5,10 +5,10 @@ import { type LaunchSpec } from '../../src/harness/types';
  * Locates the bundled mock agent and its scenarios. Test bundles live in `out/test/<suite>/`, the mock in
  * `out/test/mock-agent/`.
  */
-export const MOCK_AGENT_DIR = path.resolve(__dirname, '..', 'mock-agent');
-export const MOCK_AGENT_SCRIPT = path.join(MOCK_AGENT_DIR, 'mockAgent.js');
+const MOCK_AGENT_DIR = path.resolve(__dirname, '..', 'mock-agent');
+const MOCK_AGENT_SCRIPT = path.join(MOCK_AGENT_DIR, 'mockAgent.js');
 
-export function scenarioPath(name: string): string {
+function scenarioPath(name: string): string {
   return path.join(MOCK_AGENT_DIR, 'scenarios', `${name}.json`);
 }
 

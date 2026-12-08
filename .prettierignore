@@ -1,8 +1,14 @@
-dist
-out
-.vscode-test
-node_modules
-docs
-package-lock.json
+# Build output and test/runtime artifacts
+dist/
+out/
+.vscode-test/
+node_modules/
 *.vsix
-CLAUDE.md
+package-lock.json
+
+# Markdown is checked by markdownlint-cli2 (see .markdownlint-cli2.jsonc), not reformatted
+*.md
+
+# Generated files
+test/golden/
+docs/architecture.svg

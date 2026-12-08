@@ -54,14 +54,23 @@
       {
         "permission": {
           "title": "Edit a.txt",
-          "subject": { "type": "tool_call", "toolCall": { "toolCallId": "call-1", "title": "Edit a.txt" } },
+          "subject": {
+            "type": "tool_call",
+            "toolCall": { "toolCallId": "call-1", "title": "Edit a.txt" }
+          },
           "options": [
             { "optionId": "allow", "name": "Allow once", "kind": "allow_once" },
             { "optionId": "reject", "name": "Reject", "kind": "reject_once" }
           ]
         }
       },
-      { "update": { "sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed" } },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-1",
+          "status": "completed"
+        }
+      },
       {
         "update": {
           "sessionUpdate": "plan_update",

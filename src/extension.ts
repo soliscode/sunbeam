@@ -29,7 +29,7 @@ let sessions: SessionService | undefined;
 export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   const log = vscode.window.createOutputChannel('SolisCode AI Coder', { log: true });
   context.subscriptions.push(log);
-  const version = String((context.extension.packageJSON as { version?: string }).version ?? '0.0.0');
+  const version = (context.extension.packageJSON as { version?: string }).version ?? '0.0.0';
   log.info(`SolisCode AI Coder ${version} activated (${vscode.env.appName} ${vscode.version})`);
 
   const registry = new HarnessRegistry(context.globalStorageUri.fsPath, log);
@@ -37,7 +37,11 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   void registry.refresh();
 
   const store = new SessionStore({ logger: log, worktreeProbe: new FsWorktreeProbe() });
-  context.subscriptions.push({ dispose: () => store.dispose() });
+  context.subscriptions.push({
+    dispose: () => {
+      store.dispose();
+    },
+  });
   const records = new RecordPersistence(context.workspaceState);
   const transcripts = new TranscriptCache(
     vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'transcripts').fsPath,
@@ -104,7 +108,9 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     connections: manager,
     store,
     sessions,
-    setInteractionBroker: (b) => broker.setInner(b),
+    setInteractionBroker: (b) => {
+      broker.setInner(b);
+    },
     log,
   };
 }

@@ -24,10 +24,10 @@ export function platformKey(platform: NodeJS.Platform, arch: string): string | u
 }
 
 export interface RegistryLaunchResolution {
-  kind?: DistributionKind;
-  launch?: LaunchSpec;
-  install?: BinaryInstall;
-  error?: string;
+  kind?: DistributionKind | undefined;
+  launch?: LaunchSpec | undefined;
+  install?: BinaryInstall | undefined;
+  error?: string | undefined;
 }
 
 /**
@@ -76,7 +76,9 @@ export function resolveRegistryLaunch(
   }
   const kinds = Object.keys(dist);
   if (dist.binary && !binary) {
-    return { error: `No ${agent.name} binary is published for this platform (${platform ?? 'unknown'}).` };
+    return {
+      error: `No ${agent.name} binary is published for this platform (${platform ?? 'unknown'}).`,
+    };
   }
   return {
     error: kinds.length
@@ -85,7 +87,10 @@ export function resolveRegistryLaunch(
   };
 }
 
-function findRegistryAgent(registry: RegistryDocument | undefined, ids: string[]): RegistryAgent | undefined {
+function findRegistryAgent(
+  registry: RegistryDocument | undefined,
+  ids: string[],
+): RegistryAgent | undefined {
   if (!registry) return undefined;
   for (const id of ids) {
     const found = registry.agents.find((a) => a.id === id);
@@ -140,18 +145,26 @@ function applySetting(def: HarnessDefinition, s: HarnessSetting): HarnessDefinit
  */
 export function buildHarnessDefinitions(
   registry: RegistryDocument | undefined,
-  settings: readonly HarnessSetting[],
+  /** Raw `soliscodeAiCoder.harnesses` entries — user input, validated here. */
+  settings: readonly unknown[],
   platform: string | undefined,
 ): HarnessDefinition[] {
   const result: HarnessDefinition[] = [];
   const settingsById = new Map<string, HarnessSetting>();
   for (const s of settings) {
-    if (s && typeof s.id === 'string' && s.id.trim()) settingsById.set(s.id.trim(), s);
+    if (!s || typeof s !== 'object') continue;
+    const id = (s as { id?: unknown }).id;
+    if (typeof id === 'string' && id.trim()) settingsById.set(id.trim(), s as HarnessSetting);
   }
 
   for (const b of BUILTIN_HARNESSES) {
     const agent = findRegistryAgent(registry, b.registryIds);
-    let def: HarnessDefinition = { id: b.id, displayName: b.displayName, icon: b.icon, source: 'registry' };
+    let def: HarnessDefinition = {
+      id: b.id,
+      displayName: b.displayName,
+      icon: b.icon,
+      source: 'registry',
+    };
     if (agent) {
       const r = resolveRegistryLaunch(agent, platform);
       def = {
@@ -206,9 +219,9 @@ export function buildHarnessDefinitions(
 
 export interface TemplateVars {
   userHome: string;
-  workspaceFolder?: string;
+  workspaceFolder?: string | undefined;
   /** The session's working directory. */
-  cwd?: string;
+  cwd?: string | undefined;
   env: Readonly<Record<string, string | undefined>>;
 }
 

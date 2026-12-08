@@ -15,32 +15,44 @@ import {
 export type Patch<T> = T | null | undefined;
 
 export interface ToolCallPatch {
-  title?: Patch<string>;
-  name?: Patch<string>;
-  kind?: Patch<string>;
-  status?: Patch<string>;
-  content?: Patch<unknown[]>;
-  locations?: Patch<ToolCallLocation[]>;
+  title?: Patch<string> | undefined;
+  name?: Patch<string> | undefined;
+  kind?: Patch<string> | undefined;
+  status?: Patch<string> | undefined;
+  content?: Patch<unknown[]> | undefined;
+  locations?: Patch<ToolCallLocation[]> | undefined;
   rawInput?: unknown;
   rawOutput?: unknown;
-  canCancel?: Patch<boolean>;
+  canCancel?: Patch<boolean> | undefined;
 }
 
 export interface SubagentPatch {
-  title?: Patch<string>;
-  description?: Patch<string>;
-  cwd?: Patch<string>;
-  additionalDirectories?: Patch<string[]>;
+  title?: Patch<string> | undefined;
+  description?: Patch<string> | undefined;
+  cwd?: Patch<string> | undefined;
+  additionalDirectories?: Patch<string[]> | undefined;
   /** Replaced whole; `null` clears (state unconfirmed). */
-  state?: Patch<ReportedState>;
+  state?: Patch<ReportedState> | undefined;
   /** Replaced whole; omitted/null cancel = not allowed. */
-  canCancel?: Patch<boolean>;
+  canCancel?: Patch<boolean> | undefined;
 }
 
 /** The single internal event vocabulary both protocol adapters produce. */
 export type InternalEvent =
-  | { type: 'MessageChunk'; role: MessageRole; messageId?: string; text: string; attachments?: unknown[] }
-  | { type: 'MessageUpsert'; role: MessageRole; messageId: string; text: string; attachments?: unknown[] }
+  | {
+      type: 'MessageChunk';
+      role: MessageRole;
+      messageId?: string | undefined;
+      text: string;
+      attachments?: unknown[] | undefined;
+    }
+  | {
+      type: 'MessageUpsert';
+      role: MessageRole;
+      messageId: string;
+      text: string;
+      attachments?: unknown[] | undefined;
+    }
   | { type: 'ToolCallUpsert'; toolCallId: string; patch: ToolCallPatch; replace: boolean }
   | { type: 'ToolCallContentChunk'; toolCallId: string; content: unknown }
   | { type: 'PlanUpsert'; plan: Plan }
@@ -48,20 +60,29 @@ export type InternalEvent =
   | { type: 'ConfigOptionsReplaced'; options: ConfigOption[] }
   | { type: 'ModesReplaced'; modes: ModesState }
   | { type: 'ModeChanged'; modeId: string }
-  | { type: 'TitleChanged'; title?: string | null; updatedAt?: string | null }
+  | {
+      type: 'TitleChanged';
+      title?: string | null | undefined;
+      updatedAt?: string | null | undefined;
+    }
   | { type: 'UsageChanged'; used: number; size: number; cost: Patch<Cost> }
   | { type: 'SubagentUpsert'; childId: string; patch: SubagentPatch }
   | {
       type: 'SessionMessage';
       messageId: string;
-      senderSessionId?: string;
-      recipientSessionId?: string;
+      senderSessionId?: string | undefined;
+      recipientSessionId?: string | undefined;
       text: string;
       chunk: boolean;
     }
   | { type: 'StateChanged'; state: ReportedState }
-  | { type: 'Notice'; severity: string; title: string; description?: string }
-  | { type: 'Compaction'; compactionId: string; status?: string; error?: string }
+  | { type: 'Notice'; severity: string; title: string; description?: string | undefined }
+  | {
+      type: 'Compaction';
+      compactionId: string;
+      status?: string | undefined;
+      error?: string | undefined;
+    }
   | { type: 'CommandsChanged'; commands: AvailableCommand[] }
   | { type: 'ReplayComplete' }
   | { type: 'Unknown'; variant: string; raw: unknown };

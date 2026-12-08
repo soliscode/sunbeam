@@ -5,6 +5,7 @@ Codex, Antigravity to start with) through the Agent Client Protocol, with deep l
 own Git, diff and Explorer views.
 
 ## How to use them
+
 1. Create the repo and copy these files into `docs/specs/`.
 2. Start a coding session in the repo and give it the first prompt below, then one phase at a time.
    Review and test after each phase before moving on.
@@ -14,8 +15,9 @@ own Git, diff and Explorer views.
 > record the deviation in `docs/STATUS.md`. Finish only when the phase's acceptance criteria pass.
 
 ## Files
+
 | File | Content |
-|---|---|
+| --- | --- |
 | `00-overview.md` | Product spec, decisions, ACP mapping, data model, UI spec, git/link rules, phase plan |
 | `01-scaffold-acp-connection.md` | Skeleton, harness registry, ACP client, client handlers, protocol traffic log, mock agent |
 | `02-session-model.md` | Session store, v1/v2 adapters, running-state derivation, subagents, plans, usage, config, modified files |
@@ -27,6 +29,7 @@ own Git, diff and Explorer views.
 | `08-reconnect-and-hardening.md` | Reconnect after reload, resilience, packaging, roadmap |
 
 ## Things the coding session must verify (the spec flags these)
+
 - Current npm name/version of the ACP TypeScript SDK and the ACP Registry `agent.json` shape.
 - Whether the chosen VS Code engine version lets an extension contribute views to the secondary side bar.
 - Exact command IDs for the built-in Source Control Graph and GitLens Commit Graph.

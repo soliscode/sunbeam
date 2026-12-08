@@ -42,7 +42,11 @@ export interface ProtocolDriver {
   authenticate(methodId: string): Promise<void>;
   newSession(params: NewSessionParams): Promise<SessionSetupResult>;
   loadSession(sessionId: string, roots: SessionRoots): Promise<SessionSetupResult>;
-  resumeSession(sessionId: string, roots: SessionRoots, replay: boolean): Promise<SessionSetupResult>;
+  resumeSession(
+    sessionId: string,
+    roots: SessionRoots,
+    replay: boolean,
+  ): Promise<SessionSetupResult>;
   listSessions(cwd?: string, cursor?: string): Promise<ListSessionsResult>;
   closeSession(sessionId: string): Promise<void>;
   deleteSession(sessionId: string): Promise<void>;
@@ -72,7 +76,7 @@ export class UnsupportedOperationError extends Error {
   }
 }
 
-export function toContentBlocks(prompt: PromptInput): Array<{ type: 'text'; text: string }> {
+export function toContentBlocks(prompt: PromptInput): { type: 'text'; text: string }[] {
   return typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt;
 }
 

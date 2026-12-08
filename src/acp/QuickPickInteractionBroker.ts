@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { toText } from '../util/text';
 import { whenAborted, type InteractionBroker } from './InteractionBroker';
 import {
   type ElicitationRequest,
@@ -19,7 +20,7 @@ const KIND_ICON: Record<string, string> = {
 /** Shows a QuickPick and resolves with the picked item, or undefined when dismissed/aborted. */
 function pick<T extends vscode.QuickPickItem>(
   items: T[],
-  options: { title: string; placeholder?: string },
+  options: { title: string; placeholder?: string | undefined },
   signal: AbortSignal,
 ): Promise<T | undefined> {
   return new Promise((resolve) => {
@@ -35,15 +36,26 @@ function pick<T extends vscode.QuickPickItem>(
       resolve(value);
       qp.dispose();
     };
-    qp.onDidAccept(() => finish(qp.selectedItems[0]));
-    qp.onDidHide(() => finish(undefined));
-    void whenAborted(signal).then(() => finish(undefined));
+    qp.onDidAccept(() => {
+      finish(qp.selectedItems[0]);
+    });
+    qp.onDidHide(() => {
+      finish(undefined);
+    });
+    void whenAborted(signal).then(() => {
+      finish(undefined);
+    });
     qp.show();
   });
 }
 
 function input(
-  options: { title: string; prompt?: string; value?: string; validate?: (v: string) => string | undefined },
+  options: {
+    title: string;
+    prompt?: string | undefined;
+    value?: string | undefined;
+    validate?: (v: string) => string | undefined;
+  },
   signal: AbortSignal,
 ): Promise<string | undefined> {
   return new Promise((resolve) => {
@@ -64,8 +76,12 @@ function input(
       if (options.validate?.(box.value)) return;
       finish(box.value);
     });
-    box.onDidHide(() => finish(undefined));
-    void whenAborted(signal).then(() => finish(undefined));
+    box.onDidHide(() => {
+      finish(undefined);
+    });
+    void whenAborted(signal).then(() => {
+      finish(undefined);
+    });
     box.show();
   });
 }
@@ -74,7 +90,10 @@ function input(
 export class QuickPickInteractionBroker implements InteractionBroker {
   constructor(private readonly sessionLabel: (sessionId: string) => string) {}
 
-  async requestPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionOutcome> {
+  async requestPermission(
+    request: PermissionRequest,
+    signal: AbortSignal,
+  ): Promise<PermissionOutcome> {
     const items = request.options.map((o) => ({
       label: `${KIND_ICON[o.kind] ?? ''} ${o.name}`.trim(),
       description: o.kind,
@@ -84,7 +103,9 @@ export class QuickPickInteractionBroker implements InteractionBroker {
       items,
       {
         title: `Permission requested — ${this.sessionLabel(request.sessionId)}`,
-        placeholder: request.description ? `${request.title}: ${request.description}` : request.title,
+        placeholder: request.description
+          ? `${request.title}: ${request.description}`
+          : request.title,
       },
       signal,
     );
@@ -111,7 +132,7 @@ export class QuickPickInteractionBroker implements InteractionBroker {
     const content: Record<string, unknown> = {};
     const required = new Set(request.requestedSchema?.required ?? []);
     for (const [key, schema] of Object.entries(request.requestedSchema?.properties ?? {})) {
-      const label = typeof schema.title === 'string' ? schema.title : key;
+      const label = typeof schema['title'] === 'string' ? schema['title'] : key;
       const fieldTitle = `${title} — ${label}${required.has(key) ? ' (required)' : ''}`;
       const value = await this.askField(schema, fieldTitle, required.has(key), signal);
       if (signal.aborted || value === CANCELLED) return { action: 'cancel' };
@@ -126,11 +147,14 @@ export class QuickPickInteractionBroker implements InteractionBroker {
     isRequired: boolean,
     signal: AbortSignal,
   ): Promise<unknown> {
-    const description = typeof schema.description === 'string' ? schema.description : undefined;
-    const type = schema.type;
-    const enumValues = Array.isArray(schema.enum) ? (schema.enum as unknown[]).map(String) : undefined;
-    const oneOf = Array.isArray(schema.oneOf)
-      ? (schema.oneOf as Array<{ const?: unknown; title?: string }>).map((o) => ({
+    const description =
+      typeof schema['description'] === 'string' ? schema['description'] : undefined;
+    const type = schema['type'];
+    const enumValues = Array.isArray(schema['enum'])
+      ? (schema['enum'] as unknown[]).map(String)
+      : undefined;
+    const oneOf = Array.isArray(schema['oneOf'])
+      ? (schema['oneOf'] as { const?: unknown; title?: string | undefined }[]).map((o) => ({
           value: String(o.const),
           label: o.title ?? String(o.const),
         }))
@@ -147,14 +171,14 @@ export class QuickPickInteractionBroker implements InteractionBroker {
       return r ? r.v : CANCELLED;
     }
     if (type === 'string' && (enumValues || oneOf)) {
-      const items = oneOf ?? enumValues!.map((v) => ({ value: v, label: v }));
+      const items = oneOf ?? (enumValues ?? []).map((v) => ({ value: v, label: v }));
       const r = await pick(items, { title, placeholder: description }, signal);
       return r ? r.value : CANCELLED;
     }
     if (type === 'array') {
-      const items = (schema.items ?? {}) as {
-        enum?: unknown[];
-        anyOf?: Array<{ const?: unknown; title?: string }>;
+      const items = (schema['items'] ?? {}) as {
+        enum?: unknown[] | undefined;
+        anyOf?: { const?: unknown; title?: string | undefined }[];
       };
       const choices = items.anyOf
         ? items.anyOf.map((o) => ({ label: o.title ?? String(o.const), value: String(o.const) }))
@@ -171,7 +195,7 @@ export class QuickPickInteractionBroker implements InteractionBroker {
       {
         title,
         prompt: description,
-        value: schema.default !== undefined ? String(schema.default) : undefined,
+        value: schema['default'] !== undefined ? toText(schema['default']) : undefined,
         validate: (v) => {
           if (!v) return isRequired ? 'A value is required' : undefined;
           if (numeric && Number.isNaN(Number(v))) return 'Enter a number';

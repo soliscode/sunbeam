@@ -11,12 +11,12 @@ interface CacheMeta {
 }
 
 export interface RegistryResult {
-  doc?: RegistryDocument;
-  fetchedAt?: number;
+  doc?: RegistryDocument | undefined;
+  fetchedAt?: number | undefined;
   /** True when the returned document came from the on-disk cache. */
   fromCache: boolean;
   /** Set when fetching failed (the cached copy, if any, is still returned). */
-  error?: string;
+  error?: string | undefined;
 }
 
 export type FetchLike = (
@@ -30,7 +30,7 @@ export type FetchLike = (
 }>;
 
 /** Validates the minimal shape we rely on; extra fields are ignored. */
-export function parseRegistryDocument(text: string): RegistryDocument {
+function parseRegistryDocument(text: string): RegistryDocument {
   const raw: unknown = JSON.parse(text);
   if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { agents?: unknown }).agents)) {
     throw new Error('Registry JSON has no "agents" array');
@@ -47,11 +47,11 @@ export function parseRegistryDocument(text: string): RegistryDocument {
  * works offline from the cache.
  */
 export class RegistryCache {
-  private memory?: { doc: RegistryDocument; meta: CacheMeta };
+  private memory?: { doc: RegistryDocument; meta: CacheMeta } | undefined;
 
   constructor(
     private readonly dir: string,
-    private readonly fetchFn: FetchLike = fetch as unknown as FetchLike,
+    private readonly fetchFn: FetchLike = fetch,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -79,13 +79,15 @@ export class RegistryCache {
   async get(url: string, options: { force?: boolean } = {}): Promise<RegistryResult> {
     const cached = await this.readCache();
     const fresh =
-      cached && cached.meta.url === url && this.now() - cached.meta.fetchedAt < REGISTRY_MAX_AGE_MS;
+      cached?.meta.url === url && this.now() - cached.meta.fetchedAt < REGISTRY_MAX_AGE_MS;
     if (cached && fresh && !options.force) {
       return { doc: cached.doc, fetchedAt: cached.meta.fetchedAt, fromCache: true };
     }
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        controller.abort();
+      }, FETCH_TIMEOUT_MS);
       let text: string;
       try {
         const res = await this.fetchFn(url, { signal: controller.signal });

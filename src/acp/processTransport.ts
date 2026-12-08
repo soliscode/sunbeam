@@ -7,7 +7,7 @@ export interface ProcessExit {
   code: number | null;
   signal: NodeJS.Signals | null;
   /** Spawn error (e.g. ENOENT) if the process could not be started. */
-  error?: Error;
+  error?: Error | undefined;
 }
 
 export interface AgentProcess {
@@ -36,7 +36,11 @@ function lineSplitter(onLine: (line: string) => void): (chunk: Buffer) => void {
 }
 
 /** Spawns an agent process (no shell) speaking ACP over stdio. */
-export function spawnAgent(launch: LaunchSpec, cwd: string, onStderr: (line: string) => void): AgentProcess {
+export function spawnAgent(
+  launch: LaunchSpec,
+  cwd: string,
+  onStderr: (line: string) => void,
+): AgentProcess {
   const env: NodeJS.ProcessEnv = { ...process.env, ...launch.env };
   const child = spawn(launch.command, launch.args, {
     cwd,
@@ -52,16 +56,18 @@ export function spawnAgent(launch: LaunchSpec, cwd: string, onStderr: (line: str
       // 'close' may never fire when spawning failed.
       if (child.pid === undefined) resolve({ code: null, signal: null, error });
     });
-    child.once('close', (code, signal) => resolve({ code, signal, error }));
+    child.once('close', (code, signal) => {
+      resolve({ code, signal, error });
+    });
   });
-  child.stderr!.on('data', lineSplitter(onStderr));
+  child.stderr.on('data', lineSplitter(onStderr));
   // Writes after the agent exited raise EPIPE on stdin; the exit is reported through `exited` instead.
-  child.stdin!.on('error', () => undefined);
+  child.stdin.on('error', () => undefined);
 
   const bytes: ByteStreams = {
     // Node's web stream types (node:stream/web) are structurally identical to the DOM lib ones the SDK uses.
-    output: Writable.toWeb(child.stdin!) as unknown as WritableStream<Uint8Array>,
-    input: Readable.toWeb(child.stdout!) as unknown as ReadableStream<Uint8Array>,
+    output: Writable.toWeb(child.stdin),
+    input: Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
   };
   return {
     child,

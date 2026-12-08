@@ -42,12 +42,14 @@ export interface SessionChange {
 export interface SessionStoreOptions {
   logger: Logger;
   /** UI-facing change events are coalesced for this long (default 50 ms). */
-  debounceMs?: number;
-  worktreeProbe?: WorktreeProbe;
+  debounceMs?: number | undefined;
+  worktreeProbe?: WorktreeProbe | undefined;
   /** Max transcript items kept in memory per session (oldest dropped). */
-  maxTranscript?: number;
-  now?: () => Date;
+  maxTranscript?: number | undefined;
+  now?: (() => Date) | undefined;
 }
+
+type MessageItem = Extract<TranscriptItem, { kind: 'message' }>;
 
 /** Maximum number of recent transcript items searched when merging message chunks. */
 const MERGE_WINDOW = 50;
@@ -61,7 +63,7 @@ export class SessionStore {
   private readonly nodes = new Map<string, SessionNode>();
   private readonly trackers = new Map<string, ModifiedFilesTracker>();
   private readonly pendingKeys = new Map<string, Set<ChangeKey>>();
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: ReturnType<typeof setTimeout> | undefined;
   private fsWriteSeq = 0;
   private readonly probes = new Set<Promise<void>>();
 
@@ -150,8 +152,10 @@ export class SessionStore {
   /** "Unseen result" (§6.4): the last turn ended with `end_turn` after the user last viewed it. */
   isUnseen(id: string): boolean {
     const node = this.nodes.get(id);
-    if (!node?.lastTurnEndedAt || node.stopReason !== 'end_turn' || node.state !== 'idle') return false;
-    const viewed = node.kind === 'session' ? node.record.lastViewedTurnAt : this.viewedSubagents.get(id);
+    if (!node?.lastTurnEndedAt || node.stopReason !== 'end_turn' || node.state !== 'idle')
+      return false;
+    const viewed =
+      node.kind === 'session' ? node.record.lastViewedTurnAt : this.viewedSubagents.get(id);
     return !viewed || viewed < node.lastTurnEndedAt;
   }
 
@@ -276,7 +280,9 @@ export class SessionStore {
   apply(sessionId: string, events: InternalEvent[]): void {
     const node = this.nodes.get(sessionId);
     if (!node) {
-      this.options.logger.info(`Ignoring ${events.length} update(s) for unknown session ${sessionId}`);
+      this.options.logger.info(
+        `Ignoring ${events.length} update(s) for unknown session ${sessionId}`,
+      );
       return;
     }
     if (node.kind === 'session') node.record.lastSeenAt = this.now().toISOString();
@@ -308,7 +314,8 @@ export class SessionStore {
             ...(e.attachments ? { attachments: e.attachments } : {}),
           });
         }
-        return this.changed(id, 'transcript');
+        this.changed(id, 'transcript');
+        return;
       }
       case 'MessageUpsert': {
         const target = this.findMessage(node, e.role, e.messageId, false);
@@ -324,7 +331,8 @@ export class SessionStore {
             ...(e.attachments ? { attachments: e.attachments } : {}),
           });
         }
-        return this.changed(id, 'transcript');
+        this.changed(id, 'transcript');
+        return;
       }
       case 'ToolCallUpsert': {
         const existing = node.toolCalls.get(e.toolCallId);
@@ -332,9 +340,9 @@ export class SessionStore {
         node.toolCalls.set(e.toolCallId, tc);
         if (!existing) this.pushTranscript(node, { kind: 'toolCall', toolCallId: e.toolCallId });
         const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
-        return filesChanged
-          ? this.changed(id, 'toolCalls', 'transcript', 'files')
-          : this.changed(id, 'toolCalls', 'transcript');
+        if (filesChanged) this.changed(id, 'toolCalls', 'transcript', 'files');
+        else this.changed(id, 'toolCalls', 'transcript');
+        return;
       }
       case 'ToolCallContentChunk': {
         const tc = node.toolCalls.get(e.toolCallId) ?? mergeToolCall(undefined, e.toolCallId, {});
@@ -343,40 +351,65 @@ export class SessionStore {
         tc.content = [...tc.content, e.content];
         node.toolCalls.set(e.toolCallId, tc);
         const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
-        return filesChanged ? this.changed(id, 'toolCalls', 'files') : this.changed(id, 'toolCalls');
+        if (filesChanged) this.changed(id, 'toolCalls', 'files');
+        else this.changed(id, 'toolCalls');
+        return;
       }
       case 'PlanUpsert':
         if (!node.plans.has(e.plan.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
         node.plans.set(e.plan.planId, e.plan);
-        return this.changed(id, 'plans', 'transcript');
+        {
+          this.changed(id, 'plans', 'transcript');
+          return;
+        }
       case 'PlanRemoved':
         if (node.plans.delete(e.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.planId, removed: true });
-        return this.changed(id, 'plans', 'transcript');
+        {
+          this.changed(id, 'plans', 'transcript');
+          return;
+        }
       case 'ConfigOptionsReplaced':
         node.configOptions = e.options;
-        return this.changed(id, 'config');
+        {
+          this.changed(id, 'config');
+          return;
+        }
       case 'ModesReplaced':
         node.modes = e.modes;
-        return this.changed(id, 'modes');
+        {
+          this.changed(id, 'modes');
+          return;
+        }
       case 'ModeChanged':
         node.modes = { current: e.modeId, available: node.modes?.available ?? [] };
-        return this.changed(id, 'modes');
+        {
+          this.changed(id, 'modes');
+          return;
+        }
       case 'TitleChanged':
         if (e.title !== undefined) {
           node.title = e.title ?? undefined;
           if (node.kind === 'session') this.updateRecord(id, { title: node.title });
         }
-        return this.changed(id, 'title');
+        {
+          this.changed(id, 'title');
+          return;
+        }
       case 'UsageChanged':
         {
           const cost = applyPatch(node.usage?.cost, e.cost);
           node.usage = { used: e.used, size: e.size, ...(cost ? { cost } : {}) };
         }
-        return this.changed(id, 'usage');
-      case 'SubagentUpsert':
-        return this.upsertSubagent(node, e.childId, e.patch);
+        {
+          this.changed(id, 'usage');
+          return;
+        }
+      case 'SubagentUpsert': {
+        this.upsertSubagent(node, e.childId, e.patch);
+        return;
+      }
       case 'SessionMessage': {
         const existing = e.chunk
           ? node.transcript
@@ -396,7 +429,8 @@ export class SessionStore {
             text: e.text,
           });
         }
-        return this.changed(id, 'transcript');
+        this.changed(id, 'transcript');
+        return;
       }
       case 'StateChanged': {
         const wasActive = node.state === 'running' || node.state === 'requires_action';
@@ -410,7 +444,8 @@ export class SessionStore {
           }
         }
         this.recompute(id);
-        return this.changedWithAncestors(id, 'state', 'transcript');
+        this.changedWithAncestors(id, 'state', 'transcript');
+        return;
       }
       case 'Notice':
         this.pushTranscript(node, {
@@ -419,7 +454,10 @@ export class SessionStore {
           title: e.title,
           ...(e.description ? { description: e.description } : {}),
         });
-        return this.changed(id, 'transcript');
+        {
+          this.changed(id, 'transcript');
+          return;
+        }
       case 'Compaction':
         this.pushTranscript(node, {
           kind: 'compaction',
@@ -427,15 +465,24 @@ export class SessionStore {
           ...(e.status ? { status: e.status } : {}),
           ...(e.error ? { error: e.error } : {}),
         });
-        return this.changed(id, 'transcript');
+        {
+          this.changed(id, 'transcript');
+          return;
+        }
       case 'CommandsChanged':
         node.commands = e.commands;
-        return this.changed(id, 'commands');
+        {
+          this.changed(id, 'commands');
+          return;
+        }
       case 'ReplayComplete':
         return;
       case 'Unknown':
         this.pushTranscript(node, { kind: 'unknown', variant: e.variant, raw: e.raw });
-        return this.changed(id, 'transcript');
+        {
+          this.changed(id, 'transcript');
+          return;
+        }
     }
   }
 
@@ -519,7 +566,8 @@ export class SessionStore {
       .isWorktreeRoot(cwd)
       .then((isRoot) => {
         // Ignore stale answers when the cwd changed meanwhile.
-        if (this.nodes.get(child.id) !== child || this.effectiveRoots(child.id)?.cwd !== cwd) return;
+        if (this.nodes.get(child.id) !== child || this.effectiveRoots(child.id)?.cwd !== cwd)
+          return;
         if (child.isWorktree !== isRoot) {
           child.isWorktree = isRoot;
           this.changed(child.id, 'worktree');
@@ -544,19 +592,23 @@ export class SessionStore {
     return t;
   }
 
-  private findMessage(node: SessionNode, role: string, messageId: string | undefined, chunk: boolean) {
-    type Msg = Extract<TranscriptItem, { kind: 'message' }>;
+  private findMessage(
+    node: SessionNode,
+    role: string,
+    messageId: string | undefined,
+    chunk: boolean,
+  ): MessageItem | undefined {
     if (messageId) {
       for (let i = node.transcript.length - 1, n = 0; i >= 0 && n < MERGE_WINDOW; i--, n++) {
-        const t = node.transcript[i]!;
-        if (t.kind === 'message' && t.messageId === messageId && t.role === role) return t as Msg;
+        const t = node.transcript[i];
+        if (t?.kind === 'message' && t.messageId === messageId && t.role === role) return t;
       }
       return undefined;
     }
     // Chunks without message IDs (older v1 agents) continue the last item when it is the same role.
     const last = node.transcript[node.transcript.length - 1];
     return chunk && last?.kind === 'message' && last.role === role && !last.messageId
-      ? (last as Msg)
+      ? last
       : undefined;
   }
 
@@ -598,8 +650,10 @@ export class SessionStore {
 
   private schedule(): void {
     if (this.timer) return;
-    this.timer = setTimeout(() => this.flush(), this.debounceMs);
-    this.timer.unref?.();
+    this.timer = setTimeout(() => {
+      this.flush();
+    }, this.debounceMs);
+    this.timer.unref();
   }
 
   /** Emits all pending (debounced) change events now. */
@@ -633,7 +687,7 @@ function applyPatch<T>(prev: T | undefined, patch: Patch<T>): T | undefined {
 }
 
 /** Tool-call merge: omitted = unchanged, `null` = cleared, value = replaced (content/locations replaced whole). */
-export function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p: ToolCallPatch): ToolCall {
+function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p: ToolCallPatch): ToolCall {
   const base: ToolCall = prev ? { ...prev } : { toolCallId, content: [], locations: [] };
   const tc: ToolCall = {
     ...base,
@@ -647,6 +701,8 @@ export function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p:
   };
   if ('rawInput' in p) tc.rawInput = p.rawInput ?? undefined;
   if ('rawOutput' in p) tc.rawOutput = p.rawOutput ?? undefined;
-  for (const k of Object.keys(tc) as Array<keyof ToolCall>) if (tc[k] === undefined) delete tc[k];
-  return tc;
+  // Drop unset fields so dumps and comparisons only show what the agent reported.
+  return Object.fromEntries(
+    Object.entries(tc).filter(([, v]) => v !== undefined),
+  ) as unknown as ToolCall;
 }

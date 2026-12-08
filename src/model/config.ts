@@ -1,3 +1,4 @@
+import { toText } from '../util/text';
 import { type ConfigCategory, type ConfigOption, type SessionNode } from './types';
 
 /** Synthetic option ID used when legacy session modes stand in for a `mode` config option. */
@@ -14,10 +15,12 @@ export interface ConfigView {
 export function currentLabel(option: ConfigOption): string {
   if (option.type === 'boolean') return option.currentValue === true ? 'On' : 'Off';
   const value = option.currentValue;
-  const choice = option.choices.find((c) => c.value === String(value));
+  const choice = option.choices.find((c) => c.value === toText(value));
   if (choice)
-    return choice.groupName && option.grouped ? `${choice.name} (${choice.groupName})` : choice.name;
-  return value === undefined || value === null ? '—' : String(value);
+    return choice.groupName && option.grouped
+      ? `${choice.name} (${choice.groupName})`
+      : choice.name;
+  return value === undefined || value === null ? '—' : toText(value);
 }
 
 function legacyModeOption(node: SessionNode): ConfigOption | undefined {
@@ -28,7 +31,11 @@ function legacyModeOption(node: SessionNode): ConfigOption | undefined {
     category: 'mode',
     type: 'select',
     currentValue: node.modes.current,
-    choices: node.modes.available.map((m) => ({ value: m.id, name: m.name, description: m.description })),
+    choices: node.modes.available.map((m) => ({
+      value: m.id,
+      name: m.name,
+      description: m.description,
+    })),
     grouped: false,
   };
 }

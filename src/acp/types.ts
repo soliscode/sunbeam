@@ -7,8 +7,8 @@ export type ProtocolVersion = 1 | 2;
 
 export interface AgentInfo {
   name: string;
-  title?: string;
-  version?: string;
+  title?: string | undefined;
+  version?: string | undefined;
 }
 
 /** Agent capabilities normalized across v1 and v2 (v2 makes list/resume/close baseline). */
@@ -26,16 +26,16 @@ export interface NormalizedAgentCapabilities {
 export interface AuthMethodInfo {
   id: string;
   name: string;
-  description?: string;
+  description?: string | undefined;
   /** `agent` (protocol-driven login), `terminal` (interactive login in a terminal), or an unknown type. */
   type: string;
-  args?: string[];
-  env?: Record<string, string>;
+  args?: string[] | undefined;
+  env?: Record<string, string> | undefined;
 }
 
 export interface InitializeOutcome {
   protocolVersion: ProtocolVersion;
-  agentInfo?: AgentInfo;
+  agentInfo?: AgentInfo | undefined;
   /** Raw, version-specific capabilities object as sent by the agent. */
   agentCapabilities: unknown;
   capabilities: NormalizedAgentCapabilities;
@@ -63,43 +63,43 @@ export interface SessionRoots {
 
 export interface NewSessionParams {
   cwd: string;
-  additionalDirectories?: string[];
+  additionalDirectories?: string[] | undefined;
 }
 
 export interface SessionSetupResult {
   sessionId: string;
   /** Raw config options / modes as returned (version-specific shapes; adapters normalize in phase 2). */
-  configOptions?: unknown[];
+  configOptions?: unknown[] | undefined;
   modes?: unknown;
   raw: unknown;
 }
 
-export interface ListedSession {
+interface ListedSession {
   sessionId: string;
   cwd: string;
-  title?: string;
-  updatedAt?: string;
-  additionalDirectories?: string[];
+  title?: string | undefined;
+  updatedAt?: string | undefined;
+  additionalDirectories?: string[] | undefined;
 }
 
 export interface ListSessionsResult {
   sessions: ListedSession[];
-  nextCursor?: string;
+  nextCursor?: string | undefined;
 }
 
 export interface PromptResult {
-  stopReason?: string;
+  stopReason?: string | undefined;
   /** v2: ID of the inserted user message. */
-  messageId?: string;
+  messageId?: string | undefined;
   /** v2: error reported on the idle state update (stop reason `error`). */
   error?: unknown;
 }
 
-export type PromptInput = string | Array<{ type: 'text'; text: string }>;
+export type PromptInput = string | { type: 'text'; text: string }[];
 
 // ---- Agent → client interactions (routed to the InteractionBroker) ----
 
-export interface PermissionOptionInfo {
+interface PermissionOptionInfo {
   optionId: string;
   name: string;
   kind: string;
@@ -108,30 +108,33 @@ export interface PermissionOptionInfo {
 export interface PermissionRequest {
   sessionId: string;
   title: string;
-  description?: string;
-  toolCallId?: string;
+  description?: string | undefined;
+  toolCallId?: string | undefined;
   options: PermissionOptionInfo[];
   raw: unknown;
 }
 
-export type PermissionOutcome = { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' };
+export type PermissionOutcome =
+  { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' };
 
 export interface ElicitationRequest {
-  sessionId?: string;
+  sessionId?: string | undefined;
   message: string;
   mode: string;
   /** Form mode: JSON-schema-like description of the fields. */
   requestedSchema?: {
-    title?: string | null;
-    description?: string | null;
-    properties?: Record<string, Record<string, unknown>>;
-    required?: string[] | null;
+    title?: string | null | undefined;
+    description?: string | null | undefined;
+    properties?: Record<string, Record<string, unknown>> | undefined;
+    required?: string[] | null | undefined;
   };
   /** URL mode. */
-  url?: string;
-  elicitationId?: string;
+  url?: string | undefined;
+  elicitationId?: string | undefined;
   raw: unknown;
 }
 
 export type ElicitationResult =
-  { action: 'accept'; content?: Record<string, unknown> } | { action: 'decline' } | { action: 'cancel' };
+  | { action: 'accept'; content?: Record<string, unknown> }
+  | { action: 'decline' }
+  | { action: 'cancel' };

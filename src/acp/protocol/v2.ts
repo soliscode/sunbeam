@@ -1,4 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk/experimental/v2';
+import { toText } from '../../util/text';
 import { tapStream } from '../streamTap';
 import {
   type AuthMethodInfo,
@@ -22,7 +23,7 @@ import {
 } from './driver';
 
 /** `session/update` variants known to the stable v2 schema of the SDK version we ship. */
-export const V2_KNOWN_UPDATES: ReadonlySet<string> = new Set([
+const V2_KNOWN_UPDATES: ReadonlySet<string> = new Set([
   'user_message_chunk',
   'user_message',
   'agent_message_chunk',
@@ -50,7 +51,7 @@ export const V2_KNOWN_UPDATES: ReadonlySet<string> = new Set([
 ]);
 
 interface IdleWaiter {
-  resolve(result: { stopReason?: string; error?: unknown }): void;
+  resolve(result: { stopReason?: string | undefined; error?: unknown }): void;
   reject(err: unknown): void;
 }
 
@@ -61,9 +62,9 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
   const tapped = tapStream<acp.AnyMessage>(acp.ndJsonStream(o.bytes.output, o.bytes.input), {
     inbound: (m) => {
       if (initializing) {
-        const result = (m as { result?: Record<string, unknown> }).result;
-        if (result && typeof result.protocolVersion === 'number') {
-          selectedVersion = result.protocolVersion;
+        const result = (m as { result?: Record<string, unknown> | undefined }).result;
+        if (result && typeof result['protocolVersion'] === 'number') {
+          selectedVersion = result['protocolVersion'];
           // Some agents (e.g. Google Antigravity ACP 1.5.2) echo `protocolVersion: 2` but answer with the v1 shape
           // (`agentCapabilities`/`agentInfo`, no `info`). Treat that as the agent selecting v1.
           if (
@@ -84,7 +85,10 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
   });
 
   const idleWaiters = new Map<string, IdleWaiter[]>();
-  const settleIdle = (sessionId: string, result: { stopReason?: string; error?: unknown }) => {
+  const settleIdle = (
+    sessionId: string,
+    result: { stopReason?: string | undefined; error?: unknown },
+  ) => {
     const waiters = idleWaiters.get(sessionId);
     idleWaiters.delete(sessionId);
     for (const w of waiters ?? []) w.resolve(result);
@@ -95,16 +99,28 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
     .client({ name: o.clientInfo.name })
     .onRequest(acp.methods.client.session.requestPermission, async ({ params, signal }) => {
       const subject = params.subject as
-        { type?: string; toolCall?: { toolCallId?: string }; toolCallId?: string | null } | null | undefined;
+        | {
+            type?: string | undefined;
+            toolCall?: { toolCallId?: string | undefined };
+            toolCallId?: string | null;
+          }
+        | null
+        | undefined;
       const toolCallId =
-        subject?.type === 'tool_call' ? subject.toolCall?.toolCallId : (subject?.toolCallId ?? undefined);
+        subject?.type === 'tool_call'
+          ? subject.toolCall?.toolCallId
+          : (subject?.toolCallId ?? undefined);
       const outcome = await s.requestPermission(
         {
           sessionId: params.sessionId,
           title: params.title,
           description: params.description ?? undefined,
           toolCallId,
-          options: params.options.map((p) => ({ optionId: p.optionId, name: p.name, kind: String(p.kind) })),
+          options: params.options.map((p) => ({
+            optionId: p.optionId,
+            name: p.name,
+            kind: p.kind,
+          })),
           raw: params,
         },
         signal,
@@ -115,34 +131,37 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       const p = params as Record<string, unknown>;
       const result = await s.elicit(
         {
-          sessionId: typeof p.sessionId === 'string' ? p.sessionId : undefined,
-          message: String(p.message ?? ''),
-          mode: typeof p.mode === 'string' ? p.mode : 'unknown',
-          requestedSchema: p.requestedSchema as never,
-          url: typeof p.url === 'string' ? p.url : undefined,
-          elicitationId: typeof p.elicitationId === 'string' ? p.elicitationId : undefined,
+          sessionId: typeof p['sessionId'] === 'string' ? p['sessionId'] : undefined,
+          message: toText(p['message']),
+          mode: typeof p['mode'] === 'string' ? p['mode'] : 'unknown',
+          requestedSchema: p['requestedSchema'] as never,
+          url: typeof p['url'] === 'string' ? p['url'] : undefined,
+          elicitationId: typeof p['elicitationId'] === 'string' ? p['elicitationId'] : undefined,
           raw: params,
         },
         signal,
       );
-      return result as acp.CreateElicitationResponse;
+      return result;
     })
-    .onNotification(acp.methods.client.elicitation.complete, ({ params }) =>
-      s.elicitationComplete(params.elicitationId),
-    )
+    .onNotification(acp.methods.client.elicitation.complete, ({ params }) => {
+      s.elicitationComplete(params.elicitationId);
+    })
     .onNotification(acp.methods.client.session.update, ({ params }) => {
       const update = params.update as unknown as RawSessionUpdate;
       const known = V2_KNOWN_UPDATES.has(update.sessionUpdate);
-      if (!known) o.logger.info(`Passing through unknown session/update variant "${update.sessionUpdate}"`);
+      if (!known)
+        o.logger.info(`Passing through unknown session/update variant "${update.sessionUpdate}"`);
       o.onUpdate({ sessionId: params.sessionId, protocolVersion: 2, update, known });
-      if (update.sessionUpdate === 'state_update' && update.state === 'idle') {
+      if (update.sessionUpdate === 'state_update' && update['state'] === 'idle') {
         settleIdle(params.sessionId, {
-          stopReason: typeof update.stopReason === 'string' ? update.stopReason : undefined,
-          error: update.error ?? undefined,
+          stopReason: typeof update['stopReason'] === 'string' ? update['stopReason'] : undefined,
+          error: update['error'] ?? undefined,
         });
       }
     })
-    .onNotification('*', ({ method }) => o.logger.debug(`Ignoring unhandled agent notification ${method}`));
+    .onNotification('*', ({ method }) => {
+      o.logger.debug(`Ignoring unhandled agent notification ${method}`);
+    });
 
   const conn = app.connect(tapped as acp.Stream);
   const agent = conn.agent;
@@ -200,23 +219,23 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       } finally {
         initializing = false;
       }
-      if (res.protocolVersion !== 2) throw new ProtocolDowngradeError(Number(res.protocolVersion));
+      if (res.protocolVersion !== 2) throw new ProtocolDowngradeError(res.protocolVersion);
       capabilities = res.capabilities ?? {};
       const session = capabilities.session;
       const hasSession = present(session);
       const authMethods: AuthMethodInfo[] = (res.authMethods ?? []).map((m) => {
         const a = m as Record<string, unknown>;
-        const env = Array.isArray(a.env)
+        const env = Array.isArray(a['env'])
           ? Object.fromEntries(
-              (a.env as Array<{ name: string; value: string }>).map((e) => [e.name, e.value]),
+              (a['env'] as { name: string; value: string }[]).map((e) => [e.name, e.value]),
             )
           : undefined;
         return {
-          id: String(a.methodId),
-          name: String(a.name ?? a.methodId),
-          description: typeof a.description === 'string' ? a.description : undefined,
-          type: typeof a.type === 'string' ? a.type : 'agent',
-          args: Array.isArray(a.args) ? (a.args as string[]) : undefined,
+          id: String(a['methodId']),
+          name: String(a['name'] ?? a['methodId']),
+          description: typeof a['description'] === 'string' ? a['description'] : undefined,
+          type: typeof a['type'] === 'string' ? a['type'] : 'agent',
+          args: Array.isArray(a['args']) ? (a['args'] as string[]) : undefined,
           env,
         };
       });
@@ -253,7 +272,10 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
     resumeSession: (sessionId, roots, replay) => resume(sessionId, roots, replay),
 
     async listSessions(cwd, cursor): Promise<ListSessionsResult> {
-      const params: acp.ListSessionsRequest = { ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) };
+      const params: acp.ListSessionsRequest = {
+        ...(cwd ? { cwd } : {}),
+        ...(cursor ? { cursor } : {}),
+      };
       const res = await agent.request(acp.methods.agent.session.list, params);
       return {
         sessions: res.sessions.map((x) => ({
@@ -277,11 +299,13 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
 
     /** v2: the response only acknowledges insertion; the turn ends with an idle `state_update`. */
     async prompt(sessionId, prompt: PromptInput): Promise<PromptResult> {
-      const idle = new Promise<{ stopReason?: string; error?: unknown }>((resolve, reject) => {
-        const list = idleWaiters.get(sessionId) ?? [];
-        list.push({ resolve, reject });
-        idleWaiters.set(sessionId, list);
-      });
+      const idle = new Promise<{ stopReason?: string | undefined; error?: unknown }>(
+        (resolve, reject) => {
+          const list = idleWaiters.get(sessionId) ?? [];
+          list.push({ resolve, reject });
+          idleWaiters.set(sessionId, list);
+        },
+      );
       const params: acp.PromptRequest = { sessionId, prompt: toContentBlocks(prompt) };
       let res: acp.PromptResponse;
       try {
@@ -298,8 +322,10 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       await agent.notify(acp.methods.agent.session.cancel, { sessionId });
     },
 
-    async setMode() {
-      throw new UnsupportedOperationError('session/set_mode', 'ACP v2 models modes as config options');
+    setMode() {
+      return Promise.reject(
+        new UnsupportedOperationError('session/set_mode', 'ACP v2 models modes as config options'),
+      );
     },
 
     async setConfigOption(sessionId, configId, value) {

@@ -77,7 +77,11 @@ suite('config accessors', () => {
     assert.equal(getConfig(n, 'thought_level')?.currentLabel, 'High');
     assert.equal(getConfig(n, 'speed')?.currentLabel, 'On');
     assert.equal(getConfig(n, 'model_config'), undefined, 'not exposed → no row');
-    assert.equal(currentLabel(options[5]!), 'gone', 'value without a matching choice shows the raw value');
+    assert.equal(
+      currentLabel(options[5]!),
+      'gone',
+      'value without a matching choice shows the raw value',
+    );
   });
 
   test('"other" lists other-category, unknown-category and uncategorized options (#10)', () => {
@@ -102,8 +106,8 @@ suite('config accessors', () => {
     };
     const legacy = getConfig(node({ modes }), 'mode');
     assert.equal(legacy?.legacyMode, true);
-    assert.equal(legacy?.option.id, LEGACY_MODE_OPTION_ID);
-    assert.equal(legacy?.currentLabel, 'Plan mode');
+    assert.equal(legacy.option.id, LEGACY_MODE_OPTION_ID);
+    assert.equal(legacy.currentLabel, 'Plan mode');
     const modeOption = normalizeConfigOptions(
       [
         {
@@ -119,7 +123,7 @@ suite('config accessors', () => {
     );
     const both = getConfig(node({ modes, configOptions: modeOption }), 'mode');
     assert.equal(both?.legacyMode, false);
-    assert.equal(both?.currentLabel, 'Auto');
+    assert.equal(both.currentLabel, 'Auto');
   });
 });
 
@@ -157,7 +161,10 @@ suite('ModifiedFilesTracker', () => {
       lastNewText: 'b',
     });
     tracker.onToolCall(
-      tc({ toolCallId: 't2', content: [{ type: 'diff', path: '/repo/new.ts', oldText: 'x', newText: 'y' }] }),
+      tc({
+        toolCallId: 't2',
+        content: [{ type: 'diff', path: '/repo/new.ts', oldText: 'x', newText: 'y' }],
+      }),
     );
     assert.equal(files.get('/repo/new.ts')?.kind, 'added', 'added then modified stays added');
     assert.equal(files.get('/repo/new.ts')?.editCount, 2);
@@ -197,14 +204,28 @@ suite('ModifiedFilesTracker', () => {
 
   test('locations count only for completed edit/delete/move tool calls; relative paths resolve against cwd', () => {
     const { files, tracker } = make();
-    tracker.onToolCall(tc({ kind: 'edit', status: 'in_progress', locations: [{ path: 'src/x.ts' }] }));
     tracker.onToolCall(
-      tc({ toolCallId: 'r', kind: 'read', status: 'completed', locations: [{ path: '/repo/read.ts' }] }),
+      tc({ kind: 'edit', status: 'in_progress', locations: [{ path: 'src/x.ts' }] }),
+    );
+    tracker.onToolCall(
+      tc({
+        toolCallId: 'r',
+        kind: 'read',
+        status: 'completed',
+        locations: [{ path: '/repo/read.ts' }],
+      }),
     );
     assert.equal(files.size, 0);
-    tracker.onToolCall(tc({ kind: 'edit', status: 'completed', locations: [{ path: 'src/x.ts' }] }));
     tracker.onToolCall(
-      tc({ toolCallId: 'd', kind: 'delete', status: 'completed', locations: [{ path: '/repo/gone.ts' }] }),
+      tc({ kind: 'edit', status: 'completed', locations: [{ path: 'src/x.ts' }] }),
+    );
+    tracker.onToolCall(
+      tc({
+        toolCallId: 'd',
+        kind: 'delete',
+        status: 'completed',
+        locations: [{ path: '/repo/gone.ts' }],
+      }),
     );
     assert.equal(files.get('/repo/src/x.ts')?.kind, 'modified');
     assert.deepEqual(files.get('/repo/src/x.ts')?.sources, ['location']);
@@ -223,7 +244,11 @@ suite('ModifiedFilesTracker', () => {
     );
     assert.equal(files.get('/repo/n.ts')?.kind, 'added');
     assert.deepEqual(files.get('/repo/n.ts')?.sources, ['diff', 'location']);
-    assert.equal(files.get('/repo/n.ts')?.editCount, 1, 'diff + location of one tool call = one edit');
+    assert.equal(
+      files.get('/repo/n.ts')?.editCount,
+      1,
+      'diff + location of one tool call = one edit',
+    );
     tracker.onFsWrite('/repo/w.txt', 1);
     tracker.onFsWrite('/repo/w.txt', 2);
     assert.equal(files.get('/repo/w.txt')?.editCount, 2);
@@ -247,10 +272,11 @@ suite('persistence', () => {
     const data = new Map<string, unknown>([[RECORDS_KEY, [rec('a')]]]);
     let writes = 0;
     const kv = {
-      get: <T>(k: string) => data.get(k) as T | undefined,
-      update: async (k: string, v: unknown) => {
+      get: (k: string) => data.get(k),
+      update: (k: string, v: unknown) => {
         writes++;
         data.set(k, v);
+        return Promise.resolve();
       },
     };
     const p = new RecordPersistence(kv, 10);

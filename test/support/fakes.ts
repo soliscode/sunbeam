@@ -27,7 +27,8 @@ export class ScriptedBroker implements InteractionBroker {
   readonly permissions: PermissionRequest[] = [];
   readonly elicitations: ElicitationRequest[] = [];
   /** Option ID to select, or 'wait' to block until cancelled. */
-  permissionAnswer: string | 'wait' = 'allow';
+  /** Option ID to select, or `'wait'` to block until cancelled. */
+  permissionAnswer = 'allow';
   elicitationAnswer: ElicitationResult = { action: 'accept', content: { color: 'blue' } };
 
   requestPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionOutcome> {
@@ -37,7 +38,13 @@ export class ScriptedBroker implements InteractionBroker {
     }
     return new Promise((resolve) => {
       if (signal.aborted) resolve({ outcome: 'cancelled' });
-      signal.addEventListener('abort', () => resolve({ outcome: 'cancelled' }), { once: true });
+      signal.addEventListener(
+        'abort',
+        () => {
+          resolve({ outcome: 'cancelled' });
+        },
+        { once: true },
+      );
     });
   }
 
@@ -80,7 +87,11 @@ export class MemoryLogger implements Logger {
 }
 
 /** Polls until `predicate` is true or the timeout elapses. */
-export async function waitFor(predicate: () => boolean, timeoutMs = 5000, what = 'condition'): Promise<void> {
+export async function waitFor(
+  predicate: () => boolean,
+  timeoutMs = 5000,
+  what = 'condition',
+): Promise<void> {
   const start = Date.now();
   while (!predicate()) {
     if (Date.now() - start > timeoutMs) throw new Error(`Timed out waiting for ${what}`);

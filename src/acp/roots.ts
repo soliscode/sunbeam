@@ -22,7 +22,7 @@ export function isWithinRoots(
 }
 
 /** realpath of `p`, or of its nearest existing ancestor joined with the missing tail (for files not yet created). */
-export async function realpathLenient(p: string): Promise<string> {
+async function realpathLenient(p: string): Promise<string> {
   const tail: string[] = [];
   let current = path.resolve(p);
   for (;;) {
@@ -53,7 +53,8 @@ export async function isAllowedPath(target: string, roots: readonly string[]): P
 
 /** Applies ACP `line` (1-based) / `limit` to file content, keeping original line endings. */
 export function sliceLines(content: string, line?: number | null, limit?: number | null): string {
-  if ((line === undefined || line === null) && (limit === undefined || limit === null)) return content;
+  if ((line === undefined || line === null) && (limit === undefined || limit === null))
+    return content;
   const lines = content.split(/(?<=\n)/);
   const start = Math.max(0, (line ?? 1) - 1);
   const end = limit !== undefined && limit !== null ? start + Math.max(0, limit) : undefined;

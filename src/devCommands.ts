@@ -20,7 +20,9 @@ export function registerDevCommands(
   const pickSession = async (): Promise<SessionLive | undefined> => {
     const live = store.topLevel().filter((s) => s.connected);
     if (!live.length) {
-      void vscode.window.showInformationMessage('No connected sessions. Run "Dev: Start Session" first.');
+      void vscode.window.showInformationMessage(
+        'No connected sessions. Run "Dev: Start Session" first.',
+      );
       return undefined;
     }
     if (live.length === 1) return live[0];
@@ -28,7 +30,7 @@ export function registerDevCommands(
       live.map((s) => ({
         label: s.record.titleOverride ?? s.title ?? s.record.cwd,
         description: s.id,
-        detail: `${s.agentInfo?.title ?? s.record.harnessId} · ${s.state}`,
+        detail: `${s.agentInfo?.title ?? s.record.harnessId} · ${s.state ?? '—'}`,
         s,
       })),
       { title: 'Pick a session' },
@@ -39,29 +41,37 @@ export function registerDevCommands(
   context.subscriptions.push(
     vscode.commands.registerCommand('soliscodeAiCoder.dev.startSession', async () => {
       const harness = await vscode.window.showQuickPick(
-        registry
-          .getAll()
-          .map((h) => ({ label: h.displayName, description: h.id, detail: registry.describe(h), h })),
+        registry.getAll().map((h) => ({
+          label: h.displayName,
+          description: h.id,
+          detail: registry.describe(h),
+          h,
+        })),
         { title: 'Start session — pick a harness' },
       );
       if (!harness) return;
       const folders = vscode.workspace.workspaceFolders ?? [];
       let cwd: string | undefined;
-      if (folders.length === 1) cwd = folders[0]!.uri.fsPath;
+      if (folders.length === 1) cwd = folders[0]?.uri.fsPath;
       else if (folders.length > 1) {
-        cwd = (await vscode.window.showWorkspaceFolderPick({ placeHolder: 'Working directory' }))?.uri.fsPath;
+        cwd = (await vscode.window.showWorkspaceFolderPick({ placeHolder: 'Working directory' }))
+          ?.uri.fsPath;
       } else {
-        cwd = (await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false }))?.[0]
-          ?.fsPath;
+        cwd = (
+          await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false })
+        )?.[0]?.fsPath;
       }
       if (!cwd) return;
       try {
         const session = await vscode.window.withProgress(
-          { location: vscode.ProgressLocation.Notification, title: `Starting ${harness.h.displayName}…` },
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `Starting ${harness.h.displayName}…`,
+          },
           () => sessions.startSession(harness.h.id, cwd),
         );
         log.info(
-          `[dev] ${harness.h.displayName} session ${session.id} started in ${cwd} (ACP v${session.protocolVersion})`,
+          `[dev] ${harness.h.displayName} session ${session.id} started in ${cwd} (ACP v${String(session.protocolVersion)})`,
         );
         void vscode.window.showInformationMessage(`${harness.h.displayName} session started.`);
       } catch (err) {
@@ -81,8 +91,11 @@ export function registerDevCommands(
       log.info(`[you] ${text}`);
       try {
         const result = await sessions.prompt(s.id, text);
-        const reply = [...s.transcript].reverse().find((t) => t.kind === 'message' && t.role === 'agent');
-        if (reply?.kind === 'message') for (const line of reply.text.split('\n')) log.info(`[agent] ${line}`);
+        const reply = [...s.transcript]
+          .reverse()
+          .find((t) => t.kind === 'message' && t.role === 'agent');
+        if (reply?.kind === 'message')
+          for (const line of reply.text.split('\n')) log.info(`[agent] ${line}`);
         log.info(`[dev] turn ended: ${result.stopReason ?? 'unknown stop reason'}`);
       } catch (err) {
         log.error(`[dev] prompt failed: ${errorMessage(err)}`);

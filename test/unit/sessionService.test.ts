@@ -12,7 +12,13 @@ import { SessionStore } from '../../src/model/SessionStore';
 import { TrackingBroker } from '../../src/model/TrackingBroker';
 import { type SubagentNode } from '../../src/model/types';
 import { FsWorktreeProbe } from '../../src/model/worktreeProbe';
-import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
+import {
+  MemoryLogger,
+  MemorySink,
+  NodeFileAccess,
+  ScriptedBroker,
+  waitFor,
+} from '../support/fakes';
 import { assertGolden, normalizeDump } from '../support/golden';
 import { mockLaunch } from '../support/mockAgent';
 
@@ -35,7 +41,13 @@ function rig(dir: string, scenario: string, preferV2 = false): Rig {
     store,
     logger,
     records: new RecordPersistence(
-      { get: <T>(k: string) => kv.get(k) as T, update: async (k, v) => void kv.set(k, v) },
+      {
+        get: (k) => kv.get(k),
+        update: (k, v) => {
+          kv.set(k, v);
+          return Promise.resolve();
+        },
+      },
       1,
     ),
     transcripts: new TranscriptCache(path.join(dir, '.cache'), logger, 1),
@@ -76,7 +88,10 @@ suite('SessionService against the mock agent', function () {
     await fs.writeFile(path.join(dir, 'a.txt'), 'line1\nline2\n');
     await fs.mkdir(path.join(dir, '.git'));
     await fs.mkdir(path.join(dir, '.worktrees', 'wt1'), { recursive: true });
-    await fs.writeFile(path.join(dir, '.worktrees', 'wt1', '.git'), 'gitdir: ../../.git/worktrees/wt1\n');
+    await fs.writeFile(
+      path.join(dir, '.worktrees', 'wt1', '.git'),
+      'gitdir: ../../.git/worktrees/wt1\n',
+    );
   });
 
   teardown(async () => {
@@ -116,7 +131,11 @@ suite('SessionService against the mock agent', function () {
     r.inner.permissionAnswer = 'wait';
     const session = await r.service.startSession('mock', dir);
     const turn = r.service.prompt(session.id, 'go');
-    await waitFor(() => r!.store.get(session.id)?.state === 'requires_action', 5000, 'requires_action');
+    await waitFor(
+      () => r!.store.get(session.id)?.state === 'requires_action',
+      5000,
+      'requires_action',
+    );
     assert.equal(r.store.get(session.id)?.pendingRequests[0]?.kind, 'permission');
     await r.service.cancel(session.id);
     await turn;
@@ -127,16 +146,20 @@ suite('SessionService against the mock agent', function () {
     r.service.rename(session.id, 'Renamed');
     r.service.setPinned(session.id, true);
     await new Promise((res) => setTimeout(res, 20));
-    const saved = r.kv.get('soliscodeAiCoder.sessionRecords') as Array<{
+    const saved = r.kv.get('soliscodeAiCoder.sessionRecords') as {
       id: string;
       titleOverride?: string;
       pinned: boolean;
-    }>;
+    }[];
     assert.equal(saved[0]?.titleOverride, 'Renamed');
-    assert.equal(saved[0]?.pinned, true);
+    assert.equal(saved[0].pinned, true);
 
     r.connections[0]!.dispose();
-    await waitFor(() => r!.store.get(session.id)?.state === 'unknown', 5000, 'unknown after disconnect');
+    await waitFor(
+      () => r!.store.get(session.id)?.state === 'unknown',
+      5000,
+      'unknown after disconnect',
+    );
     await assert.rejects(r.service.prompt(session.id, 'again'), /not connected/);
   });
 

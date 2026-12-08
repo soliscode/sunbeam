@@ -1,20 +1,23 @@
 # Phase 1 — Scaffold, harness registry, ACP connection, protocol traffic log
 
 ## Before you start
+
 Read `docs/specs/00-overview.md` completely. Then read the live ACP docs for: Initialization,
 Session Setup, Prompt Turn, File System, Terminals, Elicitation, Subagents (client capability only),
-Transports, and the v1 + v2 schema pages (https://agentclientprotocol.com/llms.txt). Fetch the ACP
+Transports, and the v1 + v2 schema pages (<https://agentclientprotocol.com/llms.txt>). Fetch the ACP
 Registry JSON (`https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`) and inspect
 the real `agent.json` shape for Claude Agent, Codex and Antigravity before writing the harness code.
 Note any differences from the overview in `docs/STATUS.md`.
 
 ## Goal
+
 A buildable extension that can launch an ACP agent, initialize it, create a session in a folder,
 send a prompt, and log all protocol traffic — with no UI beyond commands and an Output channel.
 
 ## Requirements
 
 ### 1. Project scaffold
+
 - TypeScript (strict), esbuild bundling, ESLint, Prettier, `@vscode/test-electron` (or
   `@vscode/test-cli`), npm scripts: `build`, `watch`, `lint`, `test`, `package` (vsce).
 - `engines.vscode`: choose the lowest version that supports every API used across all phases
@@ -24,6 +27,7 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
 - Folder layout as in overview §4. Add `docs/STATUS.md`.
 
 ### 2. Harness registry (`harness/`)
+
 - `HarnessDefinition { id, displayName, icon?, source: 'registry' | 'settings' | 'custom',
   launch: { command, args, env?, cwdPolicy }, protocolPreference?: 1 | 2 }`.
 - Built-in IDs: `claude-agent`, `codex`, `antigravity`. Resolve their launch specs from the ACP
@@ -38,6 +42,7 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
 - Command `soliscodeAiCoder.showHarnesses`: QuickPick listing harnesses with resolved command + source.
 
 ### 3. ACP connection (`acp/AcpConnection`)
+
 - Spawn the harness process (`child_process.spawn`, no shell), stdio JSON-RPC via the official ACP
   TypeScript SDK (client side). Capture stderr into the traffic log.
 - `initialize` sends `protocolVersion` = 2 only if `soliscodeAiCoder.experimental.protocolV2` is true,
@@ -55,6 +60,7 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
   `session/close` before kill when supported.
 
 ### 4. Client handlers (`acp/ClientHandlers`)
+
 - `fs/read_text_file`: read through VS Code (`workspace.textDocuments` first so unsaved editor
   buffers win, else `workspace.fs`); honor `line`/`limit`. Reject paths outside the session's
   effective roots (cwd + additionalDirectories; for a subagent, its own effective roots).
@@ -68,6 +74,7 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
   Must support cancellation (`cancelled` outcome when the turn is cancelled, `$/cancel_request`).
 
 ### 5. Protocol traffic log (feature 7)
+
 - One `LogOutputChannel` per connection: `ACP: <harness> (<short session id>)`; plus a global
   `SolisCode AI Coder` channel for extension logs.
 - Log every JSON-RPC message in/out with direction arrows and timestamps at `trace`; summaries at
@@ -77,6 +84,7 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
 - Command `soliscodeAiCoder.showProtocolLog` (with session picker when invoked from palette).
 
 ### 6. Mock agent for tests (`test/mock-agent/`)
+
 - A Node script using the SDK's agent side, driven by a JSON scenario file: emits scripted
   `session/update`s (chunks, tool calls with diff content and locations, plans incl. `plan_update`
   and `plan_removed`, `usage_update`, `config_option_update` with all six categories,
@@ -85,13 +93,16 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
 - It must be able to negotiate v1 or v2 per scenario. This mock is reused by every later phase.
 
 ### 7. Temporary commands (dev only, hidden behind `soliscodeAiCoder.dev` context)
+
 `soliscodeAiCoder.dev.startSession` (pick harness + folder → new session), `soliscodeAiCoder.dev.prompt`
 (input box → prompt, streams text to the global log). Remove or hide in phase 3.
 
 ## Out of scope
+
 Any TreeView/webview UI, git, persistence.
 
 ## Acceptance criteria
+
 - `npm run build && npm run lint && npm test` pass.
 - Integration test: mock agent (v1 and v2 scenarios) → initialize → new session → prompt → all
   scripted updates received in order → permission request answered → fs read/write and terminal
