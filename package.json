@@ -52,6 +52,11 @@
         "category": "SolisCode AI Coder"
       },
       {
+        "command": "soliscodeAiCoder.forgetAuthMethods",
+        "title": "Forget Remembered Sign-in Methods…",
+        "category": "SolisCode AI Coder"
+      },
+      {
         "command": "soliscodeAiCoder.dev.prompt",
         "title": "Dev: Send Prompt",
         "category": "SolisCode AI Coder"

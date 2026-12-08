@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { quickPickAuthHandler } from './acp/authentication';
+import { createAuthHandler, forgetAuthMethods } from './acp/authentication';
 import { ConnectionManager } from './acp/ConnectionManager';
 import { QuickPickInteractionBroker } from './acp/QuickPickInteractionBroker';
 import { VscodeFileAccess } from './acp/VscodeFileAccess';
@@ -105,7 +105,9 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     logger: log,
     files: new VscodeFileAccess(),
     broker,
-    authHandler: quickPickAuthHandler,
+    authHandler: createAuthHandler(context.globalState, (message) => {
+      log.info(message);
+    }),
     clientInfo: { name: 'soliscode-ai-coder', title: 'SolisCode AI Coder', version },
   });
   sessions = new SessionService({
@@ -277,6 +279,9 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     }),
     vscode.commands.registerCommand('soliscodeAiCoder.showProtocolLog', (sessionId?: unknown) =>
       manager?.showProtocolLog(typeof sessionId === 'string' ? sessionId : undefined),
+    ),
+    vscode.commands.registerCommand('soliscodeAiCoder.forgetAuthMethods', () =>
+      forgetAuthMethods(context.globalState, (id) => registry.get(id)?.displayName),
     ),
     vscode.commands.registerCommand('soliscodeAiCoder.refreshRegistry', async () => {
       const result = await registry.refresh(true);
