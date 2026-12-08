@@ -1,3 +1,4 @@
+import { mergePresets, parseStartOptions, parseStartPresets } from './startOptions';
 import { BUILTIN_HARNESSES } from './builtins';
 import {
   type BinaryInstall,
@@ -99,13 +100,35 @@ function findRegistryAgent(
   return undefined;
 }
 
-function applySetting(def: HarnessDefinition, s: HarnessSetting): HarnessDefinition {
+/** Start defaults and presets of a settings entry, over what the harness already has (#28). */
+function startSettings(
+  def: Pick<HarnessDefinition, 'startDefaults' | 'startPresets'>,
+  s: HarnessSetting,
+  warn: (message: string) => void,
+): Pick<HarnessDefinition, 'startDefaults' | 'startPresets'> {
+  const at = `soliscodeAiCoder.harnesses["${s.id}"]`;
+  return {
+    startDefaults:
+      parseStartOptions(s.startOptions, `${at}.startOptions`, warn) ?? def.startDefaults,
+    startPresets: mergePresets(
+      def.startPresets ?? [],
+      parseStartPresets(s.presets, `${at}.presets`, warn),
+    ),
+  };
+}
+
+function applySetting(
+  def: HarnessDefinition,
+  s: HarnessSetting,
+  warn: (message: string) => void,
+): HarnessDefinition {
   const next: HarnessDefinition = {
     ...def,
     displayName: s.displayName ?? def.displayName,
     icon: s.icon ?? def.icon,
     protocolPreference: s.protocolPreference ?? def.protocolPreference,
     modelProvider: s.modelProvider ?? def.modelProvider,
+    ...startSettings(def, s, warn),
   };
   if (s.command) {
     // A settings command replaces any registry launch (and any pending binary install).
@@ -148,6 +171,8 @@ export function buildHarnessDefinitions(
   /** Raw `soliscodeAiCoder.harnesses` entries — user input, validated here. */
   settings: readonly unknown[],
   platform: string | undefined,
+  /** Reports invalid settings (left out, never thrown). */
+  warn: (message: string) => void = () => undefined,
 ): HarnessDefinition[] {
   const result: HarnessDefinition[] = [];
   const settingsById = new Map<string, HarnessSetting>();
@@ -164,6 +189,7 @@ export function buildHarnessDefinitions(
       displayName: b.displayName,
       icon: b.icon,
       source: 'registry',
+      startPresets: [...(b.presets ?? [])],
     };
     if (agent) {
       const r = resolveRegistryLaunch(agent, platform);
@@ -187,7 +213,7 @@ export function buildHarnessDefinitions(
     }
     const s = settingsById.get(b.id);
     if (s) {
-      def = applySetting(def, s);
+      def = applySetting(def, s, warn);
       settingsById.delete(b.id);
     }
     result.push(def);
@@ -201,6 +227,7 @@ export function buildHarnessDefinitions(
       source: 'custom',
       protocolPreference: s.protocolPreference,
       modelProvider: s.modelProvider,
+      ...startSettings({ startPresets: [] }, s, warn),
     };
     if (s.command) {
       def.launch = {

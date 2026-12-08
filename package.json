@@ -948,6 +948,117 @@
               "modelProvider": {
                 "type": "object",
                 "description": "Opaque local-model provider descriptor. Passed through untouched (reserved for Harbor/MLX/Ollama harnesses)."
+              },
+              "startOptions": {
+                "type": "object",
+                "markdownDescription": "Start options for every new session of this harness (#28).",
+                "properties": {
+                  "configOptions": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "boolean"
+                      ]
+                    },
+                    "markdownDescription": "Initial config options by `configId` (e.g. `{ \"mode\": \"plan\", \"model\": \"opus\" }`), applied in this order. Sent on `session/new` when the agent supports initial config options, else set right after the session starts. Unknown options or values are skipped."
+                  },
+                  "meta": {
+                    "type": "object",
+                    "markdownDescription": "Agent-specific `_meta` for `session/new`, `session/load` and `session/resume`, passed through unchanged. Claude Agent: `{ \"claudeCode\": { \"options\": { … } } }` (Agent SDK options)."
+                  },
+                  "startupCommands": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "text"
+                          ],
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "description": "The prompt or slash command, e.g. `/remote-control`."
+                            },
+                            "rerunOnReconnect": {
+                              "type": "boolean",
+                              "default": false,
+                              "description": "Send it again after the session reconnects (for state that ends with the agent process)."
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "markdownDescription": "Prompts or slash commands sent in order once the session is set up, before the initial prompt."
+                  }
+                }
+              },
+              "presets": {
+                "type": "array",
+                "markdownDescription": "Named start options offered in **New Session**. A preset adds to `startOptions`: its config options and `meta` win, its commands run after the defaults'. A preset with the id of a built-in one (Claude Agent: `remote-control`) replaces it.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "configOptions": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "boolean"
+                        ]
+                      },
+                      "markdownDescription": "Initial config options by `configId` (e.g. `{ \"mode\": \"plan\", \"model\": \"opus\" }`), applied in this order. Sent on `session/new` when the agent supports initial config options, else set right after the session starts. Unknown options or values are skipped."
+                    },
+                    "meta": {
+                      "type": "object",
+                      "markdownDescription": "Agent-specific `_meta` for `session/new`, `session/load` and `session/resume`, passed through unchanged. Claude Agent: `{ \"claudeCode\": { \"options\": { … } } }` (Agent SDK options)."
+                    },
+                    "startupCommands": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "text"
+                            ],
+                            "properties": {
+                              "text": {
+                                "type": "string",
+                                "description": "The prompt or slash command, e.g. `/remote-control`."
+                              },
+                              "rerunOnReconnect": {
+                                "type": "boolean",
+                                "default": false,
+                                "description": "Send it again after the session reconnects (for state that ends with the agent process)."
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "markdownDescription": "Prompts or slash commands sent in order once the session is set up, before the initial prompt."
+                    }
+                  }
+                }
               }
             }
           }

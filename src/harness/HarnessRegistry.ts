@@ -72,6 +72,9 @@ export class HarnessRegistry implements vscode.Disposable {
       this.registry?.doc,
       Array.isArray(settings) ? settings : [],
       platformKey(process.platform, process.arch),
+      (message) => {
+        this.logger.warn(`Invalid setting: ${message}`);
+      },
     );
     this.emitter.fire();
   }
