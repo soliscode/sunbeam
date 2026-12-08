@@ -82,7 +82,8 @@ export class VscodeGitService implements GitService, vscode.Disposable {
   private readonly mergeBaseCache = new Map<string, Promise<MergeBaseResult | undefined>>();
   /** In-memory base of worktree subagents (overview §7): parent's branch + worktree HEAD at first sight. */
   private readonly subagentBase = new Map<string, { baseRef?: string; startCommit?: string }>();
-  private readonly watched = new WeakSet<Repository>();
+  /** Watchers of each open repository, disposed when the Git extension closes it (#26). */
+  private readonly watched = new Map<Repository, { dispose(): void }[]>();
   private readonly disposables: { dispose(): void }[] = [];
   /** Debounce timers per repository, so a change in one repo never swallows another's refresh. */
   private readonly refreshTimers = new Map<Repository, ReturnType<typeof setTimeout>>();
@@ -146,6 +147,9 @@ export class VscodeGitService implements GitService, vscode.Disposable {
         api.onDidOpenRepository((repo) => {
           this.watch(repo);
         }),
+        api.onDidCloseRepository((repo) => {
+          this.unwatch(repo);
+        }),
       );
       return api;
     } catch (err) {
@@ -168,9 +172,10 @@ export class VscodeGitService implements GitService, vscode.Disposable {
   /** Repository state changes (commits, branch switches) → refresh branches and drop cached merge-bases. */
   private watch(repo: Repository): void {
     if (this.watched.has(repo)) return;
-    this.watched.add(repo);
-    this.background(this.watchGitDir(repo), 'watch');
-    this.disposables.push(
+    const own: { dispose(): void }[] = [];
+    this.watched.set(repo, own);
+    this.background(this.watchGitDir(repo, own), 'watch');
+    own.push(
       repo.state.onDidChange(() => {
         clearTimeout(this.refreshTimers.get(repo));
         this.refreshTimers.set(
@@ -184,15 +189,26 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     );
   }
 
+  /** A closed repository: stop watching it, so nothing asks the Git extension about it any more. */
+  private unwatch(repo: Repository): void {
+    const own = this.watched.get(repo);
+    if (!own) return;
+    this.watched.delete(repo);
+    clearTimeout(this.refreshTimers.get(repo));
+    this.refreshTimers.delete(repo);
+    for (const d of own) d.dispose();
+  }
+
   /**
    * The Git extension misses `.git` changes of repositories outside the workspace folders (agent worktrees
    * often live there) and of nested repositories in ignored folders: watch HEAD and index of every opened
    * repository and ask the extension to re-read its status (debounced; a redundant status is harmless).
    */
-  private async watchGitDir(repo: Repository): Promise<void> {
+  private async watchGitDir(repo: Repository, own: { dispose(): void }[]): Promise<void> {
     const root = repo.rootUri.fsPath;
     const gitDir = await resolveGitDir(root);
-    if (!gitDir) return;
+    // Closed meanwhile: `own` was already disposed.
+    if (!gitDir || this.watched.get(repo) !== own) return;
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,index}'),
     );
@@ -200,12 +216,20 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     const poke = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        repo.status().catch((err: unknown) => {
-          this.logger.debug(`git status of ${root} failed: ${errorMessage(err)}`);
-        });
+        // A deleted repository (a worktree removed outside VS Code, or the delete that fired this event): its
+        // status would only spawn git in a missing folder (#26).
+        void fs.stat(root).then(
+          () =>
+            repo.status().catch((err: unknown) => {
+              this.logger.debug(`git status of ${root} failed: ${errorMessage(err)}`);
+            }),
+          () => {
+            this.logger.debug(`git status of ${root} skipped: the folder no longer exists`);
+          },
+        );
       }, 100);
     };
-    this.disposables.push(
+    own.push(
       watcher,
       watcher.onDidChange(poke),
       watcher.onDidCreate(poke),
@@ -463,6 +487,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
 
   dispose(): void {
     for (const timer of this.refreshTimers.values()) clearTimeout(timer);
+    for (const repo of [...this.watched.keys()]) this.unwatch(repo);
     for (const d of this.disposables) d.dispose();
   }
 }
