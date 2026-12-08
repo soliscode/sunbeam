@@ -192,12 +192,38 @@ function toolBlock(ctx: RenderContext, itemId: string, toolCallId: string, block
   }
 }
 
+/** The title, with paths that resolve to files as links (the host sends only resolved ones). */
+function toolTitle(ctx: RenderContext, item: Extract<ChatItem, { kind: 'tool' }>): HTMLElement {
+  const span = h('span', { class: 'tool-title' });
+  if (!item.titleParts) {
+    span.textContent = item.title;
+    return span;
+  }
+  for (const part of item.titleParts) {
+    const target = part.link;
+    if (!target) {
+      span.append(part.text);
+      continue;
+    }
+    const a = link(
+      part.text,
+      () => {
+        ctx.post({ type: 'openTitlePath', toolCallId: item.toolCallId, index: target.index });
+      },
+      target.line ? `${target.path}:${target.line}` : target.path,
+    );
+    a.setAttribute('data-action', 'open-title-path');
+    span.append(a);
+  }
+  return span;
+}
+
 function toolCard(ctx: RenderContext, item: Extract<ChatItem, { kind: 'tool' }>): HTMLElement {
   const status = STATUS[item.status] ?? { icon: 'loading~spin', label: item.status };
   const summary: (Node | string)[] = [
     icon(TOOL_ICONS[item.toolKind] ?? 'tools', 'kind'),
     ' ',
-    h('span', { class: 'tool-title' }, item.title),
+    toolTitle(ctx, item),
     ' ',
     h('span', { class: `status status-${item.status}`, title: status.label }, icon(status.icon)),
   ];

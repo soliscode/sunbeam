@@ -7,7 +7,8 @@ import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
 import { type SessionNode } from '../model/types';
 import { type Logger } from '../util/logger';
-import { chatItems, chatView, nodeTitle, type ChatContext } from './chatPresentation';
+import { chatItems, chatView, nodeTitle, titleLink, type ChatContext } from './chatPresentation';
+import { FileExistenceCache, isFileInRoots } from './fileExistence';
 import { isString, parseWebviewMessage } from './webviewMessages';
 import {
   type AttachmentView,
@@ -40,6 +41,12 @@ export interface ChatPanelDeps {
   log: Logger;
   extensionUri: vscode.Uri;
   harnessDisplayName(harnessId: string): string | undefined;
+  /**
+   * The chat tab icon for a harness (overview §6.3), from files cached on disk; undefined keeps the default.
+   * `onDidChangeHarnesses` re-applies it to open tabs (the registry may load after the tabs were restored).
+   */
+  tabIcon?(harnessId: string): Promise<TabIcon | undefined>;
+  onDidChangeHarnesses?: vscode.Event<void> | undefined;
   /** Shows the node in the Sessions and Session Info panels. */
   focusInfo(nodeId: string): void;
   showProtocolLog(sessionId: string): void;
@@ -47,6 +54,11 @@ export interface ChatPanelDeps {
   reportError(sessionId: string, err: unknown): void;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
   testMode?: boolean | undefined;
+}
+
+interface TabIcon {
+  light: vscode.Uri;
+  dark: vscode.Uri;
 }
 
 export interface RenderedChat {
@@ -303,6 +315,14 @@ class ChatPanel implements vscode.Disposable {
         if (node) await deps.links.openEditDiff(node.id, msg.toolCallId, msg.index);
         return;
       }
+      case 'openTitlePath': {
+        const node = this.ownsToolCall(msg.toolCallId);
+        const target = node && titleLink(this.ctx, node, msg.toolCallId, msg.index);
+        // The cached check may be up to 30 s old: check again before opening.
+        if (target && (await isFileInRoots(target.path, target.roots)))
+          await deps.links.openLocation(target.path, target.line);
+        return;
+      }
       case 'openChat':
         if (deps.store.get(msg.sessionId)) this.openChat(msg.sessionId);
         return;
@@ -429,10 +449,14 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
   private readonly ctx: ChatContext;
 
   constructor(private readonly deps: ChatPanelDeps) {
+    const files = new FileExistenceCache(() => {
+      for (const panel of this.panels.values()) panel.scheduleUpdate();
+    });
     this.ctx = {
       store: deps.store,
       harnessDisplayName: (id) => deps.harnessDisplayName(id),
       locale: vscode.env.language,
+      fileExists: (absPath, roots) => files.get(absPath, roots),
     };
     this.disposables.push(
       vscode.window.registerWebviewPanelSerializer(CHAT_VIEW_TYPE, {
@@ -460,6 +484,21 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
         }
       }),
     );
+    if (deps.onDidChangeHarnesses)
+      this.disposables.push(
+        deps.onDidChangeHarnesses(() => {
+          for (const chat of this.panels.values()) this.applyIcon(chat);
+        }),
+      );
+  }
+
+  /** Replaces the default tab icon with the harness icon once its files are ready. */
+  private applyIcon(chat: ChatPanel): void {
+    const harnessId = this.deps.store.rootOf(chat.sessionId)?.record.harnessId;
+    if (!harnessId || !this.deps.tabIcon) return;
+    void this.deps.tabIcon(harnessId).then((icon) => {
+      if (icon && this.panels.get(chat.sessionId) === chat) chat.panel.iconPath = icon;
+    });
   }
 
   private adopt(sessionId: string, panel: vscode.WebviewPanel): ChatPanel {
@@ -471,6 +510,7 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
     });
     this.panels.set(sessionId, chat);
     panel.iconPath = vscode.Uri.joinPath(this.deps.extensionUri, 'media', 'sessions.svg');
+    this.applyIcon(chat);
     return chat;
   }
 

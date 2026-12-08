@@ -904,7 +904,7 @@
               },
               "icon": {
                 "type": "string",
-                "description": "Codicon ID (e.g. `hubot`) or an absolute path/URL to an icon."
+                "description": "Codicon ID (e.g. `hubot`), or an absolute path (or `~/…`) or http(s) URL of an SVG or PNG icon. A file or URL icon is shown on the harness's chat tabs (SVGs drawn in `currentColor` get light and dark variants); with a codicon ID the chat tabs use the ACP Registry icon, if any."
               },
               "command": {
                 "type": "string",
