@@ -94,6 +94,7 @@ export class SessionsPanel implements vscode.Disposable {
       store,
       (id) => registry.get(id)?.displayName,
       vscode.env.language,
+      deps.extensionUri,
     );
     this.treeView = vscode.window.createTreeView(SESSIONS_VIEW_ID, {
       treeDataProvider: this.provider,

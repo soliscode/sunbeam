@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { normalizeConfigOptions } from '../../src/model/adapters/common';
 import { getConfig } from '../../src/model/config';
 import { type InternalEvent } from '../../src/model/events';
@@ -18,6 +20,7 @@ import {
   sessionTitle,
   sessionTooltipLines,
   sortSessions,
+  statusIconFile,
   statusOf,
 } from '../../src/views/sessionPresentation';
 import { MemoryLogger } from '../support/fakes';
@@ -345,5 +348,49 @@ suite('session presentation', () => {
       sortSessions(store, store.topLevel()).map((s) => s.id),
       ['pin', 'ask', 'busy', 'new', 'old'],
     );
+  });
+});
+
+suite('status icon files (#54)', () => {
+  // out/test/unit → repository root.
+  const root = path.resolve(__dirname, '../../..');
+  /** Every icon/color pair `statusOf` returns, with VS Code's default light/dark value of the color. */
+  const PAIRS: [string, string, string, string][] = [
+    ['sync~spin', 'charts.blue', '#1A85FF', '#3794FF'],
+    ['loading~spin', 'charts.blue', '#1A85FF', '#3794FF'],
+    ['question', 'charts.yellow', '#BF8803', '#CCA700'],
+    ['pass-filled', 'charts.green', '#388A34', '#89D185'],
+    ['error', 'errorForeground', '#A1260D', '#F85149'],
+    ['circle-slash', 'descriptionForeground', '#717171', '#CCCCCCB3'],
+    ['circle-outline', 'descriptionForeground', '#717171', '#CCCCCCB3'],
+    ['archive', 'disabledForeground', '#61616180', '#CCCCCC80'],
+    ['debug-disconnect', 'disabledForeground', '#61616180', '#CCCCCC80'],
+    ['ellipsis', 'disabledForeground', '#61616180', '#CCCCCC80'],
+  ];
+
+  test('each status has a light and a dark SVG in its color; spinning icons rotate', () => {
+    for (const [icon, color, light, dark] of PAIRS) {
+      const files = statusIconFile({ icon, color });
+      for (const [file, fill] of [
+        [files.light, light],
+        [files.dark, dark],
+      ] as const) {
+        const svg = readFileSync(path.join(root, file), 'utf8');
+        assert.match(svg, new RegExp(`^<svg [^>]*fill="${fill}"`), `${file} is filled ${fill}`);
+        assert.doesNotMatch(svg, /currentColor/, `${file} has no theme-dependent color`);
+        assert.equal(
+          svg.includes('<animateTransform'),
+          icon.endsWith('~spin'),
+          `${file} spins only for ~spin icons`,
+        );
+      }
+    }
+  });
+
+  test('file names keep the codicon id first', () => {
+    assert.deepEqual(statusIconFile({ icon: 'loading~spin', color: 'charts.blue' }), {
+      light: 'media/status/loading.charts.blue.light.svg',
+      dark: 'media/status/loading.charts.blue.dark.svg',
+    });
   });
 });

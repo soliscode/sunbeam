@@ -6,6 +6,7 @@ import { type SolisCodeApi } from '../../src/extension';
 import { type ImportResult } from '../../src/views/ImportSessions';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { ScriptedBroker, waitFor } from '../support/fakes';
+import { codiconOf } from '../support/treeIcons';
 import { mockLaunch } from '../support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';
 
@@ -22,8 +23,7 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
   const sessionsProvider = () => api.sessionsPanel.provider;
   const sessionItem = (id: string) =>
     sessionsProvider().getTreeItem(sessionsProvider().sessionElement(id));
-  const iconOf = (item: vscode.TreeItem) =>
-    item.iconPath instanceof vscode.ThemeIcon ? item.iconPath.id : undefined;
+  const iconOf = codiconOf;
 
   suiteSetup(async () => {
     const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);

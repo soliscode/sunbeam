@@ -6,6 +6,7 @@ codicon
 codicons
 collab
 commitish
+customview
 cwds
 depcruise
 describedby

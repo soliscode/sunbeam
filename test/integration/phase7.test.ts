@@ -18,6 +18,7 @@ import {
   type CleanupResult,
 } from '../../src/views/WorktreeCleanup';
 import { ScriptedBroker, waitFor } from '../support/fakes';
+import { codiconOf } from '../support/treeIcons';
 import { commitFile, git } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
@@ -392,7 +393,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     assert.deepEqual(withArchived[1]?.[2], [b]);
     const bItem = provider().getTreeItem(provider().sessionElement(b));
     assert.match(String(bItem.description), /^\$\(pinned\) archived · /, 'dimmed: "archived"');
-    assert.equal((bItem.iconPath as vscode.ThemeIcon).id, 'archive');
+    assert.equal(codiconOf(bItem), 'archive');
     await vscode.commands.executeCommand('soliscodeAiCoder.hideArchived');
     await vscode.commands.executeCommand('soliscodeAiCoder.filter.clear');
     await vscode.commands.executeCommand('soliscodeAiCoder.groupBy.none');

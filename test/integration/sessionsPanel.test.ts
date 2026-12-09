@@ -5,6 +5,7 @@ import { type PermissionOutcome } from '../../src/acp/types';
 import { type SolisCodeApi } from '../../src/extension';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
+import { codiconOf } from '../support/treeIcons';
 import { mockLaunch } from '../support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
@@ -47,7 +48,7 @@ suite('Sessions panel (integration)', () => {
       .map((e) => provider().getTreeItem(e));
   const idOf = (e: SessionsElement | undefined) =>
     e && e.type !== 'group' ? e.sessionId : undefined;
-  const iconId = (item: vscode.TreeItem) => (item.iconPath as vscode.ThemeIcon).id;
+  const iconId = codiconOf;
 
   async function startViaNewSession(harnessId: string, title?: string): Promise<string> {
     return new FormDriver(api).createSession({
