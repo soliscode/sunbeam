@@ -1,5 +1,10 @@
 /** Validation of messages from the chat webview (pure; the webview is untrusted input). */
-import { type RenderedItem, type RenderedScroll, type WebviewMessage } from './webview/protocol';
+import {
+  type RenderedItem,
+  type RenderedScroll,
+  type RenderedTheme,
+  type WebviewMessage,
+} from './webview/protocol';
 
 export function isString(v: unknown): v is string {
   return typeof v === 'string';
@@ -86,11 +91,18 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             banner: String(m['banner']),
             scroll: parseScroll(m['scroll']),
             settings: Array.isArray(m['settings']) ? m['settings'].map(String) : [],
+            theme: parseTheme(m['theme']),
           }
         : undefined;
     default:
       return undefined;
   }
+}
+
+function parseTheme(raw: unknown): RenderedTheme {
+  const t = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  return { background: text(t['background']), panelBorder: text(t['panelBorder']) };
 }
 
 function parseScroll(raw: unknown): RenderedScroll {

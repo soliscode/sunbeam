@@ -218,6 +218,31 @@ suite('Chat view (integration)', function () {
     assert.doesNotMatch(card?.text ?? '', /Reject/, 'buttons are gone');
   });
 
+  test('tool-call cards use the chat background and the theme panel border; other cards do not (#57)', async () => {
+    api.chat.open(sessionId);
+    await waitFor(() => items().some((i) => i.kind === 'tool'), 10_000, 'tool cards');
+    const theme = rendered()!.theme;
+    assert.ok(
+      theme.background && theme.panelBorder,
+      `theme colors reported: ${JSON.stringify(theme)}`,
+    );
+    const tools = items().filter((i) => i.kind === 'tool');
+    for (const tool of tools) {
+      assert.deepEqual(
+        tool.cardStyle,
+        { background: theme.background, borderColor: theme.panelBorder },
+        `tool card ${tool.id}`,
+      );
+    }
+    const permission = items().find((i) => i.kind === 'permission');
+    assert.ok(permission?.cardStyle, 'the permission card is drawn as a card');
+    assert.notEqual(
+      permission.cardStyle.background,
+      theme.background,
+      'other cards keep the widget background',
+    );
+  });
+
   test('elicitation round trip (form defaults → accept)', async () => {
     await waitFor(() => items().some((i) => i.kind === 'elicitation'), 10_000, 'elicitation card');
     await click('[data-kind="elicitation"] [data-action="accept"]');
