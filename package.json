@@ -1176,7 +1176,7 @@
       "activitybar": [
         {
           "id": "soliscodeAiCoder",
-          "title": "SolisCode AI Coder",
+          "title": "AI Sessions",
           "icon": "media/sessions.svg"
         }
       ],
@@ -1192,7 +1192,7 @@
       "soliscodeAiCoder": [
         {
           "id": "soliscodeAiCoder.sessions",
-          "name": "Sessions",
+          "name": "AI Sessions",
           "icon": "media/sessions.svg",
           "contextualTitle": "SolisCode AI Coder"
         }

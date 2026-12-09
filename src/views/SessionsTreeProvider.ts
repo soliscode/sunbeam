@@ -11,8 +11,10 @@ import {
   sessionTitle,
   sessionTooltipLines,
   sortSessions,
+  statusIconFile,
   statusOf,
   type FieldKind,
+  type StatusPresentation,
 } from './sessionPresentation';
 import {
   containingFolder,
@@ -67,6 +69,8 @@ export class SessionsTreeProvider
     private readonly store: SessionStore,
     private readonly harnessDisplayName: (harnessId: string) => string | undefined,
     private readonly locale: string | undefined,
+    /** Extension root, for the colored status icons; without it the status shows as a `ThemeIcon`. */
+    private readonly extensionUri?: vscode.Uri,
   ) {
     this.disposables.push(
       store.onDidChangeSession((c) => {
@@ -277,7 +281,7 @@ export class SessionsTreeProvider
     const item = new vscode.TreeItem(title, vscode.TreeItemCollapsibleState.Collapsed);
     item.id = `session:${session.id}`;
     item.description = sessionDescription(session, harness);
-    item.iconPath = new vscode.ThemeIcon(status.icon, new vscode.ThemeColor(status.color));
+    item.iconPath = this.statusIcon(status);
     item.contextValue = sessionContextValue(this.store, session);
     const tooltip = new vscode.MarkdownString(undefined, true);
     for (const [label, value] of sessionTooltipLines(this.store, session, harness, this.locale)) {
@@ -289,6 +293,17 @@ export class SessionsTreeProvider
     item.accessibilityInformation = { label: `${title}, ${status.label}, ${harness}` };
     item.command = { command: INTERNAL_CLICK, title: 'Select', arguments: [session.id] };
     return item;
+  }
+
+  private statusIcon(status: StatusPresentation): vscode.IconPath {
+    if (!this.extensionUri) {
+      return new vscode.ThemeIcon(status.icon, new vscode.ThemeColor(status.color));
+    }
+    const files = statusIconFile(status);
+    return {
+      light: vscode.Uri.joinPath(this.extensionUri, files.light),
+      dark: vscode.Uri.joinPath(this.extensionUri, files.dark),
+    };
   }
 
   private fieldItem(session: SessionLive, field: FieldKind): vscode.TreeItem {
