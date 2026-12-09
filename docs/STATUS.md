@@ -65,6 +65,13 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Session title set at creation (overview §5, §6.1; phase 7 §1, §1a; #34)
+
+- §5: `SessionRecord.fixedTitle`; `titleOverride` also holds the title set at creation or import.
+- §6.1: sessions with `fixedTitle` skip the agent's title in the label fallback.
+- Phase 7 §1: the Title field; §1a: the replacement's title comes from the prefilled form, not from copying
+  `titleOverride`.
+
 ### 2026-12-08 — Requires-action icon (overview §6.4)
 
 - The "Requires action (needs you)" row now uses `question` instead of `bell-dot`; the color stays
@@ -97,6 +104,44 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #34 — Session title set in the New Session form ✅
+
+Branch: `feature/session-title`. Request (user, 2026-12-08): sessions showed the agent's title, such as "Continue
+session", in the Sessions panel and on the chat tab. The user should set the title when creating a session, with a
+good default.
+
+Decisions (user, 2026-12-08):
+
+1. The form has a **Title** field, prefilled with the last part of the session's working directory (the new
+   worktree's folder, else the chosen folder). No branch name. It follows the folder until edited; cleared, it
+   shows the default again.
+2. The title is fixed at creation: it is stored as `titleOverride`, and the record gets `fixedTitle: true`. The
+   agent's `session_info_update.title` is then shown nowhere (label, chat tab, Session Info breadcrumb, edit diff
+   titles). A later rename to empty falls back to the folder name.
+3. New Session from This One… prefills the field with the old session's current title. `replacementPatches` no
+   longer copies `titleOverride`.
+4. Import Sessions stores the title from `session/list` once as `titleOverride`, with `fixedTitle`; without a
+   title, the folder name is used.
+5. Sessions created before this change are unchanged: without `fixedTitle`, they keep the agent's title as
+   fallback.
+
+| Area | Files |
+| --- | --- |
+| Form | `formModel.ts` (`title` field, `defaultTitle`, `deriveTitle`, `NewSessionPlan.title`); `webview/main.ts` and `protocol.ts` (the field, before the prompt). |
+| Model | `SessionRecord.fixedTitle`; `SessionService.startSession` (`start.title`; every session it starts gets `fixedTitle`) and `importSession`. |
+| Title | `sessionTitle` skips the agent's title when `fixedTitle` is set. `LinkService` (edit diff titles) and the QuickPick interaction broker now use the same title; before, they read `titleOverride` / the agent's title directly. |
+| Tests | Unit: the title default (folder, worktree, typed, cleared, prefill) and the fallback chain with `fixedTitle`. Integration: the default and a typed title both survive `session_info_update` (Sessions panel and chat tab); the replacement form shows the old title; an import keeps its listed title. The `store-v1.json` golden snapshot gains `fixedTitle`. The Session Info breadcrumb test now expects the folder name. |
+
+Implementation choice: `startSession` sets `fixedTitle` for every new session, including ones started through the
+API, so "new sessions ignore the agent's title" holds everywhere.
+
+Flaky test seen once: the unit test "phase 8: reconnect after reload … replay vs cache" failed once (`history` was
+`undefined`, expected `'cache'`), then passed in four separate runs and in the next `check:full`. Not related to
+this change; tracked in #35.
+
+`npm run check:full` passes: 218 unit tests, 59 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
 
 ## #32, #33 — New Session form; new session from a closed one ✅
 

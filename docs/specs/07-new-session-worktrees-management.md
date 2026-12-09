@@ -26,7 +26,11 @@ and a form shows them all at once. This is the one exception to "webviews only f
      (default current branch), location (setting `soliscodeAiCoder.worktrees.location`). Create with
      `git worktree add -b <branch> <path> <source>` (via the Git API if it supports worktrees, else
      the git CLI found by the Git extension). Open the worktree repo in SCM.
-5. Optional initial prompt (multi-line; empty = just create).
+5. Title (#34): prefilled with the last part of the session's working directory (the new worktree's
+   folder, else the chosen folder), following it until the user edits the field; cleared = the default
+   again. Stored as `titleOverride` with `fixedTitle`: the agent's `session_info_update.title` never
+   replaces it, and a later rename to empty falls back to the folder name, not the agent's title.
+6. Optional initial prompt (multi-line; empty = just create).
 
 Fields validate live (branch name syntax, branch already exists, location already exists, folder is a
 directory); the host validates again on Create and shows errors at the field. Escape or Cancel closes
@@ -47,7 +51,8 @@ archived. On Create:
 - The new session starts first. If that fails, the old session is left as it was.
 - The old session is archived (transcript kept, reachable through Show Archived). Worktree cleanup is
   not offered for it.
-- The new session inherits the old one's pin, custom group and rename (`titleOverride`).
+- The new session inherits the old one's pin and custom group. Its title comes from the form, which is
+  prefilled with the old session's current title (#34).
 - If the folder is unchanged and no new worktree is created, it also inherits `baseRef` and
   `startCommit`, and takes over the worktree the extension created: `createdWorktree`, `createdBranch`
   and `worktreeRepo` move from the old record to the new one.
