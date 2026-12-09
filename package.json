@@ -311,7 +311,7 @@
         "command": "soliscodeAiCoder.respondToPendingRequest",
         "title": "Respond to Pending Request…",
         "category": "SolisCode AI Coder",
-        "icon": "$(bell-dot)"
+        "icon": "$(question)"
       },
       {
         "command": "soliscodeAiCoder.addSelectionToChat",
@@ -347,7 +347,7 @@
         "command": "soliscodeAiCoder.focusAttention",
         "title": "Show Session Needing Attention",
         "category": "SolisCode AI Coder",
-        "icon": "$(bell-dot)"
+        "icon": "$(question)"
       },
       {
         "command": "soliscodeAiCoder.groupBy.none",

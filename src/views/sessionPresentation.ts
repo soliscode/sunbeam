@@ -54,7 +54,7 @@ export function statusOf(store: SessionStore, node: SessionNode): StatusPresenta
   if (aggregate === 'requires_action') {
     const self = node.state === 'requires_action';
     return {
-      icon: 'bell-dot',
+      icon: 'question',
       color: 'charts.yellow',
       label: self ? 'Needs your input' : 'A subagent needs your input',
     };
