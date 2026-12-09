@@ -102,7 +102,7 @@ Each option: `id` (v2: `configId`), `name`, `category`, `description`, `type` (`
 | Top-level running state in v1 | Derived: `requires_action` if a `request_permission` / `elicitation` for that session is pending; else `running` if a `session/prompt` is in flight; else `idle`. `unknown` when disconnected. (v2: `state_update`.) |
 | Branch | `git` in the session's `cwd` via the built-in Git extension API. |
 | Base branch & start commit | Recorded by the extension at session creation. |
-| Modified files | Union of ACP tool-call evidence (diff content paths; `locations` of `edit`/`delete`/`move` tool calls; `fs/write_text_file` requests) — shown by default — plus an optional "all branch changes" view from `git diff --name-status <mergeBase>` + untracked. |
+| Modified files | Union of ACP tool-call evidence (diff content paths; `locations` of `edit`/`delete`/`move` tool calls; `fs/write_text_file` requests) from the current session run — shown by default; emptied by a `/clear` prompt and by any reconnect; replayed or cached history adds nothing — plus an optional "all branch changes" view from `git diff --name-status <mergeBase>` + untracked. |
 | Worktree detection for subagents | Child `cwd` differs from parent effective `cwd` **and** is the root of a git worktree. |
 | Harness display name | `agentInfo.title ?? agentInfo.name` from `initialize`, falling back to harness definition name. |
 | Model display | Config option with `category: "model"` (current value's display name); fall back to legacy model fields / `_meta` only if present. |
@@ -225,10 +225,11 @@ Shows the selected session — or, after drill-in, a subagent. Sections (collaps
    virtual document (`soliscode-plan:` URI). Empty plans hidden. `plan_removed` deletes. A plan-mode
    plan awaiting approval (an open `switch_mode` tool call with `rawInput.plan`) shows first as a
    "Proposed plan" (#31).
-3. **Modified Files** — default: files evidenced by ACP tool calls, relative to session `cwd`, with
-   git status letter decoration (`FileDecorationProvider`) and `resourceUri` so file icons/themes
-   apply. Click → diff vs merge-base. Context: Open File, Open Changes vs HEAD,
-   Reveal in Explorer, Reveal in Source Control, Copy Path, Copy Relative Path.
+3. **Modified Files** — default: files the agent changed in the current session run (emptied by
+   `/clear` and by any reconnect), relative to session `cwd`, with the Source Control status letter
+   (staged and unstaged changes vs HEAD, untracked = U; none when clean) as decoration
+   (`FileDecorationProvider`) and `resourceUri` so file icons/themes apply. Click → diff vs merge-base.
+   Context: Open File, Open Changes vs HEAD, Reveal in Explorer, Reveal in Source Control, Copy Path, Copy Relative Path.
    Section title toggle: "Show all branch changes" (git-derived list).
 4. **Subagents** — one row per direct child: state icon, title, description (role) in tooltip.
    Nested children shown as a tree. Single click on a subagent **with its own worktree** drills in;

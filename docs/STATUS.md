@@ -65,6 +65,13 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Modified Files: session changes, Source Control letters (overview §3, §6.2; phase 4; #41)
+
+- The agent view lists only the files changed in the current session run. A `/clear` prompt and any reconnect empty
+  it. Replayed or cached history adds nothing.
+- The status letter is the one Source Control shows (staged and unstaged changes against HEAD), not the diff against
+  the merge-base.
+
 ### 2026-12-08 — Chat header settings on the harness row (phase 6 §2; #40)
 
 - The Model / Thought / Mode buttons moved onto the harness row, with short labels and no border.
@@ -123,6 +130,33 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #41 — Session Info: this session's modified files with Source Control status ✅
+
+Branch: `feature/session-modified-files`. Request (user, 2026-12-08): Modified Files should hold the files changed in
+this session, be cleared by `/clear` and when the session restarts, and show the status letter Source Control shows.
+Decisions (user): a file that is clean in Source Control keeps its row without a letter; any reconnect counts as a
+restart.
+
+- `SessionStore`: no file tracking while a root replays history (`tracker()` returns nothing), and `hydrate` no longer
+  rebuilds files from cached tool calls. `beginReconnect` empties the list in both modes. `clearModifiedFiles(id)`
+  empties a node and its subagents. Trackers keep the evidence they already counted, so a tool call from before the
+  clear is counted again only with new evidence.
+- `SessionService.prompt` calls `clearModifiedFiles` for a `/clear` prompt. `isClearCommand` (`src/model/commands.ts`)
+  is shared with the chat view (#38).
+- `GitService.workingChanges` reads the Git extension's staged, unstaged, merge and untracked changes.
+  `scmStatus(index, workingTree)` (`src/git/mergeBase.ts`) picks one letter: untracked is U, a deletion wins, a staged
+  add, rename or copy keeps its letter after later edits, otherwise the unstaged letter, else the staged one.
+- Info panel agent view: letters from `workingChanges`. Outside a git repository the tool-call kind is still used. The
+  row description is now only the edit count; the agent's change kind moved to the tooltip ("Agent change: …") so it
+  cannot contradict the letter. The branch view is unchanged.
+- Tests: `Source Control letter from staged and unstaged status` (`git.test.ts`), `modified files: only this session
+  run, not replayed history` and updated cache and reload expectations (`phase8.test.ts`), `a /clear prompt empties the
+  modified files` (`sessionService.test.ts`). The integration expectation for the row description changed too.
+- Not checked visually yet: open a session's Session Info and compare the letters with the Source Control view.
+
+`npm run check:full` passed: 224 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test. One
+earlier run hit the flaky chat scroll-follow tests (#39); they passed when run alone and in the next full run.
 
 ## #38 — Chat: `/clear` clears the chat panel ✅
 
