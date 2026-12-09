@@ -255,6 +255,9 @@ last active chat tab, then the selected session.
     Escape closing the list then cancelling (`cancelled`), the focus toggle both ways, Alt+K going to the last active
     chat with a second session connected and no picker.
 
+`npm run check:full` passed: 274 unit tests, 84 integration tests, the packaging gate and the VSIX smoke test. Not
+tried by hand in the Extension Development Host or against the real agent.
+
 ## #91 — Chat composer: button row under the input ✅
 
 Branch: `feature/composer-button-row`. Request (user, 2026-12-09): line the composer's buttons up in a row under the
