@@ -155,7 +155,7 @@ export class SessionService {
       SessionRecord,
       'baseRef' | 'startCommit' | 'createdWorktree' | 'createdBranch' | 'worktreeRepo'
     > = {},
-    start: { presetId?: string | undefined } = {},
+    start: { presetId?: string | undefined; title?: string | undefined } = {},
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
     const opts = this.startOptionsFor(harnessId, start.presetId);
@@ -184,6 +184,9 @@ export class SessionService {
       ...base,
       ...Object.fromEntries(Object.entries(origin).filter(([, v]) => v !== undefined)),
       ...(start.presetId ? { startPresetId: start.presetId } : {}),
+      // #34: new sessions keep the title they were created with; the agent's title is not used.
+      ...(start.title?.trim() ? { titleOverride: start.title.trim() } : {}),
+      fixedTitle: true,
       pinned: false,
       archived: false,
       createdAt: at,
@@ -550,7 +553,9 @@ export class SessionService {
       harnessId,
       cwd: listed.cwd,
       additionalDirectories: listed.additionalDirectories ?? [],
-      ...(listed.title ? { title: listed.title } : {}),
+      // #34: the title from the list is kept, fixed, as if the user had typed it.
+      ...(listed.title?.trim() ? { title: listed.title, titleOverride: listed.title.trim() } : {}),
+      fixedTitle: true,
       ...base,
       pinned: false,
       archived: false,

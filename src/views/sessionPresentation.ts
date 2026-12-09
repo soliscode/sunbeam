@@ -98,11 +98,14 @@ export function statusOf(store: SessionStore, node: SessionNode): StatusPresenta
   return { icon: 'circle-outline', color: 'descriptionForeground', label: 'Idle' };
 }
 
-/** Title fallback chain (§6.1): user rename → agent title → basename of the working directory. */
+/**
+ * Title fallback chain (§6.1): user rename / title set at creation → agent title (only for sessions created
+ * before #34) → basename of the working directory.
+ */
 export function sessionTitle(session: SessionLive): string {
   return (
     session.record.titleOverride ??
-    session.title ??
+    (session.record.fixedTitle ? undefined : session.title) ??
     (path.basename(session.record.cwd) || session.record.cwd)
   );
 }

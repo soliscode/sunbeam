@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SolisCodeApi } from '../../src/extension';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
@@ -208,7 +209,11 @@ suite('Session Info panel (integration)', () => {
     // Single click on a worktree subagent drills in (after the double-click window).
     await vscode.commands.executeCommand('soliscodeAiCoder.info.click', wt());
     await waitFor(() => api.selection.focusedId === wt(), 3000, 'drill-in');
-    assert.equal(api.infoPanel.treeView.description, 'Info session › Worktree worker');
+    // The session keeps its folder name; the agent's title ("Info session") is not used (#34).
+    assert.equal(
+      api.infoPanel.treeView.description,
+      `${path.basename(workspace)} › Worktree worker`,
+    );
     let tree = await rows();
     assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files', 'Subagents']);
     assert.deepEqual(

@@ -512,7 +512,11 @@ export class SessionsPanel implements vscode.Disposable {
     try {
       const session = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `Starting ${plan.harnessName}…` },
-        () => sessions.startSession(plan.harnessId, cwd, [], origin, { presetId: plan.presetId }),
+        () =>
+          sessions.startSession(plan.harnessId, cwd, [], origin, {
+            presetId: plan.presetId,
+            title: plan.title,
+          }),
       );
       sessionId = session.id;
     } catch (err) {

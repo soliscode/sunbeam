@@ -47,6 +47,7 @@ const LABELS: Record<FieldName, string> = {
   branch: 'New branch',
   source: 'From',
   location: 'Location',
+  title: 'Title',
   prompt: 'Initial prompt',
 };
 
@@ -134,11 +135,12 @@ function fieldRow(field: FieldName): FieldUi {
       break;
     }
     case 'branch':
-    case 'location': {
+    case 'location':
+    case 'title': {
       const text = h('input', {
         id,
         type: 'text',
-        spellcheck: 'false',
+        spellcheck: field === 'title' ? 'true' : 'false',
         'aria-describedby': described,
       });
       watchText(field, text);

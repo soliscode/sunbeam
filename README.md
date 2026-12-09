@@ -24,7 +24,8 @@ graph, diff and multi-diff editors, Explorer, Source Control) instead of copying
   permission and question cards. Subagent tabs are read-only.
   <!-- GIF placeholder: prompting a session and answering a permission card. -->
 - **New Session**: a form with every option on one page: harness, start options, folder, optionally a
-  **new git worktree** on its own branch, and a first prompt. **New Session from This One…** on a closed
+  **new git worktree** on its own branch, a title (default: the folder name; the agent never changes it)
+  and a first prompt. **New Session from This One…** on a closed
   session opens the form prefilled and replaces it (the old one is archived). **Clean Up Worktrees** removes
   only the worktrees this extension created, and asks before touching uncommitted changes.
 - **Attention signals**: a badge on the Sessions view, a status bar summary (`3 running · 1 needs you`) and

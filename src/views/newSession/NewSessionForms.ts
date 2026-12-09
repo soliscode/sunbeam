@@ -38,6 +38,7 @@ const FIELDS: readonly FieldName[] = [
   'branch',
   'source',
   'location',
+  'title',
   'prompt',
 ];
 

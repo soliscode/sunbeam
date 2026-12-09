@@ -145,7 +145,8 @@ interface SessionRecord {            // persisted
   id: string;                        // ACP sessionId
   harnessId: string;
   cwd: string; additionalDirectories: string[];
-  titleOverride?: string;            // user rename
+  titleOverride?: string;            // user rename, or the title set at creation / import (#34)
+  fixedTitle?: boolean;              // #34: title set at creation / import; the agent's title is never used
   title?: string;                    // last agent-reported title (kept for disconnected sessions)
   baseRef?: string; startCommit?: string;
   createdWorktree?: string; createdBranch?: string; worktreeRepo?: string; // phase 7: only these are cleaned up
@@ -187,7 +188,9 @@ Top-level sessions only. Each session is a collapsible tree item.
 
 - Icon = run state, per the **Status icon table** in §6.4. Pinned is not a state: it is shown as a
   `$(pinned)` prefix in the description, never in the icon slot.
-- Label = title (`titleOverride` → `session_info_update.title` → basename of `cwd`).
+- Label = title (`titleOverride` → `session_info_update.title` → basename of `cwd`). Sessions created or
+  imported since #34 have `fixedTitle`: the agent's title is skipped, so the label is `titleOverride`, else the
+  basename of `cwd`. The chat tab uses the same title.
 - Description = `<harness> · <model>`.
 
 **Expanded children** (same info stays on the parent row):

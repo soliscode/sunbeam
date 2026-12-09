@@ -122,6 +122,7 @@ suite('New Session form model (#32)', () => {
       folder: '/repo',
       worktree: { repoRoot: '/repo', branch: 'agent/z', source: 'main', path: '/free' },
       prompt: 'do it',
+      title: 'free',
       presetId: undefined,
       replaces: undefined,
     });
@@ -167,6 +168,30 @@ suite('New Session form model (#32)', () => {
     assert.equal(m.view().formError, undefined, 'cleared by an edit');
   });
 
+  test('title (#34): the folder name until typed; a cleared title goes back to the default', async () => {
+    const m = await model();
+    assert.equal(m.view().fields.title.value, 'repo', 'last part of the folder');
+    await m.change('isolation', 'worktree');
+    assert.equal(
+      m.view().fields.title.value,
+      'agent-codex-20261208-0905',
+      'a new worktree: its folder',
+    );
+    await m.change('branch', 'agent/x');
+    assert.equal(m.view().fields.title.value, 'agent-x', 'follows the location');
+    await m.change('isolation', 'current');
+    await m.change('folder', '/plain');
+    assert.equal(m.view().fields.title.value, 'plain');
+
+    await m.change('title', '  Fix the login  ');
+    await m.change('folder', '/repo');
+    assert.equal(m.view().fields.title.value, 'Fix the login', 'a typed title is kept');
+    assert.equal(m.toPlan().title, 'Fix the login');
+    await m.change('title', '');
+    assert.equal(m.view().fields.title.value, 'repo', 'cleared: the default again');
+    assert.equal(m.toPlan().title, 'repo');
+  });
+
   test('prefilled from a session it replaces (#33)', async () => {
     const m = await model({
       harnessId: 'codex',
@@ -179,6 +204,9 @@ suite('New Session form model (#32)', () => {
     assert.equal(v.replaces, 'Fix the plans');
     assert.equal(v.fields.preset.value, 'rc');
     assert.equal(v.fields.folder.value, '/plain');
+    assert.equal(v.fields.title.value, 'Fix the plans', "the replaced session's title (#34)");
+    await m.change('folder', '/repo');
+    assert.equal(m.toPlan().title, 'Fix the plans', 'kept when the folder changes');
     assert.equal(m.toPlan().replaces, 'old-1');
 
     const gone = await model({
@@ -234,7 +262,7 @@ suite('replacing a session (#33)', () => {
 
   test('the new session takes the place; the old one is archived and gives up the worktree', () => {
     assert.deepEqual(replacementPatches(old, true), {
-      forNew: { pinned: true, group: 'Team A', titleOverride: 'Fix the plans' },
+      forNew: { pinned: true, group: 'Team A' },
       forOld: {
         archived: true,
         pinned: false,

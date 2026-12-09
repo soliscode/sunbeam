@@ -96,8 +96,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   const broker = new TrackingBroker(
     store,
     new QuickPickInteractionBroker((sessionId) => {
-      const node = store.get(sessionId);
-      return node?.title ?? sessionId.slice(0, 8);
+      return store.get(sessionId) ? nodeTitle(store, sessionId) : sessionId.slice(0, 8);
     }),
   );
 

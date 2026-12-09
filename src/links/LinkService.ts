@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
 import { findPlan } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
+import { sessionTitle } from '../views/sessionPresentation';
 import { openBranchGraph, type GraphDeps } from './branchGraph';
 import { filePatch, reverseApply } from './patch';
 
@@ -341,7 +342,7 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
     const item = node?.toolCalls.get(toolCallId)?.content[index];
     if (!node || typeof item !== 'object' || item === null) return;
     const raw = item as Record<string, unknown>;
-    const who = node.kind === 'session' ? (node.record.titleOverride ?? node.title) : node.title;
+    const who = node.kind === 'session' ? sessionTitle(node) : node.title;
     const by = who ? ` (edit by ${who})` : ' (edit)';
     if (typeof raw['path'] === 'string') {
       // v1: old/new text; a new file has `oldText: null` → empty left side.

@@ -49,8 +49,12 @@ suite('Sessions panel (integration)', () => {
     e && e.type !== 'group' ? e.sessionId : undefined;
   const iconId = (item: vscode.TreeItem) => (item.iconPath as vscode.ThemeIcon).id;
 
-  async function startViaNewSession(harnessId: string): Promise<string> {
-    return new FormDriver(api).createSession({ harness: harnessId, folder: workspace });
+  async function startViaNewSession(harnessId: string, title?: string): Promise<string> {
+    return new FormDriver(api).createSession({
+      harness: harnessId,
+      folder: workspace,
+      ...(title === undefined ? {} : { title }),
+    });
   }
 
   suiteSetup(async () => {
@@ -116,7 +120,8 @@ suite('Sessions panel (integration)', () => {
     const id = await startViaNewSession('mock-panel');
     api.store.flush();
     let item = sessionItem(id);
-    assert.equal(item.label, workspace.split('/').pop(), 'title falls back to the cwd basename');
+    const folderName = workspace.split('/').pop();
+    assert.equal(item.label, folderName, 'default title: the folder name (#34)');
     assert.equal(item.description, 'Mock Agent · Opus (Anthropic)');
     assert.equal(iconId(item), 'circle-outline');
     assert.equal(api.selection.sessionId, id, 'New Session selects the new row');
@@ -124,7 +129,8 @@ suite('Sessions panel (integration)', () => {
     await api.sessions.prompt(id, 'go');
     api.store.flush();
     item = sessionItem(id);
-    assert.equal(item.label, 'Panel session', 'title from session_info_update');
+    assert.equal(item.label, folderName, 'session_info_update does not replace it (#34)');
+    assert.equal(api.chat.panelFor(id)?.title, folderName, 'chat tab too');
     assert.equal(iconId(item), 'pass-filled', 'finished turn not seen yet');
 
     const fields = fieldItems(id);
@@ -146,7 +152,15 @@ suite('Sessions panel (integration)', () => {
 
   test('changing Model via the QuickPick sends session/set_config_option and the row updates', async () => {
     await config().update('log.level', 'trace', vscode.ConfigurationTarget.Global);
-    const id = await startViaNewSession('mock-panel');
+    const id = await startViaNewSession('mock-panel', 'Try another model');
+    await api.sessions.prompt(id, 'go');
+    api.store.flush();
+    assert.equal(
+      sessionItem(id).label,
+      'Try another model',
+      'a typed title survives the agent title',
+    );
+    assert.equal(api.chat.panelFor(id)?.title, 'Try another model');
     prompter.pickWith = (items) => items.find((i) => i.label === 'Qwen');
     await vscode.commands.executeCommand('soliscodeAiCoder.changeSetting', id, 'model');
 
