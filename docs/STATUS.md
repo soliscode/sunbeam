@@ -86,6 +86,36 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #25 — Chat integration scenario for ACP v2 ✅
+
+Branch: `feature/25-chat-v2-integration`.
+
+- **Mock scenario `chat-v2`** (`test/mock-agent/scenarios/chat-v2.json`, ACP v2 only):
+  - a `diff` with `changes` and a `git_patch` that reverse-applies to the file;
+  - a second patch that no longer matches the file (stale);
+  - an `execute` tool call with an agent terminal: `terminal_update`, then base64 `terminal_output_chunk`s, with a
+    multi-byte character split across two chunks, a pause, more output and the exit status;
+  - the turn ends with the idle `state_update`.
+- **Integration test** `test/integration/chatV2.test.ts` (3 tests):
+  - Terminal output shows while the command still runs, decoded as UTF-8 across chunks, with `exit 0` at the end.
+  - The composer goes enabled → disabled → enabled and is re-enabled only by the idle `state_update`
+    (`stopReason` `end_turn`).
+  - The edit-diff link opens a `soliscode-edit:` left side rebuilt from the patch against the file itself.
+  - A stale patch opens the `.diff` patch document instead.
+- **Bug found and fixed:** the v2 adapter (`src/model/adapters/adapters.ts`) caught `terminal_update` and
+  `terminal_output_chunk` before the shared mapping and passed them on as `Unknown`. As a result, agent terminals
+  never reached the model in v2 sessions. The shared mapping (`TerminalUpsert`, `TerminalOutputChunk`) now applies;
+  the unit test asserts both events.
+- **Flaky test fixed:** "a location link opens the file at the line" (`chat.test.ts`) waits for the editor and its
+  selection together. The editor can become active before the selection is applied.
+- cspell ignores base64 `"data"` values (mock terminal chunks).
+- **Running the gate from an Electron-hosted shell:** if `ELECTRON_RUN_AS_NODE=1` is set (for example, in a shell
+  started by an Electron app), `@vscode/test-electron` starts VS Code as plain Node and fails with "Cannot find
+  module …/soliscode-it-…". Unset it first: `env -u ELECTRON_RUN_AS_NODE npm run check:full`.
+
+`npm run check:full` passes: 201 unit tests, 54 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
+
 ## #28 — Session start options: defaults, presets, startup commands ✅
 
 Branch: `feature/28-session-start-options`. User decisions (2026-12-08): per-harness defaults plus named presets
@@ -465,7 +495,7 @@ Branch: `phase-6-chat-view` (#6; also closes #12, #18, #19).
 
 - #9: manual check of the chat view with Claude Agent, Codex and Antigravity.
 - #24: link file paths in tool-call titles; harness icons on chat tabs → done (see #24 above).
-- #25: v2 chat integration scenario (git-patch diffs, agent terminals, `state_update` turns).
+- #25: v2 chat integration scenario (git-patch diffs, agent terminals, `state_update` turns) → done (see #25 above).
 
 ## Phase 5 — Git integration and links ✅
 
