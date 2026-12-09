@@ -8,6 +8,7 @@ import { errorMessage, type Logger } from '../util/logger';
 import {
   resolveMergeBase,
   scmStatus,
+  shownBase,
   statusLetter,
   type MergeBaseResult,
   type StatusLetter,
@@ -51,6 +52,20 @@ export interface GitService extends WorktreeProbe, BaseRefSource {
 }
 
 const DEFAULT_BRANCH_CANDIDATES = ['origin/HEAD', 'main', 'master'];
+
+/**
+ * The remote branch `origin/HEAD` points to (e.g. `origin/main`), found by its commit, so the Branch row shows
+ * a branch name (#44); `origin/HEAD` itself when none matches.
+ */
+async function remoteHeadName(repo: Repository, commit: string): Promise<string> {
+  try {
+    const refs = await repo.getRefs({ pattern: 'refs/remotes/origin' });
+    const match = refs.find((r) => r.commit === commit && r.name && !r.name.endsWith('/HEAD'));
+    return match?.name ?? 'origin/HEAD';
+  } catch {
+    return 'origin/HEAD';
+  }
+}
 
 async function realpath(p: string): Promise<string> {
   try {
@@ -397,7 +412,12 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     const repo = cwd ? await this.repoFor(cwd) : undefined;
     if (!repo) return undefined;
     const head = repo.state.HEAD;
-    const baseRef = (await this.base(nodeId, repo))?.baseRef;
+    // The base actually in use: a recorded base that was deleted is replaced by the default branch (#44).
+    const baseRef = shownBase(
+      (await this.base(nodeId, repo))?.baseRef,
+      head?.name,
+      await this.mergeBase(nodeId),
+    );
     if (head?.name) return { branch: head.name, baseRef };
     return { detachedSha: head?.commit?.slice(0, 7), baseRef };
   }
@@ -434,8 +454,8 @@ export class VscodeGitService implements GitService, vscode.Disposable {
         defaultBranch: async () => {
           for (const ref of DEFAULT_BRANCH_CANDIDATES) {
             try {
-              await repo.getCommit(ref);
-              return ref;
+              const commit = await repo.getCommit(ref);
+              return ref === 'origin/HEAD' ? await remoteHeadName(repo, commit.hash) : ref;
             } catch {
               // try the next candidate
             }

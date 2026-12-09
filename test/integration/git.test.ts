@@ -105,6 +105,11 @@ suite('Git integration and links (integration, temp repositories)', function () 
       source: 'default-branch',
       against: 'main',
     });
+    assert.equal(
+      (await api.git.branchInfo(S3))?.baseRef,
+      'main',
+      'the Branch row shows the base in use, not the deleted one (#44)',
+    );
   });
 
   test('all branch changes: committed and uncommitted vs the merge-base, plus untracked', async () => {

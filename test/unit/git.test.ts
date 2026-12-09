@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   resolveMergeBase,
   scmStatus,
+  shownBase,
   statusLetter,
   type MergeBaseOps,
 } from '../../src/git/mergeBase';
@@ -118,6 +119,22 @@ suite('merge-base resolution (overview §7)', () => {
       'M',
       'M',
     ]);
+  });
+
+  test('shown base: the ref the merge-base used, else the recorded base while on it (#44)', () => {
+    const viaMain = { sha: 's', source: 'default-branch' as const, against: 'main' };
+    assert.equal(shownBase('gone-branch', 'feature', viaMain), 'main', 'deleted base → default');
+    assert.equal(
+      shownBase('main', 'feature', { sha: 's', source: 'merge-base', against: 'main' }),
+      'main',
+    );
+    assert.equal(
+      shownBase('main', 'main', { sha: 's', source: 'start-commit' }),
+      'main',
+      'on the base',
+    );
+    assert.equal(shownBase('gone-branch', 'main', { sha: 's', source: 'head' }), undefined);
+    assert.equal(shownBase(undefined, 'feature', undefined), undefined);
   });
 
   test('Source Control letter from staged and unstaged status (#41)', () => {

@@ -65,6 +65,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Branch row shows the base in use (overview §6.2; #44)
+
+- The base next to the branch is the ref the merge-base is computed against, not the base recorded at the start.
+
 ### 2026-12-08 — Session Info shows only the current plan (overview §6.2; phase 4; #43)
 
 - The Plan section shows the plan the agent sent or changed last. A new plan replaces it; a `/clear` prompt and any
@@ -135,6 +139,23 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #44 — Session Info: the Branch row shows the base in use ✅
+
+Branch: `fix/info-branch-refresh`. Report (user, 2026-12-08): the branch information in Session Info was not updating.
+Clarified: the branch name updates; the base showed `feature/25-chat-v2-integration`, the session's recorded base,
+which was merged and deleted long ago.
+
+- `GitService.branchInfo` shows `shownBase(recorded base, branch, merge-base result)` (`src/git/mergeBase.ts`): the ref
+  the merge-base was computed against (the recorded base, or the default branch once it is gone), or the recorded base
+  while working directly on it. The row and the diffs now agree.
+- The default branch candidate `origin/HEAD` is reported as the remote branch with the same commit (for example
+  `origin/main`); `origin/HEAD` only when none matches.
+- The recorded `baseRef` is unchanged; it is still tried first.
+- Tests: `shown base: …` (`test/unit/git.test.ts`) and the deleted-base check in `test/integration/git.test.ts`.
+- Not checked visually yet.
+
+`npm run check:full` passed: 227 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #43 — Session Info: the plan clears on `/clear`, reconnect and a new plan ✅
 

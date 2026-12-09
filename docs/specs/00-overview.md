@@ -217,7 +217,9 @@ View title actions: New Session, Group By ▸, Filter ▸, Show Archived toggle,
 
 Shows the selected session — or, after drill-in, a subagent. Sections (collapsible root nodes):
 
-1. **Branch** — `⎇ feature/x  (base: main)`. Click → branch graph (D8). Context: Open All Changes
+1. **Branch** — `⎇ feature/x  (base: main)`. The base is the ref the merge-base is computed against
+   (§7: the recorded base, or the default branch once that is gone); `origin/HEAD` is shown as the
+   branch it points to. Click → branch graph (D8). Context: Open All Changes
    (multi-diff vs merge-base), Open in Built-in Graph, Copy Branch Name. Hidden if not a git repo.
 2. **Plan** — the current plan: the one the agent sent or changed last, live (a new plan replaces it;
    a `/clear` prompt and any reconnect empty the section; replayed or cached plans are not shown, the
