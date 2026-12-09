@@ -24,7 +24,7 @@ suite('Chat header settings (integration)', function () {
   const panelRows = () => {
     api.store.flush();
     return provider()
-      .getChildren(provider().sessionElement(sessionId))
+      .getChildren(provider().configElement(sessionId))
       .map((e) => provider().getTreeItem(e).accessibilityInformation?.label ?? '')
       .filter((label) => /^(Model|Mode): /.test(label));
   };

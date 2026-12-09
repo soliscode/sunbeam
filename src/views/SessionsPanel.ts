@@ -136,9 +136,12 @@ export class SessionsPanel implements vscode.Disposable {
         if (!element && current && this.deps.store.get(current)) return;
         // A group row is not a session: keep the Info Panel on the current session.
         if (element?.type === 'group') return;
-        selection.set(element?.sessionId);
-        // Selecting a session reveals its chat tab if one exists; it never opens a new one.
-        if (element?.type === 'session') chat.reveal(element.sessionId, true);
+        // Rows under a subagent (#103) point the Info Panel at that subagent.
+        if (element) this.focus(element.sessionId);
+        else selection.set(undefined);
+        // Selecting a session or subagent reveals its chat tab if one exists; it never opens a new one.
+        if (element?.type === 'session' || element?.type === 'subagent')
+          chat.reveal(element.sessionId, true);
       }),
     );
     void vscode.commands.executeCommand('setContext', SHOW_ARCHIVED_KEY, false);
@@ -169,8 +172,9 @@ export class SessionsPanel implements vscode.Disposable {
    */
   private async dropSessions(ids: string[], target: SessionsElement | undefined): Promise<void> {
     const { store, sessions } = this.deps;
+    // Rows inside a session (Config, Subagents, #103) count as the session.
     const targetSession =
-      target && target.type !== 'group' ? store.getSession(target.sessionId) : undefined;
+      target && target.type !== 'group' ? store.rootOf(target.sessionId) : undefined;
     const targetGroup =
       target?.type === 'group'
         ? target.key
@@ -232,17 +236,34 @@ export class SessionsPanel implements vscode.Disposable {
     this.applyViewState(patch({ groupBy: current.groupBy, filter: { ...current.filter } }));
   }
 
+  /** The path from the top-level session down to `id` (a session or subagent); empty when unknown. */
+  private pathTo(id: string): string[] {
+    const path: string[] = [];
+    for (let node = this.deps.store.get(id); node && path.length < 1000;) {
+      path.unshift(node.id);
+      node = node.kind === 'subagent' ? this.deps.store.get(node.parentId) : undefined;
+    }
+    return path;
+  }
+
+  /** Points the Info Panel at a session (resetting any drill-in) or a subagent (drilled in, #103). */
+  private focus(id: string): void {
+    const path = this.pathTo(id);
+    if (path.length) this.deps.selection.focus(path);
+  }
+
   /**
-   * Selects a session in the tree. The selection model is set first, so the Info Panel follows even if the
-   * tree has not caught up yet (a session that was just created); the reveal is retried briefly and never
-   * fails the caller.
+   * Selects a session or subagent (#103) in the tree. The selection model is set first, so the Info Panel follows
+   * even if the tree has not caught up yet (a session that was just created); the reveal is retried briefly and
+   * never fails the caller.
    */
   async select(sessionId: string): Promise<void> {
     this.deps.store.flush();
-    this.deps.selection.set(sessionId);
+    if (this.deps.store.get(sessionId)?.kind === 'subagent') this.focus(sessionId);
+    else this.deps.selection.set(sessionId);
     for (let attempt = 0; attempt < 10; attempt++) {
       try {
-        await this.treeView.reveal(this.provider.sessionElement(sessionId), { select: true });
+        await this.treeView.reveal(this.provider.nodeElement(sessionId), { select: true });
         return;
       } catch {
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -259,6 +280,17 @@ export class SessionsPanel implements vscode.Disposable {
       this.deps.selection.sessionId ??
       (selected?.type === 'group' ? undefined : selected?.sessionId)
     );
+  }
+
+  /**
+   * A session or subagent (#103): the row's node (rows inside one, such as Config, resolve to it); without an
+   * argument (palette, Enter) the node the Info Panel shows, i.e. the selected row's.
+   */
+  private nodeId(arg: SessionArg): string | undefined {
+    const id = arg === undefined ? this.deps.selection.focusedId : this.sessionId(arg);
+    if (id && this.deps.store.get(id)) return id;
+    void vscode.window.showInformationMessage('Select a session first.');
+    return undefined;
   }
 
   private session(arg: SessionArg): SessionLive | undefined {
@@ -284,7 +316,9 @@ export class SessionsPanel implements vscode.Disposable {
       this.disposables.push(vscode.commands.registerCommand(id, fn));
 
     // A single click opens or reveals the chat and leaves the focus in the panel (#98); a double click focuses it.
+    // A subagent row also points the Info Panel at the subagent again (after Back, the row stays selected; #103).
     register(INTERNAL_CLICK, (sessionId: string) => {
+      if (this.deps.store.get(sessionId)?.kind === 'subagent') this.focus(sessionId);
       chat.open(sessionId, { preserveFocus: !this.clicks.click(sessionId) });
     });
     register('sunbeam.changeEffort', async (arg: SessionArg) => {
@@ -293,8 +327,18 @@ export class SessionsPanel implements vscode.Disposable {
       if (session && effort) await this.changeSetting(session.id, effort.option.id);
     });
     register('sunbeam.openChat', (arg: SessionArg) => {
-      const session = this.session(arg);
-      if (session) chat.open(session.id);
+      const id = this.nodeId(arg);
+      if (id) chat.open(id);
+    });
+    register('sunbeam.cancelSubagent', async (arg: SessionArg) => {
+      const id = this.nodeId(arg);
+      if (id) await this.run('Cancel', () => sessions.cancel(id));
+    });
+    register('sunbeam.showInSessionInfo', async (arg: SessionArg) => {
+      const id = this.nodeId(arg);
+      if (!id) return;
+      await this.select(id);
+      await vscode.commands.executeCommand('workbench.view.extension.sunbeamInfo');
     });
     register(CHANGE_SETTING, (sessionId: string, optionId: string) =>
       this.changeSetting(sessionId, optionId),
@@ -308,9 +352,9 @@ export class SessionsPanel implements vscode.Disposable {
         );
     });
     register(COPY_SESSION_ID, async (arg: SessionArg) => {
-      const session = this.session(arg);
-      if (!session) return;
-      await vscode.env.clipboard.writeText(session.id);
+      const id = this.nodeId(arg);
+      if (!id) return;
+      await vscode.env.clipboard.writeText(id);
       vscode.window.setStatusBarMessage('Copied', 2000);
     });
     register('sunbeam.renameSession', async (arg: SessionArg) => {

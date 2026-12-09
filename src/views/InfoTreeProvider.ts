@@ -13,14 +13,13 @@ import {
   planLabel,
   planProgress,
   showNoPlan,
-  subagentRow,
   shownPlan,
   visiblePlans,
 } from './infoPresentation';
 import { infoFileUri, type InfoFileDecorations } from './FileDecorations';
 import { type SelectionService } from './SelectionService';
 
-export type InfoSection = 'branch' | 'plan' | 'files' | 'subagents';
+export type InfoSection = 'branch' | 'plan' | 'files';
 
 export type InfoElement =
   | { type: 'section'; nodeId: string; section: InfoSection }
@@ -32,9 +31,7 @@ export type InfoElement =
   | { type: 'file'; nodeId: string; path: string; status?: string | undefined; branchView: boolean }
   | { type: 'branchChangesUnavailable'; nodeId: string }
   /** A problem with the node's working directory (missing folder, removed worktree), shown above the sections. */
-  | { type: 'warning'; nodeId: string; message: string }
-  /** `sessionId` is the subagent's own id (so shared commands can take the element). */
-  | { type: 'subagent'; nodeId: string; sessionId: string };
+  | { type: 'warning'; nodeId: string; message: string };
 
 async function isDirectory(p: string): Promise<boolean> {
   try {
@@ -44,7 +41,6 @@ async function isDirectory(p: string): Promise<boolean> {
   }
 }
 
-export const INFO_CLICK = 'sunbeam.info.click';
 export const INFO_OPEN_PLAN = 'sunbeam.info.openPlan';
 export const INFO_OPEN_FILE = 'sunbeam.info.openFile';
 export const INFO_OPEN_BRANCH = 'sunbeam.info.openBranchGraph';
@@ -53,7 +49,6 @@ const SECTION_LABELS: Record<InfoSection, string> = {
   branch: 'Branch',
   plan: 'Plan',
   files: 'Modified Files',
-  subagents: 'Subagents',
 };
 
 /**
@@ -128,16 +123,12 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
           }
           case 'files':
             return this.files(node);
-          case 'subagents':
-            return this.subagents(nodeId);
         }
         return [];
       case 'plan': {
         const plan = shownPlan(node, element.planId) ?? findPlan(node, element.planId);
         return plan ? this.planChildren(nodeId, plan) : [];
       }
-      case 'subagent':
-        return this.subagents(element.sessionId);
       case 'branch':
       case 'planEntry':
       case 'planDoc':
@@ -180,8 +171,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     if (visiblePlans(node).length || showNoPlan(node)) {
       sections.push({ type: 'section', nodeId, section: 'plan' });
     }
-    // Subagents right after the plan, before Modified Files (#52).
-    if (node.children.length) sections.push({ type: 'section', nodeId, section: 'subagents' });
+    // Subagents are listed in the Sessions panel (#103).
     sections.push({ type: 'section', nodeId, section: 'files' });
     return sections;
   }
@@ -249,12 +239,6 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       }));
     }
     return [{ type: 'planDoc', nodeId, planId: plan.planId }];
-  }
-
-  private subagents(parentId: string): InfoElement[] {
-    return this.store
-      .children(parentId)
-      .map((c) => ({ type: 'subagent', nodeId: parentId, sessionId: c.id }));
   }
 
   getParent(): undefined {
@@ -358,8 +342,6 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         item.contextValue = 'sunbeam.info.warning';
         return item;
       }
-      case 'subagent':
-        return this.subagentItem(element.sessionId);
     }
   }
 
@@ -374,8 +356,6 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       item.description = this.showsBranchChanges
         ? 'all branch changes'
         : `${node.modifiedFiles.size} by the agent`;
-    } else if (section === 'subagents') {
-      item.description = `${node.children.length}`;
     } else if (section === 'plan') {
       const count = visiblePlans(node).length;
       item.description = count > 1 ? `${count} plans` : '';
@@ -403,26 +383,6 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       title: 'Open Changes',
       arguments: [node.id, filePath],
     };
-    return item;
-  }
-
-  private subagentItem(childId: string): vscode.TreeItem {
-    const child = this.node(childId);
-    if (!child) return new vscode.TreeItem('(removed)');
-    const row = subagentRow(this.store, child);
-    const item = new vscode.TreeItem(
-      row.label,
-      child.children.length
-        ? vscode.TreeItemCollapsibleState.Expanded
-        : vscode.TreeItemCollapsibleState.None,
-    );
-    item.id = `${childId}/subagent`;
-    item.description = row.description;
-    item.tooltip = row.tooltip;
-    item.iconPath = new vscode.ThemeIcon(row.status.icon, new vscode.ThemeColor(row.status.color));
-    item.contextValue = row.contextValue;
-    item.accessibilityInformation = { label: `${row.label}, ${row.status.label}` };
-    item.command = { command: INFO_CLICK, title: 'Select', arguments: [childId] };
     return item;
   }
 
