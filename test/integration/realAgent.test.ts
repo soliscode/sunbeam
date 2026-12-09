@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import * as vscode from 'vscode';
+import { type SolisCodeApi } from '../../src/extension';
+import { type PermissionOutcome, type PermissionRequest } from '../../src/acp/types';
+import { type InfoElement } from '../../src/views/InfoTreeProvider';
+import { ScriptedBroker, waitFor } from '../support/fakes';
+
+const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+
+/** Records permission requests and never grants one. */
+class CancellingBroker extends ScriptedBroker {
+  override requestPermission(request: PermissionRequest): Promise<PermissionOutcome> {
+    this.permissions.push(request);
+    return Promise.resolve({ outcome: 'cancelled' });
+  }
+}
+
+/**
+ * Drives the real built-in Claude Agent (ACP Registry launch, the user's own Claude login) through the
+ * extension. Opt-in only (`npm run test:real-agent`), so normal test runs never call a real agent (#53).
+ */
+suite('Real agent: Claude Agent (opt-in)', function () {
+  if (process.env['SOLISCODE_REAL_AGENT'] !== '1') return;
+  this.timeout(300_000);
+  let api: SolisCodeApi;
+  let workspace: string;
+
+  async function labelsUnder(element?: InfoElement, depth = 0): Promise<string[]> {
+    const out: string[] = [];
+    for (const child of await api.infoPanel.provider.getChildren(element)) {
+      const item = await api.infoPanel.provider.getTreeItem(child);
+      const label = typeof item.label === 'string' ? item.label : (item.label?.label ?? '');
+      out.push(`${'  '.repeat(depth)}${label}`, ...(await labelsUnder(child, depth + 1)));
+    }
+    return out;
+  }
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    api.setInteractionBroker(new CancellingBroker());
+    await waitFor(
+      () => !!api.registry.get('claude-agent')?.launch,
+      60_000,
+      'Claude Agent resolved from the ACP Registry',
+    );
+  });
+
+  suiteTeardown(async () => {
+    for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+  });
+
+  test('a checklist made by the agent shows its steps under Plan in Session Info', async () => {
+    const session = await api.sessions.startSession('claude-agent', workspace);
+    await api.sessions.prompt(
+      session.id,
+      'Use your task list tool (TodoWrite or TaskCreate; load it with ToolSearch if it is deferred) to ' +
+        'create a 3-item checklist with the items "alpha", "beta" and "gamma", then mark "alpha" in ' +
+        'progress. Use no other tools, then reply "done".',
+    );
+    api.store.flush();
+    await api.store.settled();
+    await api.sessionsPanel.select(session.id);
+    await waitFor(() => api.selection.sessionId === session.id, 5000, 'select session');
+
+    // Session Info renders asynchronously (git lookups), so poll the rendered tree.
+    const hasSteps = (t: string[]) =>
+      ['alpha', 'beta', 'gamma'].every((s) => t.some((l) => l.trim().endsWith(s)));
+    let tree: string[] = [];
+    for (const start = Date.now(); Date.now() - start < 30_000;) {
+      tree = await labelsUnder();
+      if (hasSteps(tree)) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    console.log(`Session Info:\n${tree.join('\n')}`);
+    assert.ok(hasSteps(tree), 'plan steps alpha, beta and gamma show in Session Info');
+    const plan = tree.indexOf('Plan');
+    assert.ok(plan >= 0, 'Plan section');
+    const steps = tree.filter((l) => /^ {2,}\S/.test(l) && /alpha|beta|gamma/.test(l));
+    assert.equal(steps.length, 3, 'three steps under Plan');
+    assert.ok(
+      steps.every((l) => tree.indexOf(l) > plan),
+      'steps are listed under the Plan section',
+    );
+  });
+});

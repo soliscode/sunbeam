@@ -15,7 +15,12 @@ try {
     version: process.env.VSCODE_TEST_VERSION ?? 'stable',
     extensionDevelopmentPath: root,
     extensionTestsPath: path.join(root, 'out', 'test', 'integration', 'index.js'),
-    extensionTestsEnv: process.env.MOCHA_GREP ? { MOCHA_GREP: process.env.MOCHA_GREP } : {},
+    extensionTestsEnv: Object.fromEntries(
+      // SOLISCODE_REAL_AGENT=1 enables the opt-in real-agent suite (`npm run test:real-agent`, #53).
+      ['MOCHA_GREP', 'SOLISCODE_REAL_AGENT']
+        .filter((k) => process.env[k])
+        .map((k) => [k, process.env[k]]),
+    ),
     launchArgs: [
       workspace,
       '--disable-extensions',

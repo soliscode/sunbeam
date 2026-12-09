@@ -117,10 +117,19 @@ function startSettings(
   };
 }
 
+/** Merges env maps left to right; undefined when the result is empty. */
+function mergeEnv(
+  ...envs: (Readonly<Record<string, string>> | undefined)[]
+): Record<string, string> | undefined {
+  const merged = Object.assign({}, ...envs.filter(Boolean)) as Record<string, string>;
+  return Object.keys(merged).length ? merged : undefined;
+}
+
 function applySetting(
   def: HarnessDefinition,
   s: HarnessSetting,
   warn: (message: string) => void,
+  builtinEnv?: Readonly<Record<string, string>>,
 ): HarnessDefinition {
   const next: HarnessDefinition = {
     ...def,
@@ -135,7 +144,7 @@ function applySetting(
     next.launch = {
       command: s.command,
       args: s.args ?? [],
-      env: s.env,
+      env: mergeEnv(builtinEnv, s.env),
       cwdPolicy: s.cwdPolicy ?? 'session',
     };
     next.install = undefined;
@@ -195,8 +204,8 @@ export function buildHarnessDefinitions(
       const r = resolveRegistryLaunch(agent, platform);
       def = {
         ...def,
-        launch: r.launch,
-        install: r.install,
+        launch: r.launch && { ...r.launch, env: mergeEnv(r.launch.env, b.env) },
+        install: r.install && { ...r.install, env: mergeEnv(r.install.env, b.env) },
         launchError: r.error,
         registry: {
           agentId: agent.id,
@@ -213,7 +222,7 @@ export function buildHarnessDefinitions(
     }
     const s = settingsById.get(b.id);
     if (s) {
-      def = applySetting(def, s, warn);
+      def = applySetting(def, s, warn, b.env);
       settingsById.delete(b.id);
     }
     result.push(def);
