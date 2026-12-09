@@ -65,6 +65,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Session Info shows only the current plan (overview §6.2; phase 4; #43)
+
+- The Plan section shows the plan the agent sent or changed last. A new plan replaces it; a `/clear` prompt and any
+  reconnect empty it; replayed or cached plans are not shown there. The chat keeps every plan.
+
 ### 2026-12-08 — Modified Files: session changes, Source Control letters (overview §3, §6.2; phase 4; #41)
 
 - The agent view lists only the files changed in the current session run. A `/clear` prompt and any reconnect empty
@@ -130,6 +135,27 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #43 — Session Info: the plan clears on `/clear`, reconnect and a new plan ✅
+
+Branch: `feature/clear-session-plan`. Request (user, 2026-12-08): the plan in Session Info should be cleared when the
+clear command runs, when the session reconnects, or when a new plan is created.
+
+- `SessionNode.currentPlanId`: the plan the panel shows. A live `PlanUpsert` sets it, so a new plan replaces the old
+  one and an update keeps it. Replayed updates and `hydrate` never set it. `plans` still holds every plan for the chat
+  cards and plan links.
+- `beginReconnect` (both modes) and `startNewConversation` (the `/clear` prompt, formerly `clearModifiedFiles`) reset
+  `currentPlanId` and `hasHadPlan`, so the "No plan" placeholder is gone too.
+- `visiblePlans`: the proposed plan (#31) first, then the current plan unless it is empty or removed. Removing the
+  current plan shows "No plan"; an older plan does not come back.
+- Decision: "a new plan" is any plan the agent sends or changes live under another `planId`. For Claude Agent, a
+  plan-mode document is replaced by the TodoWrite checklist that follows it. The document stays in the chat.
+- Tests: `the latest plan replaces the shown one…` and `a new conversation (/clear) and a reconnect clear the shown
+  plan` (`test/unit/infoPanel.test.ts`), the cache test in `phase8.test.ts`, and the integration test in
+  `test/integration/infoPanel.test.ts`, rewritten for one plan at a time.
+- Not checked visually yet.
+
+`npm run check:full` passed: 226 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #42 — Chat tabs keep the harness icon ✅
 
