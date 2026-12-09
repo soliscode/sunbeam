@@ -1,0 +1,12 @@
+{
+  "protocolVersions": [1],
+  "afterNew": {
+    "v1": [
+      {
+        "sessionUpdate": "available_commands_update",
+        "availableCommands": [{ "name": "model", "description": "Set the model" }]
+      }
+    ]
+  },
+  "prompt": { "v1": [] }
+}

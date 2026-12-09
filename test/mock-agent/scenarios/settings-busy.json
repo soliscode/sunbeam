@@ -1,0 +1,48 @@
+{
+  "protocolVersions": [1],
+  "configOptions": [
+    {
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "type": "select",
+      "currentValue": "default",
+      "options": [
+        { "value": "default", "name": "Default (recommended)" },
+        { "value": "sonnet", "name": "Sonnet" }
+      ]
+    },
+    {
+      "id": "effort",
+      "name": "Effort",
+      "category": "thought_level",
+      "type": "select",
+      "currentValue": "high",
+      "options": [
+        { "value": "high", "name": "High" },
+        { "value": "low", "name": "Low" }
+      ]
+    }
+  ],
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "available_commands_update",
+          "availableCommands": [
+            { "name": "model", "description": "Set the model", "input": { "hint": "<model>" } },
+            { "name": "effort", "description": "Set the effort", "input": { "hint": "<level>" } },
+            { "name": "context", "description": "Show context usage" }
+          ]
+        }
+      },
+      {
+        "permission": {
+          "toolCall": { "toolCallId": "c", "title": "Run" },
+          "options": [{ "optionId": "allow", "name": "Allow", "kind": "allow_once" }]
+        }
+      },
+      { "waitForCancel": true }
+    ]
+  }
+}

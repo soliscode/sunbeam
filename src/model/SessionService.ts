@@ -5,12 +5,13 @@ import {
   type PromptBlock,
   type PromptResult,
   type SessionSetupResult,
+  type SessionUpdateEvent,
 } from '../acp/types';
 import { Emitter, type Disposable } from '../util/emitter';
 import { Limiter } from '../util/limiter';
 import { errorMessage, type Logger } from '../util/logger';
 import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
-import { isClearCommand } from './commands';
+import { isClearCommand, settingsCommand } from './commands';
 import { normalizeConfigOptions } from './adapters/common';
 import { type StartOptions } from '../harness/startOptions';
 import { LEGACY_MODE_OPTION_ID } from './config';
@@ -135,11 +136,25 @@ export class SessionService {
 
   /**
    * Sends a prompt now when the session is idle, else queues it until the current turn ends (like a CLI
-   * agent's type-ahead). Prompts already queued go first, so the order is kept.
+   * agent's type-ahead). Prompts already queued go first, so the order is kept. A settings command typed
+   * during a turn (`/model sonnet`) is applied at once as a config change instead, and the turn goes on (#56).
    */
   async submit(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
     const node = this.requireTopLevel(id, 'Prompting');
     if (this.isBusy(node) || node.queuedPrompts.length > 0) {
+      const command = attachments.length ? undefined : settingsCommand(node, text);
+      if (command) {
+        await this.setConfig(id, command.optionId, command.value);
+        this.options.store.apply(id, [
+          {
+            type: 'Notice',
+            severity: 'info',
+            title: `${command.optionName} set to ${command.valueName}`,
+            description: `${text.trim()} was applied now; the running turn goes on.`,
+          },
+        ]);
+        return;
+      }
       this.options.store.enqueuePrompt(id, text, attachments);
       return;
     }
@@ -200,6 +215,10 @@ export class SessionService {
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
     const opts = this.startOptionsFor(harnessId, start.presetId);
+    // Updates can follow the `session/new` response before the session is attached (e.g. Claude Agent's
+    // slash commands, ~2 ms later, while the base ref is read): keep them and apply them on attach (#56).
+    const early: SessionUpdateEvent[] = [];
+    const buffering = connection.onSessionUpdate((e) => early.push(e));
     let setup: SessionSetupResult;
     try {
       setup = await connection.newSession({
@@ -209,6 +228,7 @@ export class SessionService {
         meta: opts.meta,
       });
     } catch (err) {
+      buffering.dispose();
       await connection.shutdown();
       throw err;
     }
@@ -244,7 +264,8 @@ export class SessionService {
       },
       connected: true,
     });
-    this.attach(connection, setup);
+    buffering.dispose();
+    this.attach(connection, setup, early);
     // Agents without initial `configOptions` (RFD "Session options"): set them one by one, as the user would.
     if (!connection.capabilities.sessionOptions && opts.configOptions.length)
       await this.applyConfigOptions(node.id, opts.configOptions);
@@ -322,9 +343,19 @@ export class SessionService {
   }
 
   /** Starts feeding updates of `setup.sessionId` (and its subagents) from `connection` into the store. */
-  attach(connection: AcpConnection, setup: SessionSetupResult): void {
+  /** Listens for the session's updates and applies its setup, then any updates that arrived before (#56). */
+  attach(
+    connection: AcpConnection,
+    setup: SessionSetupResult,
+    early: readonly SessionUpdateEvent[] = [],
+  ): void {
     this.listen(connection, setup.sessionId);
     this.applySetup(setup);
+    const adapter = this.adapters.get(setup.sessionId);
+    for (const e of early) {
+      if (adapter && e.sessionId === setup.sessionId)
+        this.options.store.apply(e.sessionId, adapter.adapt(e.update));
+    }
   }
 
   private applySetup(setup: SessionSetupResult): void {

@@ -66,6 +66,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Settings commands during a turn (overview §6.3, chat spec; #56)
+
+- Settings slash commands typed during a turn are applied at once as config changes instead of being queued.
+
 ### 2026-12-09 — Sessions panel title and status icons (overview §6.1, §6.4; #54)
 
 - The Sessions view and its activity-bar container are titled "AI Sessions".
@@ -174,6 +178,44 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #56 — Slash commands during a turn: settings apply at once ✅
+
+Branch: `feature/immediate-settings-commands`. Request (user, 2026-12-09): slash commands typed during a turn should
+run at once, as in Claude Code, not wait in the queue.
+
+**Real-agent findings (claude-agent-acp 0.115.1, ACP v1):**
+
+- A second `session/prompt` with a Claude Code command (`/model`, `/context`) during a turn is held by the adapter
+  and runs after the turn ends. Skipping SolisCode's queue gains nothing.
+- An adapter command (`/remote-control`) during a turn is refused ("can't be changed while Claude is working").
+- `_session/steering` (`_meta.steering.supported: true`) runs `/model`, `/context` and `/compact` within ~0.1 s,
+  but ends the running turn: the reply stops mid-text and the turn ends `end_turn` after the command's output.
+
+**Decision (user):** "Settings only". Commands that map to a config option apply at once without touching the
+turn; every other slash command keeps queueing.
+
+**What was built:**
+
+- `settingsCommand(session, text)` (`src/model/commands.ts`) handles `/model`, `/effort`, `/mode` and `/fast` with a
+  value. It requires that the agent advertises the command and has a config option of the matching category (legacy
+  modes count). The value must be a choice value or name in any case, or on/off/true/false for a boolean option.
+- `SessionService.submit`: when the session is busy, such a command goes to `setConfig` at once plus an info notice
+  ("Model set to Sonnet"). Other prompts queue as before. Idle sessions still send these commands to the agent.
+- **Fix found on the way:** `startSession` awaited the base-ref lookup (git) between the `session/new` response and
+  attaching to the connection. Claude Agent's `available_commands_update`, sent ~2 ms after `session/new`, was lost,
+  so new sessions had no slash commands until the agent sent them again. Updates are now buffered from the start of
+  `session/new` and applied after the setup (`attach(connection, setup, early)`).
+- Mock agent: scenario `afterNew` updates (sent right after `session/new`); scenarios `settings-busy` and
+  `commands-after-new`.
+- Tests:
+  - unit tests for the parser and for the busy-session behavior (applied at once; unknown values, other commands
+    and plain prompts queue);
+  - a unit test for updates during a slow setup;
+  - a real-agent case: `/model` mid-turn applies at once, and the turn still finishes its story (`end_turn`).
+
+`npm run check:full` passed: 249 unit tests, 65 integration tests, the packaging gate and the VSIX smoke test.
+`npm run test:real-agent` passed (2 tests).
 
 ## #54 — Sessions panel: colored status icon on the selected session; "AI Sessions" title ✅
 
