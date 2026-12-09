@@ -7,7 +7,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-/** Source folders of the webview UIs (run in the browser sandbox): the chat and the New Session form (#32). */
+/** Source folders of the webview UIs (run in the browser sandbox): the chat (and its prompt editor, #97) and the New Session form (#32). */
 const WEBVIEW = ['src/chat/webview/**/*.ts', 'src/views/newSession/webview/**/*.ts'];
 
 export default defineConfig(

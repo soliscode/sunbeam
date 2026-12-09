@@ -60,15 +60,15 @@ Where reality differs from the spec, follow reality and document it.
 - TypeScript strict mode, esbuild bundle, ESLint + Prettier. No `any` without a comment explaining why.
 - All command, setting, view and context-key IDs use the prefix `sunbeam`
   (e.g. `sunbeam.newSession`, `sunbeam.sessions`).
-  Virtual document schemes: `sunbeam-plan:`, `sunbeam-edit:`, `sunbeam-prompt:`.
+  Virtual document schemes: `sunbeam-plan:`, `sunbeam-edit:`.
 - Folder layout per overview §4: `harness/`, `acp/`, `model/`, `git/`, `views/`, `chat/`,
   `links/`, `attention/`.
 - UI reads only from `SessionStore`; views never call ACP connections directly.
 - Use the official ACP SDK; never hand-roll JSON-RPC. All v1/v2 differences live in the
   protocol adapters.
 - Prefer built-in VS Code functionality (TreeViews, diff/multi-diff editors, Git extension API,
-  QuickPicks, Output channels) over custom UI. Webviews only for the chat view and the New Session form
-  (user decision, #32).
+  QuickPicks, Output channels) over custom UI. Webviews only for the chat view, the New Session form
+  (user decision, #32) and the prompt editor (user decision, #97).
 - Unknown ACP update variants or enum values are logged and ignored, never thrown.
 - Run `npm run check` before every commit; a phase is done only when `npm run check:full` passes.
 

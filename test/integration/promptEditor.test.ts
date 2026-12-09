@@ -6,41 +6,43 @@ import { mockLaunch } from '../support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 
-/** #94: the composer's Edit button opens the prompt in a Markdown editor beside the chat. */
-suite('Prompt editor (integration, #94)', function () {
+/** #97: the composer's Edit button opens a CodeMirror prompt editor in a tab right of the chat tab. */
+suite('Prompt editor panel (integration, #97)', function () {
   this.timeout(60_000);
   let api: SunbeamApi;
   let sessionId: string;
   const config = () => vscode.workspace.getConfiguration('sunbeam');
-  const rendered = () => api.chat.rendered(sessionId);
-  const editButton = () => rendered()?.composer?.tools.find((b) => b.action === 'edit-prompt');
-  const tabs = () => api.promptEditors.tabsOf(sessionId);
-  const promptEditor = () => {
-    const editor = vscode.window.activeTextEditor;
-    return editor?.document.uri.scheme === 'sunbeam-prompt' ? editor : undefined;
-  };
+  const chat = () => api.chat.rendered(sessionId);
+  const editor = () => api.promptEditors.rendered(sessionId);
+  const editorPanel = () => api.promptEditors.panelFor(sessionId);
+  const tool = (action: string) => editor()?.toolbar.find((b) => b.action === action);
 
-  async function type(text: string): Promise<void> {
+  async function typeInComposer(text: string): Promise<void> {
     api.chat.testInput(sessionId, text);
-    await waitFor(() => rendered()?.input === text, 10_000, `typed "${text}"`);
+    await waitFor(() => chat()?.input === text, 10_000, `typed "${text}"`);
   }
 
-  /** Clicks Edit with `text` in the composer and waits for the prompt editor. */
-  async function openEditor(text: string): Promise<vscode.TextEditor> {
-    await type(text);
+  /** Clicks Edit with `text` in the composer and waits for the panel to show it. */
+  async function openEditor(text: string): Promise<void> {
+    await typeInComposer(text);
     api.chat.testClick(sessionId, '[data-action="edit-prompt"]');
-    await waitFor(() => promptEditor() !== undefined, 10_000, 'prompt editor active');
-    return promptEditor()!;
+    await waitFor(() => editor()?.text === text, 10_000, 'prompt editor with the text');
   }
 
-  async function replaceText(editor: vscode.TextEditor, text: string): Promise<void> {
-    const doc = editor.document;
-    const all = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
-    assert.ok(
-      await editor.edit((b) => {
-        b.replace(all, text);
-      }),
-    );
+  async function setText(text: string, from?: number, to?: number): Promise<void> {
+    api.promptEditors.testSetText(sessionId, text, from, to);
+    await waitFor(() => editor()?.text === text, 5000, `editor text "${text}"`);
+  }
+
+  async function closed(): Promise<void> {
+    await waitFor(() => editorPanel() === undefined, 5000, 'prompt editor closed');
+  }
+
+  /** The tabs of the chat's group, by label. */
+  function groupTabs(): string[] {
+    const column = api.chat.panelFor(sessionId)?.viewColumn;
+    const group = vscode.window.tabGroups.all.find((g) => g.viewColumn === column);
+    return group?.tabs.map((t) => t.label) ?? [];
   }
 
   suiteSetup(async () => {
@@ -49,6 +51,7 @@ suite('Prompt editor (integration, #94)', function () {
     api = await ext.activate();
     const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     api.setInteractionBroker(undefined);
+    await config().update('chat.promptFormat', undefined, vscode.ConfigurationTarget.Global);
     const launch = mockLaunch('prompt-editor');
     await config().update(
       'harnesses',
@@ -66,106 +69,166 @@ suite('Prompt editor (integration, #94)', function () {
     await waitFor(() => !!api.registry.get('mock-prompt-editor'), 5000, 'harness');
     sessionId = (await api.sessions.startSession('mock-prompt-editor', workspace)).id;
     api.chat.open(sessionId);
-    await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'composer ready');
+    await waitFor(() => chat()?.composerEnabled === true, 10_000, 'composer ready');
   });
 
   suiteTeardown(async () => {
     for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    await config().update('chat.promptFormat', undefined, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   });
 
-  test('Edit opens the composer text in a Markdown editor beside the chat, with Send in the status bar', async () => {
+  test('Edit opens the panel in a tab just right of the chat tab, with the composer text, in Markdown', async () => {
+    await openEditor('Draft with **bold**');
+    const panel = editorPanel()!;
+    assert.equal(panel.viewColumn, api.chat.panelFor(sessionId)?.viewColumn, "in the chat's group");
+    assert.equal(panel.active, true);
+    const tabs = groupTabs();
+    const chatIndex = tabs.indexOf(api.chat.panelFor(sessionId)!.title);
+    assert.equal(tabs[chatIndex + 1], panel.title, 'right of the chat tab');
+    assert.match(panel.title, /^Prompt: /);
+    const r = editor()!;
+    assert.equal(r.format, 'markdown');
+    assert.equal(r.editorStyled, true, "CodeMirror's styles pass the CSP");
+    await waitFor(() => editor()?.highlighted === true, 5000, 'Markdown highlighted');
     assert.deepEqual(
-      { icon: editButton()?.icon, title: editButton()?.title, disabled: editButton()?.disabled },
-      { icon: 'edit', title: 'Edit the prompt in an editor', disabled: false },
+      r.toolbar.map((b) => [b.action, b.hidden]),
+      [
+        ['bold', false],
+        ['italic', false],
+        ['heading', false],
+        ['bulletList', false],
+        ['numberedList', false],
+        ['code', false],
+        ['link', false],
+        ['quote', false],
+        ['preview', false],
+      ],
     );
-    const editor = await openEditor('Draft with **bold**');
-    assert.equal(editor.document.languageId, 'markdown');
-    assert.equal(editor.document.getText(), 'Draft with **bold**');
-    assert.equal(editor.document.isDirty, false);
-    assert.match(tabs()[0]?.label ?? '', /^Prompt - .*\.md$/);
-    const chatColumn = api.chat.panelFor(sessionId)?.viewColumn;
-    assert.notEqual(editor.viewColumn, chatColumn, 'beside the chat');
-    assert.equal(rendered()?.input, 'Draft with **bold**', 'the composer keeps its text');
-    await waitFor(() => api.promptEditors.statusBar !== undefined, 5000, 'status bar item');
-    const bar = api.promptEditors.statusBar;
-    assert.ok(bar);
-    assert.equal(bar.text, '$(send) Send Prompt');
-    assert.match(bar.tooltip, /^Send the prompt to .+ \((Cmd|Ctrl)\+Enter\)$/);
+    assert.equal(r.send.disabled, false);
+    assert.match(r.send.title, /^Send to .+ \((Cmd|Ctrl)\+Enter\)$/);
+    assert.equal(r.bottomBarAtBottom, true, 'Send and Cancel at the bottom, under the editor');
   });
 
-  test('Edit again focuses the open editor instead of opening another', async () => {
-    const editor = promptEditor()!;
-    const uri = editor.document.uri.toString();
-    // Another text editor in the prompt editor's group hides it (an empty untitled one, so closing it asks
-    // nothing); the chat stays visible.
-    const other = await vscode.workspace.openTextDocument({ language: 'plaintext' });
-    await vscode.window.showTextDocument(other, editor.viewColumn);
-    await waitFor(() => promptEditor() === undefined, 5000, 'other editor active');
-    await waitFor(() => api.promptEditors.statusBar === undefined, 5000, 'status bar item hidden');
-    await openEditor('something else');
-    assert.equal(tabs().length, 1);
-    assert.equal(promptEditor()?.document.uri.toString(), uri);
-    assert.equal(promptEditor()?.document.getText(), 'Draft with **bold**', 'its text is kept');
-    await waitFor(() => api.promptEditors.statusBar !== undefined, 5000, 'status bar item back');
+  test('Edit again reveals the open panel and keeps its text', async () => {
+    await setText('edited in the panel');
+    api.chat.open(sessionId);
+    await waitFor(() => api.chat.activeChat() === sessionId, 5000, 'chat in front');
+    // The chat was hidden behind the panel, so it reloaded: type again before clicking.
+    await waitFor(() => chat()?.composerEnabled === true, 10_000, 'chat ready');
+    await typeInComposer('something else');
+    api.chat.testClick(sessionId, '[data-action="edit-prompt"]');
+    await waitFor(() => editorPanel()?.active === true, 5000, 'panel in front');
+    assert.equal(editor()?.text, 'edited in the panel');
   });
 
-  test('Send sends the edited text, empties the composer and closes the editor', async () => {
-    const editor = promptEditor()!;
-    await replaceText(editor, '# Plan\n\n- step one\n- step two');
-    assert.equal(editor.document.isDirty, true);
-    await vscode.commands.executeCommand('sunbeam.sendPrompt');
-    await waitFor(() => tabs().length === 0, 10_000, 'editor closed');
+  test('toolbar buttons and shortcuts format the selection; Preview renders it', async () => {
+    await setText('make this bold', 10, 14);
+    api.promptEditors.testClick(sessionId, '[data-action="bold"]');
+    await waitFor(() => editor()?.text === 'make this **bold**', 5000, 'bold button');
+    assert.deepEqual(editor()?.selection, { from: 12, to: 16 });
+    api.promptEditors.testKey(sessionId, 'i', true);
+    await waitFor(() => editor()?.text === 'make this ***bold***', 5000, 'Cmd/Ctrl+I');
+    await setText('one\ntwo', 0, 7);
+    api.promptEditors.testClick(sessionId, '[data-action="numberedList"]');
+    await waitFor(() => editor()?.text === '1. one\n2. two', 5000, 'numbered list');
+
+    api.promptEditors.testClick(sessionId, '[data-action="preview"]');
+    await waitFor(() => editor()?.preview === true, 5000, 'preview on');
+    assert.match(editor()?.previewText ?? '', /one\s*two/);
+    assert.doesNotMatch(editor()?.previewText ?? '', /1\./, 'rendered as a list, not as text');
+    assert.equal(tool('preview')?.pressed, true);
+    api.promptEditors.testClick(sessionId, '[data-action="bold"]');
+    api.promptEditors.testClick(sessionId, '[data-action="preview"]');
+    await waitFor(() => editor()?.preview === false, 5000, 'preview off');
+    assert.equal(editor()?.text, '1. one\n2. two', 'formatting is off during the preview');
+  });
+
+  test('Plain text hides the Markdown tools, keeps the text and is remembered for the next editor', async () => {
+    await setText('plain **text**');
+    api.promptEditors.testFormat(sessionId, 'plaintext');
+    await waitFor(() => editor()?.format === 'plaintext', 5000, 'plain text');
+    const r = editor()!;
+    assert.equal(r.text, 'plain **text**', 'switching formats keeps the text');
+    assert.equal(r.highlighted, false, 'no Markdown highlighting');
+    assert.ok(
+      r.toolbar.every((b) => b.hidden),
+      'Markdown buttons and Preview hidden',
+    );
     await waitFor(
-      () =>
-        rendered()?.items.some((i) => i.kind === 'user' && i.text.includes('step two')) === true,
+      () => config().get('chat.promptFormat') === 'plaintext',
+      5000,
+      'the choice is saved',
+    );
+    api.promptEditors.testKey(sessionId, 'b', true);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(editor()?.text, 'plain **text**', 'no formatting shortcuts in plain text');
+
+    // The next editor starts in plain text.
+    api.promptEditors.testClick(sessionId, '[data-action="cancel"]');
+    await closed();
+    await waitFor(() => chat()?.composerEnabled === true, 10_000, 'chat ready');
+    await openEditor('next prompt');
+    assert.equal(editor()?.format, 'plaintext');
+    api.promptEditors.testFormat(sessionId, 'markdown');
+    await waitFor(
+      () => editor()?.highlighted === true || editor()?.format === 'markdown',
+      5000,
+      'Markdown',
+    );
+    await waitFor(() => config().get('chat.promptFormat') === 'markdown', 5000, 'Markdown saved');
+  });
+
+  test('Send sends the text, empties the composer, closes the panel and shows the chat', async () => {
+    await setText('# Plan\n\n- step one\n- step two');
+    api.promptEditors.testKey(sessionId, 'Enter', true);
+    await closed();
+    await waitFor(() => api.chat.activeChat() === sessionId, 5000, 'chat in front');
+    await waitFor(
+      () => chat()?.items.some((i) => i.kind === 'user' && i.text.includes('step two')) === true,
       10_000,
       'prompt sent',
     );
-    await waitFor(() => rendered()?.input === '', 5000, 'composer emptied');
+    await waitFor(() => chat()?.input === '', 5000, 'composer emptied');
     await waitFor(() => api.store.getSession(sessionId)?.state === 'idle', 10_000, 'turn ended');
   });
 
-  test('Save keeps the edited text in the composer, and the editor then closes without a question', async () => {
-    const editor = await openEditor('keep me');
-    await replaceText(editor, 'kept text');
-    assert.ok(await editor.document.save());
-    await waitFor(() => rendered()?.input === 'kept text', 5000, 'composer has the saved text');
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-    await waitFor(() => tabs().length === 0, 5000, 'editor closed');
-    assert.equal(rendered()?.input, 'kept text');
+  test('Cancel discards the edits; the composer keeps its text, even after the chat reloaded', async () => {
+    await openEditor('original draft');
+    await setText('discarded edit');
+    api.promptEditors.testClick(sessionId, '[data-action="cancel"]');
+    await closed();
+    await waitFor(() => chat()?.input === 'original draft', 10_000, 'composer has the original');
+    assert.equal(
+      chat()?.items.some((i) => i.kind === 'user' && i.text.includes('discarded')),
+      false,
+    );
   });
 
-  test('closing without saving leaves the composer as it was, and brings back a dropped draft', async () => {
-    let editor = await openEditor('original');
-    await replaceText(editor, 'discarded edit');
-    // "Don't Save" in VS Code's dialog: the edit is reverted, then the tab closes.
-    await vscode.commands.executeCommand('workbench.action.files.revert');
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-    await waitFor(() => tabs().length === 0, 5000, 'editor closed');
-    assert.equal(rendered()?.input, 'original');
-
-    editor = await openEditor('my draft');
-    await type('');
-    assert.equal(editor.document.getText(), 'my draft');
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-    await waitFor(() => tabs().length === 0, 5000, 'editor closed');
-    await waitFor(() => rendered()?.input === 'my draft', 5000, 'draft back in the composer');
+  test('closing the tab discards the edits too', async () => {
+    await openEditor('kept in composer');
+    await setText('thrown away');
+    editorPanel()!.dispose();
+    await closed();
+    await waitFor(() => chat()?.input === 'kept in composer', 10_000, 'composer has the original');
   });
 
-  test('Send refuses while the session is disconnected and keeps the editor; Edit is disabled', async () => {
+  test('Send is disabled with the reason while disconnected; Edit is disabled', async () => {
     await openEditor('not yet');
     await api.sessions.close(sessionId);
-    await waitFor(() => editButton()?.disabled === true, 10_000, 'Edit disabled');
-    const input = tabs()[0]?.input;
-    assert.ok(input instanceof vscode.TabInputText);
-    await vscode.window.showTextDocument(input.uri);
-    await vscode.commands.executeCommand('sunbeam.sendPrompt');
-    assert.equal(tabs().length, 1, 'the editor stays open');
-    assert.equal(
-      rendered()?.items.some((i) => i.kind === 'user' && i.text.includes('not yet')),
-      false,
+    await waitFor(() => editor()?.send.disabled === true, 10_000, 'Send disabled');
+    assert.match(editor()?.reason ?? '', /Disconnected/);
+    api.promptEditors.testKey(sessionId, 'Enter', true);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.ok(editorPanel(), 'the panel stays open');
+    editorPanel()!.dispose();
+    await closed();
+    api.chat.open(sessionId);
+    await waitFor(
+      () => chat()?.composer?.tools.find((b) => b.action === 'edit-prompt')?.disabled === true,
+      10_000,
+      'Edit disabled',
     );
   });
 });

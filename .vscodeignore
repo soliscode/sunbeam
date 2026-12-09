@@ -9,5 +9,6 @@
 !dist/*.js
 !dist/webview.css
 !dist/newSession.css
+!dist/promptEditor.css
 !dist/codicon.ttf
 !media/**

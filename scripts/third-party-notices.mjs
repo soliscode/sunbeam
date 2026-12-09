@@ -19,9 +19,12 @@ for (const options of shippedBundles(true)) {
     metafile: true,
     logLevel: 'silent',
   });
-  for (const input of Object.keys(result.metafile.inputs)) {
-    const match = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(input);
-    if (match) packages.add(match[1]);
+  // Only modules with code in an output: tree-shaken ones (e.g. lang-markdown's HTML support, #97) do not ship.
+  for (const output of Object.values(result.metafile.outputs)) {
+    for (const [input, { bytesInOutput }] of Object.entries(output.inputs)) {
+      const match = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(input);
+      if (match && bytesInOutput > 0) packages.add(match[1]);
+    }
   }
 }
 

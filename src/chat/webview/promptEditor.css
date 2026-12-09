@@ -1,0 +1,120 @@
+/* Prompt editor panel (#97): toolbar on top, the editor (or the preview) in between, Send / Cancel at the bottom.
+   chat.css provides the body, buttons and Markdown preview styles. */
+
+body {
+  overflow: hidden;
+}
+
+.toolbar,
+.bottom-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  flex: none;
+}
+
+.toolbar {
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.bottom-bar {
+  border-top: 1px solid var(--vscode-panel-border);
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.markdown-tools {
+  display: flex;
+  gap: 2px;
+  margin-left: 6px;
+}
+
+.markdown-tools[hidden] {
+  display: none;
+}
+
+.format {
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  border-radius: 2px;
+  padding: 2px 4px;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.format:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.icon-button.pressed {
+  background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground));
+  outline: 1px solid var(--vscode-inputOption-activeBorder, transparent);
+}
+
+.editor,
+.preview {
+  flex: 1;
+  min-height: 0;
+}
+
+.editor[hidden],
+.preview[hidden] {
+  display: none;
+}
+
+.preview {
+  overflow: auto;
+  padding: 8px 16px;
+}
+
+.preview:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.reason {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Markdown highlighting with the theme's colors. */
+.md-heading {
+  font-weight: bold;
+  color: var(--vscode-textLink-foreground);
+}
+
+.md-strong {
+  font-weight: bold;
+}
+
+.md-emphasis {
+  font-style: italic;
+}
+
+.md-strike {
+  text-decoration: line-through;
+}
+
+.md-link,
+.md-url {
+  color: var(--vscode-textLink-foreground);
+}
+
+.md-code {
+  color: var(--vscode-textPreformat-foreground);
+}
+
+.md-quote {
+  color: var(--vscode-textBlockQuote-foreground, var(--vscode-descriptionForeground));
+  font-style: italic;
+}
+
+.md-mark {
+  color: var(--vscode-descriptionForeground);
+}

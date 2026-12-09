@@ -17,9 +17,11 @@ gitdir
 GitLens
 Graphviz
 hubot
+keymap
 labelledby
 launchable
 lefthook
+lezer
 licence
 llms
 markdownlint
@@ -27,6 +29,7 @@ nounsanitized
 novalidate
 ollama
 outbase
+prec
 qwen
 reparent
 reparenting
