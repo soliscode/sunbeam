@@ -248,6 +248,16 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #99 — Sessions panel: robot icon on every Model row; folder icon on Working Directory ✅
+
+Branch: `feature/sessions-panel-icons`. Request (user, 2026-12-09), follow-up to #98:
+
+- The Model row uses the codicon `hubot` for every agent, for a consistent look; #98's agent-icon lookup is removed.
+- Bug: the Working Directory row showed no icon. #98 used `ThemeIcon.Folder`, which the file icon theme draws, and
+  Seti (VS Code's default) has no folder icons. All detail rows now use codicons (`folder`, `hubot`, `play`,
+  `pie-chart`). The earlier test checked only the icon id, which is `folder` for both, so it now also checks that
+  the icon is not `ThemeIcon.Folder`.
+
 ## #98 — Sessions panel: model with effort, icon rows, manual order, open the chat with one click ✅
 
 Branch: `feature/sessions-panel-layout`. Request (user, 2026-12-09); decisions recorded in #98:
@@ -256,10 +266,10 @@ Branch: `feature/sessions-panel-layout`. Request (user, 2026-12-09); decisions r
   (`pinned` / `archived` markers first, as plain words: the old `$(pinned)` prefix rendered as literal text,
   because tree item descriptions do not render codicons).
 - **Detail rows:** icons instead of names. Working Directory → `folder` + path; Model → the agent's icon (the chat
-  tab's icon, `hubot` when the agent has none) + `Model (Effort)`; Mode → `play` + mode; Context → `pie-chart` +
-  usage. Account Limits and Other Settings are unchanged. The Thought Level row is gone; the Model row's context
-  menu has **Change Effort…** (`sunbeam.changeEffort`, `viewItem` token `effort`). The names stay in the tooltip
-  and the accessibility label.
+  tab's icon, `hubot` when the agent has none; #99 made it `hubot` for all) + `Model (Effort)`; Mode → `play` +
+  mode; Context → `pie-chart` + usage. Account Limits and Other Settings are unchanged. The Thought Level row is
+  gone; the Model row's context menu has **Change Effort…** (`sunbeam.changeEffort`, `viewItem` token `effort`).
+  The names stay in the tooltip and the accessibility label.
 - **Order:** fully manual (`src/views/sessionOrder.ts`, `workspaceState` key `sunbeam.sessionOrder`). Rows do not
   move while sessions run; new sessions go to the end (sessions not in the stored order follow in creation order);
   drag and drop (`TreeDragAndDropController`, MIME `application/vnd.sunbeam.sessions`) moves them: dragged down

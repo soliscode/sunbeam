@@ -12,7 +12,6 @@ import {
   sessionTooltipLines,
   statusIconFile,
   statusOf,
-  type FieldIcon,
   type FieldKind,
   type StatusPresentation,
 } from './sessionPresentation';
@@ -69,8 +68,6 @@ export class SessionsTreeProvider
   private lastRootIds = '';
   /** The manual order (#98): session ids. */
   private order: readonly string[] = [];
-  /** Agent icons for the Model row (#98), by harness id; `null` while loading or when there is none. */
-  private readonly harnessIcons = new Map<string, vscode.IconPath | null>();
 
   constructor(
     private readonly store: SessionStore,
@@ -78,8 +75,6 @@ export class SessionsTreeProvider
     private readonly locale: string | undefined,
     /** Extension root, for the colored status icons; without it the status shows as a `ThemeIcon`. */
     private readonly extensionUri?: vscode.Uri,
-    /** The agent's icon files (the chat tab icon), for the Model row (#98). */
-    private readonly harnessIcon?: (harnessId: string) => Promise<vscode.IconPath | undefined>,
   ) {
     this.disposables.push(
       store.onDidChangeSession((c) => {
@@ -143,12 +138,6 @@ export class SessionsTreeProvider
   /** The manual order (#98). */
   setOrder(order: readonly string[]): void {
     this.order = order;
-    this.refresh();
-  }
-
-  /** The agents' icons changed (the registry loaded): look them up again. */
-  resetHarnessIcons(): void {
-    this.harnessIcons.clear();
     this.refresh();
   }
 
@@ -343,7 +332,8 @@ export class SessionsTreeProvider
     item.contextValue = row.contextValue;
     // Rows with an icon show only their value (#98): screen readers still hear the row's name.
     if (row.icon) {
-      item.iconPath = this.fieldIcon(row.icon, session);
+      // Codicons, not `ThemeIcon.Folder`: that one comes from the file icon theme, and Seti has no folder icons (#99).
+      item.iconPath = new vscode.ThemeIcon(row.icon);
       item.accessibilityInformation = { label: `${row.name}: ${row.label}` };
     }
     if (field === 'cwd') {
@@ -356,29 +346,6 @@ export class SessionsTreeProvider
       };
     }
     return item;
-  }
-
-  private fieldIcon(icon: FieldIcon, session: SessionLive): vscode.IconPath {
-    if (icon === 'folder') return vscode.ThemeIcon.Folder;
-    if (icon === 'harness') return this.agentIcon(session.record.harnessId);
-    return new vscode.ThemeIcon(icon);
-  }
-
-  /** The agent's icon (loaded once per harness; `hubot` until it is ready, or when there is none). */
-  private agentIcon(harnessId: string): vscode.IconPath {
-    const fallback = new vscode.ThemeIcon('hubot');
-    const known = this.harnessIcons.get(harnessId);
-    if (known !== undefined || !this.harnessIcon) return known ?? fallback;
-    this.harnessIcons.set(harnessId, null);
-    void this.harnessIcon(harnessId).then(
-      (icon) => {
-        if (!icon || this.harnessIcons.get(harnessId) !== null) return;
-        this.harnessIcons.set(harnessId, icon);
-        this.refresh();
-      },
-      () => undefined,
-    );
-    return fallback;
   }
 
   private optionItem(session: SessionLive, optionId: string): vscode.TreeItem {
