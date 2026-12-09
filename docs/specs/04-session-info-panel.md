@@ -31,11 +31,9 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
    kind, so both show together. A `/clear` prompt and any reconnect empty the section; replayed or cached
    history never sets it (the chat still shows those plans). One plan: its rows directly under "Plan";
    several (proposed plan, plan document, checklist, in that order): one child each, labeled "Proposed plan",
-   the Markdown first line, or "Checklist", with "n/m done" in the description. Every plan lists its steps, one
-   row each: icon by status, `priority` in description, full content (and a Markdown step's nested lines) in the
-   tooltip. Steps of a Markdown plan are its numbered items, or its top-level bullets when it has none; code blocks
-   are skipped. A Markdown plan has no step status: a task-list checkbox `[x]` marks a step completed, every
-   other step is pending. The live statuses are in the checklist. After the steps, a Markdown plan has the row
+   the Markdown first line, or "Checklist" (with "n/m done" in the description). Steps come only from ACP: the
+   checklist lists its entries, one row each: icon by status, `priority` in description, full content in the
+   tooltip. Steps are never parsed from a Markdown plan (they would not update). A Markdown plan has the single row
    "Plan document" → `LinkService.openPlan`. Hide empty plans; show "No plan" placeholder only when the agent
    has sent a plan in this conversation.
    **Proposed plan** (#31): while the turn is active and a `switch_mode` tool call whose `rawInput.plan` is

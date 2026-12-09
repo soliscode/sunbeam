@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type InternalEvent } from '../../src/model/events';
-import { findPlan, markdownSteps, planSteps, proposedPlan } from '../../src/model/plans';
+import { findPlan, proposedPlan } from '../../src/model/plans';
 import { SessionStore } from '../../src/model/SessionStore';
 import { type SessionRecord, type SubagentNode } from '../../src/model/types';
 import { DeferredClicks } from '../../src/views/ClickRouter';
@@ -72,8 +72,9 @@ suite('info presentation', () => {
     );
     store.apply('s', [items('Updated step')]);
     assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan', 'Checklist']);
+    const checklist = visiblePlans(node)[1];
     assert.equal(
-      planSteps(visiblePlans(node)[1])?.[0]?.content,
+      checklist && 'entries' in checklist ? checklist.entries[0]?.content : undefined,
       'Updated step',
       'an update keeps it',
     );
@@ -102,47 +103,7 @@ suite('info presentation', () => {
     assert.equal(showNoPlan(node), true, 'had a plan, now gone: placeholder');
   });
 
-  test('Markdown plan steps: numbered items, else top-level bullets; checkboxes; code skipped (#49)', () => {
-    const plan = [
-      '# Refactor plan',
-      '',
-      '## Context',
-      '- not a step: there are numbered items',
-      '',
-      '## Change',
-      '',
-      '1. **Model** (`src/model/`): split the',
-      '   store in two.',
-      '   - nested detail',
-      '   ```ts',
-      '   1. not a step (code)',
-      '   ```',
-      '2) [x] Update the [docs](docs/README.md)',
-      '10. Ship it',
-      '',
-      'Done when tests pass.',
-      '3. Verify',
-    ].join('\n');
-    const steps = markdownSteps(plan);
-    assert.deepEqual(
-      steps.map((s) => [s.content, s.status]),
-      [
-        ['Model (src/model/): split the store in two.', 'pending'],
-        ['Update the docs', 'completed'],
-        ['Ship it', 'pending'],
-        ['Verify', 'pending'],
-      ],
-    );
-    assert.match(steps[0]?.detail ?? '', /nested detail[\s\S]*not a step \(code\)/);
-    assert.deepEqual(
-      markdownSteps('Intro\n\n- [ ] First\n  - sub\n- Second\n\n* Third').map((s) => s.content),
-      ['First', 'Second', 'Third'],
-      'no numbered items: top-level bullets',
-    );
-    assert.deepEqual(markdownSteps('# Just a heading\n\nProse only.'), []);
-    const md = { planId: 'p', type: 'markdown', content: plan } as const;
-    assert.equal(planSteps(md)?.length, 4);
-    assert.equal(planProgress(md), '1/4 done');
+  test('planProgress counts the ACP checklist entries; a Markdown plan has no parsed steps (#49)', () => {
     assert.equal(
       planProgress({
         planId: 'c',
@@ -154,7 +115,13 @@ suite('info presentation', () => {
       }),
       '1/2 done',
     );
-    assert.equal(planSteps({ planId: 'o', type: 'other', raw: {} }), undefined);
+    assert.equal(planProgress({ planId: 'c', type: 'items', entries: [] }), '');
+    assert.equal(
+      planProgress({ planId: 'p', type: 'markdown', content: '1. [x] First\n2. Second' }),
+      '',
+      'steps are not parsed from the plan document',
+    );
+    assert.equal(planProgress({ planId: 'o', type: 'other', raw: {} }), '');
   });
 
   test('a new conversation (/clear) and a reconnect clear the shown plan (#43)', () => {

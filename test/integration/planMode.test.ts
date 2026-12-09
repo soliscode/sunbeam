@@ -88,12 +88,7 @@ suite('Session Info, proposed plan in plan mode (integration)', function () {
     await waitFor(() => broker.permissions.length === 1, 10_000, '"Ready to code?" request');
     await settle();
     assert.equal(api.store.get(sessionId)?.state, 'requires_action');
-    // The steps of the proposed plan (its numbered items, #49), then the document.
-    assert.deepEqual(await planRows(), [
-      ['Split the module', '', 'circle-large-outline'],
-      ['Add tests', '', 'circle-large-outline'],
-      ['Proposed plan', 'awaiting approval', 'question'],
-    ]);
+    assert.deepEqual(await planRows(), [['Proposed plan', 'awaiting approval', 'question']]);
 
     // It opens like a markdown plan, as a read-only document.
     await vscode.commands.executeCommand(
@@ -113,22 +108,18 @@ suite('Session Info, proposed plan in plan mode (integration)', function () {
     broker.answerWaiting('default');
     await turn;
     await settle();
-    // The approved plan with its steps and document, and next to it the checklist with live statuses (#49).
+    // The approved plan's document, and next to it the ACP checklist with live statuses (#49).
     const plan = (await rows()).find((r) => r.label === 'Plan')?.children ?? [];
     const flat = (r: Row) => [r.label, r.description, r.icon];
     assert.deepEqual(
       plan.map(flat),
       [
-        ['Refactor plan', '0/2 done', 'markdown'],
+        ['Refactor plan', '', 'markdown'],
         ['Checklist', '1/2 done', 'checklist'],
       ],
       'the approved plan the agent published, and its checklist',
     );
-    assert.deepEqual(plan[0]?.children.map(flat), [
-      ['Split the module', '', 'circle-large-outline'],
-      ['Add tests', '', 'circle-large-outline'],
-      ['Plan document', '', 'markdown'],
-    ]);
+    assert.deepEqual(plan[0]?.children.map(flat), [['Plan document', '', 'markdown']]);
     assert.deepEqual(plan[1]?.children.map(flat), [
       ['Split the module', 'high', 'pass-filled'],
       ['Add tests', 'medium', 'loading~spin'],

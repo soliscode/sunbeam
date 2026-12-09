@@ -110,13 +110,13 @@ suite('Session Info panel (integration)', () => {
     assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files', 'Subagents']);
   });
 
-  test('the latest plan of each kind shows, with its steps; it updates live; removing it leaves "No plan" (#43, #49)', async () => {
+  test('the latest plan of each kind shows; it updates live; removing it leaves "No plan" (#43, #49)', async () => {
     // The scenario sends a checklist, a markdown plan and a temporary checklist, then removes the temporary one.
     let plan = section(await rows(), 'Plan')!;
     assert.deepEqual(
       labels(plan.children),
-      ['step one', 'step two', 'Plan document'],
-      'the markdown plan with its steps; the newest checklist was removed',
+      ['Plan document'],
+      'the markdown plan (no parsed steps); the newest checklist was removed',
     );
     api.store.apply(sessionId, [{ type: 'PlanRemoved', planId: 'plan-md' }]);
     await settle();
@@ -133,8 +133,8 @@ suite('Session Info panel (integration)', () => {
     plan = section(await rows(), 'Plan')!;
     assert.deepEqual(
       labels(plan.children),
-      ['staged', 'Plan document'],
-      'a single markdown plan: its steps and its document',
+      ['Plan document'],
+      'a single markdown plan: its document only',
     );
 
     // The markdown plan has no path: a read-only virtual document, shown in the Markdown preview.
@@ -166,7 +166,7 @@ suite('Session Info panel (integration)', () => {
     assert.deepEqual(
       plan.children.map(flat),
       [
-        ['Rollout', 'markdown', '0/1 done'],
+        ['Rollout', 'markdown', ''],
         ['Checklist', 'checklist', '1/2 done'],
       ],
       'the checklist shows next to the markdown plan',

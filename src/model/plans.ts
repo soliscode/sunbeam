@@ -2,7 +2,7 @@
  * Plans the UI shows that the agent has not published as plans (#31). Pure: derived from the store's
  * node, so the views keep reading only from `SessionStore`.
  */
-import { type Plan, type PlanEntry, type SessionNode, type ToolCall } from './types';
+import { type Plan, type SessionNode, type ToolCall } from './types';
 
 /** Plan id prefix of a proposed plan; the rest is the tool call id. */
 const PROPOSED_PLAN_PREFIX = 'proposed:';
@@ -51,102 +51,4 @@ export function findPlan(node: SessionNode | undefined, planId: string): Plan | 
   if (plan || !isProposedPlanId(planId)) return plan;
   const proposed = proposedPlan(node);
   return proposed?.planId === planId ? proposed : undefined;
-}
-
-/** A step of a plan: a checklist entry, or an item of a Markdown plan with its nested lines as `detail`. */
-export interface PlanStep extends PlanEntry {
-  detail?: string | undefined;
-}
-
-const NUMBERED_ITEM = /^ {0,3}\d+[.)]\s+(.*)$/;
-const TOP_BULLET = /^[-*+]\s+(.*)$/;
-const ANY_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
-const FENCE = /^\s*(?:```|~~~)/;
-const CHECKBOX = /^\[([ xX])\]\s+/;
-
-/** Plain text of a Markdown line: no emphasis, code ticks or link targets. */
-function plainText(text: string): string {
-  return text
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__)(.+?)\1/g, '$2')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function itemsMatching(lines: string[], item: RegExp): PlanStep[] {
-  const steps: PlanStep[] = [];
-  let current: { text: string[]; detail: string[] } | undefined;
-  // The item's own text goes on until a blank line or a nested item; after that, indented lines are detail.
-  let continuing = false;
-  let inFence = false;
-  const finish = () => {
-    if (!current) return;
-    let text = current.text.join(' ').trim();
-    const box = CHECKBOX.exec(text);
-    if (box) text = text.slice(box[0].length);
-    const content = plainText(text);
-    if (content)
-      steps.push({
-        content,
-        status: box?.[1]?.toLowerCase() === 'x' ? 'completed' : 'pending',
-        ...(current.detail.length ? { detail: current.detail.join('\n') } : {}),
-      });
-    current = undefined;
-  };
-  for (const line of lines) {
-    if (FENCE.test(line)) {
-      inFence = !inFence;
-      current?.detail.push(line.trim());
-      continuing = false;
-      continue;
-    }
-    if (inFence) {
-      current?.detail.push(line);
-      continue;
-    }
-    const match = item.exec(line);
-    if (match) {
-      finish();
-      current = { text: [match[1] ?? ''], detail: [] };
-      continuing = true;
-      continue;
-    }
-    if (!current) continue;
-    if (line.trim() === '') {
-      continuing = false;
-      continue;
-    }
-    if (!/^\s/.test(line)) {
-      // Back at the left margin (a heading, a paragraph): the item has ended.
-      finish();
-      continue;
-    }
-    if (continuing && !ANY_ITEM.test(line)) current.text.push(line.trim());
-    else {
-      continuing = false;
-      current.detail.push(line.trim());
-    }
-  }
-  finish();
-  return steps;
-}
-
-/**
- * The steps of a Markdown plan (#49): its numbered items (`1.`, `2)`), or its top-level bullets when it has no
- * numbered ones. Code blocks are skipped. A Markdown plan has no step status of its own: a task-list checkbox
- * (`[x]`) marks a step completed, every other step is pending.
- */
-export function markdownSteps(content: string): PlanStep[] {
-  const lines = content.split(/\r?\n/);
-  const numbered = itemsMatching(lines, NUMBERED_ITEM);
-  return numbered.length ? numbered : itemsMatching(lines, TOP_BULLET);
-}
-
-/** The steps a plan shows: checklist entries, or the items of a Markdown plan; undefined for other plans. */
-export function planSteps(plan: Plan | undefined): PlanStep[] | undefined {
-  if (!plan) return undefined;
-  if (plan.type === 'items' && 'entries' in plan) return plan.entries;
-  if (plan.type === 'markdown' && 'content' in plan) return markdownSteps(plan.content);
-  return undefined;
 }

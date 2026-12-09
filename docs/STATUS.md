@@ -73,8 +73,8 @@ above are deliberate policy, not suppressions.
 
 - The Plan section shows the latest plan document and the latest checklist together. A new plan replaces only the
   plan of its kind (#43 replaced any plan).
-- A Markdown plan lists its steps (numbered items, else top-level bullets) before its document row. A step is
-  completed only when checked (`[x]`); the checklist carries the live statuses.
+- Steps and their statuses come only from the ACP checklist (`items` plan entries). A Markdown plan shows its document
+  row only; steps are not parsed from it (user decision: parsed steps never update and are unreliable).
 
 ### 2026-12-08 — Chat: collapsed tool calls take one line (phase 6 §2; #48)
 
@@ -235,28 +235,25 @@ the plan document, never the steps or their status.
   - An approved plan-mode plan is a Markdown `plan_update` (`planId: "plan-mode"`), without steps or statuses.
   - Statuses come only in the checklist (`planId: "plan"`, from TodoWrite and the Task tools).
   - Session Info showed only the plan sent last (#43), and a Markdown plan as one document row.
-- **User decisions:** show both plans, the checklist with live statuses. A Markdown plan's steps are its numbered
-  items.
-- **Model:**
-  - `SessionLive.currentChecklistId` next to `currentPlanId`. `PlanUpsert` sets the one of the plan's kind
-    (`items` → checklist). `/clear` and reconnects reset both.
-  - `src/model/plans.ts` (pure): `markdownSteps(content)` and `planSteps(plan)`.
-  - `markdownSteps` takes numbered items (≤ 3 spaces indented), else top-level bullets. It strips emphasis, code
-    ticks and link targets. Continuation lines join the step text; nested lines and code blocks become `detail`.
-    `[x]` → `completed`, else `pending`.
+- **User decisions:**
+  - Show both plans: the plan document and the checklist with live statuses.
+  - Steps come only from ACP. A first version parsed the numbered items of a Markdown plan as steps; it was removed
+    before merging, because parsed steps never update and are not reliable.
+- **Model:** `SessionLive.currentChecklistId` next to `currentPlanId`. `PlanUpsert` sets the one of the plan's kind
+  (`items` → checklist). `/clear` and reconnects reset both.
 - **Session Info** (`InfoTreeProvider`, `infoPresentation`):
   - `visiblePlans`: proposed plan, then the plan document, then the checklist.
-  - Each plan lists its steps (status icon, priority, tooltip with detail). A Markdown plan then has its document
-    row.
-  - With several plans: group rows "Proposed plan" / Markdown title / "Checklist" (was the first entry), with
-    `planProgress` "n/m done".
-  - The proposed plan (#31) lists its steps too.
+  - The checklist lists its ACP entries (status icon, priority, tooltip). A Markdown plan (also the proposed plan)
+    has its document row only.
+  - With several plans: group rows "Proposed plan" / Markdown title / "Checklist" (was the first entry). The
+    checklist's group row shows `planProgress` "n/m done".
 - **Tests:**
-  - `infoPanel.test.ts` (unit): both kinds shown and replaced per kind; `markdownSteps` (numbered vs bullets,
-    continuation, detail, code blocks, checkboxes, links); `planProgress`.
-  - `planMode.test.ts`: the proposed plan's steps; after approval, the plan with steps and document plus the
-    checklist with statuses. The mock scenario `plan-mode` now sends the checklist like the adapter.
-  - `infoPanel.test.ts` (integration): updated for showing both plans.
+  - `infoPanel.test.ts` (unit): both kinds shown and replaced per kind; `planProgress` counts checklist entries and
+    nothing for a Markdown plan.
+  - `planMode.test.ts`: after approval, the plan document plus the checklist with statuses. The mock scenario
+    `plan-mode` now sends the checklist like the adapter.
+  - `infoPanel.test.ts` (integration): updated for showing both plans; a Markdown plan with list items still shows
+    only its document row.
 
 `npm run check:full` steps all pass: 233 unit tests, 64 integration tests, the packaging gate and the VSIX smoke test.
 `chatScroll.test.ts` failed intermittently in slow (loaded) full runs, unrelated to this change; tracked in #50.

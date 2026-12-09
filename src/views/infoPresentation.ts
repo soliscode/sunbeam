@@ -3,7 +3,7 @@
  * rows, subagent rows and the drill-in breadcrumb. No VS Code API, so it is unit-tested in plain Node.
  */
 import path from 'node:path';
-import { isProposedPlanId, planSteps, proposedPlan } from '../model/plans';
+import { isProposedPlanId, proposedPlan } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { type ModifiedFile, type Plan, type PlanEntry, type SessionNode } from '../model/types';
 import { statusOf, type StatusPresentation } from './sessionPresentation';
@@ -42,11 +42,11 @@ export function visiblePlans(node: SessionNode): Plan[] {
   );
 }
 
-/** Progress of a plan with steps, e.g. "2/5 done"; empty when it has none. */
+/** Progress of a checklist from its ACP entries, e.g. "2/5 done"; empty for other plans. */
 export function planProgress(plan: Plan): string {
-  const steps = planSteps(plan);
-  if (!steps?.length) return '';
-  return `${steps.filter((s) => s.status === 'completed').length}/${steps.length} done`;
+  if (plan.type !== 'items' || !('entries' in plan) || !plan.entries.length) return '';
+  const done = plan.entries.filter((e) => e.status === 'completed').length;
+  return `${done}/${plan.entries.length} done`;
 }
 
 /** Label of a markdown plan's document row. */
