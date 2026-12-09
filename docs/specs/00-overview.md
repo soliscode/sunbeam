@@ -204,6 +204,9 @@ Top-level sessions only. Each session is a collapsible tree item.
   (`session/set_config_option`, or `session/set_mode` for legacy modes). Read-only for subagents.
 - `Context` row: `53k / 200k (27%)` + cost `$0.045` if reported; tooltip shows raw numbers.
   Unknown cost shows `—`, never `$0`.
+- `Account Limits` row (#51; ACP `quota/status`, unstable): only when the agent advertises `quota` and reports at
+  least one pool. Shows the most constrained meter; one child per meter (or meter-less pool) with the reported
+  values only. Inline action: Refresh Account Limits.
 - `Model config` and `Speed` options (no row of their own for now) and `other`-category options are shown
   under an `Other settings` child node.
 

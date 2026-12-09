@@ -65,6 +65,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Sessions panel: Account Limits row (overview §6.1; #51)
+
+- New `Account Limits` row after `Context` for agents that advertise the unstable ACP `quota` capability.
+
 ### 2026-12-08 — Chat: collapsed tool calls take one line (phase 6 §2; #48)
 
 - A collapsed tool call card is one line, with the title cut off by an ellipsis and the full title as its tooltip.
@@ -148,6 +152,72 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #51 — Sessions panel: account limits from ACP `quota/status` ✅
+
+Branch: `feature/quota-limits`. Request (user, 2026-12-08): get token limits and current usage through ACP.
+Context-window usage (`usage_update`) was already shown; this adds account limits (5-hour and weekly windows,
+credit balances, spend caps) from the unstable ACP quota API.
+
+**Verified (2026-12-08):**
+
+- ACP RFD "Quotas and Limits" (listed in `agentclientprotocol.com/llms.txt`): draft, landed as unstable on
+  2026-12-07 (`unstable_quota`). Agent capability `quota: {}`, at the top level of v1 `agentCapabilities` and v2
+  `capabilities`; no client capability. `quota/status` (no params) returns `{ pools }`; `quota/status_update`
+  carries a full snapshot that replaces the previous one. Snapshots are connection-scoped and never replayed. The
+  public v1/v2 schema pages do not list the quota types yet.
+- `@agentclientprotocol/sdk` 2.13.2 has the types and methods in the v1 and v2 unstable entries. The stable v1
+  method table has neither; the stable v1 client does not validate the `initialize` response, so `quota` survives.
+- Real agents: none advertise `quota` yet. `claude-agent-acp` 0.115.1 only adds a `_meta.quota` token tally to
+  prompt responses and reports `quota_exhausted` failures; `codex-acp` 2.13.0 has nothing. Antigravity (binary)
+  was not checked.
+
+**What was built:**
+
+- **Protocol** (`src/acp/`):
+  - `NormalizedAgentCapabilities.quota`.
+  - `ProtocolDriver.quotaStatus()` and `DriverOptions.onQuota`.
+  - `toQuotaSnapshot` (`protocol/driver.ts`) normalizes both versions and never throws. Pools and meters without
+    an id are dropped with a warning; wrongly typed optional fields read as unreported; unknown enum strings are
+    kept.
+  - v1 receives `quota/status_update` in its `'*'` handler (no typed handler in the stable client).
+  - `AcpConnection.onQuotaStatus` and `quotaStatus()`. The latter is not wrapped in `withAuth`, so a background
+    refresh never starts a login.
+- **Model:**
+  - `SessionLive.quota` on the root session (one agent process per root).
+  - `SessionStore.setQuota` with the change key `quota`.
+  - `SessionService.listen` clears the snapshot, follows updates and asks `quota/status` once when the agent
+    advertises `quota`; the disconnect clears it. `refreshQuota(id)` logs failures and returns `false`.
+- **UI** (`sessionPresentation.ts`, `SessionsTreeProvider.ts`):
+  - `Account Limits` field row after `Context`, collapsible, with one child per meter (a pool without meters gets
+    one row).
+  - The row shows the most constrained meter: highest severity, then highest `usedPercent`.
+  - Severity: a reported status wins and an unknown status is neutral. Without a status, 80 % or more is a
+    warning and 100 % or more is exceeded. A pool that is `exhausted`, `unavailable` or in an unknown state
+    (treated as `unavailable`, per the RFD) makes its meters severe.
+  - Values: only what was reported (`—` when nothing, never 0). ISO 4217 units are shown as money, other units as
+    `<n> <unit>`. Windows such as `PT5H` read `5 hours`; the reset time reads `resets in 2h`, or
+    `reset time passed` once it is over.
+  - Command `soliscodeAiCoder.refreshQuota` (Refresh Account Limits), inline on the row.
+- **Mock agent:** `quota` and `quotaError` scenario fields and a `quotaUpdate` step; scenarios `quota` (v1 and v2)
+  and `quota-error`.
+- **Tests:** `quota.test.ts` (parser, severity, formatting, rows, store), `sessionService.test.ts` (v1 and v2
+  fetch, update, refresh and disconnect; no capability; failing `quota/status`) and `sessionsPanel.test.ts`
+  (integration: row, children, update, refresh command).
+
+**Decisions:**
+
+- The snapshot is in memory only and not persisted, because account data goes stale. It is not shown for
+  subagents, and not in the chat header or Session Info yet.
+- Relative reset times are computed when the row renders. They do not tick on their own; a quota update, any
+  session change or Refresh renders them again.
+- On v2 the SDK validates `quota/status_update` against its schema before our typed handler runs, so a
+  notification with, for example, a meter without `meterId` may never reach us. The v1 `'*'` path and the
+  responses go through `toQuotaSnapshot`, which drops only the broken entries.
+
+`npm run check:full` passes: 240 unit tests, 65 integration tests, the packaging gate and the VSIX smoke test.
+Still to do by a reviewer: F5 with a harness pointing at the mock scenario `quota`. No real agent advertises `quota`
+yet.
 
 ## #48 — Chat: collapsed tool calls take one line ✅
 
