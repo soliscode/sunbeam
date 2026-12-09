@@ -66,6 +66,21 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Slash-command completion (overview §6.3, chat spec §4; #80)
+
+- Commands match anywhere in the name, ranked exact → prefix → word start → other → description; the matched
+  characters are highlighted.
+- The popup is a name list with a details pane beside it (below it under 420 px) that follows the keyboard and mouse.
+- After `/<name>` and a space, a settings command lists its values; picking one applies it at once as a config change, also
+  while idle. Other commands show the agent's input hint in the input.
+- ACP check (SDK 2.13.2, the latest): commands still have only an unstructured hint (v1 `input.hint`, v2 tagged
+  `{type: "text", hint}` with `_`-prefixed custom types reserved). No structured arguments.
+- Implementation choices: the ranking lives in `src/chat/webview/completion.ts` (pure, unit-tested). A picked value
+  is sent as a new `applySetting` webview message (`SessionService.applySettingsCommand`), because `/model sonnet`
+  typed while idle still goes to the agent as a prompt (#56); attachments stay for the next prompt. The narrow
+  layout uses a container query on the composer. Test mode reports the popup and accepts `testKey`, `testHover` and
+  `testWidth`.
+
 ### 2026-12-09 — A new checklist hides the finished one (overview §6.2, spec 04; #58)
 
 - When a checklist's entries are all completed and new entries are added to the same plan, Session Info shows only
