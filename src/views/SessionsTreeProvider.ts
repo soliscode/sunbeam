@@ -330,15 +330,13 @@ export class SessionsTreeProvider
     if (row.description !== undefined) item.description = row.description;
     item.tooltip = row.tooltip;
     item.contextValue = row.contextValue;
-    // Rows with an icon show only their value (#98): screen readers still hear the row's name.
-    if (row.icon) {
-      // Codicons, not `ThemeIcon.Folder`: that one comes from the file icon theme, and Seti has no folder icons (#99).
-      item.iconPath = new vscode.ThemeIcon(row.icon);
+    // No `resourceUri` on the Working Directory row: with one, VS Code takes a `folder` icon from the file icon
+    // theme, and Seti (the default) has no folder icons (#100).
+    item.iconPath = new vscode.ThemeIcon(row.icon);
+    // Rows that show only their value (#98): screen readers still hear the row's name.
+    if (row.label !== row.name)
       item.accessibilityInformation = { label: `${row.name}: ${row.label}` };
-    }
-    if (field === 'cwd') {
-      item.resourceUri = vscode.Uri.file(session.record.cwd);
-    } else if (row.config) {
+    if (row.config) {
       item.command = {
         command: CHANGE_SETTING,
         title: 'Change',

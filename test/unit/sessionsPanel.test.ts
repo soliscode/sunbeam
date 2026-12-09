@@ -252,7 +252,7 @@ suite('session presentation', () => {
         ['hubot', 'Opus (Default)'],
         ['play', 'Plan'],
         ['pie-chart', '1k / 10k (10%) · —'],
-        [undefined, 'Other Settings'],
+        ['settings-gear', 'Other Settings'],
       ],
     );
     assert.equal(row('model')?.contextValue, 'sunbeam.field.model effort');

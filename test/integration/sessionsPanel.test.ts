@@ -154,16 +154,16 @@ suite('Sessions panel (integration)', () => {
       fields.map((f) =>
         f.iconPath instanceof vscode.ThemeIcon ? f.iconPath.id : typeof f.iconPath,
       ),
-      ['folder', 'hubot', 'play', 'pie-chart', 'undefined'],
-      'codicons: folder, robot for every agent (#99), play, pie-chart',
+      ['folder', 'hubot', 'play', 'pie-chart', 'settings-gear'],
+      'codicons on every row, so all sessions line up (#100); robot for every agent (#99)',
     );
-    assert.notEqual(
-      fields[0]?.iconPath,
-      vscode.ThemeIcon.Folder,
-      '#99: not the file icon theme folder, which Seti does not draw',
+    assert.equal(
+      fields[0]?.resourceUri,
+      undefined,
+      '#100: with a resourceUri VS Code draws the file icon theme folder, which Seti lacks',
     );
     assert.equal(fields[4]?.description, '1', 'Speed is under Other Settings');
-    assert.equal(fields[0]?.resourceUri?.fsPath, workspace);
+    assert.equal(fields[4].accessibilityInformation, undefined, 'named rows need no extra label');
   });
 
   test('Account Limits row: summary, one child per meter, quota/status_update, refresh (#51)', async () => {
@@ -178,6 +178,7 @@ suite('Sessions panel (integration)', () => {
       'Account Limits row',
     );
     assert.equal(limitsItem()?.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
+    assert.deepEqual(limitsItem()?.iconPath, new vscode.ThemeIcon('dashboard'), '#100');
     assert.equal(
       limitsItem()?.description,
       'Extra usage · Spend cap unavailable (_paused) · $12.50 / $50.00',
