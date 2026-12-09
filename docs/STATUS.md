@@ -65,6 +65,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — `/clear` clears the chat (overview §6.3; #38)
+
+- The chat view starts at the last `/clear` prompt; the stored transcript keeps the full history.
+
 ### 2026-12-08 — Chat header settings (overview §6.3; phase 6 §2; #37)
 
 - The chat header shows Model, Thought Level and Mode; on connected top-level sessions they open the Sessions panel's
@@ -115,6 +119,21 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #38 — Chat: `/clear` clears the chat panel ✅
+
+Branch: `feature/clear-chat`. Request (user, 2026-12-08): the clear command should clear the chat panel of everything
+before it.
+
+- `chatItems` (`src/chat/chatPresentation.ts`) starts at the last user message whose trimmed text is `/clear` or
+  `/clear …`. The `/clear` prompt stays visible as the first item. `/clearly …` does not clear.
+- Only the view changes. The transcript, persistence and cache keep the full history, so live, replayed and cached
+  sessions behave the same. The webview already drops items that leave the order list.
+- Unit test: `a /clear prompt hides everything before it` in `test/unit/chat.test.ts`.
+
+`npm run check:full` passed: 221 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
+Repeated integration runs showed flaky chat scroll-follow tests on slow runs, tracked in #39. Run the integration
+tests with `ELECTRON_RUN_AS_NODE` unset; a shell inside an Electron app sets it and VS Code then fails to start.
 
 ## #37 — Chat header: change Model / Thought Level / Mode; both views stay in sync ✅
 

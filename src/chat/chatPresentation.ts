@@ -424,15 +424,33 @@ function planTitle(type: string): string {
   return type === 'markdown' ? 'Plan document' : 'Plan';
 }
 
-/** Items in transcript order; items that render nothing (end_turn, unknown variants) are left out. */
+const CLEAR_COMMAND = /^\/clear(?:\s|$)/;
+
+/**
+ * Index of the last `/clear` prompt in the transcript, or 0. The chat starts there: the agent dropped the
+ * conversation before it, so the panel hides it too (the transcript itself is kept).
+ */
+function clearedFrom(transcript: readonly TranscriptItem[]): number {
+  for (let i = transcript.length - 1; i >= 0; i--) {
+    const t = transcript[i];
+    if (t?.kind === 'message' && t.role === 'user' && CLEAR_COMMAND.test(t.text.trim())) return i;
+  }
+  return 0;
+}
+
+/**
+ * Items in transcript order, from the last `/clear` prompt on; items that render nothing (end_turn, unknown
+ * variants) are left out.
+ */
 export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
   const { store } = ctx;
   const roots = store.effectiveRoots(node.id);
   const cwd = roots?.cwd;
+  const transcript = node.transcript.slice(clearedFrom(node.transcript));
   const lastPlanItem = new Map<string, TranscriptItem>();
-  for (const t of node.transcript) if (t.kind === 'plan') lastPlanItem.set(t.planId, t);
+  for (const t of transcript) if (t.kind === 'plan') lastPlanItem.set(t.planId, t);
   const items: ChatItem[] = [];
-  for (const t of node.transcript) {
+  for (const t of transcript) {
     const id = idOf(t);
     switch (t.kind) {
       case 'message':
