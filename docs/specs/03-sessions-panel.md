@@ -21,18 +21,19 @@ per-session commands.
 
 ### 2. Tree content (`SessionsTreeProvider`)
 
-- Roots: top-level sessions (not archived unless "Show Archived" is on). Sort: pinned first, then
-  `requires_action`, `running`, then by last activity. (Grouping/filtering arrive in phase 7 — design
+- Roots: top-level sessions (not archived unless "Show Archived" is on). Order: manual since #98 (overview §6.1;
+  was pinned first, then `requires_action`, `running`, then by last activity). (Grouping/filtering arrive in phase 7 — design
   the provider so a group layer can be inserted above sessions.)
 - **Collapsed row** per overview §6.1: state icon from the §6.4 table, incl. "unseen result" and stop-reason
   variants (use `aggregateState` so a parent shows a child's
-  `requires_action`), label = title fallback chain, description = `<harness> · <model>` (omit parts
+  `requires_action`), label = title fallback chain, description = `<harness> · <Model> (<Effort>)` (#98; omit parts
   that are unknown), tooltip = `MarkdownString` with all collapsed + expanded fields.
-- **Expanded children** in this order (#36): Working Directory, Model, Thought Level, Mode, Context,
-  Other Settings (only if any). Rows for categories the agent doesn't expose are omitted. There is no
-  Session ID row (Copy Session ID stays in the session context menu and the ID in the tooltip). Model
-  Config and Speed have no row of their own for now; they are listed under Other Settings. Each child
-  has a distinct `contextValue` (e.g. `sunbeam.field.model`).
+- **Expanded children** in this order (#36): Working Directory, Model, Mode, Context,
+  Other Settings (only if any). #98: no Thought Level row (the effort is part of the Model row), and the first
+  four rows show an icon and their value instead of their name. Rows for categories the agent doesn't expose
+  are omitted. There is no Session ID row (Copy Session ID stays in the session context menu and the ID in the
+  tooltip). Model Config and Speed have no row of their own for now; they are listed under Other Settings. Each
+  child has a distinct `contextValue` (e.g. `sunbeam.field.model`).
 - Context (was "Usage") formatting: `used/size` in k/M with percentage; cost formatted with `Intl.NumberFormat`
   using the reported currency (non-ISO units like `credits` shown as `<amount> credits`).
 - `resourceUri` on the Working Directory row so it gets a folder icon.
@@ -46,13 +47,14 @@ per-session commands.
   `preserveFocus: true`. Never create a tab on selection.
 - Double click = two clicks on the same id within `sunbeam.doubleClickMs` (default 400 ms) →
   `sunbeam.openChat(sessionId)` (phase 6 implements; for now a placeholder that logs).
+- #98: every click opens or reveals the chat with `preserveFocus: true`; a double click opens it focused.
 - Keyboard: Enter on a focused session = open chat (keybinding with `when: focusedView == sunbeam.sessions`).
 
 ### 4. Field interactions
 
 - Working Directory row: context menu Reveal in Explorer (`revealInExplorer`), Open in New Window
   (`vscode.openFolder` with `forceNewWindow`), Copy Path.
-- Model/Thought Level/Mode rows: click → QuickPick of options (grouped selects
+- Model/Mode rows: click → QuickPick of options (grouped selects
   shown with separators; booleans as On/Off) → `setConfig`. Show progress; on error, toast + log.
 - Model row (#36): when the current value is a `default` choice whose description is a short name (Claude
   Agent puts the resolved model there, e.g. "Opus 5.5"), the row and the collapsed description show that
