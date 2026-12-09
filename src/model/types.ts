@@ -1,5 +1,10 @@
 /** Internal data model (overview §5). Version-neutral: protocol adapters translate v1/v2 into these shapes. */
 
+import { type QuotaSnapshot } from '../acp/types';
+
+// Account quota (#51): version-neutral already; re-exported so views read it from the model.
+export type { QuotaMeterInfo, QuotaPoolInfo, QuotaSnapshot } from '../acp/types';
+
 export type RunState = 'running' | 'idle' | 'requires_action' | 'unknown';
 
 /** Persisted per top-level session (workspaceState). Subagents are never persisted. */
@@ -311,6 +316,8 @@ export interface SessionData {
 interface SessionCapabilities {
   close: boolean;
   delete: boolean;
+  /** `quota/status` (unstable, #51). */
+  quota?: boolean | undefined;
 }
 
 /**
@@ -362,6 +369,11 @@ export interface SessionLive extends SessionData {
   restoredDraft?: QueuedPrompt | undefined;
   /** Session operations the agent supports (known once connected). */
   capabilities?: SessionCapabilities | undefined;
+  /**
+   * Account quota of the agent process serving this session (#51). Connection-scoped, so it lives on the root;
+   * subagents show their root's. In memory only; cleared when a connection attaches or ends.
+   */
+  quota?: QuotaSnapshot | undefined;
   /** Reconnect progress or the reason the session is disconnected (phase 8). */
   issue?: ConnectionIssue | undefined;
   /** `cache`: the transcript was restored from the local cache, not replayed by the agent. */

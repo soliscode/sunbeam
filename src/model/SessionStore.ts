@@ -20,6 +20,7 @@ import {
   type TerminalExitStatus,
   type TerminalState,
   type CachedHistory,
+  type QuotaSnapshot,
   type ToolCall,
   type TranscriptItem,
 } from './types';
@@ -31,6 +32,7 @@ export type ChangeKey =
   | 'config'
   | 'modes'
   | 'usage'
+  | 'quota'
   | 'plans'
   | 'toolCalls'
   | 'files'
@@ -387,6 +389,14 @@ export class SessionStore {
   }
 
   /** Connection up/down for a top-level session's whole tree. Down → every session in the tree is `unknown`. */
+  /** Replaces the root's quota snapshot (a full snapshot, never merged; `undefined` = unknown). Fires `quota`. */
+  setQuota(rootId: string, snapshot: QuotaSnapshot | undefined): void {
+    const root = this.getSession(rootId);
+    if (!root || (root.quota === undefined && snapshot === undefined)) return;
+    root.quota = snapshot;
+    for (const id of this.subtree(rootId)) this.changed(id, 'quota');
+  }
+
   setConnected(rootId: string, connected: boolean): void {
     const root = this.getSession(rootId);
     if (!root) return;

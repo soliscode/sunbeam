@@ -240,6 +240,7 @@ export class SessionService {
       capabilities: {
         close: connection.capabilities.closeSession,
         delete: connection.capabilities.deleteSession,
+        quota: connection.capabilities.quota,
       },
       connected: true,
     });
@@ -341,7 +342,12 @@ export class SessionService {
     const adapter = createAdapter(connection.protocolVersion, logger);
     this.adapters.set(id, adapter);
     this.connections.set(id, connection);
+    // Quota is connection-scoped (#51): a new connection starts without a snapshot.
+    store.setQuota(id, undefined);
     const subs: Disposable[] = [
+      connection.onQuotaStatus((q) => {
+        if (this.connections.get(id) === connection) store.setQuota(id, q);
+      }),
       connection.onSessionUpdate((e) => {
         // Updates arrive under the id of the session they belong to (a child's under the child id).
         if (store.rootOf(e.sessionId)?.id === id || e.sessionId === id)
@@ -362,6 +368,7 @@ export class SessionService {
       connection.onDisconnected((e) => {
         logger.info(`Session ${id} disconnected: ${e.reason}`);
         store.setConnected(id, false);
+        store.setQuota(id, undefined);
         // A crash: tool calls stay as last reported; pending requests were cancelled by the connection.
         if (!e.expected) {
           store.setIssue(
@@ -375,6 +382,28 @@ export class SessionService {
       }),
     ];
     this.subscriptions.set(id, subs);
+    if (connection.capabilities.quota) void this.refreshQuota(id);
+  }
+
+  /**
+   * Asks the session's agent for a quota snapshot (`quota/status`, #51). A failure leaves the quota unknown and
+   * is only logged (RFD "Quotas and Limits": nothing else fails). Returns whether a snapshot arrived.
+   */
+  async refreshQuota(id: string): Promise<boolean> {
+    const { store, logger } = this.options;
+    const rootId = store.rootOf(id)?.id ?? id;
+    const connection = this.connections.get(rootId);
+    if (!connection?.capabilities.quota) return false;
+    try {
+      const snapshot = await connection.quotaStatus();
+      // The connection may have been replaced or closed meanwhile.
+      if (this.connections.get(rootId) !== connection) return false;
+      store.setQuota(rootId, snapshot);
+      return true;
+    } catch (err) {
+      logger.warn(`Session ${id}: quota/status failed: ${errorMessage(err)}`);
+      return false;
+    }
   }
 
   private detach(id: string): void {
@@ -520,6 +549,7 @@ export class SessionService {
         capabilities: {
           close: connection.capabilities.closeSession,
           delete: connection.capabilities.deleteSession,
+          quota: connection.capabilities.quota,
         },
         connected: true,
       });
