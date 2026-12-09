@@ -1,10 +1,10 @@
 import * as vscode from 'vscode';
-import { getOtherConfig } from '../model/config';
 import { type ChangeKey, type SessionStore } from '../model/SessionStore';
 import { type SessionLive } from '../model/types';
 import {
   fieldRows,
   harnessName,
+  otherSettings,
   sessionContextValue,
   sessionDescription,
   sessionTitle,
@@ -207,7 +207,7 @@ export class SessionsTreeProvider
       return fieldRows(session, this.locale).map((r) => this.fieldElement(session.id, r.field));
     }
     if (element.type === 'field' && element.field === 'other') {
-      return getOtherConfig(session).map((o) => this.optionElement(session.id, o.option.id));
+      return otherSettings(session).map((o) => this.optionElement(session.id, o.option.id));
     }
     return [];
   }
@@ -291,9 +291,7 @@ export class SessionsTreeProvider
     item.description = row.description;
     item.tooltip = row.tooltip;
     item.contextValue = row.contextValue;
-    if (field === 'sessionId') {
-      item.command = { command: COPY_SESSION_ID, title: 'Copy', arguments: [session.id] };
-    } else if (field === 'cwd') {
+    if (field === 'cwd') {
       item.resourceUri = vscode.Uri.file(session.record.cwd);
       item.iconPath = vscode.ThemeIcon.Folder;
     } else if (row.config) {
@@ -307,7 +305,7 @@ export class SessionsTreeProvider
   }
 
   private optionItem(session: SessionLive, optionId: string): vscode.TreeItem {
-    const view = getOtherConfig(session).find((o) => o.option.id === optionId);
+    const view = otherSettings(session).find((o) => o.option.id === optionId);
     if (!view) return new vscode.TreeItem('(removed)');
     const item = new vscode.TreeItem(view.option.name, vscode.TreeItemCollapsibleState.None);
     item.id = `option:${session.id}:${optionId}`;

@@ -729,11 +729,6 @@
           "group": "9_dev@1"
         },
         {
-          "command": "soliscodeAiCoder.copySessionId",
-          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.sessionId",
-          "group": "1_copy@1"
-        },
-        {
           "command": "soliscodeAiCoder.revealWorkingDirectory",
           "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
           "group": "1_reveal@1"

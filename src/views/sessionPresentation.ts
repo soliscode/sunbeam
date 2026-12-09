@@ -4,7 +4,13 @@
  * in plain Node; `SessionsTreeProvider` maps these models to `TreeItem`s.
  */
 import path from 'node:path';
-import { getConfig, getOtherConfig, type ConfigView } from '../model/config';
+import {
+  getConfig,
+  getOtherConfig,
+  modelLabel,
+  resolvedLabel,
+  type ConfigView,
+} from '../model/config';
 import { type SessionStore } from '../model/SessionStore';
 import {
   type ConfigCategory,
@@ -122,7 +128,7 @@ export function harnessName(session: SessionLive, harnessDisplayName: string | u
 
 /** Row description: `$(pinned)` prefix + `<harness> · <model>`, omitting unknown parts. */
 export function sessionDescription(session: SessionLive, harness: string): string {
-  const model = getConfig(session, 'model')?.currentLabel;
+  const model = modelLabel(session);
   const text = [session.record.archived ? 'archived' : undefined, harness, model]
     .filter((p) => p !== undefined && p !== '')
     .join(' · ');
@@ -175,36 +181,37 @@ export function formatUsage(
   return `${formatTokens(usage.used)} / ${formatTokens(usage.size)}${pct} · ${cost}`;
 }
 
-export type FieldKind =
-  | 'sessionId'
-  | 'cwd'
-  | 'mode'
-  | 'model'
-  | 'model_config'
-  | 'speed'
-  | 'thought_level'
-  | 'usage'
-  | 'other';
+export type FieldKind = 'cwd' | 'mode' | 'model' | 'thought_level' | 'usage' | 'other';
 
-const CONFIG_FIELDS: readonly Exclude<ConfigCategory, 'other'>[] = [
-  'mode',
+/** Config rows of their own, in row order (#36); the remaining categories go under Other Settings. */
+const CONFIG_FIELDS: readonly ('model' | 'thought_level' | 'mode')[] = [
   'model',
-  'model_config',
-  'speed',
   'thought_level',
+  'mode',
 ];
 
+/** Categories without a row of their own (for now, #36): listed under Other Settings, still changeable. */
+const OTHER_CATEGORIES: readonly Exclude<ConfigCategory, 'other'>[] = ['model_config', 'speed'];
+
 const FIELD_LABELS: Record<FieldKind, string> = {
-  sessionId: 'Session ID',
   cwd: 'Working Directory',
   mode: 'Mode',
   model: 'Model',
-  model_config: 'Model Config',
-  speed: 'Speed',
   thought_level: 'Thought Level',
-  usage: 'Usage',
+  usage: 'Context',
   other: 'Other Settings',
 };
+
+/** The options under Other Settings: Model Config and Speed (#36), then every `other`-category option. */
+export function otherSettings(session: SessionLive): ConfigView[] {
+  return [
+    ...OTHER_CATEGORIES.flatMap((c) => {
+      const view = getConfig(session, c);
+      return view ? [view] : [];
+    }),
+    ...getOtherConfig(session),
+  ];
+}
 
 export interface FieldRow {
   field: FieldKind;
@@ -217,18 +224,12 @@ export interface FieldRow {
 }
 
 /**
- * Expanded children in spec order. Config rows appear only for categories the agent exposes (legacy modes
- * count as Mode); Usage only once reported; Other Settings only if any option is in `other`.
+ * Expanded children in spec order (#36): Working Directory, Model, Thought Level, Mode, Context, Other Settings.
+ * Config rows appear only for categories the agent exposes (legacy modes count as Mode); Context only once
+ * reported; Other Settings only if it has any option.
  */
 export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
   const rows: FieldRow[] = [
-    {
-      field: 'sessionId',
-      label: FIELD_LABELS.sessionId,
-      description: session.id,
-      tooltip: `${session.id}\nClick to copy.`,
-      contextValue: 'soliscodeAiCoder.field.sessionId',
-    },
     {
       field: 'cwd',
       label: FIELD_LABELS.cwd,
@@ -240,11 +241,13 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
   for (const field of CONFIG_FIELDS) {
     const config = getConfig(session, field);
     if (!config) continue;
+    const shown = resolvedLabel(config);
+    const value = shown === config.currentLabel ? shown : `${shown} (${config.currentLabel})`;
     rows.push({
       field,
       label: FIELD_LABELS[field],
-      description: config.currentLabel,
-      tooltip: `${config.option.name}: ${config.currentLabel}${config.option.description ? `\n${config.option.description}` : ''}`,
+      description: shown,
+      tooltip: `${config.option.name}: ${value}${config.option.description ? `\n${config.option.description}` : ''}`,
       contextValue: `soliscodeAiCoder.field.${field}`,
       config,
     });
@@ -259,7 +262,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       contextValue: 'soliscodeAiCoder.field.usage',
     });
   }
-  const other = getOtherConfig(session);
+  const other = otherSettings(session);
   if (other.length) {
     rows.push({
       field: 'other',
@@ -347,12 +350,13 @@ export function sessionTooltipLines(
 ): [string, string][] {
   const lines: [string, string][] = [
     ['Session', sessionTitle(session)],
+    ['Session ID', session.id],
     ['State', statusOf(store, session).label],
     ['Harness', harness],
   ];
   for (const row of fieldRows(session, locale)) {
     if (row.field === 'other') {
-      for (const o of getOtherConfig(session)) lines.push([o.option.name, o.currentLabel]);
+      for (const o of otherSettings(session)) lines.push([o.option.name, o.currentLabel]);
     } else {
       lines.push([row.label, row.description]);
     }

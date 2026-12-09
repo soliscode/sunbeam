@@ -12,9 +12,11 @@ import {
   formatTokens,
   formatUsage,
   harnessName,
+  otherSettings,
   sessionContextValue,
   sessionDescription,
   sessionTitle,
+  sessionTooltipLines,
   sortSessions,
   statusOf,
 } from '../../src/views/sessionPresentation';
@@ -197,11 +199,11 @@ suite('session presentation', () => {
     assert.equal(formatUsage({ used: 53_000, size: 200_000 }, 'en-US'), '53k / 200k (27%) · —');
   });
 
-  test('field rows: spec order, only exposed categories, legacy mode, usage, other', () => {
+  test('field rows (#36): order, only exposed categories, legacy mode, context, other', () => {
     const store = storeWith('s');
     const s = store.getSession('s')!;
     const fields = () => fieldRows(s, 'en-US').map((r) => r.field);
-    assert.deepEqual(fields(), ['sessionId', 'cwd']);
+    assert.deepEqual(fields(), ['cwd'], 'no Session ID row');
     store.apply('s', [
       {
         type: 'ModesReplaced',
@@ -210,8 +212,19 @@ suite('session presentation', () => {
       {
         type: 'ConfigOptionsReplaced',
         options: options([
-          MODEL,
           { id: 'fast', name: 'Fast', category: 'speed', type: 'boolean', currentValue: true },
+          {
+            id: 'effort',
+            name: 'Effort',
+            category: 'thought_level',
+            type: 'select',
+            currentValue: 'default',
+            options: [
+              { value: 'default', name: 'Default' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+          MODEL,
           {
             id: 'x',
             name: 'X',
@@ -223,15 +236,53 @@ suite('session presentation', () => {
       },
       { type: 'UsageChanged', used: 1000, size: 10_000, cost: null },
     ]);
-    assert.deepEqual(fields(), ['sessionId', 'cwd', 'mode', 'model', 'speed', 'usage', 'other']);
-    const rows = fieldRows(s, 'en-US');
-    assert.equal(rows.find((r) => r.field === 'mode')?.description, 'Plan');
-    assert.equal(rows.find((r) => r.field === 'speed')?.description, 'On');
-    assert.equal(rows.find((r) => r.field === 'usage')?.description, '1k / 10k (10%) · —');
-    assert.equal(
-      rows.find((r) => r.field === 'model')?.contextValue,
-      'soliscodeAiCoder.field.model',
+    assert.deepEqual(
+      fields(),
+      ['cwd', 'model', 'thought_level', 'mode', 'usage', 'other'],
+      'no Speed / Model Config rows',
     );
+    const rows = fieldRows(s, 'en-US');
+    const row = (f: string) => rows.find((r) => r.field === f);
+    assert.equal(row('mode')?.description, 'Plan');
+    assert.equal(row('thought_level')?.description, 'Default', 'nothing says what it resolves to');
+    assert.equal(row('usage')?.label, 'Context');
+    assert.equal(row('usage')?.description, '1k / 10k (10%) · —');
+    assert.equal(row('model')?.contextValue, 'soliscodeAiCoder.field.model');
+    assert.deepEqual(
+      otherSettings(s).map((o) => o.option.name),
+      ['Fast', 'X'],
+      'Speed moves under Other Settings, still changeable',
+    );
+    assert.equal(row('other')?.description, '2');
+    const tooltip = sessionTooltipLines(store, s, 'Mock', 'en-US');
+    assert.deepEqual(tooltip[1], ['Session ID', 's'], 'the ID stays in the tooltip');
+  });
+
+  test("model row (#36): a 'default' choice shows the model it runs", () => {
+    const store = storeWith('s');
+    const s = store.getSession('s')!;
+    const model = (description: string | undefined) => ({
+      id: 'model',
+      name: 'Model',
+      category: 'model',
+      type: 'select',
+      currentValue: 'default',
+      options: [
+        { value: 'default', name: 'Default (recommended)', description },
+        { value: 'sonnet', name: 'Sonnet' },
+      ],
+    });
+    store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([model('Opus 5.5')]) }]);
+    const row = () => fieldRows(s, 'en-US').find((r) => r.field === 'model')!;
+    assert.equal(row().description, 'Opus 5.5');
+    assert.match(row().tooltip, /^Model: Opus 5\.5 \(Default \(recommended\)\)/);
+    assert.equal(sessionDescription(s, 'Claude'), 'Claude · Opus 5.5', 'collapsed row too');
+
+    const prose = 'Use the default model for your account, which may change over time';
+    store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([model(prose)]) }]);
+    assert.equal(row().description, 'Default (recommended)', 'prose is not a model name');
+    store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([model(undefined)]) }]);
+    assert.equal(row().description, 'Default (recommended)');
   });
 
   test('QuickPick items: groups as separators, current marked; booleans On/Off', () => {
