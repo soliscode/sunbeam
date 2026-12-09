@@ -66,6 +66,14 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Prompt editor panel (overview §6.3, chat spec §4, AGENTS.md; #97)
+
+- The prompt editor is now a CodeMirror webview tab right of the chat tab (Plain text / Markdown, toolbar, preview,
+  Send / Cancel at the bottom) instead of #94's VS Code text editor. Cancel or closing discards its text.
+- **#32 amended (user decision, #97):** webviews are allowed for the chat, the New Session form and the prompt
+  editor. The `sunbeam-prompt:` scheme, the Send status bar item and `sunbeam.sendPrompt` are gone.
+- New setting `sunbeam.chat.promptFormat` (`markdown` | `plaintext`), set by the editor's format list.
+
 ### 2026-12-09 — Prompt editor (overview §6.3, chat spec §4; #94)
 
 - New Edit button, last in the composer's button row: it opens the composer's text in a Markdown text editor
@@ -240,7 +248,61 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #97 — Prompt editor panel: CodeMirror, Plain text / Markdown, next to the chat ✅
+
+Branch: `feature/prompt-panel`. Request (user, 2026-12-09): replace #94's VS Code text editor, which was not user
+friendly, with a Markdown editor built on CodeMirror 6 (option B). Decisions (in #97): a separate tab in the chat's
+group, just right of the chat tab (this amends #32); Plain text and Markdown in a toolbar list, the last choice
+remembered; a Preview toggle; Send and Cancel at the bottom; Cancel or closing the tab discards the text and does
+not put it into the composer; #94's pieces removed and #96 closed as superseded.
+
+- Webview `src/chat/webview/promptEditor.ts` (third bundle `dist/promptEditor.js` + `.css`, under the chat's
+  webview rules and tsconfig):
+  - CodeMirror 6 with `markdownLanguage` and `insertNewlineContinueMarkup` / `deleteMarkupBackward` only, not
+    `markdown()`: that function adds HTML, CSS and JavaScript parsers for embedded code (600 KB → 426 KB minified).
+    Highlighting uses `tagHighlighter` classes (`md-*`) colored in `promptEditor.css` with theme variables.
+  - Toolbar actions are pure edits in `markdownEdits.ts` (unit-tested): wrapping toggles (`*` runs tell bold,
+    italic and both apart), line prefixes for heading, quote and lists (a list replaces the other kind's marker), a
+    fence for multi-line code, and a link with `url` selected.
+  - State (`vscode.setState`: session, text, format) restores the text after a reload.
+- Host `src/chat/promptEditor.ts` (`PromptEditors`): one `WebviewPanel` per session (`retainContextWhenHidden`, since
+  it is small and its text must survive the chat being in front), `WebviewPanelSerializer`, status (Send allowed or
+  `composerDisabledReason`) pushed on every store change, `sunbeam.chat.promptFormat` updated from the list.
+  `ChatPanels.chatColumn()` places the panel; the chat tab is active when Edit is clicked, so VS Code opens the new
+  tab right of it.
+- **Keys:** VS Code's webview host forwards every key to the workbench, even when the page handled it (checked in
+  `pre/index.html` of VS Code 1.150), and turns `Cmd/Ctrl+Z` into an `execCommand('undo')` that CodeMirror's history
+  would not see. CodeMirror handles the shortcuts itself, and keybindings with
+  `when: activeWebviewPanelId == 'sunbeam.promptEditor'` (the context key holds the panel's view type; checked in the
+  workbench source) bind them to a no-op command (`sunbeam.promptEditor.handledInWebview`, hidden from the palette).
+- CSP: the chat's strict policy (nonce, no `unsafe-inline`). CodeMirror's styles arrive as constructable style sheets,
+  with `EditorView.cspNonce` as the fallback; a test checks they apply.
+- Packaging: budget `dist/promptEditor.js` ≤ 512 KB; allowlist and `.vscodeignore` include `dist/promptEditor.css`.
+  `scripts/third-party-notices.mjs` now counts only modules with code in an output, so tree-shaken packages are not
+  listed (26 → 16 packages).
+- Deviations from the item:
+  - **Link has no shortcut.** `Cmd/Ctrl+K` is VS Code's chord prefix and would also reach the workbench.
+  - **Search** uses VS Code's find widget (`enableFindWidget`), not `@codemirror/search` (VS Code turns `Cmd+F` in
+    a webview into its own find anyway).
+  - The panel tab has no icon: `WebviewPanel.iconPath` takes only image files.
+- Not verified by the tests: tests send synthetic key events into the page, so the keybindings that swallow the
+  forwarded keys are not exercised. Try `Cmd+B`, `Cmd+I` and `Cmd+Z` by hand; the side bar must not toggle.
+- Tests:
+  - unit (`markdownEdits.test.ts`): every action, toggling off, bold and italic together, list kinds, partial-line
+    selections;
+  - integration (`promptEditor.test.ts`, mock scenario `prompt-editor`): the tab's group and position, Markdown with
+    highlighting, CodeMirror styles under the CSP, the toolbar and the bottom bar; Edit again reveals it and keeps the
+    text; Bold button, `Cmd/Ctrl+I`, numbered list, Preview and its pressed state; Plain text hides the tools, keeps
+    the text, ignores `Cmd/Ctrl+B` and is remembered; Send (`Cmd/Ctrl+Enter`) sends, empties the composer and shows
+    the chat; Cancel and closing the tab discard, and the composer keeps its text after the chat reloaded; Send
+    disabled with the reason while disconnected, Edit disabled.
+
+`npm run check:full` passed: 284 unit tests, 93 integration tests, the packaging gate (`dist/promptEditor.js`
+416.5 KB of 512 KB) and the VSIX smoke test. Not tried by hand in the Extension Development Host.
+
 ## #94 — Chat composer: rich prompt editor (Markdown) ✅
+
+> Replaced by #97: the text editor, `sunbeam-prompt:` documents and the status bar item below are gone.
 
 Branch: `feature/prompt-editor`. Request (user, 2026-12-09): an Edit button after History opens the prompt in an
 editor panel that supports several formats (Markdown first, using VS Code's Markdown editing), with Send copying the
