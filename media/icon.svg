@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Sunbeam Marketplace icon (source of media/icon.png): the activity bar sun, filled gold with a darker gold outline -->
+  <g transform="translate(64 64)" fill="#FFC83D" stroke="#B07A00" stroke-width="4" stroke-linejoin="round">
+    <g id="long">
+      <rect x="-6" y="-60" width="12" height="24" rx="6"/>
+      <rect x="-6" y="-60" width="12" height="24" rx="6" transform="rotate(90)"/>
+      <rect x="-6" y="-60" width="12" height="24" rx="6" transform="rotate(180)"/>
+      <rect x="-6" y="-60" width="12" height="24" rx="6" transform="rotate(270)"/>
+    </g>
+    <g id="short">
+      <rect x="-6" y="-55" width="12" height="19" rx="6" transform="rotate(45)"/>
+      <rect x="-6" y="-55" width="12" height="19" rx="6" transform="rotate(135)"/>
+      <rect x="-6" y="-55" width="12" height="19" rx="6" transform="rotate(225)"/>
+      <rect x="-6" y="-55" width="12" height="19" rx="6" transform="rotate(315)"/>
+    </g>
+    <circle r="26"/>
+  </g>
+</svg>
