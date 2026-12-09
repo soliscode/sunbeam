@@ -17,6 +17,7 @@ import {
   type HostMessage,
   type RenderedItem,
   type RenderedScroll,
+  type RenderedTheme,
   type WebviewMessage,
 } from './webview/protocol';
 
@@ -76,6 +77,7 @@ export interface RenderedChat {
   scroll: RenderedScroll;
   /** Header settings as `Label: value` (#37). */
   settings: string[];
+  theme: RenderedTheme;
 }
 
 /** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */

@@ -12,6 +12,8 @@ import {
   type HeaderSetting,
   type HostMessage,
   type QueuedPromptView,
+  type RenderedItem,
+  type RenderedTheme,
   type WebviewMessage,
 } from './protocol';
 import { renderItem, statusPill, type RenderContext } from './render';
@@ -485,6 +487,25 @@ function summaryOneLine(el: HTMLElement): boolean | undefined {
   return summary.getBoundingClientRect().height < fontSize * 2;
 }
 
+/** Test mode: the computed background and border color of an item's card (#57). */
+function cardStyle(el: HTMLElement): RenderedItem['cardStyle'] {
+  const card = el.querySelector<HTMLElement>(':scope > .card');
+  if (!card) return undefined;
+  const style = getComputedStyle(card);
+  return { background: style.backgroundColor, borderColor: style.borderTopColor };
+}
+
+/** Test mode: the chat's background and the theme's panel border, as computed colors (#57). */
+function renderedTheme(): RenderedTheme {
+  const probe = document.createElement('div');
+  probe.hidden = true;
+  probe.style.setProperty('color', 'var(--vscode-panel-border)');
+  document.body.append(probe);
+  const panelBorder = getComputedStyle(probe).color;
+  probe.remove();
+  return { background: getComputedStyle(document.body).backgroundColor, panelBorder };
+}
+
 /** Test mode: tell the host what is on screen. */
 function reportRendered(): void {
   if (!view?.testMode) return;
@@ -505,6 +526,7 @@ function reportRendered(): void {
                     false)
                   : undefined,
               oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
+              cardStyle: cardStyle(el),
             },
           ]
         : [];
@@ -518,6 +540,7 @@ function reportRendered(): void {
     settings: [...header.querySelectorAll<HTMLElement>('.setting')].map(
       (el) => `${el.dataset['setting'] ?? ''}: ${el.dataset['value'] ?? ''}`,
     ),
+    theme: renderedTheme(),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,

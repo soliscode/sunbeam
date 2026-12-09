@@ -211,6 +211,16 @@ export interface RenderedItem {
   expanded?: boolean | undefined;
   /** Tool calls: whether the summary row takes a single line. */
   oneLine?: boolean | undefined;
+  /** Items drawn as a card: its computed background and border color (#57). */
+  cardStyle?: { background: string; borderColor: string } | undefined;
+}
+
+/** Computed theme colors to compare card styles against (integration tests, #57). */
+export interface RenderedTheme {
+  /** The chat's background (`body`). */
+  background: string;
+  /** `--vscode-panel-border`, computed as a color. */
+  panelBorder: string;
 }
 
 /** The transcript's scroll state (integration tests, #30). */
@@ -295,4 +305,5 @@ export type WebviewMessage =
       scroll: RenderedScroll;
       /** Header settings as `Label: value` (#37). */
       settings: string[];
+      theme: RenderedTheme;
     };

@@ -66,6 +66,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Tool call card look (chat spec; #57)
+
+- Tool call cards use the chat background and the theme's `panel.border` outline. Other cards are unchanged.
+
 ### 2026-12-09 — Settings commands during a turn (overview §6.3, chat spec; #56)
 
 - Settings slash commands typed during a turn are applied at once as config changes instead of being queued.
@@ -178,6 +182,23 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #57 — Chat: tool call cards with the chat background and the panel-border outline ✅
+
+Branch: `feature/tool-card-style`. Request (user, 2026-12-09): tool calls should have the chat window's background
+and an outline in the theme's panel-border color.
+
+- `chat.css`: `.card.tool` gets `background: var(--vscode-editor-background)` and a border color of
+  `--vscode-panel-border`, falling back to `--vscode-widget-border`, then `--vscode-descriptionForeground`. Other
+  `.card`s keep `editorWidget.background`. The expanded content (diffs, code, terminal output) is unchanged.
+- In test mode, the webview's `rendered` report now includes each card's computed background and border color
+  (`cardStyle`). It also includes the chat background and the computed `--vscode-panel-border` (`theme`, via a
+  hidden probe element).
+- Integration test (`chat.test.ts`): every tool card matches the chat background and the panel border, and the
+  permission card keeps a different background. It fails without the CSS rule (checked).
+- Not checked visually in light, dark and high-contrast themes yet.
+
+`npm run check:full` passed: 249 unit tests, 66 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #56 — Slash commands during a turn: settings apply at once ✅
 

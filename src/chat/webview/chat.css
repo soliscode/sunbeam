@@ -267,6 +267,15 @@ code {
   background: var(--vscode-editorWidget-background);
 }
 
+/* Tool calls blend with the chat: its background, outlined in the theme's panel border (#57). */
+.card.tool {
+  background: var(--vscode-editor-background);
+  border-color: var(
+    --vscode-panel-border,
+    var(--vscode-widget-border, var(--vscode-descriptionForeground))
+  );
+}
+
 .collapsible > summary {
   cursor: pointer;
   list-style: none;
