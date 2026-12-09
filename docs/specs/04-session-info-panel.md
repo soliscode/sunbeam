@@ -29,7 +29,9 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
 2. **Plan** — the current plans (#43, #49): the plan document (Markdown) and the checklist (`items`, from
    TodoWrite / the Task tools) the agent sent or changed last, live. A new plan replaces only the plan of its
    kind, so both show together. A `/clear` prompt and any reconnect empty the section; replayed or cached
-   history never sets it (the chat still shows those plans). One plan: its rows directly under "Plan";
+   history never sets it (the chat still shows those plans). A checklist whose entries were all completed and that
+   then gets new entries in the same plan shows only the new entries (#58: Claude Agent keeps finished tasks in its
+   one checklist). One plan: its rows directly under "Plan";
    several (proposed plan, plan document, checklist, in that order): one child each, labeled "Proposed plan",
    the Markdown first line, or "Checklist" (with "n/m done" in the description). Steps come only from ACP: the
    checklist lists its entries, one row each: icon by status, `priority` in description, full content in the
