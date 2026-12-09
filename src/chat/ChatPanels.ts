@@ -7,6 +7,7 @@ import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
 import { type SessionNode } from '../model/types';
 import { type Logger } from '../util/logger';
+import { LatestRequest } from '../util/latest';
 import { chatItems, chatView, nodeTitle, titleLink, type ChatContext } from './chatPresentation';
 import { FileExistenceCache, isFileInRoots } from './fileExistence';
 import { isString, parseWebviewMessage } from './webviewMessages';
@@ -459,6 +460,8 @@ async function openHttpLink(href: string): Promise<void> {
  */
 export class ChatPanelManager implements ChatPanels, vscode.Disposable {
   private readonly panels = new Map<string, ChatPanel>();
+  /** The newest tab icon request per tab (see `applyIcon`). */
+  private readonly iconRequests = new LatestRequest<ChatPanel>();
   private readonly disposables: { dispose(): void }[] = [];
   private readonly ctx: ChatContext;
 
@@ -506,12 +509,17 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
       );
   }
 
-  /** Replaces the default tab icon with the harness icon once its files are ready. */
+  /**
+   * Replaces the default tab icon with the harness icon once its files are ready. Only the newest request of a
+   * tab applies: a restored tab asks before the ACP Registry has loaded (no registry icon yet, so the default)
+   * and again when it has, and the first answer may arrive last.
+   */
   private applyIcon(chat: ChatPanel): void {
     const harnessId = this.deps.store.rootOf(chat.sessionId)?.record.harnessId;
     if (!harnessId || !this.deps.tabIcon) return;
+    const current = this.iconRequests.begin(chat);
     void this.deps.tabIcon(harnessId).then((icon) => {
-      if (icon && this.panels.get(chat.sessionId) === chat) chat.panel.iconPath = icon;
+      if (icon && current() && this.panels.get(chat.sessionId) === chat) chat.panel.iconPath = icon;
     });
   }
 
