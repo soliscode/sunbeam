@@ -55,6 +55,20 @@ export async function resolveMergeBase(
   return head ? { sha: head, source: 'head' } : undefined;
 }
 
+/**
+ * The base to show next to the branch (#44): the ref the merge-base was computed against (the recorded base,
+ * or the default branch once that is gone or no longer applies); the recorded base while working directly on
+ * it; else none.
+ */
+export function shownBase(
+  baseRef: string | undefined,
+  branch: string | undefined,
+  result: MergeBaseResult | undefined,
+): string | undefined {
+  if (result?.against) return result.against;
+  return baseRef && branch === baseRef ? baseRef : undefined;
+}
+
 /** Git status letter for decorations: A/M/D/R/C/U. */
 export type StatusLetter = 'A' | 'M' | 'D' | 'R' | 'C' | 'U';
 
