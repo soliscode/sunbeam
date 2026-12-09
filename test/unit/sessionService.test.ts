@@ -275,4 +275,64 @@ suite('SessionService against the mock agent', function () {
     const users = node.transcript.filter((t) => t.kind === 'message' && t.role === 'user');
     assert.equal(users.length, 1, 'nothing sent after the cancel');
   });
+
+  for (const preferV2 of [false, true]) {
+    const v = preferV2 ? 'v2' : 'v1';
+    test(`${v}: account quota is fetched after setup and replaced by quota/status_update (#51)`, async () => {
+      r = rig(dir, 'quota', preferV2);
+      const session = await r.service.startSession('mock-quota', dir);
+      assert.equal(r.connections[0]?.protocolVersion, preferV2 ? 2 : 1);
+      assert.equal(session.capabilities?.quota, true);
+      await waitFor(() => !!r?.store.getSession(session.id)?.quota, 5000, 'initial quota');
+      const first = r.store.getSession(session.id)?.quota;
+      assert.deepEqual(
+        first?.pools.map((p) => [p.poolId, p.state, p.meters.map((m) => m.meterId)]),
+        [
+          ['plan', 'available', ['5h', 'weekly']],
+          ['extra', '_paused', ['spend']],
+        ],
+        'unknown state kept as sent',
+      );
+      assert.equal(first.pools[1]?.meters[0]?.status, '_soft', 'unknown status kept as sent');
+
+      await r.service.prompt(session.id, 'spend it all');
+      await waitFor(
+        () => r?.store.getSession(session.id)?.quota?.pools[0]?.state === 'exhausted',
+        5000,
+        'quota update',
+      );
+      assert.equal(
+        r.store.getSession(session.id)?.quota?.pools.length,
+        1,
+        'a full snapshot replaces the previous one',
+      );
+
+      assert.equal(await r.service.refreshQuota(session.id), true);
+      assert.equal(r.store.getSession(session.id)?.quota?.pools[0]?.state, 'exhausted');
+
+      r.connections[0].dispose();
+      await waitFor(() => r?.store.getSession(session.id)?.connected === false);
+      assert.equal(r.store.getSession(session.id)?.quota, undefined, 'cleared with the connection');
+    });
+  }
+
+  test('quota: agents without the capability are never asked; failures leave it unknown (#51)', async () => {
+    r = rig(dir, 'basic-v1');
+    const plain = await r.service.startSession('mock', dir);
+    assert.equal(plain.capabilities?.quota, false);
+    assert.equal(await r.service.refreshQuota(plain.id), false);
+    assert.equal(r.store.getSession(plain.id)?.quota, undefined);
+
+    const failing = rig(dir, 'quota-error');
+    try {
+      const s = await failing.service.startSession('mock-quota', dir);
+      assert.equal(s.capabilities?.quota, true);
+      assert.equal(await failing.service.refreshQuota(s.id), false);
+      assert.equal(failing.store.getSession(s.id)?.quota, undefined);
+      assert.equal(s.state, 'idle', 'nothing else fails');
+    } finally {
+      for (const c of failing.connections) c.dispose();
+      await failing.service.dispose();
+    }
+  });
 });

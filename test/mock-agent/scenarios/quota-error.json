@@ -1,0 +1,6 @@
+{
+  "protocolVersions": [1],
+  "quota": { "pools": [] },
+  "quotaError": true,
+  "prompt": { "v1": [] }
+}
