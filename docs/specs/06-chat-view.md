@@ -35,7 +35,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   - Tool call card: kind icon, title, status (pending/in progress/completed/failed/cancelled),
     collapsible body, **collapsed by default** (#30), with content blocks: text/markdown, **diff**
     (compact inline unified diff + "Open diff" link), **terminal output** (monospace, ANSI colors,
-    streamed, exit status). The user's open/closed choice survives updates.
+    streamed, exit status). The user's open/closed choice survives updates. A collapsed card is one line: the
+    title is cut off with an ellipsis, and its tooltip shows the full title. An open card shows the full title (#48).
   - Plan snapshot cards when plans change (collapsed by default; latest expanded).
   - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
     other session's chat; subagent announcements: "Started subagent \<title>" with link.
