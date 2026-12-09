@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { type SessionStore } from '../model/SessionStore';
+import { turnActive } from '../model/stateDeriver';
 import { type Logger } from '../util/logger';
 import { composerDisabledReason, nodeTitle } from './chatPresentation';
 import { parsePromptMessage } from './webviewMessages';
@@ -23,8 +24,11 @@ const FORMAT_SETTING = 'chat.promptFormat';
 
 /** What the prompt editor needs from the chat tabs. */
 export interface PromptTarget {
-  /** Sends a prompt like the composer's Send (with the composer's attachments) and empties the composer. */
-  sendPrompt(sessionId: string, text: string): void;
+  /**
+   * Sends a prompt like the composer's Send (with the composer's attachments) and empties the composer; with
+   * `steer`, into the running turn like its Steer button (#84).
+   */
+  sendPrompt(sessionId: string, text: string, steer?: boolean): void;
   /** Replaces the composer's text; with `onlyIfEmpty`, only when nothing is typed there. */
   setInput(sessionId: string, text: string, options?: { onlyIfEmpty?: boolean }): void;
   /** The editor group of the session's chat tab, if it is open. */
@@ -236,6 +240,8 @@ export class PromptEditors implements vscode.Disposable {
     return {
       title: nodeTitle(this.deps.store, sessionId),
       canSend: reason === undefined,
+      canSteer:
+        reason === undefined && session.capabilities?.steering === true && turnActive(session),
       disabledReason: reason,
     };
   }
@@ -264,7 +270,7 @@ export class PromptEditors implements vscode.Disposable {
         }
         if (!msg.text.trim()) return;
         prompt.done = true;
-        this.deps.target.sendPrompt(sessionId, msg.text);
+        this.deps.target.sendPrompt(sessionId, msg.text, msg.steer === true);
         prompt.panel.dispose();
         this.deps.target.reveal(sessionId, false);
         return;

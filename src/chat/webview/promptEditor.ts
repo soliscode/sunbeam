@@ -261,12 +261,23 @@ const sendButton = h(
 sendButton.addEventListener('click', () => {
   send();
 });
+/** Sends the prompt into the running turn (#84); shown while a turn runs and the agent can steer. */
+const steerButton = h(
+  'button',
+  { class: 'button secondary steer', 'data-action': 'steer', hidden: true },
+  icon('compass'),
+  ' Steer',
+);
+steerButton.addEventListener('click', () => {
+  send(true);
+});
 const bottomBar = h(
   'footer',
   { class: 'bottom-bar' },
   reason,
   h('span', { class: 'spacer' }),
   cancelButton,
+  steerButton,
   sendButton,
 );
 
@@ -274,10 +285,12 @@ document.body.append(toolbar, editorHost, preview, bottomBar);
 
 // ---------------- behavior ----------------
 
-function send(): void {
+/** Send (queued while a turn runs) or, with `steer`, into the running turn (#84). */
+function send(steer = false): void {
   const text = view.state.doc.toString();
   if (!status.canSend || !text.trim()) return;
-  post({ type: 'send', text });
+  if (steer && !status.canSteer) return;
+  post({ type: 'send', text, ...(steer ? { steer: true } : {}) });
 }
 
 function setFormat(next: PromptFormatId, byUser: boolean): void {
@@ -317,6 +330,9 @@ function renderStatus(): void {
   sendButton.title = status.canSend
     ? `Send to ${status.title} (${MOD}+Enter)`
     : (status.disabledReason ?? 'Cannot send');
+  steerButton.hidden = status.canSteer !== true;
+  steerButton.disabled = !status.canSend;
+  steerButton.title = `Steer ${status.title}: send into the running turn now, without stopping it`;
   reason.textContent = status.disabledReason ?? '';
   reason.hidden = !status.disabledReason;
   scheduleReport();
@@ -364,6 +380,13 @@ function report(): void {
     editorStyled: getComputedStyle(view.dom).display === 'flex',
     highlighted: view.contentDOM.querySelector('[class*="md-"]') !== null,
     send: { disabled: sendButton.disabled, title: sendButton.title },
+    steer: steerButton.hidden
+      ? undefined
+      : {
+          disabled: steerButton.disabled,
+          title: steerButton.title,
+          leftOfSend: steerButton.nextElementSibling === sendButton,
+        },
     reason: reason.textContent,
     bottomBarAtBottom:
       Math.abs(barBox.bottom - window.innerHeight) <= 1 &&

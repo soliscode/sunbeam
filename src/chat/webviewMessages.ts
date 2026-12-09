@@ -38,7 +38,12 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return isString(m['text']) &&
         Array.isArray(m['attachmentIds']) &&
         m['attachmentIds'].every(isString)
-        ? { type: 'send', text: m['text'], attachmentIds: m['attachmentIds'] }
+        ? {
+            type: 'send',
+            text: m['text'],
+            attachmentIds: m['attachmentIds'],
+            ...(m['steer'] === true ? { steer: true } : {}),
+          }
         : undefined;
     case 'applySetting':
     case 'editPrompt':
@@ -178,7 +183,9 @@ export function parsePromptMessage(raw: unknown): PromptWebviewMessage | undefin
     case 'cancel':
       return { type: m['type'] };
     case 'send':
-      return isString(m['text']) ? { type: 'send', text: m['text'] } : undefined;
+      return isString(m['text'])
+        ? { type: 'send', text: m['text'], ...(m['steer'] === true ? { steer: true } : {}) }
+        : undefined;
     case 'setFormat':
       return isPromptFormat(m['format']) ? { type: 'setFormat', format: m['format'] } : undefined;
     case 'testAck':

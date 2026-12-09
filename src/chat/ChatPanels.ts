@@ -233,7 +233,12 @@ class ChatPanel implements vscode.Disposable {
       | { type: 'testClick'; selector: string }
       | { type: 'testInput'; text: string }
       | { type: 'testScroll'; to: 'top' | 'bottom' }
-      | { type: 'testKey'; key: string; shift?: boolean | undefined }
+      | {
+          type: 'testKey';
+          key: string;
+          shift?: boolean | undefined;
+          mod?: boolean | undefined;
+        }
       | { type: 'testHover'; selector: string }
       | { type: 'testWidth'; width?: number | undefined },
   ): void {
@@ -351,14 +356,18 @@ class ChatPanel implements vscode.Disposable {
     else this.pendingInput = { text, onlyIfEmpty };
   }
 
-  /** Sends a prompt with the given (or all) attachments, like the composer's Send. */
-  async submit(text: string, attachmentIds?: string[]): Promise<void> {
+  /**
+   * Sends a prompt with the given (or all) attachments, like the composer's Send; with `steer`, into the running
+   * turn like its Steer button (#84).
+   */
+  async submit(text: string, attachmentIds?: string[], steer = false): Promise<void> {
     const attachments = (attachmentIds ?? [...this.attachments.keys()])
       .map((id) => this.attachments.get(id)?.attachment)
       .filter((a): a is PromptAttachment => a !== undefined);
     this.attachments.clear();
     this.postAttachments();
-    await this.deps.sessions.submit(this.sessionId, text, attachments);
+    if (steer) await this.deps.sessions.steer(this.sessionId, text, attachments);
+    else await this.deps.sessions.submit(this.sessionId, text, attachments);
   }
 
   /** Puts a prompt back into the composer: its text above what is typed, its attachments as chips. */
@@ -400,7 +409,7 @@ class ChatPanel implements vscode.Disposable {
         for (const pending of this.testMessages.values()) this.post(pending);
         return;
       case 'send':
-        await this.submit(msg.text, msg.attachmentIds);
+        await this.submit(msg.text, msg.attachmentIds, msg.steer === true);
         return;
       case 'editPrompt':
         if (deps.store.getSession(this.sessionId) && deps.editPrompt)
@@ -723,12 +732,19 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
     this.panels.get(sessionId)?.addAttachment(attachment);
   }
 
-  /** The prompt editor's Send (#94): the text goes with the composer's attachments, and the composer empties. */
-  sendPrompt(sessionId: string, text: string): void {
+  /**
+   * The prompt editor's Send (#94) or Steer (#84): the text goes with the composer's attachments, and the
+   * composer empties.
+   */
+  sendPrompt(sessionId: string, text: string, steer = false): void {
     const chat = this.panels.get(sessionId);
     chat?.setInput('', false);
     this.pendingInputs.delete(sessionId);
-    const sent = chat ? chat.submit(text) : this.deps.sessions.submit(sessionId, text, []);
+    const sent = chat
+      ? chat.submit(text, undefined, steer)
+      : steer
+        ? this.deps.sessions.steer(sessionId, text, [])
+        : this.deps.sessions.submit(sessionId, text, []);
     sent.catch((err: unknown) => {
       this.deps.reportError(sessionId, err);
     });
@@ -798,8 +814,10 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
   }
 
   /** Test mode (#80): press a key in the composer, move the mouse over an element, narrow the composer. */
-  testKey(sessionId: string, key: string, options: { shift?: boolean } = {}): void {
-    this.panels.get(sessionId)?.sendTest({ type: 'testKey', key, shift: options.shift });
+  testKey(sessionId: string, key: string, options: { shift?: boolean; mod?: boolean } = {}): void {
+    this.panels
+      .get(sessionId)
+      ?.sendTest({ type: 'testKey', key, shift: options.shift, mod: options.mod });
   }
 
   testHover(sessionId: string, selector: string): void {

@@ -469,6 +469,20 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
   switch (item.kind) {
     case 'user':
       el = h('div', { class: 'message user' }, md(ctx, item.text));
+      if (item.steered) {
+        el.classList.add('steered');
+        el.prepend(
+          h(
+            'div',
+            {
+              class: 'steered-tag',
+              title: 'Sent into the running turn without stopping it',
+            },
+            icon('compass'),
+            ' Steered',
+          ),
+        );
+      }
       if (item.attachments.length)
         el.append(
           h(

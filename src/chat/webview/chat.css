@@ -227,6 +227,16 @@ code {
   border: 1px solid var(--vscode-input-border, transparent);
 }
 
+/* A prompt sent into the running turn (#84). */
+.steered-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+}
+
 .message.agent {
   padding: 0 2px;
 }
@@ -623,6 +633,14 @@ summary:focus-visible {
   justify-content: space-between;
   gap: 6px;
   margin-top: 4px;
+}
+
+/* Steer (#84) directly left of Send / Stop. */
+.button-row .end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .tools {

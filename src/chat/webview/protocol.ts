@@ -77,6 +77,8 @@ interface ChatComposer {
   history: string[];
   /** Shift+Tab can switch to the next mode (#62): connected, and a mode with two or more choices. */
   canCycleMode: boolean;
+  /** Steer is offered (#84): a turn runs and the agent can take input into it. */
+  canSteer: boolean;
 }
 
 export interface QueuedPromptView {
@@ -149,65 +151,72 @@ export type ElicitationFieldView = {
   | { type: 'multi'; options: { value: string; label: string }[]; default?: string[] | undefined }
 );
 
-export type ChatItem = { id: string } & (
-  | { kind: 'user'; text: string; attachments: string[] }
-  | { kind: 'agent'; text: string }
-  | { kind: 'thought'; text: string }
-  | {
-      kind: 'tool';
-      toolCallId: string;
-      title: string;
-      /** The title with file links; absent when it has none. */
-      titleParts?: TitlePart[] | undefined;
-      toolKind: string;
-      status: string;
-      blocks: ToolBlock[];
-      locations: ChatLocation[];
-      canCancel: boolean;
-    }
-  | {
-      kind: 'plan';
-      planId: string;
-      title: string;
-      latest: boolean;
-      removed: boolean;
-      entries?: { content: string; status: string; priority?: string | undefined }[] | undefined;
-      markdown?: string | undefined;
-    }
-  | {
-      kind: 'sessionMessage';
-      direction: 'from' | 'to';
-      otherId?: string | undefined;
-      otherTitle: string;
-      text: string;
-    }
-  | { kind: 'subagent'; childId: string; title: string }
-  | { kind: 'notice'; severity: string; title: string; description?: string | undefined }
-  | { kind: 'compaction'; status: string; error?: string | undefined; summary?: string | undefined }
-  | { kind: 'turnEnd'; stopReason: string; error: boolean }
-  | { kind: 'divider'; label: string }
-  | {
-      kind: 'permission';
-      key: string;
-      title: string;
-      description?: string | undefined;
-      toolTitle?: string | undefined;
-      inputSummary?: string | undefined;
-      options: PermissionOptionView[];
-      outcome?: string | undefined;
-    }
-  | {
-      kind: 'elicitation';
-      key: string;
-      message: string;
-      mode: string;
-      fields: ElicitationFieldView[];
-      url?: string | undefined;
-      outcome?: string | undefined;
-      completed: boolean;
-    }
-  | { kind: 'unknown'; variant: string }
-);
+export type ChatItem = { id: string } &
+  /** `steered`: sent into the running turn (#84). */
+  (
+    | { kind: 'user'; text: string; attachments: string[]; steered?: boolean | undefined }
+    | { kind: 'agent'; text: string }
+    | { kind: 'thought'; text: string }
+    | {
+        kind: 'tool';
+        toolCallId: string;
+        title: string;
+        /** The title with file links; absent when it has none. */
+        titleParts?: TitlePart[] | undefined;
+        toolKind: string;
+        status: string;
+        blocks: ToolBlock[];
+        locations: ChatLocation[];
+        canCancel: boolean;
+      }
+    | {
+        kind: 'plan';
+        planId: string;
+        title: string;
+        latest: boolean;
+        removed: boolean;
+        entries?: { content: string; status: string; priority?: string | undefined }[] | undefined;
+        markdown?: string | undefined;
+      }
+    | {
+        kind: 'sessionMessage';
+        direction: 'from' | 'to';
+        otherId?: string | undefined;
+        otherTitle: string;
+        text: string;
+      }
+    | { kind: 'subagent'; childId: string; title: string }
+    | { kind: 'notice'; severity: string; title: string; description?: string | undefined }
+    | {
+        kind: 'compaction';
+        status: string;
+        error?: string | undefined;
+        summary?: string | undefined;
+      }
+    | { kind: 'turnEnd'; stopReason: string; error: boolean }
+    | { kind: 'divider'; label: string }
+    | {
+        kind: 'permission';
+        key: string;
+        title: string;
+        description?: string | undefined;
+        toolTitle?: string | undefined;
+        inputSummary?: string | undefined;
+        options: PermissionOptionView[];
+        outcome?: string | undefined;
+      }
+    | {
+        kind: 'elicitation';
+        key: string;
+        message: string;
+        mode: string;
+        fields: ElicitationFieldView[];
+        url?: string | undefined;
+        outcome?: string | undefined;
+        completed: boolean;
+      }
+    | { kind: 'unknown'; variant: string }
+  );
 
 export interface ChatView {
   sessionId: string;
@@ -266,6 +275,10 @@ export interface RenderedComposer {
   tools: RenderedComposerButton[];
   /** The button at the right end. */
   end: RenderedComposerButton | undefined;
+  /** The Steer button (#84), when shown. */
+  steer?: RenderedComposerButton | undefined;
+  /** Steer sits directly left of the end button, on the same line. */
+  steerLeftOfEnd?: boolean | undefined;
   /** The row sits under the input, the end button right of the tools. */
   rowBelowInput: boolean;
   endAtRight: boolean;
@@ -338,7 +351,14 @@ export type HostMessage =
   /** Test mode only: scroll the transcript like a user would. */
   | { type: 'testScroll'; seq: number; to: 'top' | 'bottom' }
   /** Test mode only (#80): a key pressed in the composer, the mouse over an element, the composer's width. */
-  | { type: 'testKey'; seq: number; key: string; shift?: boolean | undefined }
+  | {
+      type: 'testKey';
+      seq: number;
+      key: string;
+      shift?: boolean | undefined;
+      /** Cmd (macOS) / Ctrl held. */
+      mod?: boolean | undefined;
+    }
   | { type: 'testHover'; seq: number; selector: string }
   | { type: 'testWidth'; seq: number; width?: number | undefined };
 
@@ -352,7 +372,8 @@ export interface AttachmentView {
 
 export type WebviewMessage =
   | { type: 'ready' }
-  | { type: 'send'; text: string; attachmentIds: string[] }
+  /** `steer`: into the running turn (#84) instead of sending or queueing. */
+  | { type: 'send'; text: string; attachmentIds: string[]; steer?: boolean | undefined }
   /** A settings value picked from the completion list (#80): `/model sonnet`, applied as a config change. */
   | { type: 'applySetting'; text: string }
   | { type: 'cancel' }
