@@ -65,6 +65,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Chat header settings (overview §6.3; phase 6 §2; #37)
+
+- The chat header shows Model, Thought Level and Mode; on connected top-level sessions they open the Sessions panel's
+  QuickPick.
+
 ### 2026-12-08 — Sessions panel expanded rows (overview §6.1; phase 3 §2, §4; #36)
 
 - Order: Working Directory, Model, Thought Level, Mode, Context, Other Settings. "Usage" is now "Context".
@@ -110,6 +115,37 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #37 — Chat header: change Model / Thought Level / Mode; both views stay in sync ✅
+
+Branch: `feature/chat-settings`. Request (user, 2026-12-08): the Sessions panel values should update when they are
+changed from the chat window.
+
+How a change reaches the views:
+
+- Both views read the store. An agent's `config_option_update` / `current_mode_update` becomes
+  `ConfigOptionsReplaced` / `ModeChanged`, and the Sessions panel refreshes the session's rows.
+- This was already in place but had no end-to-end test.
+
+What the Claude adapter reports (`claude-agent-acp` 0.115.1, read in `dist/v1/acp-agent.js` and `dist/v2/session.js`;
+not tried live):
+
+- It sends `config_option_update` after a typed `/model` (PostModelSwitch hook), on mode changes, Fast mode changes and
+  refusal fallbacks.
+- No code was found that reports a typed `/effort`, so a thought level changed that way stays stale in both views.
+  Reporting this upstream was offered, not done.
+
+Built (user decision: controls in the chat header plus tests):
+
+| Area | Files |
+| --- | --- |
+| View model | `chatView` → `header.settings` (`HeaderSetting`: option id, label, value from `resolvedLabel`, editable when the root is connected and the node is top-level). The subtitle drops the model when a Model setting is shown; a subagent without its own options still shows its parent's model there. |
+| Webview | `main.ts` `settingChip`: a button per setting (label, value, chevron; `aria-label` "Model: … Change"), plain text when read-only. `chat.css` `.settings` / `.setting`. A new `changeSetting` message, validated in `webviewMessages.ts`. |
+| Host | `ChatPanels` handles `changeSetting` for top-level sessions through a new `changeSetting` dependency. `extension.ts` binds it to `soliscodeAiCoder.changeSetting`, the Sessions panel's QuickPick and `session/set_config_option` / `session/set_mode` path. |
+| Tests | Unit: header settings (values, order, the resolved model, subtitle, subagent, disconnected) and the message parser. Integration `chatSettings.test.ts` with the new mock scenario `chat-settings.json`: initial values, a change from the chat header, an agent-reported change during a turn, and read-only while disconnected. Each checks the chat header and the Sessions panel rows. |
+
+`npm run check:full` passes: 220 unit tests, 63 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
 
 ## #36 — Sessions panel: simpler expanded rows; the model in use ✅
 

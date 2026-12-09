@@ -4,7 +4,7 @@
  * transcript item object), so the host can send only changed items.
  */
 import path from 'node:path';
-import { modelLabel } from '../model/config';
+import { getConfig, modelLabel, resolvedLabel } from '../model/config';
 import { type SessionStore } from '../model/SessionStore';
 import {
   type ElicitationSchema,
@@ -25,6 +25,7 @@ import {
   type ChatView,
   type ConnectionBanner,
   type ElicitationFieldView,
+  type HeaderSetting,
   type TitlePart,
   type ToolBlock,
 } from './webview/protocol';
@@ -601,14 +602,34 @@ function connectionBanner(node: SessionLive): ConnectionBanner | undefined {
   }
 }
 
+/** Header settings (#37), in the Sessions panel's order: Model, Thought Level, Mode. */
+const HEADER_SETTINGS = [
+  ['model', 'Model'],
+  ['thought_level', 'Thought Level'],
+  ['mode', 'Mode'],
+] as const;
+
+function headerSettings(node: SessionNode, editable: boolean): HeaderSetting[] {
+  return HEADER_SETTINGS.flatMap(([category, label]) => {
+    const view = getConfig(node, category);
+    return view ? [{ optionId: view.option.id, label, value: resolvedLabel(view), editable }] : [];
+  });
+}
+
 /** Header, composer and pending cards of a node's chat. */
 export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
   const { store } = ctx;
   const status = statusOf(store, node);
   const root = store.rootOf(node.id);
   const harness = root ? harnessName(root, ctx.harnessDisplayName(root.record.harnessId)) : '';
-  const model = modelLabel(node) ?? (root ? modelLabel(root) : undefined);
   const connected = root?.connected === true;
+  const settings = headerSettings(node, connected && node.kind === 'session');
+  // The model is in the settings when the node exposes one; a subagent without its own shows its parent's.
+  const model = settings.some((s) => s.label === 'Model')
+    ? undefined
+    : root
+      ? modelLabel(root)
+      : undefined;
   const running = node.state === 'running' || node.state === 'requires_action';
   const isSession = node.kind === 'session';
   const inFlight = node.kind === 'session' && node.promptInFlight;
@@ -627,6 +648,7 @@ export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
             text: formatUsage(node.usage, ctx.locale),
           }
         : undefined,
+      settings,
       canCancel: connected && running && (node.kind === 'session' || node.canCancel),
       subagentOf:
         node.kind === 'subagent'

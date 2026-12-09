@@ -9,6 +9,7 @@ import {
   type AttachmentView,
   type ChatItem,
   type ChatView,
+  type HeaderSetting,
   type HostMessage,
   type WebviewMessage,
 } from './protocol';
@@ -82,6 +83,27 @@ function iconButton(id: string, title: string, onClick: () => void): HTMLButtonE
   return b;
 }
 
+/** A header setting (#37): a button with the current value; read-only ones are plain text. */
+function settingChip(s: HeaderSetting): HTMLElement {
+  const text = [h('span', { class: 'muted' }, `${s.label}: `), h('span', {}, s.value)];
+  if (!s.editable) return h('span', { class: 'setting', 'data-setting': s.label }, ...text);
+  const b = h(
+    'button',
+    {
+      class: 'setting editable',
+      'data-setting': s.label,
+      title: `Change ${s.label}`,
+      'aria-label': `${s.label}: ${s.value}. Change`,
+    },
+    ...text,
+    icon('chevron-down'),
+  );
+  b.addEventListener('click', () => {
+    post({ type: 'changeSetting', optionId: s.optionId });
+  });
+  return b;
+}
+
 function renderHeader(v: ChatView): void {
   const hd = v.header;
   const usage = hd.usage
@@ -118,6 +140,14 @@ function renderHeader(v: ChatView): void {
     ),
     h('div', { class: 'subtitle muted' }, hd.subtitle, usage ? ' ' : '', usage),
   );
+  if (hd.settings.length)
+    header.append(
+      h(
+        'div',
+        { class: 'settings', role: 'group', 'aria-label': 'Session settings' },
+        ...hd.settings.map(settingChip),
+      ),
+    );
   header.querySelector('.pill')?.setAttribute('data-state', hd.statusLabel);
   if (hd.subagentOf) {
     const parent = h('a', { href: '#', class: 'link' }, 'Open parent chat');
@@ -421,6 +451,7 @@ function reportRendered(): void {
     composerVisible: !composer.hidden,
     composerEnabled: !input.disabled,
     banner: banner.hidden ? '' : banner.textContent,
+    settings: [...header.querySelectorAll('.setting')].map((el) => el.textContent),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,

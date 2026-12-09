@@ -34,6 +34,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         Number.isInteger(m['index'])
         ? { type: m['type'], toolCallId: m['toolCallId'], index: m['index'] }
         : undefined;
+    case 'changeSetting':
+      return isString(m['optionId'])
+        ? { type: 'changeSetting', optionId: m['optionId'] }
+        : undefined;
     case 'openChat':
       return isString(m['sessionId']) ? { type: 'openChat', sessionId: m['sessionId'] } : undefined;
     case 'answerPermission':
@@ -78,6 +82,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             composerEnabled: m['composerEnabled'] === true,
             banner: String(m['banner']),
             scroll: parseScroll(m['scroll']),
+            settings: Array.isArray(m['settings']) ? m['settings'].map(String) : [],
           }
         : undefined;
     default:

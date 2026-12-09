@@ -8,6 +8,7 @@ import {
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { BOTTOM_SLOP, ScrollPin } from '../../src/chat/webview/scrollPin';
 import { type InteractionBroker } from '../../src/acp/InteractionBroker';
+import { normalizeConfigOptions } from '../../src/model/adapters/common';
 import { SessionStore } from '../../src/model/SessionStore';
 import { TrackingBroker } from '../../src/model/TrackingBroker';
 import { type SessionRecord } from '../../src/model/types';
@@ -184,6 +185,62 @@ suite('chat view model', () => {
     assert.match(off.composer.disabledReason ?? '', /Disconnected/);
   });
 
+  test('header settings (#37): model, thought level, mode; editable only when connected', () => {
+    const { store, ctx } = setup();
+    assert.deepEqual(chatView(ctx, store.get('s')!).header.settings, [], 'none exposed');
+    store.apply('s', [
+      {
+        type: 'ConfigOptionsReplaced',
+        options: normalizeConfigOptions(
+          [
+            {
+              id: 'mode',
+              name: 'Mode',
+              category: 'mode',
+              type: 'select',
+              currentValue: 'plan',
+              options: [{ value: 'plan', name: 'Plan' }],
+            },
+            {
+              id: 'effort',
+              name: 'Effort',
+              category: 'thought_level',
+              type: 'select',
+              currentValue: 'high',
+              options: [{ value: 'high', name: 'High' }],
+            },
+            {
+              id: 'model',
+              name: 'Model',
+              category: 'model',
+              type: 'select',
+              currentValue: 'default',
+              options: [{ value: 'default', name: 'Default', description: 'Opus 5.5' }],
+            },
+            { id: 'fast', name: 'Fast', category: 'speed', type: 'boolean', currentValue: false },
+          ],
+          new MemoryLogger(),
+        ),
+      },
+      { type: 'SubagentUpsert', childId: 'c', patch: { title: 'Child' } },
+    ]);
+    const top = chatView(ctx, store.get('s')!).header;
+    assert.deepEqual(top.settings, [
+      { optionId: 'model', label: 'Model', value: 'Opus 5.5', editable: true },
+      { optionId: 'effort', label: 'Thought Level', value: 'High', editable: true },
+      { optionId: 'mode', label: 'Mode', value: 'Plan', editable: true },
+    ]);
+    assert.equal(top.subtitle, 'Mock Harness', 'the model is in the settings, not the subtitle');
+    const child = chatView(ctx, store.get('c')!).header;
+    assert.deepEqual(child.settings, [], 'a subagent without its own options');
+    assert.match(child.subtitle, /Opus 5\.5/, "its parent's model");
+    store.setConnected('s', false);
+    assert.ok(
+      chatView(ctx, store.get('s')!).header.settings.every((x) => !x.editable),
+      'read-only while disconnected',
+    );
+  });
+
   test('elicitation fields: enum, oneOf, number, boolean, multi-select, string', () => {
     const fields = elicitationFields({
       properties: {
@@ -243,6 +300,11 @@ suite('chat webview messages (untrusted input)', () => {
     });
     assert.equal(parseWebviewMessage({ type: 'send', text: 1, attachmentIds: [] }), undefined);
     assert.equal(parseWebviewMessage({ type: 'openDiff', toolCallId: 'c', index: 1.5 }), undefined);
+    assert.deepEqual(parseWebviewMessage({ type: 'changeSetting', optionId: 'model' }), {
+      type: 'changeSetting',
+      optionId: 'model',
+    });
+    assert.equal(parseWebviewMessage({ type: 'changeSetting', optionId: 3 }), undefined);
     assert.equal(parseWebviewMessage({ type: 'runCommand', command: 'rm -rf' }), undefined);
     assert.equal(parseWebviewMessage('ready'), undefined);
     assert.deepEqual(

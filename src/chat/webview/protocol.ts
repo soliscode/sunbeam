@@ -15,11 +15,22 @@ interface ChatHeader {
   /** `Claude Agent · claude-sonnet` */
   subtitle: string;
   usage?: { used: number; size: number; text: string } | undefined;
+  /** Model, Thought Level and Mode the agent exposes (#37); clicking one changes it when `editable`. */
+  settings: HeaderSetting[];
   canCancel: boolean;
   /** Subagent tabs: "Subagent of <parent> — read-only". */
   subagentOf?: { parentId: string; parentTitle: string } | undefined;
   /** Top-level sessions that are not connected: why, and whether "Reconnect" is offered (phase 8). */
   connection?: ConnectionBanner | undefined;
+}
+
+export interface HeaderSetting {
+  /** The config option id (or the legacy-mode id) the host changes. */
+  optionId: string;
+  label: string;
+  value: string;
+  /** False for subagents and while disconnected. */
+  editable: boolean;
 }
 
 export interface ConnectionBanner {
@@ -234,6 +245,8 @@ export type WebviewMessage =
   | { type: 'openTitlePath'; toolCallId: string; index: number }
   | { type: 'openChat'; sessionId: string }
   | { type: 'openInfo' }
+  /** A header setting (#37): the host shows the same QuickPick as the Sessions panel. */
+  | { type: 'changeSetting'; optionId: string }
   | { type: 'openLog' }
   | { type: 'openParent' }
   | { type: 'reconnect' }
@@ -259,4 +272,6 @@ export type WebviewMessage =
       composerEnabled: boolean;
       banner: string;
       scroll: RenderedScroll;
+      /** Header settings as `Label: value` (#37). */
+      settings: string[];
     };

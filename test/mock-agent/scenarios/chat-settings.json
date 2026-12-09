@@ -1,0 +1,90 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Agent", "version": "1.0.0" },
+  "configOptions": [
+    {
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "type": "select",
+      "currentValue": "default",
+      "options": [
+        { "value": "default", "name": "Default (recommended)", "description": "Opus 5.5" },
+        { "value": "sonnet", "name": "Sonnet" }
+      ]
+    },
+    {
+      "id": "effort",
+      "name": "Effort",
+      "category": "thought_level",
+      "type": "select",
+      "currentValue": "high",
+      "options": [
+        { "value": "high", "name": "High" },
+        { "value": "low", "name": "Low" }
+      ]
+    },
+    {
+      "id": "mode",
+      "name": "Mode",
+      "category": "mode",
+      "type": "select",
+      "currentValue": "default",
+      "options": [
+        { "value": "default", "name": "Ask" },
+        { "value": "plan", "name": "Plan" }
+      ]
+    }
+  ],
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "config_option_update",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "sonnet",
+              "options": [
+                { "value": "default", "name": "Default (recommended)", "description": "Opus 5.5" },
+                { "value": "sonnet", "name": "Sonnet" }
+              ]
+            },
+            {
+              "id": "effort",
+              "name": "Effort",
+              "category": "thought_level",
+              "type": "select",
+              "currentValue": "low",
+              "options": [
+                { "value": "high", "name": "High" },
+                { "value": "low", "name": "Low" }
+              ]
+            },
+            {
+              "id": "mode",
+              "name": "Mode",
+              "category": "mode",
+              "type": "select",
+              "currentValue": "plan",
+              "options": [
+                { "value": "default", "name": "Ask" },
+                { "value": "plan", "name": "Plan" }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m1",
+          "content": { "type": "text", "text": "Switched." }
+        }
+      }
+    ]
+  }
+}
