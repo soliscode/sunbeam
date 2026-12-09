@@ -1,0 +1,9 @@
+{
+  // New Session form UI (#32): runs in the browser sandbox, so DOM only — no Node or VS Code extension API types.
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["**/*.ts", "../../../chat/webview/css.d.ts"]
+}

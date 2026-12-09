@@ -7,8 +7,8 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-/** Source folder of the chat webview UI (runs in the browser sandbox). */
-const WEBVIEW = 'src/chat/webview/**/*.ts';
+/** Source folders of the webview UIs (run in the browser sandbox): the chat and the New Session form (#32). */
+const WEBVIEW = ['src/chat/webview/**/*.ts', 'src/views/newSession/webview/**/*.ts'];
 
 export default defineConfig(
   globalIgnores([
@@ -29,7 +29,7 @@ export default defineConfig(
   {
     languageOptions: {
       parserOptions: {
-        // Uses the nearest tsconfig.json per file: root (extension), test/, src/chat/webview/.
+        // Uses the nearest tsconfig.json per file: root (extension), test/, and each webview folder.
         projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
@@ -97,9 +97,9 @@ export default defineConfig(
     },
   },
 
-  // Chat webview: browser code that renders agent output — never inject unsanitized HTML.
+  // Webviews: browser code that renders agent output and user input — never inject unsanitized HTML.
   {
-    files: [WEBVIEW],
+    files: WEBVIEW,
     ...nounsanitized.configs.recommended,
     languageOptions: { globals: globals.browser },
     rules: {

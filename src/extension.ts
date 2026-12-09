@@ -226,6 +226,8 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     worktrees,
     workspaceState: context.workspaceState,
     globalState: context.globalState,
+    extensionUri: context.extensionUri,
+    testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   const attention = new AttentionService({
     store,

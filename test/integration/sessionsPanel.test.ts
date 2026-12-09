@@ -6,7 +6,8 @@ import { type SolisCodeApi } from '../../src/extension';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
-import { activeItem, ScriptedPrompter } from '../support/prompter';
+import { FormDriver } from '../support/newSessionForm';
+import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
 
@@ -49,15 +50,7 @@ suite('Sessions panel (integration)', () => {
   const iconId = (item: vscode.TreeItem) => (item.iconPath as vscode.ThemeIcon).id;
 
   async function startViaNewSession(harnessId: string): Promise<string> {
-    const before = new Set(api.store.topLevel().map((s) => s.id));
-    prompter.stepPickWith = (items, options) =>
-      options.title.endsWith('Harness')
-        ? items.find((i) => i.value === harnessId)
-        : activeItem(items);
-    await vscode.commands.executeCommand('soliscodeAiCoder.newSession');
-    const created = api.store.topLevel().find((s) => !before.has(s.id));
-    assert.ok(created, 'New Session created a session');
-    return created.id;
+    return new FormDriver(api).createSession({ harness: harnessId, folder: workspace });
   }
 
   suiteSetup(async () => {

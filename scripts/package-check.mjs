@@ -12,6 +12,7 @@ import path from 'node:path';
 const BUDGETS = {
   'dist/extension.js': 2 * 1024 * 1024,
   'dist/webview.js': 1 * 1024 * 1024,
+  'dist/newSession.js': 256 * 1024,
 };
 
 /** Files allowed in the VSIX (paths relative to the extension root). */
@@ -22,8 +23,9 @@ const ALLOWLIST = [
   /^LICENSE(\.(md|txt))?$/,
   /^THIRD_PARTY_NOTICES\.md$/,
   /^dist\/[^/]+\.js$/,
-  // Chat webview styles and the codicon font they reference.
+  // Webview styles (chat, New Session form) and the codicon font they reference.
   /^dist\/webview\.css$/,
+  /^dist\/newSession\.css$/,
   /^dist\/codicon\.ttf$/,
   /^media\//,
   /^(icon|logo)\.(png|svg)$/,

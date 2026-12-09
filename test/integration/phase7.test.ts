@@ -7,8 +7,6 @@ import { type AttentionNotification } from '../../src/attention/AttentionService
 import { type SolisCodeApi } from '../../src/extension';
 import { RECORDS_KEY } from '../../src/model/persistence';
 import { type SessionRecord } from '../../src/model/types';
-import { BROWSE_VALUE } from '../../src/views/newSessionPresentation';
-import { BACK } from '../../src/views/Prompter';
 import { type PickItem } from '../../src/views/sessionPresentation';
 import { defaultViewState, VIEW_STATE_KEY } from '../../src/views/sessionFilters';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
@@ -22,7 +20,8 @@ import {
 import { ScriptedBroker, waitFor } from '../support/fakes';
 import { commitFile, git } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';
-import { activeItem, ScriptedPrompter } from '../support/prompter';
+import { FormDriver } from '../support/newSessionForm';
+import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
 
@@ -50,6 +49,8 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
   const prompter = new ScriptedPrompter();
   const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
   const ids: string[] = [];
+  /** The session the New Session test created in a new worktree (replaced at the end, #33). */
+  let worktreeSessionId: string | undefined;
   const provider = () => api.sessionsPanel.provider;
   const idOf = (e: SessionsElement | undefined) =>
     e && e.type !== 'group' ? e.sessionId : undefined;
@@ -121,66 +122,51 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     await fs.rm(base, { recursive: true, force: true });
   });
 
-  test('New Session → New worktree: branch, worktree, baseRef = source, cwd, merge-base, initial prompt', async () => {
-    let backPressed = false;
+  test('New Session form → New worktree: branch, worktree, baseRef = source, cwd, merge-base, initial prompt', async () => {
+    const form = new FormDriver(api);
     prompter.browseValue = repo;
-    prompter.stepPickWith = (items, options) => {
-      if (options.title.endsWith('Harness')) return items.find((i) => i.value === 'mock-p7');
-      if (options.title.endsWith('Working Directory'))
-        return items.find((i) => i.value === BROWSE_VALUE);
-      if (options.title.endsWith('Isolation')) {
-        // Back once: the flow returns to the folder step, keeping the answers.
-        if (!backPressed) {
-          backPressed = true;
-          return BACK;
-        }
-        return items.find((i) => i.value === 'worktree');
-      }
-      if (options.title.endsWith('Source Branch')) return items.find((i) => i.value === 'main');
-      return activeItem(items);
-    };
-    prompter.stepInputWith = (options) => {
-      if (options.title.endsWith('New Branch')) return 'agent/p7-test';
-      if (options.title.endsWith('Initial Prompt')) return 'hello from phase 7';
-      return options.value ?? '';
-    };
-    const before = new Set(api.store.topLevel().map((s) => s.id));
-    await vscode.commands.executeCommand('soliscodeAiCoder.newSession');
-    const created = api.store.topLevel().find((s) => !before.has(s.id));
+    await form.open();
+    await form.set('harness', 'mock-p7');
+    form.click('browse');
+    await form.until((f) => f.fields.folder.value === repo, 'folder from Browse…');
+    let r = await form.until((f) => f.fields.isolation.visible, 'isolation for a git folder');
+    assert.deepEqual(r.fields.isolation.choices, ['current', 'worktree']);
+    assert.equal(r.fields.branch.visible, false, 'worktree fields only for a new worktree');
+    r = await form.set('isolation', 'worktree');
+    assert.ok(r.fields.branch.visible && r.fields.source.visible && r.fields.location.visible);
+    assert.equal(r.fields.source.value, 'feature', 'source defaults to the current branch');
+    assert.deepEqual(r.fields.source.choices.slice(0, 2), ['feature', 'main']);
+
+    // An existing branch is an error at the field; Create is refused.
+    await form.set('branch', 'main');
+    await form.until((f) => f.fields.branch.error.includes('already exists'), 'branch error');
+    form.click('create');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.ok(api.sessionsPanel.newSessionForms.isOpen, 'not created with errors');
+
+    await form.set('branch', 'agent/p7-test');
+    const expected = path.join(base, 'repo.worktrees', 'agent-p7-test');
+    r = await form.until((f) => f.fields.location.value === expected, 'location from the setting');
+    assert.equal(r.fields.branch.error, '', 'error cleared');
+    await form.set('source', 'main');
+    await form.set('prompt', 'hello from phase 7');
+    const created = api.store.getSession(await form.create());
     assert.ok(created, 'a session was created');
     ids.push(created.id);
-
-    const titles = prompter.steps.map((s) => s.title.replace('New Session — ', ''));
-    assert.deepEqual(titles, [
-      'Harness',
-      'Working Directory',
-      'Isolation',
-      'Working Directory',
-      'Isolation',
-      'New Branch',
-      'Source Branch',
-      'Worktree Location',
-      'Initial Prompt',
-    ]);
-    const isolation = prompter.steps[2]!;
-    assert.equal(isolation.step, 3);
-    assert.equal(prompter.steps[5]?.totalSteps, 7, 'worktree path has seven steps');
-    const location = prompter.steps.find((s) => s.title.endsWith('Worktree Location'));
-    const expected = path.join(base, 'repo.worktrees', 'agent-p7-test');
-    assert.equal(location?.input?.value, expected, 'default location from the setting');
+    worktreeSessionId = created.id;
 
     const wt = await fs.realpath(expected);
     assert.ok(existsSync(path.join(wt, '.git')), 'worktree created');
     assert.equal(git(wt, 'rev-parse', '--abbrev-ref', 'HEAD'), 'agent/p7-test', 'new branch');
     assert.equal(git(wt, 'rev-parse', 'HEAD'), mainTip, 'branched from the source tip');
     assert.match(git(repo, 'worktree', 'list'), /agent\/p7-test/);
-    const r = created.record;
-    assert.equal(r.cwd, wt, 'session cwd = worktree');
-    assert.equal(r.baseRef, 'main', 'baseRef = source branch, not the folder branch');
-    assert.equal(r.startCommit, mainTip);
-    assert.equal(r.createdWorktree, wt);
-    assert.equal(r.createdBranch, 'agent/p7-test');
-    assert.equal(await fs.realpath(r.worktreeRepo!), repo);
+    const r2 = created.record;
+    assert.equal(r2.cwd, wt, 'session cwd = worktree');
+    assert.equal(r2.baseRef, 'main', 'baseRef = source branch, not the folder branch');
+    assert.equal(r2.startCommit, mainTip);
+    assert.equal(r2.createdWorktree, wt);
+    assert.equal(r2.createdBranch, 'agent/p7-test');
+    assert.equal(await fs.realpath(r2.worktreeRepo!), repo);
     assert.equal(api.selection.sessionId, created.id, 'selected');
     assert.ok(api.chat.isOpen(created.id), 'chat opened');
 
@@ -200,11 +186,14 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
       .transcript.find((t) => t.kind === 'message' && t.role === 'user');
     assert.ok(sent?.kind === 'message' && sent.text === 'hello from phase 7');
 
-    // The harness is remembered as last used.
-    prompter.reset();
-    prompter.stepPickWith = () => undefined; // cancel at the first step
-    await vscode.commands.executeCommand('soliscodeAiCoder.newSession');
-    assert.equal(prompter.steps[0]?.items?.[0]?.value, 'mock-p7', 'last used harness first');
+    // The harness is remembered as last used; Cancel closes the form without creating anything.
+    const count = api.store.topLevel().length;
+    r = await form.open();
+    assert.equal(r.fields.harness.choices[0], 'mock-p7', 'last used harness first');
+    assert.equal(r.fields.harness.value, 'mock-p7');
+    form.click('cancel');
+    await waitFor(() => !api.sessionsPanel.newSessionForms.isOpen, 5000, 'form closed');
+    assert.equal(api.store.topLevel().length, count);
   });
 
   test('worktree cleanup: only our worktrees, default selection, dirty refusal and second confirm, branches', async () => {
@@ -534,5 +523,45 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     api.store.flush();
     api.attention.refresh();
     assert.equal(shown.at(-1)?.message, 'Attentive finished its turn');
+  });
+  test('New Session from This One (#33): prefilled form; the new session replaces the closed one', async () => {
+    const oldId = worktreeSessionId;
+    assert.ok(oldId, 'the worktree session of the New Session test');
+    const old = api.store.getSession(oldId)!;
+    const wt = old.record.createdWorktree!;
+    api.sessions.rename(oldId, 'Fix the plans');
+    api.sessions.setPinned(oldId, true);
+    api.sessions.setGroup(oldId, 'Team A');
+    await api.sessions.close(oldId);
+
+    const form = new FormDriver(api);
+    const r = await form.open('soliscodeAiCoder.newSessionFromSession', oldId);
+    assert.equal(r.fields.harness.value, 'mock-p7', 'harness from the old session');
+    assert.equal(r.fields.folder.value, old.record.cwd, 'its folder');
+    assert.equal(r.fields.isolation.value, 'current', 'its checkout as is');
+    assert.match(r.replaces, /archives "Fix the plans"/);
+    await form.set('prompt', 'carry on');
+    const newId = await form.create();
+    ids.push(newId);
+
+    const before = api.store.getSession(oldId)!.record;
+    const after = api.store.getSession(newId)!.record;
+    assert.equal(before.archived, true, 'the old session is archived');
+    assert.equal(before.pinned, false);
+    assert.equal(before.createdWorktree, undefined, 'it no longer owns the worktree');
+    assert.equal(after.cwd, old.record.cwd);
+    assert.equal(after.titleOverride, 'Fix the plans', 'the new one takes its place');
+    assert.equal(after.pinned, true);
+    assert.equal(after.group, 'Team A');
+    assert.equal(after.createdWorktree, wt, 'and owns the worktree now');
+    assert.equal(after.createdBranch, 'agent/p7-test');
+    assert.equal(after.baseRef, 'main', 'same base for diffs');
+    assert.equal(after.startCommit, mainTip);
+    assert.equal(api.selection.sessionId, newId, 'selected');
+    assert.ok(api.chat.isOpen(newId), 'chat opened');
+
+    // A connected session is not replaced.
+    await vscode.commands.executeCommand('soliscodeAiCoder.newSessionFromSession', newId);
+    assert.equal(api.sessionsPanel.newSessionForms.isOpen, false);
   });
 });
