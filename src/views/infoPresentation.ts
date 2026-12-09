@@ -3,6 +3,7 @@
  * rows, subagent rows and the drill-in breadcrumb. No VS Code API, so it is unit-tested in plain Node.
  */
 import path from 'node:path';
+import { isProposedPlanId, proposedPlan } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { type ModifiedFile, type Plan, type PlanEntry, type SessionNode } from '../model/types';
 import { statusOf, type StatusPresentation } from './sessionPresentation';
@@ -29,14 +30,24 @@ function isEmptyPlan(plan: Plan): boolean {
   return false;
 }
 
-/** Plans to show: non-empty ones, in the order the agent sent them. */
+/** Plans to show: a proposed plan awaiting approval first (#31), then non-empty ones in the order the agent sent them. */
 export function visiblePlans(node: SessionNode): Plan[] {
-  return [...node.plans.values()].filter((p) => !isEmptyPlan(p));
+  const proposed = proposedPlan(node);
+  return [
+    ...(proposed ? [proposed] : []),
+    ...[...node.plans.values()].filter((p) => !isEmptyPlan(p)),
+  ];
+}
+
+/** Label of a markdown plan's document row. */
+export function planDocLabel(plan: Plan | undefined): string {
+  return plan && isProposedPlanId(plan.planId) ? 'Proposed plan' : 'Plan document';
 }
 
 /** Label of a plan when several are shown: first entry / first markdown line, else its id. */
 export function planLabel(plan: Plan): string {
   if (plan.planId === '__legacy') return 'Plan';
+  if (isProposedPlanId(plan.planId)) return 'Proposed plan';
   if (plan.type === 'items' && 'entries' in plan && plan.entries[0]) {
     return truncate(plan.entries[0].content, 48);
   }

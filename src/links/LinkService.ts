@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
+import { findPlan } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { openBranchGraph, type GraphDeps } from './branchGraph';
 import { filePatch, reverseApply } from './patch';
@@ -90,9 +91,10 @@ class VirtualDocuments implements vscode.TextDocumentContentProvider {
     if (kept !== undefined) return kept;
     const [, first = '', second = ''] = uri.path.split('/');
     if (uri.scheme === PLAN_SCHEME) {
-      const plan = this.store
-        .get(decodeURIComponent(first))
-        ?.plans.get(decodeURIComponent(second.replace(/\.md$/, '')));
+      const plan = findPlan(
+        this.store.get(decodeURIComponent(first)),
+        decodeURIComponent(second.replace(/\.md$/, '')),
+      );
       if (plan?.type !== 'markdown' || !('content' in plan))
         return '_This plan is no longer available._';
       return plan.content;
@@ -143,14 +145,16 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
       vscode.workspace.registerTextDocumentContentProvider(PLAN_SCHEME, this.docs),
       vscode.workspace.registerTextDocumentContentProvider(EDIT_SCHEME, this.docs),
       store.onDidChangeSession((c) => {
-        if (c.keys.includes('plans')) this.docs.refresh(c.sessionId);
+        // A proposed plan (#31) comes from a tool call.
+        if (c.keys.includes('plans') || c.keys.includes('toolCalls'))
+          this.docs.refresh(c.sessionId);
       }),
     );
   }
 
   /** Markdown plan: its `path` if given, else a read-only document shown in the Markdown preview. */
   async openPlan(nodeId: string, planId: string): Promise<void> {
-    const plan = this.store.get(nodeId)?.plans.get(planId);
+    const plan = findPlan(this.store.get(nodeId), planId);
     if (plan?.type !== 'markdown' || !('content' in plan)) return;
     if (plan.path) {
       const cwd = this.store.effectiveRoots(nodeId)?.cwd ?? '';
