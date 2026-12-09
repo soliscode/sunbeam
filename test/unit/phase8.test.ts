@@ -220,6 +220,8 @@ suite('phase 8: pure parts', () => {
     assert.equal(s.history, 'cache');
     assert.ok(s.toolCalls.has('t1'), 'cached tool calls are shown');
     assert.equal(s.modifiedFiles.size, 0, 'cached tool calls add no modified files (#41)');
+    assert.ok(s.plans.has('p'), 'cached plans are kept for the chat');
+    assert.equal(s.currentPlanId, undefined, 'but are not the current plan (#43)');
     assert.equal(s.interactions.get('permission-1')?.outcome, 'Not answered');
     const items = chatItems(ctx(store), s);
     assert.equal(items[0]?.kind, 'divider');

@@ -30,13 +30,14 @@ function isEmptyPlan(plan: Plan): boolean {
   return false;
 }
 
-/** Plans to show: a proposed plan awaiting approval first (#31), then non-empty ones in the order the agent sent them. */
+/**
+ * Plans to show: a proposed plan awaiting approval first (#31), then the current plan unless it is empty or
+ * removed (#43: the plan the agent sent or changed last in this conversation).
+ */
 export function visiblePlans(node: SessionNode): Plan[] {
   const proposed = proposedPlan(node);
-  return [
-    ...(proposed ? [proposed] : []),
-    ...[...node.plans.values()].filter((p) => !isEmptyPlan(p)),
-  ];
+  const current = node.currentPlanId === undefined ? undefined : node.plans.get(node.currentPlanId);
+  return [...(proposed ? [proposed] : []), ...(current && !isEmptyPlan(current) ? [current] : [])];
 }
 
 /** Label of a markdown plan's document row. */

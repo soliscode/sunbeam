@@ -608,8 +608,8 @@ export class SessionService {
       }
     }
     const input: PromptBlock[] = [{ type: 'text', text: body }, ...blocks];
-    // `/clear` starts a new conversation: the Modified Files list starts over too (#41).
-    if (isClearCommand(text)) store.clearModifiedFiles(id);
+    // `/clear` starts a new conversation: Modified Files and the plan start over too (#41, #43).
+    if (isClearCommand(text)) store.startNewConversation(id);
     store.setPromptInFlight(id, true);
     if (connection.protocolVersion === 1) {
       // v1 agents do not echo the prompt during a live turn; v2 reports it as a `user_message` upsert.

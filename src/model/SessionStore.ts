@@ -280,7 +280,8 @@ export class SessionStore {
   /**
    * Shows a session's cached transcript (phase 8) while it is disconnected: the items, the tool calls, plans
    * and request cards they refer to. Requests that were still pending when the cache was written can no longer
-   * be answered. Cached tool calls add no modified files: the list holds only this session run's edits (#41).
+   * be answered. Cached tool calls add no modified files and cached plans no current plan: the Session Info
+   * panel shows only this session run (#41, #43).
    */
   hydrate(id: string, cached: CachedHistory): void {
     const s = this.getSession(id);
@@ -290,8 +291,8 @@ export class SessionStore {
       ...cached.items.slice(-this.maxTranscript),
     ];
     for (const tc of cached.toolCalls) s.toolCalls.set(tc.toolCallId, tc);
+    // Cached plans are for the chat only: the Session Info panel shows live plans (#43).
     for (const p of cached.plans) s.plans.set(p.planId, p);
-    if (cached.plans.length) s.hasHadPlan = true;
     for (const i of cached.interactions)
       s.interactions.set(i.key, { ...i, outcome: i.outcome ?? 'Not answered' });
     s.history = 'cache';
@@ -313,16 +314,17 @@ export class SessionStore {
     s.promptInFlight = false;
     s.reportedState = undefined;
     this.echoes.delete(id);
-    // A restarted session starts with no modified files, whatever the mode (#41).
+    // A restarted session starts with no modified files and no current plan, whatever the mode (#41, #43).
     s.modifiedFiles.clear();
     this.trackers.delete(id);
+    s.currentPlanId = undefined;
+    s.hasHadPlan = undefined;
     if (mode === 'replay') {
       s.transcript = [];
       s.toolCalls.clear();
       s.plans.clear();
       s.terminals.clear();
       s.interactions.clear();
-      s.hasHadPlan = undefined;
       for (const key of [...this.decoders.keys()])
         if (key.startsWith(`${id}|`)) this.decoders.delete(key);
       this.replaying.add(id);
@@ -351,15 +353,23 @@ export class SessionStore {
   }
 
   /**
-   * Empties the modified files of a node and its subagents (#41): a `/clear` prompt starts a new conversation.
-   * Later updates of tool calls from before the clear are counted again only if they bring new evidence.
+   * A `/clear` prompt starts a new conversation: empties the modified files and the current plan of a node and
+   * its subagents (#41, #43). Later updates of tool calls from before the clear are counted again only if they
+   * bring new evidence; the chat keeps every plan.
    */
-  clearModifiedFiles(id: string): void {
+  startNewConversation(id: string): void {
     for (const nodeId of this.subtree(id)) {
       const node = this.nodes.get(nodeId);
-      if (!node?.modifiedFiles.size) continue;
-      node.modifiedFiles.clear();
-      this.changed(nodeId, 'files');
+      if (!node) continue;
+      if (node.modifiedFiles.size) {
+        node.modifiedFiles.clear();
+        this.changed(nodeId, 'files');
+      }
+      if (node.currentPlanId !== undefined || node.hasHadPlan) {
+        node.currentPlanId = undefined;
+        node.hasHadPlan = undefined;
+        this.changed(nodeId, 'plans');
+      }
     }
   }
 
@@ -584,7 +594,11 @@ export class SessionStore {
         if (!node.plans.has(e.plan.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
         node.plans.set(e.plan.planId, e.plan);
-        node.hasHadPlan = true;
+        // A plan sent or changed live replaces the one the Session Info panel shows (#43).
+        if (!this.isReplayingTree(id)) {
+          node.currentPlanId = e.plan.planId;
+          node.hasHadPlan = true;
+        }
         {
           this.changed(id, 'plans', 'transcript');
           return;
@@ -900,12 +914,16 @@ export class SessionStore {
 
   // ---------------- helpers ----------------
 
+  /** Whether the node's root is replaying history (updates that only rebuild the past). */
+  private isReplayingTree(id: string): boolean {
+    const rootId = this.rootOf(id)?.id;
+    return rootId !== undefined && this.replaying.has(rootId);
+  }
+
   /** The node's file tracker; none while its root replays history, which adds no modified files (#41). */
   private tracker(id: string): ModifiedFilesTracker | undefined {
     const node = this.nodes.get(id);
-    if (!node) return undefined;
-    const rootId = this.rootOf(id)?.id;
-    if (rootId !== undefined && this.replaying.has(rootId)) return undefined;
+    if (!node || this.isReplayingTree(id)) return undefined;
     let t = this.trackers.get(id);
     if (!t) {
       t = new ModifiedFilesTracker(node.modifiedFiles, () => this.effectiveRoots(id)?.cwd);
