@@ -81,6 +81,12 @@ above are deliberate policy, not suppressions.
   layout uses a container query on the composer. Test mode reports the popup and accepts `testKey`, `testHover` and
   `testWidth`.
 
+### 2026-12-09 — Hidden tool calls (chat spec; #81)
+
+- New setting `soliscodeAiCoder.chat.showToolCalls` and a header button that toggles it. When off, each run of
+  consecutive tool calls is one line: the running tool, then "N tool calls, M failures". Failed calls keep their
+  card.
+
 ### 2026-12-09 — A new checklist hides the finished one (overview §6.2, spec 04; #58)
 
 - When a checklist's entries are all completed and new entries are added to the same plan, Session Info shows only
@@ -202,6 +208,37 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #81 — Chat: setting and header toggle to hide or show tool calls ✅
+
+Branch: `feature/hide-tool-calls`. Request (user, 2026-12-09): a setting and a header button to hide tool calls; when
+hidden, one line with the running tool, replaced by the next, then only the count. Decisions (in #81): a count per run
+of consecutive tool calls; failed calls still show and are counted ("5 tool calls, 1 failure"); the line is not
+clickable.
+
+- Setting `soliscodeAiCoder.chat.showToolCalls` (default `true`). `ChatPanels` adds it to the view and re-sends every
+  open chat when it changes. The webview's `toggleToolCalls` message flips it in the scope where it is set (workspace
+  folder, workspace, else user), so a workspace value is not hidden by a user-level change.
+- Webview: grouping is pure (`src/chat/webview/toolGroups.ts`). `main.ts` hides the non-failed tool cards (CSS
+  class) and keeps one line per run before its first tool call, updated in place so the spinner keeps turning. The
+  running line is the newest tool call in progress, else the newest pending one. The header button sits before Show
+  in Session Info.
+- Group lines are always laid out (`content-visibility: visible`): with the items' `auto`, a new line measured its
+  60px placeholder height.
+- Test mode: `rendered` reports `hidden` per tool item, the group lines (`toolGroups`: text, running, one line,
+  truncated, the item after it) and the button (`toolToggle`).
+- Tests:
+  - unit (`toolGroups.test.ts`): runs, the running line, counts with failures, which cards stay;
+  - integration (`chatToolCalls.test.ts`, mock scenario `chat-tool-groups`): default shown; the button hides them,
+    showing the running tool cut to one line while a permission request holds it; after the turn
+    "2 tool calls", "4 tool calls, 1 failure", "1 tool call" with the failed card shown; turning it on in Settings
+    brings every card back and updates the button;
+  - real agent: a turn with several Read calls showed the running line ("Read File") and then "2 tool calls", with
+    every card hidden.
+
+`npm run check:full` passed in a clean checkout (264 unit tests, 76 integration tests, the packaging gate and the VSIX
+smoke test). Here the untracked `skills/` folder fails `lint:md`; it is not part of the branch. The new real-agent
+test passed.
 
 ## #58 — Session Info: a new checklist replaces the finished one ✅
 
