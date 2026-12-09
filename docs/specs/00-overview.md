@@ -210,8 +210,16 @@ Working directory inherited per §3.5 when not reported; Account Limits from the
 children, its own Subagents node, to any depth. Rows without data are hidden. A subagent's Config rows are
 **read-only** (§3.5: no `set_config_option` for a child). Click on a subagent row: open or reveal its read-only chat
 tab and point the Session Info Panel at it (drill-in, §6.2); double click also focuses the chat. Context menu: Open
-Chat, Show in Session Info (inline for worktree subagents), Cancel Subagent (inline too; only if
-`capabilities.cancel`), Copy Session ID.
+Chat, Show in Session Info (inline for worktree subagents), Cancel Subagent (inline too; only while it runs or waits
+for input and `capabilities.cancel`), Remove Subagent (codicon `close`, inline too; only once finished), Copy Session
+ID.
+
+**Remove** (#106): a subagent is finished when neither it nor a nested subagent is running or waiting for input (idle,
+also after cancel or error; an unknown or unreported state counts as finished). Remove hides the row and its nested
+subagents from the panel only: the subagent stays in memory, so the parent chat's subagent card still opens its
+transcript. The Subagents count uses the remaining rows; the node disappears when none remain. A removed subagent
+that runs again reappears. An Info Panel drilled into it pops back to the nearest visible ancestor. Subagents have no
+Context row: Claude Agent sends `usage_update` only for the parent session.
 
 **Config rows** (same info stays on the parent row):
 

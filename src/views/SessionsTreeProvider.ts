@@ -3,6 +3,7 @@ import { type ChangeKey, type SessionStore } from '../model/SessionStore';
 import { type SessionLive, type SessionNode } from '../model/types';
 import {
   fieldRows,
+  subagentFinished,
   subagentRow,
   type InheritedFields,
   harnessName,
@@ -80,6 +81,8 @@ export class SessionsTreeProvider
   private lastRootIds = '';
   /** The manual order (#98): session ids. */
   private order: readonly string[] = [];
+  /** Finished subagents the user removed from the panel (#106); in memory only, like the subagents. */
+  private readonly removed = new Set<string>();
 
   constructor(
     private readonly store: SessionStore,
@@ -101,6 +104,7 @@ export class SessionsTreeProvider
   }
 
   private flush(): void {
+    const reappeared = this.restoreActiveSubagents();
     const rootIds = this.rootSignature();
     if (this.rootDirty || rootIds !== this.lastRootIds) {
       this.changeEmitter.fire(undefined);
@@ -109,11 +113,57 @@ export class SessionsTreeProvider
       const changed = [...this.dirtySessions]
         .filter((id) => this.store.get(id))
         .map((id) => this.nodeElement(id));
+      changed.push(...reappeared);
       if (changed.length) this.changeEmitter.fire(changed);
     }
     this.lastRootIds = rootIds;
     this.rootDirty = false;
     this.dirtySessions.clear();
+  }
+
+  /**
+   * A removed subagent that runs again (#106) reappears; one that left the store is forgotten. Returns the rows
+   * to refresh: the parents of reappearing subagents (their Subagents node may need to come back).
+   */
+  private restoreActiveSubagents(): SessionsElement[] {
+    const parents = new Set<string>();
+    for (const id of this.removed) {
+      const node = this.store.get(id);
+      if (node?.kind !== 'subagent') this.removed.delete(id);
+      else if (!subagentFinished(this.store, id)) {
+        this.removed.delete(id);
+        parents.add(node.parentId);
+      }
+    }
+    return [...parents].filter((id) => this.store.get(id)).map((id) => this.nodeElement(id));
+  }
+
+  /**
+   * Hides a finished subagent and its nested subagents from the panel (#106). The subagent stays in the store, so
+   * its chat transcript still opens. Returns false when it is not a finished subagent.
+   */
+  removeSubagent(id: string): boolean {
+    const node = this.store.get(id);
+    if (node?.kind !== 'subagent' || !subagentFinished(this.store, id)) return false;
+    this.removed.add(id);
+    this.changeEmitter.fire(
+      this.store.get(node.parentId) ? [this.nodeElement(node.parentId)] : undefined,
+    );
+    return true;
+  }
+
+  /** Whether the node is shown in the panel: not a removed subagent nor nested under one (#106). */
+  isShown(id: string): boolean {
+    for (let node = this.store.get(id); node;) {
+      if (this.removed.has(node.id)) return false;
+      node = node.kind === 'subagent' ? this.store.get(node.parentId) : undefined;
+    }
+    return true;
+  }
+
+  /** The subagents shown under a node: its children without the removed ones (#106). */
+  private shownChildren(id: string) {
+    return this.store.children(id).filter((c) => !this.removed.has(c.id));
   }
 
   /** Order, visibility and grouping of rows: a change needs a root refresh. */
@@ -263,12 +313,12 @@ export class SessionsTreeProvider
       case 'subagent':
         return [
           ...(this.fields(node).length ? [this.configElement(node.id)] : []),
-          ...(node.children.length ? [this.subagentsElement(node.id)] : []),
+          ...(this.shownChildren(node.id).length ? [this.subagentsElement(node.id)] : []),
         ];
       case 'config':
         return this.fields(node).map((r) => this.fieldElement(node.id, r.field));
       case 'subagents':
-        return this.store.children(node.id).map((c) => this.subagentElement(c.id));
+        return this.shownChildren(node.id).map((c) => this.subagentElement(c.id));
       case 'field': {
         if (element.field === 'other') {
           return otherSettings(node).map((o) => this.optionElement(node.id, o.option.id));
@@ -355,7 +405,7 @@ export class SessionsTreeProvider
 
   private subagentsItem(node: SessionNode): vscode.TreeItem {
     const item = new vscode.TreeItem('Subagents', vscode.TreeItemCollapsibleState.Expanded);
-    const count = node.children.length;
+    const count = this.shownChildren(node.id).length;
     item.id = `subagents:${node.id}`;
     item.description = String(count);
     item.tooltip = `${count} subagent${count === 1 ? '' : 's'}`;

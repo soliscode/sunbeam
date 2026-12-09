@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Remove finished subagents (overview §6.1; #106)
+
+- A finished subagent's inline Cancel is replaced by Remove (`close`), also in its context menu. Remove hides it and
+  its nested subagents from the Sessions panel until it runs again; the chat card still opens its transcript.
+
 ### 2026-12-09 — Subagents in the Sessions panel (overview §6.1, §6.2, §6.4; #103)
 
 - A session's children are now a **Config** node (the former field rows) and a **Subagents** node (only with
@@ -265,6 +270,31 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #106 — Sessions panel: Remove button for finished subagents ✅
+
+Branch: `feature/remove-finished-subagents`. Decisions (user, 2026-12-09) recorded in #106: Remove only (no "Clear
+Finished", no auto-hide); Remove hides the row but keeps the subagent in memory; subagents keep no Context row.
+
+- **Finished** (`subagentFinished` in `src/views/sessionPresentation.ts`): the subtree's aggregate state is neither
+  `running` nor `requires_action`, so `idle`, `unknown` and never reported count as finished. Using the aggregate
+  keeps Remove off a subagent whose nested subagent still runs (Remove would hide it too).
+- **Context value:** `sunbeam.subagent` + `worktree` + either `finished` or (still active and `capabilities.cancel`)
+  `cancellable`. `sunbeam.removeSubagent` (`close`) shows inline and in the context menu (`2_session@2`) on
+  `\bfinished\b`; it is hidden from the Command Palette like Cancel Subagent.
+- **Hiding** is view state in `SessionsTreeProvider` (a set of removed ids, not persisted, like the subagents
+  themselves). `isShown(id)` checks the node and its ancestors; the Subagents node and its count use the remaining
+  children. On every store flush, removed ids that left the store are forgotten and ones whose subtree is active
+  again are restored (their parent row refreshes), so a reappearing subagent stays until removed again.
+- **Info Panel:** Remove prunes the drill stack with `isShown`, so it pops back to the nearest visible ancestor.
+- Small decisions:
+  - Remove on a running subagent (stale menu, command with an argument) does nothing.
+  - `SessionsPanel.select` (the chat's "show info") on a removed subagent does not unhide it; the reveal fails
+    quietly as for any missing row, and the Info Panel still drills in.
+- Tests: unit (`subagentRow` context values: finished vs. cancellable, cancelled, unknown, waiting for input, a
+  running nested subagent); integration (`infoPanel.test.ts`: Remove hides the row and the Subagents node, the Info
+  Panel pops back, the chat still opens, Remove ignores a running subagent, it reappears when running and stays once
+  finished again).
 
 ## #103 — Sessions panel: Config and Subagents nodes; subagents move out of the Session Info Panel ✅
 

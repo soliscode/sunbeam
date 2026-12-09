@@ -398,7 +398,7 @@ export interface SubagentRow {
 /**
  * A subagent row in the Sessions panel (#103), like a session row: status icon, title (the short id without
  * one), and `worktree · <role>` as the description (plain words: descriptions do not render codicons).
- * Context value: `sunbeam.subagent` plus `worktree` and `cancellable` tokens.
+ * Context value: `sunbeam.subagent` plus `worktree`, and `cancellable` while it runs or `finished` once done (#106).
  */
 export function subagentRow(store: SessionStore, child: SubagentNode): SubagentRow {
   const status = statusOf(store, child);
@@ -428,9 +428,22 @@ export function subagentRow(store: SessionStore, child: SubagentNode): SubagentR
     contextValue: [
       'sunbeam.subagent',
       ...(child.isWorktree ? ['worktree'] : []),
-      ...(child.canCancel ? ['cancellable'] : []),
+      ...(subagentFinished(store, child.id)
+        ? ['finished']
+        : child.canCancel
+          ? ['cancellable']
+          : []),
     ].join(' '),
   };
+}
+
+/**
+ * A subagent is finished (#106) when neither it nor a nested subagent is running or waiting for input: idle
+ * (also after cancel or error), or with an unknown or unreported state (replayed history).
+ */
+export function subagentFinished(store: SessionStore, id: string): boolean {
+  const state = store.aggregateState(id);
+  return state !== 'running' && state !== 'requires_action';
 }
 
 /**

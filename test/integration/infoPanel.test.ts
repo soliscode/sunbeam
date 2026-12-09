@@ -242,7 +242,7 @@ suite('Session Info panel (integration)', () => {
     const grandchild = section(worker.children, 'Subagents')?.children ?? [];
     assert.deepEqual(
       grandchild.map((r) => [r.label, r.icon, r.contextValue]),
-      [['Test runner', 'ellipsis', 'sunbeam.subagent']],
+      [['Test runner', 'ellipsis', 'sunbeam.subagent finished']],
       'grandchild without state',
     );
     assert.deepEqual(
@@ -257,7 +257,11 @@ suite('Session Info panel (integration)', () => {
     );
     assert.equal(explorer?.label, 'Explorer');
     assert.equal(explorer.icon, 'pass-filled', 'finished with end_turn, not viewed yet (§6.4)');
-    assert.equal(explorer.contextValue, 'sunbeam.subagent', 'no cancel offered');
+    assert.equal(
+      explorer.contextValue,
+      'sunbeam.subagent finished',
+      'finished: Remove instead of Cancel (#106)',
+    );
 
     // Parents resolve for reveal().
     const tree = api.sessionsPanel.provider;
@@ -360,6 +364,52 @@ suite('Session Info panel (integration)', () => {
       'Subagents',
     );
     assert.deepEqual(labels(subagents?.children), ['Explorer']);
+  });
+
+  test('Remove hides a finished subagent (#106); its chat still opens; it reappears when it runs again', async () => {
+    const tree = api.sessionsPanel.provider;
+    const subagents = () => section(sessionRows(tree.sessionElement(sessionId)), 'Subagents');
+    assert.deepEqual(labels(subagents()?.children), ['Explorer']);
+    // The Info Panel drilled into it pops back to the session on Remove.
+    await api.sessionsPanel.select(plain());
+    assert.deepEqual(api.selection.path, [sessionId, plain()]);
+
+    await vscode.commands.executeCommand('sunbeam.removeSubagent', tree.subagentElement(plain()));
+    assert.equal(subagents(), undefined, 'no Subagents node without remaining rows');
+    assert.equal(tree.isShown(plain()), false);
+    assert.ok(api.store.get(plain()), 'still in memory');
+    await waitFor(() => api.selection.path.length === 1, 3000, 'pop after Remove');
+    assert.equal(api.selection.focusedId, sessionId);
+
+    // The parent chat's subagent card opens the transcript the same way.
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    api.chat.open(plain());
+    await waitFor(() => api.chat.isOpen(plain()), 3000, 'removed subagent chat opens');
+
+    // A running subagent is not removed.
+    api.store.apply(sessionId, [
+      { type: 'SubagentUpsert', childId: plain(), patch: { state: { state: 'running' } } },
+    ]);
+    await settle();
+    assert.ok(tree.isShown(plain()), 'reappears when it runs again');
+    const [explorer] = subagents()?.children ?? [];
+    assert.equal(explorer?.label, 'Explorer');
+    assert.equal(subagents()?.description, '1');
+    assert.doesNotMatch(String(explorer.contextValue), /\bfinished\b/);
+    await vscode.commands.executeCommand('sunbeam.removeSubagent', tree.subagentElement(plain()));
+    assert.ok(tree.isShown(plain()), 'Remove ignores a running subagent');
+
+    // Finished again: it stays until removed again.
+    api.store.apply(sessionId, [
+      {
+        type: 'SubagentUpsert',
+        childId: plain(),
+        patch: { state: { state: 'idle', stopReason: 'end_turn' } },
+      },
+    ]);
+    await settle();
+    assert.ok(tree.isShown(plain()));
+    assert.match(String(subagents()?.children[0]?.contextValue), /\bfinished\b/);
   });
 
   test('ACP v2 subagents show in the Sessions panel too (#103)', async () => {

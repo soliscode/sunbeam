@@ -164,6 +164,12 @@
         "icon": "$(debug-stop)"
       },
       {
+        "command": "sunbeam.removeSubagent",
+        "title": "Remove Subagent",
+        "category": "Sunbeam",
+        "icon": "$(close)"
+      },
+      {
         "command": "sunbeam.showInSessionInfo",
         "title": "Show in Session Info",
         "category": "Sunbeam",
@@ -478,6 +484,10 @@
           "when": "false"
         },
         {
+          "command": "sunbeam.removeSubagent",
+          "when": "false"
+        },
+        {
           "command": "sunbeam.showInSessionInfo",
           "when": "false"
         },
@@ -735,6 +745,11 @@
           "group": "inline"
         },
         {
+          "command": "sunbeam.removeSubagent",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/ && viewItem =~ /\\bfinished\\b/",
+          "group": "inline"
+        },
+        {
           "command": "sunbeam.showInSessionInfo",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/ && viewItem =~ /\\bworktree\\b/",
           "group": "inline"
@@ -753,6 +768,11 @@
           "command": "sunbeam.cancelSubagent",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/ && viewItem =~ /\\bcancellable\\b/",
           "group": "2_session@1"
+        },
+        {
+          "command": "sunbeam.removeSubagent",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/ && viewItem =~ /\\bfinished\\b/",
+          "group": "2_session@2"
         },
         {
           "command": "sunbeam.copySessionId",
