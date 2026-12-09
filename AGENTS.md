@@ -60,7 +60,7 @@ Where reality differs from the spec, follow reality and document it.
 - TypeScript strict mode, esbuild bundle, ESLint + Prettier. No `any` without a comment explaining why.
 - All command, setting, view and context-key IDs use the prefix `sunbeam`
   (e.g. `sunbeam.newSession`, `sunbeam.sessions`).
-  Virtual document schemes: `sunbeam-plan:`, `sunbeam-edit:`.
+  Virtual document schemes: `sunbeam-plan:`, `sunbeam-edit:`, `sunbeam-prompt:`.
 - Folder layout per overview §4: `harness/`, `acp/`, `model/`, `git/`, `views/`, `chat/`,
   `links/`, `attention/`.
 - UI reads only from `SessionStore`; views never call ACP connections directly.

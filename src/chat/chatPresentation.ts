@@ -651,6 +651,15 @@ function headerSettings(node: SessionNode, editable: boolean): HeaderSetting[] {
   });
 }
 
+/** Why a session's composer is disabled (disconnected, reconnecting, read-only); undefined when it is enabled. */
+export function composerDisabledReason(session: SessionLive): string | undefined {
+  if (session.connected) return undefined;
+  if (session.issue?.kind === 'reconnecting') return 'Reconnecting…';
+  if (session.issue?.kind === 'cannotReconnect')
+    return 'Read-only: this agent cannot resume sessions. Start a New Session to chat.';
+  return 'Disconnected — reconnect to continue this session.';
+}
+
 /** Header, composer and pending cards of a node's chat; the host adds the settings (`showToolCalls`). */
 export function chatView(
   ctx: ChatContext,
@@ -698,13 +707,7 @@ export function chatView(
       visible: isSession,
       // While a turn runs the composer stays open: prompts sent then are queued (see `SessionService.submit`).
       enabled: isSession && connected,
-      disabledReason: !connected
-        ? root?.issue?.kind === 'reconnecting'
-          ? 'Reconnecting…'
-          : root?.issue?.kind === 'cannotReconnect'
-            ? 'Read-only: this agent cannot resume sessions. Start a New Session to chat.'
-            : 'Disconnected — reconnect to continue this session.'
-        : undefined,
+      disabledReason: root ? composerDisabledReason(root) : undefined,
       running: inFlight || running,
       queued:
         node.kind === 'session'

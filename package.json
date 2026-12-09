@@ -43,6 +43,12 @@
         "category": "Sunbeam"
       },
       {
+        "command": "sunbeam.sendPrompt",
+        "title": "Send Prompt",
+        "category": "Sunbeam",
+        "icon": "$(send)"
+      },
+      {
         "command": "sunbeam.showProtocolLog",
         "title": "Show Protocol Log",
         "category": "Sunbeam"
@@ -448,6 +454,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "sunbeam.sendPrompt",
+          "when": "resourceScheme == sunbeam-prompt"
+        },
         {
           "command": "sunbeam.internal.click",
           "when": "false"
@@ -1242,6 +1252,12 @@
         "command": "sunbeam.addSelectionToChat",
         "key": "alt+k",
         "when": "editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "sunbeam.sendPrompt",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && resourceScheme == sunbeam-prompt"
       }
     ],
     "submenus": [

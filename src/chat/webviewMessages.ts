@@ -36,7 +36,8 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         ? { type: 'send', text: m['text'], attachmentIds: m['attachmentIds'] }
         : undefined;
     case 'applySetting':
-      return isString(m['text']) ? { type: 'applySetting', text: m['text'] } : undefined;
+    case 'editPrompt':
+      return isString(m['text']) ? { type: m['type'], text: m['text'] } : undefined;
     case 'removeAttachment':
     case 'editQueued':
     case 'removeQueued':

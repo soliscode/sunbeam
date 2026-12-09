@@ -120,6 +120,21 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     highlighted) and typing keeps it open; "No matching prompts" when nothing matches. Arrow keys move, Enter, Tab
     or a click replace the input with the prompt without sending it; Escape or the button again closes it. It is
     disabled while the session has no prompts or the composer is disabled.
+- Prompt editor (#94): the Edit button (codicon `edit`, "Edit the prompt in an editor"), last in the button row
+  after History, opens the composer's text in a VS Code text editor beside the chat (the next editor group), so
+  longer prompts get VS Code's own editing. The first format is Markdown (built-in Markdown highlighting, preview,
+  snippets and extensions); the document is a `sunbeam-prompt:` virtual file named "Prompt - \<session title>.md".
+  One editor per session: Edit again focuses it. The button is disabled while the composer is disabled.
+  - Send: a status bar item ("Send Prompt", paper plane) while a prompt editor is the active editor, and
+    `Cmd+Enter` / `Ctrl+Enter` in it (command `sunbeam.sendPrompt`). It sends the text like the composer's Send
+    (with the composer's attachments; queued while a turn runs; settings commands apply at once), empties the
+    composer and closes the editor without a save question. A disconnected or deleted session refuses with a
+    message, and the editor stays open.
+  - Closing without Send: VS Code asks its own "Save changes?" for a changed editor. Save puts the text into the
+    composer in place of its text (so does `Cmd/Ctrl+S` at any time), Don't Save leaves the composer as it was,
+    Cancel keeps the editor. If the composer's text was lost meanwhile (a hidden chat tab drops what is typed), the
+    original comes back when the composer is empty.
+  - The composer keeps its text while the editor is open. Buttons that act on the prompt text come later.
   - `Shift+Tab` in the input switches to the next mode (the `mode` config option, else legacy modes, wrapping
     around) when connected and the mode has two or more choices. Otherwise it moves the focus back as usual.
   - `Escape` anywhere in the chat closes the completion list if it is open. Otherwise it cancels the running turn,

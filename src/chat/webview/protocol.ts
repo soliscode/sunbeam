@@ -329,6 +329,8 @@ export type HostMessage =
   | { type: 'scrollTo'; itemId: string }
   /** Queued prompts handed back (edit, cancel, disconnect): put the text into the composer. */
   | { type: 'restoreInput'; text: string }
+  /** The prompt editor (#94): replace the composer's text (only when nothing is typed, with `onlyIfEmpty`). */
+  | { type: 'setInput'; text: string; onlyIfEmpty: boolean }
   | { type: 'gone'; reason: string }
   /** Test mode only: click the first element matching `selector`, or type into the composer. */
   | { type: 'testClick'; seq: number; selector: string }
@@ -357,6 +359,8 @@ export type WebviewMessage =
   /** Shift+Tab in the composer (#62): switch to the next mode. */
   | { type: 'cycleMode' }
   | { type: 'mentionFile' }
+  /** The Edit button (#94): open the prompt editor with the composer's text. */
+  | { type: 'editPrompt'; text: string }
   | { type: 'removeAttachment'; id: string }
   /** A queued prompt: move it back into the composer, or drop it. */
   | { type: 'editQueued'; id: string }

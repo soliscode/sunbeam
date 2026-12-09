@@ -1,0 +1,13 @@
+{
+  "protocolVersions": [1],
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "Got the prompt." }
+        }
+      }
+    ]
+  }
+}
