@@ -1,6 +1,7 @@
 {
   "protocolVersions": [2],
   "agentInfo": { "name": "mock-agent", "title": "Mock Chat Agent v2", "version": "2.0.0" },
+  "commandReplies": { "/status": "Status: all good." },
   "prompt": {
     "v2": [
       {

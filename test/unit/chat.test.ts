@@ -212,6 +212,38 @@ suite('chat view model', () => {
     assert.match(off.composer.disabledReason ?? '', /Disconnected/);
   });
 
+  test('composer while a turn runs: stays enabled and lists queued prompts; restoreQueue empties it', () => {
+    const { store, ctx } = setup();
+    store.setPromptInFlight('s', true);
+    store.enqueuePrompt('s', 'next step', [{ uri: 'file:///a.ts', name: 'a.ts' }]);
+    const running = chatView(ctx, store.get('s')!).composer;
+    assert.equal(running.enabled, true, 'prompts can be typed and queued');
+    assert.equal(running.disabledReason, undefined);
+    assert.equal(running.running, true);
+    assert.deepEqual(
+      running.queued.map((q) => [q.text, q.attachments]),
+      [['next step', ['a.ts']]],
+    );
+    store.enqueuePrompt('s', 'then this', []);
+    store.restoreQueue('s');
+    assert.deepEqual(chatView(ctx, store.get('s')!).composer.queued, []);
+    const draft = store.takeRestoredDraft('s');
+    assert.equal(draft?.text, 'next step\n\nthen this');
+    assert.deepEqual(
+      draft.attachments.map((a) => a.name),
+      ['a.ts'],
+    );
+  });
+
+  test('disconnecting hands queued prompts back instead of sending them later', () => {
+    const { store } = setup();
+    store.setPromptInFlight('s', true);
+    store.enqueuePrompt('s', 'later', []);
+    store.setConnected('s', false);
+    assert.deepEqual(store.getSession('s')?.queuedPrompts, []);
+    assert.equal(store.takeRestoredDraft('s')?.text, 'later');
+  });
+
   test('header settings (#37): model, thought level, mode; editable only when connected', () => {
     const { store, ctx } = setup();
     assert.deepEqual(chatView(ctx, store.get('s')!).header.settings, [], 'none exposed');
@@ -332,6 +364,11 @@ suite('chat webview messages (untrusted input)', () => {
       attachmentIds: ['a1'],
     });
     assert.equal(parseWebviewMessage({ type: 'send', text: 1, attachmentIds: [] }), undefined);
+    assert.deepEqual(parseWebviewMessage({ type: 'editQueued', id: 'q1' }), {
+      type: 'editQueued',
+      id: 'q1',
+    });
+    assert.equal(parseWebviewMessage({ type: 'removeQueued', id: 2 }), undefined);
     assert.equal(parseWebviewMessage({ type: 'openDiff', toolCallId: 'c', index: 1.5 }), undefined);
     assert.deepEqual(parseWebviewMessage({ type: 'changeSetting', optionId: 'model' }), {
       type: 'changeSetting',
