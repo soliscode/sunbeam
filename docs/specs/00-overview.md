@@ -258,7 +258,8 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
   rows (#37); read-only for subagents and while disconnected.
 - Top-level sessions: prompt box (multi-line, Enter to send, Shift+Enter newline), slash-command
   completion from `available_commands_update`, Cancel button while running, inline permission
-  request cards (buttons per option) and elicitation forms.
+  request cards (buttons per option) and elicitation forms. While a turn runs, prompts are queued and sent in
+  order when the session is idle; Cancel puts them back into the input (#47).
 - A `/clear` prompt clears the chat: the view starts at the last `/clear` prompt (#38). The stored transcript keeps
   the full history.
 - Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.

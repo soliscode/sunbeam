@@ -331,6 +331,23 @@ export type ConnectionIssue =
 /** Where the transcript shown for a session came from. */
 type HistorySource = 'live' | 'replay' | 'cache';
 
+/** A file or selection attached to a prompt. */
+export interface PromptAttachment {
+  /** `file:` URI. */
+  uri: string;
+  /** Display name (relative path, or `file.ts:10-20` for a selection). */
+  name: string;
+  /** Selection text (embedded context); omitted for a file reference. */
+  text?: string | undefined;
+}
+
+/** A prompt typed while the agent was busy; sent when the session is idle again. */
+export interface QueuedPrompt {
+  id: string;
+  text: string;
+  attachments: PromptAttachment[];
+}
+
 export interface SessionLive extends SessionData {
   kind: 'session';
   record: SessionRecord;
@@ -339,6 +356,10 @@ export interface SessionLive extends SessionData {
     { name: string; title?: string | undefined; version?: string | undefined } | undefined;
   connected: boolean;
   promptInFlight: boolean;
+  /** Prompts waiting for the current turn to end, oldest first (in memory only). */
+  queuedPrompts: QueuedPrompt[];
+  /** Queued prompts handed back to the composer (cancel, disconnect) until a chat panel takes them. */
+  restoredDraft?: QueuedPrompt | undefined;
   /** Session operations the agent supports (known once connected). */
   capabilities?: SessionCapabilities | undefined;
   /** Reconnect progress or the reason the session is disconnected (phase 8). */

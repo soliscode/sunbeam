@@ -221,4 +221,58 @@ suite('SessionService against the mock agent', function () {
       .map((t) => (t.kind === 'message' ? t.text : ''));
     assert.deepEqual(users, ['earlier prompt', '/clear']);
   });
+  test('a prompt submitted while a turn runs is queued and sent when the turn ends, in order', async () => {
+    r = rig(dir, 'basic-v1');
+    const session = await r.service.startSession('mock', dir);
+    const first = r.service.submit(session.id, 'first');
+    // The turn is in flight: these wait in the queue.
+    await r.service.submit(session.id, 'second');
+    await r.service.submit(session.id, 'third');
+    assert.deepEqual(
+      r.store.getSession(session.id)?.queuedPrompts.map((q) => q.text),
+      ['second', 'third'],
+    );
+    await first;
+    const users = () =>
+      r!.store
+        .get(session.id)!
+        .transcript.filter((t) => t.kind === 'message' && t.role === 'user')
+        .map((t) => (t.kind === 'message' ? t.text : ''));
+    await waitFor(
+      () => users().length === 3 && r!.store.get(session.id)?.state === 'idle',
+      10_000,
+      'queued prompts sent',
+    );
+    assert.deepEqual(users(), ['first', 'second', 'third']);
+    assert.deepEqual(r.store.getSession(session.id)?.queuedPrompts, []);
+  });
+
+  test('cancel hands queued prompts back to the composer instead of sending them', async () => {
+    r = rig(dir, 'cancel');
+    r.inner.permissionAnswer = 'wait';
+    const session = await r.service.startSession('mock', dir);
+    const turn = r.service.prompt(session.id, 'go');
+    await waitFor(
+      () => r!.store.get(session.id)?.state === 'requires_action',
+      5000,
+      'requires_action',
+    );
+    // Waiting for the user counts as busy too.
+    await r.service.submit(session.id, 'next one');
+    await r.service.submit(session.id, 'and this');
+    const queued = r.store.getSession(session.id)!.queuedPrompts;
+    assert.equal(queued.length, 2);
+    assert.equal(r.service.takeQueuedPrompt(session.id, queued[1]!.id)?.text, 'and this');
+    await r.service.cancel(session.id);
+    await turn;
+    r.store.flush();
+    await new Promise((res) => setTimeout(res, 50));
+    const node = r.store.getSession(session.id)!;
+    assert.equal(node.state, 'idle');
+    assert.deepEqual(node.queuedPrompts, []);
+    assert.equal(r.store.takeRestoredDraft(session.id)?.text, 'next one');
+    assert.equal(r.store.takeRestoredDraft(session.id), undefined, 'taken once');
+    const users = node.transcript.filter((t) => t.kind === 'message' && t.role === 'user');
+    assert.equal(users.length, 1, 'nothing sent after the cancel');
+  });
 });

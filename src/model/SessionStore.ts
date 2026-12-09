@@ -10,6 +10,8 @@ import {
   type Interaction,
   type InteractionDetail,
   type PendingRequest,
+  type PromptAttachment,
+  type QueuedPrompt,
   type RunState,
   type SessionLive,
   type SessionNode,
@@ -39,7 +41,8 @@ export type ChangeKey =
   | 'record'
   | 'connection'
   | 'worktree'
-  | 'branch';
+  | 'branch'
+  | 'queue';
 
 export interface SessionChange {
   sessionId: string;
@@ -83,6 +86,7 @@ export class SessionStore {
   private readonly pendingKeys = new Map<string, Set<ChangeKey>>();
   private timer?: ReturnType<typeof setTimeout> | undefined;
   private fsWriteSeq = 0;
+  private queueSeq = 0;
   private readonly probes = new Set<Promise<void>>();
   /** Streaming UTF-8 decoders for v2 terminal output chunks, by `<nodeId>|<terminalId>`. */
   private readonly decoders = new Map<string, TextDecoder>();
@@ -202,6 +206,7 @@ export class SessionStore {
       record: { ...record },
       connected: false,
       promptInFlight: false,
+      queuedPrompts: [],
     };
     node.record = { ...record };
     node.title ??= record.title;
@@ -387,11 +392,64 @@ export class SessionStore {
     if (!root) return;
     root.connected = connected;
     if (connected) root.issue = undefined;
-    if (!connected) root.promptInFlight = false;
+    if (!connected) {
+      root.promptInFlight = false;
+      // Never send queued prompts to a reconnected agent unasked: hand them back to the composer.
+      this.restoreQueue(rootId);
+    }
     for (const id of this.subtree(rootId)) {
       this.recompute(id);
       this.changed(id, 'connection', 'state');
     }
+  }
+
+  // ---------------- prompt queue ----------------
+
+  /** Queues a prompt typed while the session was busy; returns its id. */
+  enqueuePrompt(id: string, text: string, attachments: PromptAttachment[]): string | undefined {
+    const s = this.getSession(id);
+    if (!s) return undefined;
+    const queuedId = `q${++this.queueSeq}`;
+    s.queuedPrompts.push({ id: queuedId, text, attachments });
+    this.changed(id, 'queue');
+    return queuedId;
+  }
+
+  /** Removes one queued prompt (oldest when `queuedId` is omitted) and returns it. */
+  takeQueuedPrompt(id: string, queuedId?: string): QueuedPrompt | undefined {
+    const s = this.getSession(id);
+    if (!s) return undefined;
+    const index = queuedId === undefined ? 0 : s.queuedPrompts.findIndex((q) => q.id === queuedId);
+    if (index < 0 || index >= s.queuedPrompts.length) return undefined;
+    const [taken] = s.queuedPrompts.splice(index, 1);
+    this.changed(id, 'queue');
+    return taken;
+  }
+
+  /** Moves every queued prompt into the restored draft (cancel, disconnect), so none is sent unasked. */
+  restoreQueue(id: string): void {
+    const s = this.getSession(id);
+    if (!s?.queuedPrompts.length) return;
+    const parts = [...(s.restoredDraft ? [s.restoredDraft] : []), ...s.queuedPrompts];
+    s.restoredDraft = {
+      id: `q${++this.queueSeq}`,
+      text: parts
+        .map((p) => p.text)
+        .filter((t) => t.trim() !== '')
+        .join('\n\n'),
+      attachments: parts.flatMap((p) => p.attachments),
+    };
+    s.queuedPrompts = [];
+    this.changed(id, 'queue');
+  }
+
+  /** The restored draft, removed from the store (a chat panel puts it back into its composer). */
+  takeRestoredDraft(id: string): QueuedPrompt | undefined {
+    const s = this.getSession(id);
+    const draft = s?.restoredDraft;
+    if (!s || !draft) return undefined;
+    s.restoredDraft = undefined;
+    return draft;
   }
 
   setPromptInFlight(id: string, inFlight: boolean): void {

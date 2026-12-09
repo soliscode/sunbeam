@@ -25,7 +25,9 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         ? { type: 'send', text: m['text'], attachmentIds: m['attachmentIds'] }
         : undefined;
     case 'removeAttachment':
-      return isString(m['id']) ? { type: 'removeAttachment', id: m['id'] } : undefined;
+    case 'editQueued':
+    case 'removeQueued':
+      return isString(m['id']) ? { type: m['type'], id: m['id'] } : undefined;
     case 'openLocation':
     case 'openDiff':
     case 'openTitlePath':
@@ -80,6 +82,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             title: String(m['title']),
             composerVisible: m['composerVisible'] === true,
             composerEnabled: m['composerEnabled'] === true,
+            queued: Array.isArray(m['queued']) ? m['queued'].map(String) : [],
             banner: String(m['banner']),
             scroll: parseScroll(m['scroll']),
             settings: Array.isArray(m['settings']) ? m['settings'].map(String) : [],

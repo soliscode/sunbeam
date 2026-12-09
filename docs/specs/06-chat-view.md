@@ -73,8 +73,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   path text).
 - Optional "Add selection" command from the editor context menu: sends the current selection as an
   embedded resource to the session chosen via QuickPick (defaults to the selected session).
-- While a turn runs: disable Send and show Cancel (v1 allows one turn at a time). For v2, follow the
-  prompt-lifecycle rules (prompt returns on insertion; completion arrives via `state_update`).
+- While a turn runs (or waits for the user), the input stays enabled and Cancel is shown. Enter queues the
+  prompt with its attachments (only one turn runs at a time). Queued prompts show above the input, oldest first,
+  and can be edited (moved back into the input) or removed. When the session is idle again, the oldest is sent, one
+  per turn. For v2, the turn ends with the idle `state_update` (the prompt response only acknowledges insertion).
+  Cancel and a disconnect put the queued prompts back into the input instead of sending them (#47).
 
 ### 5. Permissions & elicitation (replace the phase-1 QuickPick broker)
 
