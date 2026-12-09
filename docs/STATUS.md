@@ -1733,7 +1733,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 
 ### Open questions
 
-Follow-ups are tracked as GitLab work items (see CLAUDE.md, "Work tracking"); this list keeps the context.
+Follow-ups are tracked as GitLab work items (see AGENTS.md, "Work tracking"); this list keeps the context.
 
 1. **v2 single-edit diff** (#12) (overview §6.3, phase 6): v2 diffs carry a git patch instead of `oldText`/`newText`.
    Proposal: reconstruct the old text by reverse-applying the patch to the current file. Fallback: show the patch
