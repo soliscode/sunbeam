@@ -222,4 +222,31 @@ suite('Real agent: Claude Agent (opt-in)', function () {
       await config.update('chat.showToolCalls', undefined, vscode.ConfigurationTarget.Global);
     }
   });
+
+  test('composer row: the slash button lists the agent commands; Stop cancels a running turn (#91)', async () => {
+    const session = await api.sessions.startSession('claude-agent', workspace);
+    api.chat.open(session.id);
+    const rendered = () => api.chat.rendered(session.id);
+    const end = () => rendered()?.composer?.end;
+    await waitFor(
+      () =>
+        rendered()?.composer?.tools.some((b) => b.action === 'slash-commands' && !b.disabled) ===
+        true,
+      30_000,
+      'slash button enabled by the agent commands',
+    );
+    api.chat.testClick(session.id, '[data-action="slash-commands"]');
+    await waitFor(() => (rendered()?.suggestions?.items.length ?? 0) > 0, 10_000, 'command list');
+    console.log(`Commands listed: ${rendered()?.suggestions?.items.length ?? 0}`);
+    api.chat.testInput(session.id, 'Write a 600-word story about a lighthouse keeper. No tools.');
+    api.chat.testClick(session.id, '.send');
+    const node = () => api.store.getSession(session.id)!;
+    await waitFor(() => node().state === 'running', 60_000, 'turn running');
+    await waitFor(() => end()?.action === 'stop', 10_000, 'Stop while the input is empty');
+    api.chat.testClick(session.id, '.send');
+    await waitFor(() => node().state === 'idle', 60_000, 'turn stopped');
+    console.log(`Stop reason: ${node().stopReason ?? ''}`);
+    assert.equal(node().stopReason, 'cancelled');
+    await waitFor(() => end()?.action === 'send', 5000, 'Send after the turn');
+  });
 });

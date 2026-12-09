@@ -616,10 +616,32 @@ summary:focus-visible {
   border-top: 1px solid var(--vscode-panel-border, transparent);
 }
 
-.input-row {
+/* The button row under the input (#91): tools left, Send (or Stop) at the right end. */
+.button-row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
+  margin-top: 4px;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Codicons have no slash: a "/" glyph the size of an icon. */
+.slash-glyph {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
 }
 
 .input {

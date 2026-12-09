@@ -20,6 +20,8 @@ import {
   type HeaderSetting,
   type HostMessage,
   type QueuedPromptView,
+  type RenderedComposer,
+  type RenderedComposerButton,
   type RenderedItem,
   type RenderedSuggestions,
   type RenderedTheme,
@@ -352,20 +354,23 @@ const input = h('textarea', {
 /** The agent's argument hint, greyed out after `/<name> ` (#80); the typed text is invisible, for alignment. */
 const ghost = h('div', { class: 'input-ghost', 'aria-hidden': 'true', hidden: true });
 const inputWrap = h('div', { class: 'input-wrap' }, input, ghost);
-const sendButton = h(
-  'button',
-  { class: 'button primary send', title: 'Send (Enter)' },
-  icon('send'),
-);
-const cancelButton = h(
-  'button',
-  { class: 'button secondary', title: 'Cancel the turn' },
-  icon('debug-stop'),
-  ' Cancel',
-);
-const attachButton = iconButton('mention', 'Attach a file (@)', () => {
+// The button row under the input (#91): tools on the left, Send (or Stop) at the right end.
+const sendButton = h('button', { class: 'button primary send', 'data-action': 'send' });
+const attachButton = iconButton('attach', 'Attach a file (@)', () => {
   post({ type: 'mentionFile' });
 });
+attachButton.dataset['action'] = 'attach';
+/** Opens the slash-command list (#91); codicons have no slash glyph, so it is drawn as text. */
+const slashButton = h(
+  'button',
+  {
+    class: 'icon-button slash',
+    title: 'Slash commands (/)',
+    'aria-label': 'Slash commands',
+    'data-action': 'slash-commands',
+  },
+  h('span', { class: 'slash-glyph', 'aria-hidden': 'true' }, '/'),
+);
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
@@ -380,7 +385,18 @@ composer.append(
   queue,
   suggestions,
   chips,
-  h('div', { class: 'input-row' }, attachButton, inputWrap, sendButton, cancelButton),
+  inputWrap,
+  h(
+    'div',
+    { class: 'button-row' },
+    h(
+      'div',
+      { class: 'tools', role: 'toolbar', 'aria-label': 'Composer' },
+      attachButton,
+      slashButton,
+    ),
+    sendButton,
+  ),
   reason,
 );
 
@@ -413,12 +429,14 @@ function renderQueue(items: QueuedPromptView[]): void {
 /** Text handed back from the queue goes above what is already typed. */
 function restoreInput(text: string): void {
   input.value = [text, input.value].filter((t) => t.trim() !== '').join('\n\n');
+  renderSendButton();
   autosize();
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function renderChips(): void {
+  renderSendButton();
   chips.replaceChildren(
     ...attachments.map((a) => {
       const remove = iconButton('close', `Remove ${a.label}`, () => {
@@ -444,6 +462,7 @@ function send(): void {
 
 function clearInput(): void {
   input.value = '';
+  renderSendButton();
   autosize();
   hideSuggestions();
   renderGhost('');
@@ -676,24 +695,62 @@ input.addEventListener('input', (e) => {
       post({ type: 'mentionFile' });
     }
   }
+  // Before the suggestions: they report what is rendered.
+  renderSendButton();
   suggestionIndex = 0;
   suggestionsDismissed = false;
   updateSuggestions();
 });
-sendButton.addEventListener('click', send);
-cancelButton.addEventListener('click', () => {
-  post({ type: 'cancel' });
+sendButton.addEventListener('click', () => {
+  if (stopMode()) post({ type: 'cancel' });
+  else send();
 });
+slashButton.addEventListener('click', () => {
+  // Replaces what is typed and opens the full list (#91, user decision).
+  input.value = '/';
+  input.setSelectionRange(1, 1);
+  autosize();
+  renderSendButton();
+  suggestionIndex = 0;
+  suggestionsDismissed = false;
+  updateSuggestions();
+  input.focus();
+});
+
+/** While a turn runs and nothing is typed, the Send slot stops the turn (#91). */
+function stopMode(): boolean {
+  return (
+    view?.composer.running === true &&
+    view.header.canCancel &&
+    input.value.trim() === '' &&
+    attachments.length === 0
+  );
+}
+
+function renderSendButton(): void {
+  const c = view?.composer;
+  const stop = stopMode();
+  const title = stop
+    ? 'Stop the turn'
+    : c?.running
+      ? 'Queue (Enter): sent when the agent is done'
+      : 'Send (Enter)';
+  sendButton.replaceChildren(icon(stop ? 'debug-stop' : 'send'));
+  sendButton.title = title;
+  sendButton.setAttribute('aria-label', stop ? 'Stop' : c?.running ? 'Queue' : 'Send');
+  sendButton.dataset['mode'] = stop ? 'stop' : 'send';
+  sendButton.classList.toggle('stop', stop);
+  sendButton.disabled = !stop && !c?.enabled;
+}
 
 function renderComposer(v: ChatView): void {
   const c = v.composer;
   composer.hidden = !c.visible;
   input.disabled = !c.enabled;
-  sendButton.disabled = !c.enabled;
   attachButton.disabled = !c.enabled;
-  cancelButton.hidden = !(c.running && v.header.canCancel);
+  slashButton.disabled = !c.enabled || c.commands.length === 0;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
-  sendButton.title = c.running ? 'Queue (Enter): sent when the agent is done' : 'Send (Enter)';
+  renderSendButton();
   input.placeholder = c.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
   renderQueue(c.queued);
   // Commands and current values can change while completing, and may arrive after `/` was typed.
@@ -765,6 +822,37 @@ function renderedToolGroups(): RenderedToolGroup[] {
   });
 }
 
+/** Test mode: the composer's button row (#91). */
+function renderedComposer(): RenderedComposer {
+  const button = (b: HTMLButtonElement): RenderedComposerButton => {
+    const codicon = [...(b.querySelector('.codicon')?.classList ?? [])].find(
+      (c) => c.startsWith('codicon-') && !c.startsWith('codicon-modifier-'),
+    );
+    return {
+      action: b.dataset['mode'] ?? b.dataset['action'] ?? '',
+      icon: codicon ? codicon.slice('codicon-'.length) : b.textContent.trim(),
+      title: b.title,
+      disabled: b.disabled,
+    };
+  };
+  const row = composer.querySelector<HTMLElement>('.button-row');
+  const tools = [...composer.querySelectorAll<HTMLButtonElement>('.button-row .tools button')];
+  const box = input.getBoundingClientRect();
+  const rowBox = row?.getBoundingClientRect();
+  const sendBox = sendButton.getBoundingClientRect();
+  const lastTool = tools.at(-1)?.getBoundingClientRect();
+  return {
+    tools: tools.map(button),
+    end: row?.lastElementChild === sendButton ? button(sendButton) : undefined,
+    rowBelowInput: rowBox ? rowBox.top >= box.bottom - 1 : false,
+    endAtRight: lastTool ? sendBox.left > lastTool.right && sendBox.right >= box.right - 1 : false,
+    // Buttons beside the input, outside the row, the queue and the attachment chips.
+    others: [...composer.querySelectorAll('button')].filter(
+      (b) => !b.closest('.button-row, .queue, .attachments, .suggest'),
+    ).length,
+  };
+}
+
 /** Test mode: the header's tool-call toggle (#81). */
 function renderedToolToggle(): { pressed: boolean; title: string; icon: string } | undefined {
   const b = header.querySelector<HTMLElement>('[data-action="toggle-tool-calls"]');
@@ -834,6 +922,7 @@ function reportRendered(): void {
     theme: renderedTheme(),
     toolGroups: renderedToolGroups(),
     toolToggle: renderedToolToggle(),
+    composer: renderedComposer(),
     suggestions: renderedSuggestions(),
     input: input.value,
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),

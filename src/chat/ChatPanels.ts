@@ -15,6 +15,7 @@ import {
   type AttachmentView,
   type ChatItem,
   type HostMessage,
+  type RenderedComposer,
   type RenderedItem,
   type RenderedScroll,
   type RenderedSuggestions,
@@ -102,6 +103,8 @@ export interface RenderedChat {
   /** Hidden tool calls' lines and the header toggle (#81). */
   toolGroups: RenderedToolGroup[];
   toolToggle?: RenderedToolToggle | undefined;
+  /** The composer's button row (#91). */
+  composer?: RenderedComposer | undefined;
   /** The slash-command completion popup (#80), and the argument hint shown in the input. */
   suggestions?: RenderedSuggestions | undefined;
   input: string;
