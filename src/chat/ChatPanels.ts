@@ -52,8 +52,14 @@ export interface ChatPanels {
   isOpen(sessionId: string): boolean;
   /** The node's chat tab is open and visible. */
   isVisible(sessionId: string): boolean;
-  /** Opens the node's chat tab, or reveals it if it is already open. */
-  open(sessionId: string, options?: { scrollToRequest?: string | undefined }): void;
+  /**
+   * Opens the node's chat tab, or reveals it if it is already open; with `preserveFocus` the focus stays where it
+   * is (a single click in the Sessions panel, #98).
+   */
+  open(
+    sessionId: string,
+    options?: { scrollToRequest?: string | undefined; preserveFocus?: boolean | undefined },
+  ): void;
   /** Reveals an existing tab; never creates one. Returns false when the node has no tab. */
   reveal(sessionId: string, preserveFocus: boolean): boolean;
   /** Adds an attachment to the node's composer (opens the tab). */
@@ -680,13 +686,17 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
     return this.panels.get(sessionId)?.panel.visible ?? false;
   }
 
-  open(sessionId: string, options: { scrollToRequest?: string | undefined } = {}): void {
+  open(
+    sessionId: string,
+    options: { scrollToRequest?: string | undefined; preserveFocus?: boolean | undefined } = {},
+  ): void {
     void this.deps.sessions.reconnectIfRestored(sessionId);
-    if (!this.reveal(sessionId, false)) {
+    const preserveFocus = options.preserveFocus === true;
+    if (!this.reveal(sessionId, preserveFocus)) {
       const panel = vscode.window.createWebviewPanel(
         CHAT_VIEW_TYPE,
         nodeTitle(this.deps.store, sessionId),
-        vscode.ViewColumn.Active,
+        { viewColumn: vscode.ViewColumn.Active, preserveFocus },
         {
           enableScripts: true,
           enableFindWidget: true,

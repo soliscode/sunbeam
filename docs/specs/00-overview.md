@@ -188,21 +188,30 @@ Top-level sessions only. Each session is a collapsible tree item.
 **Collapsed row** (label + description + icon + tooltip):
 
 - Icon = run state, per the **Status icon table** in §6.4. Pinned is not a state: it is shown as a
-  `$(pinned)` prefix in the description, never in the icon slot.
+  `pinned` prefix in the description (plain text: descriptions do not render codicons), never in the icon slot.
 - Label = title (`titleOverride` → `session_info_update.title` → basename of `cwd`). Sessions created or
   imported since #34 have `fixedTitle`: the agent's title is skipped, so the label is `titleOverride`, else the
   basename of `cwd`. The chat tab uses the same title.
-- Description = `<harness> · <model>`.
+- Description = `<harness> · <Model> (<Effort>)` (#98), the effort being the `thought_level` value. With an
+  effort, a grouped model's provider is left to the tooltip.
+- **Order is manual (#98):** rows never move while sessions run; a new session goes to the end; drag and drop
+  moves rows (dragged down: after the target, up: before it; empty space or a group header: to the end). Pinning
+  does not change the order. Grouped by custom group, a drop in another group moves the session into it; other
+  groupings ignore drops across groups. The order is kept in `workspaceState` (`sunbeam.sessionOrder`).
 
 **Expanded children** (same info stays on the parent row):
 
 - In this order (#36): `Working directory` (reveal in Explorer / open in new window via menu), `Model`,
-  `Thought level`, `Mode`, `Context`, `Other settings`. No Session ID row (Copy Session ID is in the
+  `Mode`, `Context`, `Other settings`. No Session ID row (Copy Session ID is in the
   context menu).
-- `Model`, `Thought level`, `Mode` — one row each, shown only if the agent exposes that category (or
+- #98: the first four show an icon and their value instead of their name: folder + path, the agent's icon (the
+  chat tab's; `hubot` without one) + `Model (Effort)`, `play` + mode, `pie-chart` + context. The name stays in the
+  tooltip and the accessibility label.
+- `Model` and `Mode` — one row each, shown only if the agent exposes that category (or
   legacy modes for Mode). Model shows the model in use: a `default` choice whose description names a
   model (Claude Agent) shows that name. Click → QuickPick to change it
   (`session/set_config_option`, or `session/set_mode` for legacy modes). Read-only for subagents.
+  The effort has no row of its own (#98): the Model row's context menu has Change Effort….
 - `Context` row: `53k / 200k (27%)` + cost `$0.045` if reported; tooltip shows raw numbers.
   Unknown cost shows `—`, never `$0`.
 - `Account Limits` row (#51; ACP `quota/status`, unstable): only when the agent advertises `quota` and reports at
@@ -211,7 +220,9 @@ Top-level sessions only. Each session is a collapsible tree item.
 - `Model config` and `Speed` options (no row of their own for now) and `other`-category options are shown
   under an `Other settings` child node.
 
-**Interaction:** single click = select (drives Session Info Panel). Double click = open chat.
+**Interaction:** single click = select (drives Session Info Panel) and open or reveal the chat with the focus kept
+in the panel, without expanding the row (#98; VS Code expands only on the expand arrow for rows with a command). Double
+click = open the chat and focus it.
 Selecting a session whose chat tab is open reveals that tab (`preserveFocus: true`); never opens a
 new tab. Context menu: Open Chat, Rename, Pin/Unpin, Archive/Unarchive, Cancel Turn, Close Session,
 Delete Session (if supported), Copy Session ID, Reveal Working Directory, Open Protocol Log.

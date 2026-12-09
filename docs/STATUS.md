@@ -248,6 +248,35 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #98 — Sessions panel: model with effort, icon rows, manual order, open the chat with one click ✅
+
+Branch: `feature/sessions-panel-layout`. Request (user, 2026-12-09); decisions recorded in #98:
+
+- **Session row:** the status icon stays; label = name; description = `<agent> · Model (Effort)`
+  (`pinned` / `archived` markers first, as plain words: the old `$(pinned)` prefix rendered as literal text,
+  because tree item descriptions do not render codicons).
+- **Detail rows:** icons instead of names. Working Directory → `folder` + path; Model → the agent's icon (the chat
+  tab's icon, `hubot` when the agent has none) + `Model (Effort)`; Mode → `play` + mode; Context → `pie-chart` +
+  usage. Account Limits and Other Settings are unchanged. The Thought Level row is gone; the Model row's context
+  menu has **Change Effort…** (`sunbeam.changeEffort`, `viewItem` token `effort`). The names stay in the tooltip
+  and the accessibility label.
+- **Order:** fully manual (`src/views/sessionOrder.ts`, `workspaceState` key `sunbeam.sessionOrder`). Rows do not
+  move while sessions run; new sessions go to the end (sessions not in the stored order follow in creation order);
+  drag and drop (`TreeDragAndDropController`, MIME `application/vnd.sunbeam.sessions`) moves them: dragged down
+  after the target, up before it, empty space or a group header to the end. Pinning no longer sorts.
+- **Click:** a single click opens or reveals the chat with `preserveFocus: true`; a double click focuses it. VS Code
+  expands a row with a command only on its expand arrow, so the click does not expand the details.
+- Small decisions:
+  - With an effort, a grouped model drops its provider group (`Opus (High)`, not `Opus (Anthropic) (High)`); the
+    tooltip keeps it. Without an effort the label is unchanged.
+  - Grouped by custom group, dropping on a row or header of another group moves the session into that group. In
+    folder, agent and state grouping a drop across groups is ignored.
+  - Tree refreshes: with stable rows a batch no longer changed the root, so it fired one event per busy session
+    (620 in the 20-session performance test). Changed rows now go out as one event per batch (33).
+- Tests: unit `sessionOrder.test.ts` and the updated field-row / description tests; integration: rows and icons,
+  the model QuickPick, click opening without focus, the manual order (running, drag up/down/end, reload, custom
+  group), `chatSettings` reading the merged Model row.
+
 ## #97 — Prompt editor panel: CodeMirror, Plain text / Markdown, next to the chat ✅
 
 Branch: `feature/prompt-panel`. Request (user, 2026-12-09): replace #94's VS Code text editor, which was not user
@@ -1707,7 +1736,7 @@ Branch: `phase-3-sessions-panel` (#3).
 | Area | Files |
 | --- | --- |
 | Contribution | `package.json`: activity-bar container `sunbeam` (`media/sessions.svg`), TreeView `sunbeam.sessions`, welcome view with a New Session button, title actions (New Session, Refresh, Show/Hide Archived, built-in Collapse All), session and field context menus, Enter keybinding, setting `sunbeam.doubleClickMs` |
-| Presentation (pure) | `src/views/sessionPresentation.ts`: §6.4 status icons, title fallback chain, `<harness> · <model>` description with `$(pinned)`, usage/cost formatting (`Intl.NumberFormat`, non-ISO units such as `credits`), field rows, context-value tokens, sorting, QuickPick items |
+| Presentation (pure) | `src/views/sessionPresentation.ts`: §6.4 status icons, title fallback chain, `<harness> · <model>` description with `pinned` (#98: `Model (Effort)`), usage/cost formatting (`Intl.NumberFormat`, non-ISO units such as `credits`), field rows, context-value tokens, sorting (manual since #98), QuickPick items |
 | Tree | `src/views/SessionsTreeProvider.ts`: stable element objects and `TreeItem.id`s; coalesced refresh (root only when order or visibility may change, otherwise only the changed session) |
 | Panel | `src/views/SessionsPanel.ts` (tree view, selection, commands), `ClickRouter.ts`, `SelectionService.ts`, `Prompter.ts` |
 | Chat placeholder | `src/chat/ChatPanels.ts`: one static webview tab per session ("arrives in phase 6"), revealed on selection and opened on double click / Enter / Open Chat; marks the result as seen while visible |

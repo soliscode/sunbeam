@@ -25,6 +25,7 @@ import {
   VIEW_STATE_KEY,
   type SessionsViewState,
 } from './sessionFilters';
+import { moveSessions, orderSessions, parseOrder, SESSION_ORDER_KEY } from './sessionOrder';
 import { WorktreeCleanup, type CleanupResult } from './WorktreeCleanup';
 import { type Prompter } from './Prompter';
 import { type SelectionService } from './SelectionService';
@@ -44,6 +45,8 @@ const FILTERED_CONTEXT = 'sunbeam.filtered';
 const NEEDS_ATTENTION_CONTEXT = 'sunbeam.filter.needsAttention';
 const NEW_GROUP = '$new';
 const NO_GROUP = '$none';
+/** Drag and drop of sessions inside the Sessions view (#98). */
+const SESSIONS_MIME = 'application/vnd.sunbeam.sessions';
 
 export interface SessionsPanelDeps {
   store: SessionStore;
@@ -62,6 +65,10 @@ export interface SessionsPanelDeps {
   extensionUri: vscode.Uri;
   /** Integration tests: the New Session form reports what it renders. */
   testMode?: boolean | undefined;
+  /** The agent's icon files (the chat tab icon), for the Model row (#98). */
+  harnessIcon?: ((harnessId: string) => Promise<vscode.IconPath | undefined>) | undefined;
+  /** The harness registry changed (icons may be available now). */
+  onDidChangeHarnesses?: vscode.Event<void> | undefined;
 }
 
 /** A command argument: a tree element (menus), a session id (internal calls) or nothing (palette, keys). */
@@ -72,6 +79,8 @@ export class SessionsPanel implements vscode.Disposable {
   readonly provider: SessionsTreeProvider;
   readonly treeView: vscode.TreeView<SessionsElement>;
   private readonly clicks: ClickRouter;
+  /** Drag and drop reorders sessions (#98); a test seam too. */
+  readonly dragAndDrop: vscode.TreeDragAndDropController<SessionsElement>;
   private readonly disposables: { dispose(): void }[] = [];
   readonly cleanup: WorktreeCleanup;
   /** The New Session form (#32). */
@@ -95,11 +104,35 @@ export class SessionsPanel implements vscode.Disposable {
       (id) => registry.get(id)?.displayName,
       vscode.env.language,
       deps.extensionUri,
+      deps.harnessIcon,
     );
+    this.dragAndDrop = {
+      dragMimeTypes: [SESSIONS_MIME],
+      dropMimeTypes: [SESSIONS_MIME],
+      handleDrag: (source, data) => {
+        const ids = source.flatMap((e) => (e.type === 'session' ? [e.sessionId] : []));
+        if (ids.length) data.set(SESSIONS_MIME, new vscode.DataTransferItem(ids));
+      },
+      handleDrop: async (target, data) => {
+        const value: unknown = data.get(SESSIONS_MIME)?.value;
+        const ids = Array.isArray(value)
+          ? value.filter((v): v is string => typeof v === 'string')
+          : [];
+        if (ids.length) await this.dropSessions(ids, target);
+      },
+    };
     this.treeView = vscode.window.createTreeView(SESSIONS_VIEW_ID, {
       treeDataProvider: this.provider,
       showCollapseAll: true,
+      canSelectMany: false,
+      dragAndDropController: this.dragAndDrop,
     });
+    if (deps.onDidChangeHarnesses)
+      this.disposables.push(
+        deps.onDidChangeHarnesses(() => {
+          this.provider.resetHarnessIcons();
+        }),
+      );
     this.clicks = new ClickRouter(() =>
       vscode.workspace.getConfiguration('sunbeam').get<number>('doubleClickMs', 400),
     );
@@ -131,9 +164,57 @@ export class SessionsPanel implements vscode.Disposable {
     this.registerCommands();
   }
 
-  /** Reads group-by and filter from workspaceState (on activation; tests call it to simulate a reload). */
+  /**
+   * Reads group-by, filter and the manual order from workspaceState (on activation; tests call it to simulate a
+   * reload).
+   */
   restoreViewState(): void {
     this.applyViewState(parseViewState(this.deps.workspaceState.get(VIEW_STATE_KEY)), false);
+    this.provider.setOrder(parseOrder(this.deps.workspaceState.get(SESSION_ORDER_KEY)));
+  }
+
+  /**
+   * Drops sessions on a row (#98): they move next to the target session (after it when dragged down, before it
+   * when dragged up), or to the end on empty space or a group header. Grouped by custom group, a drop in another
+   * group moves them into it; in other groupings a drop across groups is ignored.
+   */
+  private async dropSessions(ids: string[], target: SessionsElement | undefined): Promise<void> {
+    const { store, sessions } = this.deps;
+    const targetSession =
+      target && target.type !== 'group' ? store.getSession(target.sessionId) : undefined;
+    const targetGroup =
+      target?.type === 'group'
+        ? target.key
+        : targetSession
+          ? this.provider.groupKeyOf(targetSession)
+          : undefined;
+    let moving = ids.filter((id) => store.getSession(id));
+    if (targetGroup !== undefined) {
+      if (this.provider.state.groupBy === 'custom') {
+        const name = targetGroup.slice('custom:'.length) || undefined;
+        for (const id of moving) {
+          const session = store.getSession(id);
+          if (session && (session.record.group ?? undefined) !== name)
+            await this.run('Moving the session', () => {
+              sessions.setGroup(id, name);
+              return Promise.resolve();
+            });
+        }
+      } else {
+        moving = moving.filter((id) => {
+          const session = store.getSession(id);
+          return session !== undefined && this.provider.groupKeyOf(session) === targetGroup;
+        });
+      }
+    }
+    if (!moving.length) return;
+    const current = orderSessions(
+      store.topLevel(),
+      parseOrder(this.deps.workspaceState.get(SESSION_ORDER_KEY)),
+    ).map((s) => s.id);
+    const order = moveSessions(current, moving, targetSession?.id);
+    await this.deps.workspaceState.update(SESSION_ORDER_KEY, order);
+    this.provider.setOrder(order);
   }
 
   private applyViewState(state: SessionsViewState, persist = true): void {
@@ -213,8 +294,14 @@ export class SessionsPanel implements vscode.Disposable {
     const register = (id: string, fn: (...args: never[]) => unknown) =>
       this.disposables.push(vscode.commands.registerCommand(id, fn));
 
+    // A single click opens or reveals the chat and leaves the focus in the panel (#98); a double click focuses it.
     register(INTERNAL_CLICK, (sessionId: string) => {
-      if (this.clicks.click(sessionId)) chat.open(sessionId);
+      chat.open(sessionId, { preserveFocus: !this.clicks.click(sessionId) });
+    });
+    register('sunbeam.changeEffort', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      const effort = session ? getConfig(session, 'thought_level') : undefined;
+      if (session && effort) await this.changeSetting(session.id, effort.option.id);
     });
     register('sunbeam.openChat', (arg: SessionArg) => {
       const session = this.session(arg);

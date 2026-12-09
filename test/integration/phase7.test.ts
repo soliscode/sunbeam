@@ -389,7 +389,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     assert.deepEqual(withArchived[0], ['Reviews', '1', [a]]);
     assert.deepEqual(withArchived[1]?.[2], [b]);
     const bItem = provider().getTreeItem(provider().sessionElement(b));
-    assert.match(String(bItem.description), /^\$\(pinned\) archived · /, 'dimmed: "archived"');
+    assert.match(String(bItem.description), /^pinned · archived · /, 'dimmed: "archived"');
     assert.equal(codiconOf(bItem), 'archive');
     await vscode.commands.executeCommand('sunbeam.hideArchived');
     await vscode.commands.executeCommand('sunbeam.filter.clear');

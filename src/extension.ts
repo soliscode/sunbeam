@@ -241,6 +241,11 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     globalState: context.globalState,
     extensionUri: context.extensionUri,
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
+    harnessIcon: async (id) => {
+      const files = await icons.forHarness(registry.get(id));
+      return files && { light: vscode.Uri.file(files.light), dark: vscode.Uri.file(files.dark) };
+    },
+    onDidChangeHarnesses: registry.onDidChange,
   });
   const attention = new AttentionService({
     store,
