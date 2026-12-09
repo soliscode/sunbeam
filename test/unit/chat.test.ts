@@ -485,6 +485,52 @@ suite('interaction broker (chat cards)', () => {
     assert.deepEqual(outcomes, ['Cancelled', 'Cancelled']);
   });
 
+  test('accepted elicitation answers are kept and shown with labels (#95)', async () => {
+    const { store, ctx } = setup();
+    const broker = new TrackingBroker(store, never);
+    const signal = new AbortController().signal;
+    const schema = {
+      type: 'object',
+      properties: {
+        color: { type: 'string', oneOf: [{ const: 'b', title: 'Blue' }] },
+        tags: { type: 'array', items: { anyOf: [{ const: 'x', title: 'Ex' }, { const: 'y' }] } },
+        loud: { type: 'boolean' },
+        count: { type: 'integer', title: 'How many' },
+        note: { type: 'string' },
+      },
+      required: ['color'],
+    };
+    const accepted = broker.elicit(
+      { sessionId: 's', mode: 'form', message: 'Pick', requestedSchema: schema, raw: {} },
+      signal,
+    );
+    const declined = broker.elicit(
+      { sessionId: 's', mode: 'form', message: 'Again?', requestedSchema: schema, raw: {} },
+      signal,
+    );
+    const [k1, k2] = broker.pendingKeys;
+    assert.ok(k1 && k2);
+    const content = { color: 'b', tags: ['x', 'y'], loud: false, count: 3, bogus: { a: 1 } };
+    broker.answerElicitation(k1, { action: 'accept', content });
+    broker.answerElicitation(k2, { action: 'decline' });
+    await Promise.all([accepted, declined]);
+    assert.deepEqual(
+      store.interaction(k1)?.answers,
+      { color: 'b', tags: ['x', 'y'], loud: false, count: 3 },
+      'malformed values are dropped',
+    );
+    assert.equal(store.interaction(k2)?.answers, undefined, 'declined: no answers');
+
+    const cards = chatItems(ctx, store.get('s')!).filter((i) => i.kind === 'elicitation');
+    assert.deepEqual(
+      cards.map((c) => [c.outcome, c.answers]),
+      [
+        ['Accepted', { color: 'Blue', tags: 'Ex, y', loud: 'No', count: '3' }],
+        ['Declined', undefined],
+      ],
+    );
+  });
+
   test('requests of unknown sessions go to the fallback broker', async () => {
     const { store } = setup();
     const fallback: InteractionBroker = {

@@ -9,6 +9,8 @@ import { turnActive } from '../model/stateDeriver';
 import { isClearCommand, settingsCommandArgument } from '../model/commands';
 import { type SessionStore } from '../model/SessionStore';
 import {
+  type ElicitationAnswer,
+  type ElicitationAnswers,
   type ElicitationSchema,
   type Interaction,
   type SessionLive,
@@ -396,6 +398,34 @@ export function elicitationFields(schema: ElicitationSchema | undefined): Elicit
   });
 }
 
+/** Display text of a submitted elicitation value: option labels, Yes/No, comma-separated selections. */
+function answerText(field: ElicitationFieldView | undefined, value: ElicitationAnswer): string {
+  const label = (v: string) =>
+    field && (field.type === 'enum' || field.type === 'multi')
+      ? (field.options.find((o) => o.value === v)?.label ?? v)
+      : v;
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (Array.isArray(value)) return value.map(label).join(', ');
+  return typeof value === 'string' ? label(value) : String(value);
+}
+
+/** The recorded answers of an elicitation as display text by field name (#95). */
+function elicitationAnswerTexts(
+  fields: ElicitationFieldView[],
+  answers: ElicitationAnswers | undefined,
+): Record<string, string> | undefined {
+  if (!answers) return undefined;
+  const texts: Record<string, string> = {};
+  for (const [name, value] of Object.entries(answers)) {
+    const text = answerText(
+      fields.find((f) => f.name === name),
+      value,
+    );
+    if (text !== '') texts[name] = text;
+  }
+  return texts;
+}
+
 function interactionItem(node: SessionNode, i: Interaction, id: string): ChatItem {
   if (i.detail.kind === 'permission') {
     const tc = i.detail.toolCallId ? node.toolCalls.get(i.detail.toolCallId) : undefined;
@@ -411,16 +441,18 @@ function interactionItem(node: SessionNode, i: Interaction, id: string): ChatIte
       outcome: i.outcome,
     };
   }
+  const fields = elicitationFields(i.detail.schema);
   return {
     id,
     kind: 'elicitation',
     key: i.key,
     message: i.detail.message,
     mode: i.detail.mode,
-    fields: elicitationFields(i.detail.schema),
+    fields,
     url: i.detail.url,
     outcome: i.outcome,
     completed: i.completed === true,
+    answers: elicitationAnswerTexts(fields, i.answers),
   };
 }
 

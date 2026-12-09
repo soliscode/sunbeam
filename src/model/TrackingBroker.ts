@@ -6,7 +6,12 @@ import {
   type PermissionRequest,
 } from '../acp/types';
 import { type SessionStore } from './SessionStore';
-import { type ElicitationSchema, type InteractionDetail } from './types';
+import {
+  elicitationAnswers,
+  type ElicitationAnswers,
+  type ElicitationSchema,
+  type InteractionDetail,
+} from './types';
 
 interface Waiting {
   sessionId: string;
@@ -142,6 +147,7 @@ export class TrackingBroker implements InteractionBroker {
     ask: (inner: InteractionBroker) => Promise<T>,
     cancelled: T,
     label: (answer: T) => string,
+    answers?: (answer: T) => ElicitationAnswers | undefined,
   ): Promise<T> {
     const key = `${request.kind}-${++this.sequence}`;
     // Async questions (#84) do not block the turn: the session stays running while they are open.
@@ -189,7 +195,7 @@ export class TrackingBroker implements InteractionBroker {
       return answer;
     } finally {
       this.waiting.delete(key);
-      this.store.removePending(key, label(answer));
+      this.store.removePending(key, label(answer), answers?.(answer));
     }
   }
 
@@ -221,6 +227,7 @@ export class TrackingBroker implements InteractionBroker {
       (inner) => inner.elicit(request, signal),
       { action: 'cancel' },
       elicitationLabel,
+      (r) => (r.action === 'accept' ? elicitationAnswers(r.content ?? {}) : undefined),
     );
   }
 

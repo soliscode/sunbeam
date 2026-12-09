@@ -243,6 +243,38 @@ suite('phase 8: pure parts', () => {
         items: [{ kind: 'message', role: 'agent', text: 'v1' }, 42],
       }),
     );
+    await fs.writeFile(
+      path.join(dir, 'answers.json'),
+      JSON.stringify({
+        version: 2,
+        sessionId: 'answers',
+        savedAt: 'x',
+        items: [],
+        interactions: [
+          {
+            key: 'elicitation-1',
+            sessionId: 'answers',
+            createdAt: '',
+            detail: { kind: 'elicitation', mode: 'form', message: 'Pick' },
+            outcome: 'Accepted',
+            answers: { color: 'b', tags: ['x'], bad: null, n: 2 },
+          },
+          {
+            key: 'elicitation-2',
+            sessionId: 'answers',
+            createdAt: '',
+            detail: { kind: 'elicitation', mode: 'form', message: 'Pick' },
+            answers: 'garbage',
+          },
+        ],
+      }),
+    );
+    const answers = await cache.load('answers');
+    assert.deepEqual(
+      answers?.interactions.map((i) => i.answers),
+      [{ color: 'b', tags: ['x'], n: 2 }, undefined],
+      'stored elicitation answers survive a reload; malformed ones are dropped (#95)',
+    );
     await fs.writeFile(path.join(dir, 'bad.json'), '{not json');
     const old = await cache.load('old');
     assert.ok(old);

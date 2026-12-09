@@ -1127,7 +1127,9 @@ function reportRendered(): void {
                 el.dataset['kind'] === 'tool'
                   ? (el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open ??
                     false)
-                  : undefined,
+                  : el.dataset['kind'] === 'elicitation'
+                    ? el.querySelector<HTMLDetailsElement>('.elicitation-qa')?.open
+                    : undefined,
               oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
               cardStyle: cardStyle(el),
               hidden:

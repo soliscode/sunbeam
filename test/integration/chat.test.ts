@@ -253,11 +253,98 @@ suite('Chat view (integration)', function () {
       content: { color: 'blue', count: 3, loud: true },
     });
     await waitFor(() => text().includes('All done.'), 10_000, 'turn finished');
+    // #95: the answered card is collapsed and expands to the questions and answers.
+    const card = () => items().find((i) => i.kind === 'elicitation');
+    assert.equal(card()?.expanded, false, 'answered card starts collapsed');
+    assert.match(card()?.text ?? '', /Pick a color.*Accepted/);
+    await click('[data-kind="elicitation"] .elicitation-qa > summary');
+    await waitFor(() => card()?.expanded === true, 5000, 'answered card expanded');
+    assert.match(card()?.text ?? '', /color\s*blue.*How many\s*3.*loud\s*Yes/s);
     await waitFor(
       () => rendered()?.composerEnabled === true,
       10_000,
       'composer enabled after the turn',
     );
+  });
+
+  test('cached elicitation cards expand: answers, declined and legacy (#95)', async () => {
+    const id = 'cached-elicitation';
+    const now = new Date().toISOString();
+    api.store.addSession(
+      {
+        id,
+        harnessId: 'mock-chat',
+        cwd: workspace,
+        additionalDirectories: [],
+        pinned: false,
+        archived: false,
+        createdAt: now,
+        lastSeenAt: now,
+      },
+      { connected: false },
+    );
+    const detail = {
+      kind: 'elicitation' as const,
+      mode: 'form',
+      message: 'Which suite?',
+      schema: {
+        properties: { suite: { type: 'string', enum: ['unit', 'e2e'], title: 'Suite' } },
+        required: ['suite'],
+      },
+    };
+    const card = (key: string, extra: object) => ({
+      key,
+      sessionId: id,
+      createdAt: now,
+      detail,
+      ...extra,
+    });
+    api.store.hydrate(id, {
+      items: ['q1', 'q2', 'q3', 'q4'].map((key) => ({ kind: 'interaction' as const, key })),
+      toolCalls: [],
+      plans: [],
+      interactions: [
+        card('q1', { outcome: 'Accepted', answers: { suite: 'e2e' } }),
+        card('q2', { outcome: 'Declined' }),
+        card('q3', { outcome: 'Accepted' }),
+        {
+          key: 'q4',
+          sessionId: id,
+          createdAt: now,
+          outcome: 'Accepted',
+          detail: { kind: 'elicitation', mode: 'url', message: 'Sign in', url: 'https://x.test/a' },
+        },
+      ],
+    });
+    try {
+      api.chat.open(id);
+      await waitFor(
+        () => items(id).filter((i) => i.kind === 'elicitation').length === 4,
+        10_000,
+        'cached cards',
+      );
+      for (const key of ['q1', 'q2', 'q3', 'q4'])
+        await click(`[data-key="${key}"] .elicitation-qa > summary`, id);
+      await waitFor(
+        () => items(id).every((i) => i.kind !== 'elicitation' || i.expanded === true),
+        5000,
+        'all expanded',
+      );
+      const cards = items(id).filter((i) => i.kind === 'elicitation');
+      assert.match(cards[0]?.text ?? '', /Suite\s*e2e/);
+      assert.match(cards[1]?.text ?? '', /Suite\s*—.*No answers \(Declined\)/s);
+      assert.match(cards[2]?.text ?? '', /Suite\s*—.*Answers not recorded/s);
+      assert.match(cards[3]?.text ?? '', /Sign in.*https:\/\/x\.test\/a/s);
+      // A transcript update re-renders the chat; the cards stay open.
+      api.store.apply(id, [
+        { type: 'MessageUpsert', role: 'agent', messageId: 'later', text: 'Later message' },
+      ]);
+      await waitFor(() => text(id).includes('Later message'), 5000, 'transcript update');
+      assert.ok(items(id).every((i) => i.kind !== 'elicitation' || i.expanded === true));
+    } finally {
+      api.chat.panelFor(id)?.dispose();
+      api.store.removeSession(id);
+    }
   });
 
   test('the subagent link opens the child tab: read-only, no input', async () => {

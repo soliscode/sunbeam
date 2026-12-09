@@ -186,6 +186,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   back by an open async question.
 - Elicitation form mode → render the JSON-schema form (string/number/boolean/enum); URL mode →
   "Open link" button using `vscode.env.openExternal` after a confirm. Accept/Decline/Cancel.
+- Answered elicitation cards (#95) collapse to the question and its outcome; expanding shows each question (field
+  title and description) with the answer (option labels, Yes/No, selections comma-separated; `—` when empty). URL
+  mode shows the requested URL. Declined or cancelled cards list the questions without answers; cards cached
+  before answers were stored say "Answers not recorded." Accepted answers are kept on the interaction and in the
+  transcript cache. The open/closed state survives transcript updates.
 - Turn cancellation answers pending requests with `cancelled`.
 
 ### 6. Subagent tabs
