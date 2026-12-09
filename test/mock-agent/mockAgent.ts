@@ -35,6 +35,13 @@ export type Step =
       };
     }
   | { elicit: Json }
+  /**
+   * A non-blocking question (#84, like Codex ACP's async questions): `elicitation/create` marked
+   * `_meta.codex.delivery: "async"`, not awaited; the answer is echoed as `async-answer:<json>` when it comes.
+   */
+  | { elicitAsync: Json }
+  /** Wait until a steer arrives (#84): `_session/steering` on v1, a mid-turn `session/prompt` on v2. */
+  | { waitForSteer: true }
   /** Send `quota/status_update` with this snapshot (`{ pools }`); later `quota/status` calls answer it too. */
   | { quotaUpdate: Json }
   | { sleep: number }
@@ -97,6 +104,13 @@ export interface Scenario {
   quota?: Json | undefined;
   /** `quota/status` fails (the agent cannot get quota data). */
   quotaError?: boolean | undefined;
+  /**
+   * v1: advertise `_meta.steering.supported` and serve `_session/steering` (#84). A steer during a turn is echoed
+   * as `steered:<text>` and answered `injected`; with no turn, `promptRequired` when asked for, else a new turn.
+   */
+  steering?: boolean | undefined;
+  /** v1: `_session/steering` fails (the agent rejects the steer). */
+  steeringError?: boolean | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -109,7 +123,13 @@ if (scenario.stderr) process.stderr.write(`${scenario.stderr}\n`);
 
 const sessions = new Map<
   string,
-  { cwd: string; cancel?: (() => void) | undefined; config?: Json[] | undefined }
+  {
+    cwd: string;
+    cancel?: (() => void) | undefined;
+    config?: Json[] | undefined;
+    /** Set while a `waitForSteer` step waits; called with the steered text. */
+    steered?: ((text: string) => void) | undefined;
+  }
 >();
 let nextSession = 1;
 let nextMessage = 1;
@@ -237,6 +257,32 @@ async function runSteps(
           ...step.elicit,
         })) as Json;
         await say(`elicit:${JSON.stringify(res)}`);
+      } else if ('elicitAsync' in step) {
+        void peer
+          .request('elicitation/create', {
+            sessionId,
+            ...step.elicitAsync,
+            _meta: { codex: { delivery: 'async' } },
+          })
+          .then(
+            (res) => say(`async-answer:${JSON.stringify(res)}`),
+            (err: unknown) => say(`async-error:${errMsg(err)}`),
+          );
+      } else if ('waitForSteer' in step) {
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          signal.addEventListener(
+            'abort',
+            () => {
+              resolve();
+            },
+            { once: true },
+          );
+          session.steered = () => {
+            session.steered = undefined;
+            resolve();
+          };
+        });
       } else if ('quotaUpdate' in step) {
         quota = step.quotaUpdate;
         await peer.notify('quota/status_update', quota);
@@ -305,6 +351,12 @@ function applyInitialOptions(params: unknown, config: Json[] | undefined): void 
   }
 }
 
+/** The text of a prompt's first block. */
+function promptText(prompt: readonly unknown[]): string {
+  const first = prompt[0] as { type?: unknown; text?: unknown } | undefined;
+  return first?.type === 'text' && typeof first.text === 'string' ? first.text : '';
+}
+
 /** The reply of a command the agent serves itself, if the prompt is one. */
 function commandReply(prompt: readonly unknown[]): string | undefined {
   const first = prompt[0] as { type?: unknown; text?: unknown } | undefined;
@@ -352,6 +404,7 @@ const v1Agent = v1
     agentInfo: scenario.agentInfo ?? { name: 'mock-agent', title: 'Mock Agent', version: '1.0.0' },
     agentCapabilities: v1Capabilities(),
     authMethods: (scenario.authMethods ?? []) as v1.AuthMethod[],
+    ...(scenario.steering ? { _meta: { steering: { supported: true } } } : {}),
   }))
   .onRequest(v1.methods.agent.authenticate, () => {
     authenticated = true;
@@ -446,6 +499,33 @@ const v1Agent = v1
   })
   .onNotification(v1.methods.agent.session.cancel, ({ params }) =>
     sessions.get(params.sessionId)?.cancel?.(),
+  )
+  .onRequest(
+    '_session/steering',
+    (raw: unknown) => raw as { sessionId: string; prompt: unknown[]; _meta?: Json | null },
+    async ({ params, client }) => {
+      if (!scenario.steering) throw v1.RequestError.methodNotFound('_session/steering');
+      if (scenario.steeringError) throw new Error('Steering is not available right now');
+      const session = sessions.get(params.sessionId);
+      if (!session) throw v1.RequestError.sessionNotFound(params.sessionId);
+      const text = promptText(params.prompt);
+      if (session.cancel) {
+        // A turn is running: inject (v1 agents do not echo the steered message).
+        await client.notify('session/update', {
+          sessionId: params.sessionId,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: `steered:${text}` },
+          },
+        });
+        session.steered?.(text);
+        return { outcome: 'injected' };
+      }
+      const steering = (params._meta?.['steering'] ?? undefined) as Json | undefined;
+      if (steering?.['idleBehavior'] === 'promptRequired')
+        return { outcome: 'promptRequired', reason: 'noRunningTurn' };
+      return { outcome: 'startedNewTurn' };
+    },
   );
 
 // ---------------- v2 ----------------
@@ -517,6 +597,27 @@ const v2Agent = v2
     const session = sessions.get(params.sessionId);
     if (!session) throw v2.RequestError.sessionNotFound(params.sessionId);
     const messageId = `user-${nextMessage++}`;
+    if (session.cancel) {
+      // A prompt during active work is inserted into it (#84): steering, as Claude Agent ACP and Codex ACP do.
+      const text = promptText(params.prompt);
+      setTimeout(() => {
+        void (async () => {
+          const notify = (update: Json) =>
+            client.notify('session/update', {
+              sessionId: params.sessionId,
+              update: update as v2.SessionUpdate,
+            });
+          await notify({ sessionUpdate: 'user_message', messageId, content: params.prompt });
+          await notify({
+            sessionUpdate: 'agent_message',
+            messageId: `reply-${messageId}`,
+            content: [{ type: 'text', text: `steered:${text}` }],
+          });
+          session.steered?.(text);
+        })();
+      }, 20);
+      return { messageId };
+    }
     const controller = new AbortController();
     session.cancel = () => {
       controller.abort();

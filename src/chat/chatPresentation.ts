@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { getConfig, modelLabel, nextMode, resolvedLabel } from '../model/config';
+import { turnActive } from '../model/stateDeriver';
 import { isClearCommand, settingsCommandArgument } from '../model/commands';
 import { type SessionStore } from '../model/SessionStore';
 import {
@@ -477,6 +478,7 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
             attachments: (t.attachments ?? []).map((a) =>
               isRecord(a) ? text(a['title'], a['name'], a['uri']) : '',
             ),
+            ...(t.steered ? { steered: true } : {}),
           });
         else items.push({ id, kind: t.role === 'agent' ? 'agent' : 'thought', text: t.text });
         break;
@@ -677,7 +679,8 @@ export function chatView(
     : root
       ? modelLabel(root)
       : undefined;
-  const running = node.state === 'running' || node.state === 'requires_action';
+  // An async question left open after the turn (#84) is not a running turn.
+  const running = turnActive(node);
   const isSession = node.kind === 'session';
   const inFlight = node.kind === 'session' && node.promptInFlight;
   return {
@@ -725,6 +728,11 @@ export function chatView(
       })),
       history: isSession ? promptHistory(node.transcript, MAX_HISTORY) : [],
       canCycleMode: isSession && connected && nextMode(node) !== undefined,
+      canSteer:
+        node.kind === 'session' &&
+        connected &&
+        (inFlight || running) &&
+        node.capabilities?.steering === true,
     },
     pendingKeys: node.pendingRequests.map((r) => r.key),
   };

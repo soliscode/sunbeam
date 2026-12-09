@@ -15,6 +15,8 @@ export function isPromptFormat(v: unknown): v is PromptFormatId {
 export interface PromptEditorStatus {
   title: string;
   canSend: boolean;
+  /** Steer is offered (#84): a turn runs and the agent can take input into it. */
+  canSteer?: boolean | undefined;
   /** Why Send is disabled (disconnected, reconnecting, read-only, gone). */
   disabledReason?: string | undefined;
 }
@@ -45,7 +47,8 @@ export type PromptHostMessage =
 
 export type PromptWebviewMessage =
   | { type: 'ready' }
-  | { type: 'send'; text: string }
+  /** `steer`: into the running turn (#84) instead of sending or queueing. */
+  | { type: 'send'; text: string; steer?: boolean | undefined }
   | { type: 'cancel' }
   | { type: 'setFormat'; format: PromptFormatId }
   | { type: 'testAck'; seq: number }
@@ -66,6 +69,8 @@ export interface RenderedPromptEditor {
   /** Markdown syntax is highlighted (some text has a highlighting class). */
   highlighted: boolean;
   send: { disabled: boolean; title: string };
+  /** The Steer button (#84), when shown; `leftOfSend`: directly left of Send. */
+  steer?: { disabled: boolean; title: string; leftOfSend: boolean } | undefined;
   reason: string;
   /** The editor fills the space between the toolbar and the bottom bar. */
   bottomBarAtBottom: boolean;

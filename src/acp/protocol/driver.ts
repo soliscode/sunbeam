@@ -16,6 +16,7 @@ import {
   type SessionRoots,
   type SessionSetupResult,
   type SessionUpdateEvent,
+  type SteerOutcome,
 } from '../types';
 
 export interface ByteStreams {
@@ -63,6 +64,12 @@ export interface ProtocolDriver {
   closeSession(sessionId: string): Promise<void>;
   deleteSession(sessionId: string): Promise<void>;
   prompt(sessionId: string, prompt: PromptInput): Promise<PromptResult>;
+  /**
+   * Sends input into the running turn (#84). v1: `_session/steering` with `idleBehavior: "promptRequired"`, so an
+   * idle session starts nothing. v2: `session/prompt`, which the agent inserts into the running work. Callers
+   * check `capabilities.steering` first.
+   */
+  steer(sessionId: string, prompt: PromptInput): Promise<SteerOutcome>;
   cancel(sessionId: string): Promise<void>;
   setMode(sessionId: string, modeId: string): Promise<void>;
   setConfigOption(
@@ -99,6 +106,20 @@ export function metaField(meta: Record<string, unknown> | undefined): {
   _meta?: Record<string, unknown>;
 } {
   return meta && Object.keys(meta).length ? { _meta: meta } : {};
+}
+
+/** Whether an elicitation's raw params mark it as non-blocking (Codex async questions, #84). */
+export function isAsyncElicitation(params: unknown): boolean {
+  const meta = (params as { _meta?: unknown } | null | undefined)?._meta;
+  const codex = (meta as { codex?: unknown } | null | undefined)?.codex;
+  return (codex as { delivery?: unknown } | null | undefined)?.delivery === 'async';
+}
+
+/** Whether the initialize response's top-level `_meta` advertises `_session/steering` (#84). */
+export function advertisesSteering(response: unknown): boolean {
+  const meta = (response as { _meta?: unknown } | null | undefined)?._meta;
+  const steering = (meta as { steering?: unknown } | null | undefined)?.steering;
+  return (steering as { supported?: unknown } | null | undefined)?.supported === true;
 }
 
 /** ACP support markers: present (non-null, non-false) means supported. */

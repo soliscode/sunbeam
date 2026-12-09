@@ -163,6 +163,11 @@ export interface PendingRequest {
   kind: 'permission' | 'elicitation';
   title: string;
   createdAt: string;
+  /**
+   * Non-blocking question (#84, Codex async questions): the agent keeps working, so the session stays `running`;
+   * it needs the user only once the turn ended with the question still open.
+   */
+  async?: boolean | undefined;
 }
 
 interface PermissionChoice {
@@ -237,6 +242,8 @@ export type TranscriptItem =
       messageId?: string | undefined;
       text: string;
       attachments?: unknown[] | undefined;
+      /** A user message sent into the running turn (#84), shown with a "Steered" tag. */
+      steered?: boolean | undefined;
     }
   | { kind: 'toolCall'; toolCallId: string }
   | { kind: 'plan'; planId: string; removed?: boolean | undefined }
@@ -329,6 +336,8 @@ interface SessionCapabilities {
   delete: boolean;
   /** `quota/status` (unstable, #51). */
   quota?: boolean | undefined;
+  /** Input can be sent into the running turn (#84). */
+  steering?: boolean | undefined;
 }
 
 /**

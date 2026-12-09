@@ -155,6 +155,18 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   agent advertises the command, has a config option of that category (model, thought_level, mode, speed), and the
   value names one of its choices. The running turn goes on. Every other slash command queues like a prompt. Over ACP,
   Claude Agent runs other commands only after the turn, or (via `_session/steering`) at once by ending the turn.
+- Steering (#84): while a turn runs and the agent can take input into it, a **Steer** button sits directly left of
+  Send / Stop, and `Cmd/Ctrl+Enter` in the input steers too; Enter still queues. The prompt editor shows a Steer
+  button left of its Send. Steered input goes into the running turn without cancelling it and shows as a user
+  message tagged "Steered"; queued prompts stay queued.
+  - Capability: v1 needs `_meta.steering.supported` in the initialize response (top level, beside
+    `agentCapabilities`), and Steer sends `_session/steering` with `_meta.steering.idleBehavior: "promptRequired"`. v2
+    has no such capability: a client may send `session/prompt` in any state, so Steer sends one at once and the
+    agent's `user_message` shows it.
+  - If the turn ended before the steer arrived (`promptRequired`), the prompt is sent as a normal prompt (queued if
+    another turn started). If the agent rejects the steer, the prompt is queued with a warning notice. Without
+    steering support, `Cmd/Ctrl+Enter` sends or queues like Enter.
+  - A settings command steered during a turn is applied at once, as with Enter (#56).
 
 ### 5. Permissions & elicitation (replace the phase-1 QuickPick broker)
 
@@ -167,6 +179,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   keyboard users.
 - Requests from subagents appear in the subagent's transcript (and are answerable there — responses
   to agent requests are allowed for children).
+- Async questions (#84, Codex ACP): an elicitation marked `_meta.codex.delivery: "async"` does not block the
+  turn, and the agent steers the answer into it itself. While the turn runs, the session stays `running`; if the
+  question is still open when the turn ends, the session becomes `requires_action` and notifies as usual. Stop and
+  the end of a turn leave the card open; only a disconnect or closing the session cancels it. Prompts are not held
+  back by an open async question.
 - Elicitation form mode → render the JSON-schema form (string/number/boolean/enum); URL mode →
   "Open link" button using `vscode.env.openExternal` after a confirm. Accept/Decline/Cancel.
 - Turn cancellation answers pending requests with `cancelled`.

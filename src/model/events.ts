@@ -53,6 +53,8 @@ export type InternalEvent =
       messageId: string;
       text: string;
       attachments?: unknown[] | undefined;
+      /** A user message sent into the running turn (#84). */
+      steered?: boolean | undefined;
     }
   | { type: 'ToolCallUpsert'; toolCallId: string; patch: ToolCallPatch; replace: boolean }
   | { type: 'ToolCallContentChunk'; toolCallId: string; content: unknown }

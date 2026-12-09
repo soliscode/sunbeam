@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { type InternalEvent } from '../../src/model/events';
 import { SessionStore, type SessionChange } from '../../src/model/SessionStore';
-import { deriveState, mostUrgent } from '../../src/model/stateDeriver';
+import { deriveState, mostUrgent, turnActive } from '../../src/model/stateDeriver';
 import { type SessionRecord, type SubagentNode } from '../../src/model/types';
 import { FsWorktreeProbe } from '../../src/model/worktreeProbe';
 import { MemoryLogger } from '../support/fakes';
@@ -355,5 +355,80 @@ suite('SessionStore', () => {
     store.removeSession('root');
     assert.equal(store.get('a'), undefined);
     assert.deepEqual(store.topLevel(), []);
+  });
+});
+
+suite('Steering and async questions (#84)', () => {
+  test('async questions: running while the turn runs, requires_action once it ended', () => {
+    const top = { kind: 'session' as const, connected: true, pendingRequests: 0 };
+    assert.equal(deriveState({ ...top, asyncRequests: 1, promptInFlight: true }), 'running');
+    assert.equal(
+      deriveState({ ...top, asyncRequests: 1, reportedState: { state: 'running' } }),
+      'running',
+    );
+    assert.equal(deriveState({ ...top, asyncRequests: 1 }), 'requires_action');
+    assert.equal(
+      deriveState({ ...top, asyncRequests: 1, reportedState: { state: 'idle' } }),
+      'requires_action',
+    );
+    assert.equal(deriveState({ ...top, asyncRequests: 1, pendingRequests: 1 }), 'requires_action');
+
+    const ask = (async: boolean) => ({
+      key: 'k',
+      sessionId: 's',
+      kind: 'elicitation' as const,
+      title: 'Which suite?',
+      createdAt: '',
+      async,
+    });
+    assert.equal(
+      turnActive({ state: 'requires_action', pendingRequests: [ask(true)] }),
+      false,
+      'only an async question: the turn ended',
+    );
+    assert.equal(turnActive({ state: 'requires_action', pendingRequests: [ask(false)] }), true);
+    assert.equal(
+      turnActive({
+        state: 'requires_action',
+        pendingRequests: [ask(true)],
+        reportedState: { state: 'requires_action' },
+      }),
+      true,
+      'the agent says it waits',
+    );
+    assert.equal(turnActive({ state: 'running', pendingRequests: [] }), true);
+    assert.equal(turnActive({ state: 'idle', pendingRequests: [], promptInFlight: true }), true);
+    assert.equal(turnActive({ state: 'idle', pendingRequests: [] }), false);
+  });
+
+  test('markSteered tags the v2 user message whether it arrives before or after the response', () => {
+    const { store } = newStore();
+    store.addSession(record('root'), { connected: true });
+    const user = (messageId: string, text: string): InternalEvent => ({
+      type: 'MessageUpsert',
+      role: 'user',
+      messageId,
+      text,
+    });
+    // Response first, message later.
+    store.markSteered('root', 'm1');
+    store.apply('root', [user('m1', 'only update v2')]);
+    // Message first, response later.
+    store.apply('root', [user('m2', 'and skip docs')]);
+    store.markSteered('root', 'm2');
+    // Chunks too.
+    store.markSteered('root', 'm3');
+    store.apply('root', [{ type: 'MessageChunk', role: 'user', messageId: 'm3', text: 'x' }]);
+    store.apply('root', [user('m4', 'plain')]);
+    const tagged = (store.get('root')?.transcript ?? []).flatMap((t) =>
+      t.kind === 'message' ? [`${t.messageId}:${t.steered === true}`] : [],
+    );
+    assert.deepEqual(tagged, ['m1:true', 'm2:true', 'm3:true', 'm4:false']);
+
+    store.removeMessage('root', 'm4');
+    assert.equal(
+      store.get('root')?.transcript.some((t) => t.kind === 'message' && t.messageId === 'm4'),
+      false,
+    );
   });
 });

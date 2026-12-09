@@ -144,8 +144,17 @@ export class TrackingBroker implements InteractionBroker {
     label: (answer: T) => string,
   ): Promise<T> {
     const key = `${request.kind}-${++this.sequence}`;
+    // Async questions (#84) do not block the turn: the session stays running while they are open.
+    const async = request.kind === 'elicitation' && request.value.async === true;
     this.store.addPending(
-      { key, sessionId, kind: request.kind, title, createdAt: this.now().toISOString() },
+      {
+        key,
+        sessionId,
+        kind: request.kind,
+        title,
+        createdAt: this.now().toISOString(),
+        ...(async ? { async } : {}),
+      },
       detail,
     );
     let answer: T = cancelled;

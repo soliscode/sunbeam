@@ -12,8 +12,11 @@ import {
   type RawSessionUpdate,
   type SessionRoots,
   type SessionSetupResult,
+  type SteerOutcome,
 } from '../types';
 import {
+  advertisesSteering,
+  isAsyncElicitation,
   metaField,
   present,
   toQuotaSnapshot,
@@ -56,6 +59,8 @@ const UNKNOWN_UPDATE_METHOD = '_sunbeam/unknown_session_update';
 /** Unstable quota methods (#51), not in the stable v1 method table. */
 const QUOTA_STATUS = 'quota/status';
 const QUOTA_STATUS_UPDATE = 'quota/status_update';
+/** Steering extension (#84): input injected into the running turn (Claude Agent ACP, Codex ACP). */
+const SESSION_STEERING = '_session/steering';
 
 function rewriteUnknownUpdate(message: unknown): unknown {
   const m = message as
@@ -145,6 +150,7 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           requestedSchema: p.requestedSchema as never,
           url: typeof p.url === 'string' ? p.url : undefined,
           elicitationId: typeof p.elicitationId === 'string' ? p.elicitationId : undefined,
+          async: isAsyncElicitation(params),
           raw: params,
         },
         signal,
@@ -274,6 +280,8 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           sessionOptions: present((sc as Record<string, unknown>)['options']),
           // Unstable (#51): not in the stable v1 schema; the initialize response is not validated, so it survives.
           quota: present((capabilities as Record<string, unknown>)['quota']),
+          // Extension (#84): top-level `_meta`, a sibling of `agentCapabilities`.
+          steering: advertisesSteering(res),
         },
         authMethods,
       };
@@ -347,6 +355,22 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       const params: acp.PromptRequest = { sessionId, prompt: toContentBlocks(prompt) };
       const res = await agent.request(acp.methods.agent.session.prompt, params);
       return { stopReason: res.stopReason };
+    },
+
+    async steer(sessionId, prompt: PromptInput): Promise<SteerOutcome> {
+      // `promptRequired`: when no turn is running the agent starts nothing, and the caller sends a normal prompt.
+      const res: unknown = await agent.request(SESSION_STEERING, {
+        sessionId,
+        prompt: toContentBlocks(prompt),
+        _meta: { steering: { idleBehavior: 'promptRequired' } },
+      });
+      const outcome = (res as { outcome?: unknown } | null | undefined)?.outcome;
+      if (outcome === 'promptRequired') return { outcome: 'promptRequired' };
+      if (outcome !== 'injected' && outcome !== 'startedNewTurn')
+        o.logger.warn(
+          `Unknown steering outcome ${JSON.stringify(outcome)}; treating it as injected`,
+        );
+      return { outcome: outcome === 'startedNewTurn' ? 'startedNewTurn' : 'injected' };
     },
 
     async cancel(sessionId) {

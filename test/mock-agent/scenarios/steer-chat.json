@@ -1,0 +1,26 @@
+{
+  "protocolVersions": [1],
+  "steering": true,
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "Checking the legacy tests." }
+        }
+      },
+      {
+        "elicitAsync": {
+          "mode": "form",
+          "message": "Codex keeps working while you answer. Your answer continues the conversation.",
+          "requestedSchema": {
+            "type": "object",
+            "properties": { "question_0": { "type": "string", "title": "Which test suite?" } },
+            "required": ["question_0"]
+          }
+        }
+      },
+      { "waitForCancel": true }
+    ]
+  }
+}

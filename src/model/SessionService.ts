@@ -6,6 +6,7 @@ import {
   type PromptResult,
   type SessionSetupResult,
   type SessionUpdateEvent,
+  type SteerOutcome,
 } from '../acp/types';
 import { Emitter, type Disposable } from '../util/emitter';
 import { Limiter } from '../util/limiter';
@@ -22,6 +23,7 @@ import {
   type TranscriptCache,
 } from './persistence';
 import { type SessionStore } from './SessionStore';
+import { turnActive } from './stateDeriver';
 import { replacementPatches } from './replaceSession';
 import {
   type PromptAttachment,
@@ -29,6 +31,31 @@ import {
   type SessionLive,
   type SessionRecord,
 } from './types';
+
+/**
+ * A prompt's content blocks. Attachments become `resource_link` blocks (baseline in ACP), or embedded `resource`
+ * blocks when they carry text and the agent advertises `embeddedContext`; otherwise their text is appended to the
+ * prompt as a fenced block.
+ */
+function promptContent(
+  connection: AcpConnection,
+  text: string,
+  attachments: PromptAttachment[],
+): { body: string; blocks: PromptBlock[]; input: PromptBlock[] } {
+  const embedded = connection.capabilities.promptEmbeddedContext;
+  const blocks: PromptBlock[] = [];
+  let body = text;
+  for (const a of attachments) {
+    if (a.text === undefined) {
+      blocks.push({ type: 'resource_link', uri: a.uri, name: a.name });
+    } else if (embedded) {
+      blocks.push({ type: 'resource', resource: { uri: a.uri, text: a.text } });
+    } else {
+      body += `\n\n${a.name}:\n\`\`\`\n${a.text}\n\`\`\``;
+    }
+  }
+  return { body, blocks, input: [{ type: 'text', text: body }, ...blocks] };
+}
 
 /** JSON-RPC "invalid params": a v2 agent rejecting an unsupported `replayFrom`. */
 const INVALID_PARAMS = -32602;
@@ -131,7 +158,7 @@ export class SessionService {
 
   /** Busy: a turn is running or waits for the user; a prompt sent now is queued instead. */
   private isBusy(node: SessionLive): boolean {
-    return node.promptInFlight || node.state === 'running' || node.state === 'requires_action';
+    return turnActive(node);
   }
 
   /**
@@ -183,7 +210,8 @@ export class SessionService {
     const { store, logger } = this.options;
     const node = store.getSession(id);
     if (!node?.connected || !node.queuedPrompts.length || store.isReplaying(id)) return;
-    if (this.isBusy(node) || node.state !== 'idle') return;
+    // `requires_action` without being busy: only async questions are open (#84).
+    if (this.isBusy(node) || (node.state !== 'idle' && node.state !== 'requires_action')) return;
     const next = store.takeQueuedPrompt(id);
     if (!next) return;
     // `prompt` marks the turn in flight before its first await, so the next change does not send another.
@@ -272,6 +300,7 @@ export class SessionService {
         close: connection.capabilities.closeSession,
         delete: connection.capabilities.deleteSession,
         quota: connection.capabilities.quota,
+        steering: connection.capabilities.steering,
       },
       connected: true,
     });
@@ -592,6 +621,7 @@ export class SessionService {
           close: connection.capabilities.closeSession,
           delete: connection.capabilities.deleteSession,
           quota: connection.capabilities.quota,
+          steering: connection.capabilities.steering,
         },
         connected: true,
       });
@@ -694,11 +724,7 @@ export class SessionService {
     return node;
   }
 
-  /**
-   * Sends a prompt. Attachments become `resource_link` blocks (baseline in ACP), or embedded `resource`
-   * blocks when they carry text and the agent advertises `embeddedContext`; otherwise their text is
-   * appended to the prompt as a fenced block.
-   */
+  /** Sends a prompt (attachments: see `promptContent`). */
   async prompt(
     id: string,
     text: string,
@@ -707,19 +733,7 @@ export class SessionService {
     this.requireTopLevel(id, 'Prompting');
     const connection = this.connectionFor(id);
     const { store } = this.options;
-    const embedded = connection.capabilities.promptEmbeddedContext;
-    const blocks: PromptBlock[] = [];
-    let body = text;
-    for (const a of attachments) {
-      if (a.text === undefined) {
-        blocks.push({ type: 'resource_link', uri: a.uri, name: a.name });
-      } else if (embedded) {
-        blocks.push({ type: 'resource', resource: { uri: a.uri, text: a.text } });
-      } else {
-        body += `\n\n${a.name}:\n\`\`\`\n${a.text}\n\`\`\``;
-      }
-    }
-    const input: PromptBlock[] = [{ type: 'text', text: body }, ...blocks];
+    const { body, blocks, input } = promptContent(connection, text, attachments);
     // `/clear` starts a new conversation: Modified Files and the plan start over too (#41, #43).
     if (isClearCommand(text)) store.startNewConversation(id);
     store.setPromptInFlight(id, true);
@@ -749,6 +763,63 @@ export class SessionService {
     } finally {
       store.setPromptInFlight(id, false);
     }
+  }
+
+  /**
+   * Sends input into the running turn without cancelling it (#84): `_session/steering` on v1, an immediate
+   * `session/prompt` on v2. Falls back to `submit` (send now, or queue) when no turn is running, the agent cannot
+   * steer, or the agent finds no turn to steer (`promptRequired`). A settings command is applied at once, as by
+   * `submit`. When steering fails, the prompt is queued instead, with a notice.
+   */
+  async steer(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
+    const node = this.requireTopLevel(id, 'Steering');
+    if (!this.isBusy(node) || !node.capabilities?.steering) {
+      await this.submit(id, text, attachments);
+      return;
+    }
+    if (!attachments.length && (await this.applySettingsCommand(id, text))) return;
+    const connection = this.connectionFor(id);
+    const { store, logger } = this.options;
+    const { body, blocks, input } = promptContent(connection, text, attachments);
+    // v1 agents do not echo steered input, and may answer it before the steer response: show it first.
+    const localId =
+      connection.protocolVersion === 1 ? `local-${this.runId}-${++this.promptSeq}` : undefined;
+    if (localId)
+      store.apply(id, [
+        {
+          type: 'MessageUpsert',
+          role: 'user',
+          messageId: localId,
+          text: body,
+          ...(blocks.length ? { attachments: blocks } : {}),
+          steered: true,
+        },
+      ]);
+    let outcome: SteerOutcome;
+    try {
+      outcome = await connection.steer(id, attachments.length ? input : text);
+    } catch (err) {
+      if (localId) store.removeMessage(id, localId);
+      logger.warn(`Steering failed for ${id}: ${errorMessage(err)}`);
+      store.apply(id, [
+        {
+          type: 'Notice',
+          severity: 'warning',
+          title: 'Steering failed; the prompt was queued instead',
+          description: errorMessage(err),
+        },
+      ]);
+      store.enqueuePrompt(id, text, attachments);
+      return;
+    }
+    if (outcome.outcome === 'promptRequired') {
+      // The turn ended before the steer arrived: send it as a normal prompt (or queue it behind one).
+      if (localId) store.removeMessage(id, localId);
+      await this.submit(id, text, attachments);
+      return;
+    }
+    // v2 reports the steered input as a `user_message`: tag it by its ID.
+    if (!localId && outcome.messageId) store.markSteered(id, outcome.messageId);
   }
 
   /** `session/cancel`: top-level sessions, and subagents that advertise `capabilities.cancel`. */

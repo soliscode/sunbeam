@@ -63,7 +63,8 @@ body {
 }
 
 .editor[hidden],
-.preview[hidden] {
+.preview[hidden],
+.steer[hidden] {
   display: none;
 }
 

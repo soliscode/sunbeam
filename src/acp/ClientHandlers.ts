@@ -178,7 +178,9 @@ export class ClientHandlers implements ClientServices {
   }
 
   elicit(request: ElicitationRequest, signal: AbortSignal): Promise<ElicitationResult> {
-    return this.track(request.sessionId, signal, async (s) => {
+    // An async question (#84) is not part of the turn: cancelling the turn leaves it open (tracked apart).
+    const key = request.async ? `async:${request.sessionId ?? ''}` : request.sessionId;
+    return this.track(key, signal, async (s) => {
       const result = await this.broker().elicit(request, s);
       return s.aborted ? { action: 'cancel' } : result;
     });

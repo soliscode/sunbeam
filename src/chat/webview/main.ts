@@ -349,6 +349,10 @@ function applyToolVisibility(): void {
 const IDLE_PLACEHOLDER =
   'Message the agent — Enter to send, Shift+Enter for a new line, / for commands, @ to attach a file';
 const RUNNING_PLACEHOLDER = 'The agent is working. Enter queues a prompt, sent when it is done.';
+const STEER_PLACEHOLDER =
+  'The agent is working. Enter queues a prompt for when it is done; Steer sends it into the running turn now.';
+/** The steer shortcut as shown in titles (#84). */
+const STEER_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Enter' : 'Ctrl+Enter';
 const input = h('textarea', {
   class: 'input',
   rows: '1',
@@ -363,6 +367,19 @@ const ghost = h('div', { class: 'input-ghost', 'aria-hidden': 'true', hidden: tr
 const inputWrap = h('div', { class: 'input-wrap' }, input, ghost);
 // The button row under the input (#91): tools on the left, Send (or Stop) at the right end.
 const sendButton = h('button', { class: 'button primary send', 'data-action': 'send' });
+/** Sends the prompt into the running turn (#84), left of Send / Stop; shown while a turn runs and the agent can steer. */
+const steerButton = h(
+  'button',
+  {
+    class: 'button steer',
+    'data-action': 'steer',
+    title: `Steer (${STEER_KEY}): send into the running turn now, without stopping it`,
+    'aria-label': 'Steer',
+    hidden: true,
+  },
+  icon('compass'),
+  'Steer',
+);
 const attachButton = iconButton('attach', 'Attach a file (@)', () => {
   post({ type: 'mentionFile' });
 });
@@ -417,7 +434,7 @@ composer.append(
       historyButton,
       editButton,
     ),
-    sendButton,
+    h('div', { class: 'end' }, steerButton, sendButton),
   ),
   reason,
 );
@@ -487,11 +504,17 @@ function autosize(): void {
   input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
 }
 
-function send(): void {
+/** Send (Enter: sends, or queues during a turn) or, with `steer`, into the running turn (#84). */
+function send(steer = false): void {
   if (!view?.composer.enabled) return;
   const text = input.value;
   if (!text.trim() && attachments.length === 0) return;
-  post({ type: 'send', text, attachmentIds: attachments.map((a) => a.id) });
+  post({
+    type: 'send',
+    text,
+    attachmentIds: attachments.map((a) => a.id),
+    ...(steer ? { steer: true } : {}),
+  });
   clearInput();
 }
 
@@ -792,6 +815,12 @@ function onKey(e: KeyboardEvent): void {
       return;
     }
   }
+  // Cmd/Ctrl+Enter steers while the agent can take it (#84); otherwise it sends like Enter.
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    send(view?.composer.canSteer === true);
+    return;
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     send();
@@ -867,6 +896,10 @@ sendButton.addEventListener('click', () => {
   if (stopMode()) post({ type: 'cancel' });
   else send();
 });
+steerButton.addEventListener('click', () => {
+  send(true);
+  input.focus();
+});
 slashButton.addEventListener('click', () => {
   // Replaces what is typed and opens the full list (#91, user decision).
   historyOpen = false;
@@ -904,6 +937,8 @@ function renderSendButton(): void {
   sendButton.dataset['mode'] = stop ? 'stop' : 'send';
   sendButton.classList.toggle('stop', stop);
   sendButton.disabled = !stop && !c?.enabled;
+  steerButton.hidden = c?.canSteer !== true;
+  steerButton.disabled = !c?.enabled || (input.value.trim() === '' && attachments.length === 0);
 }
 
 function renderComposer(v: ChatView): void {
@@ -916,7 +951,11 @@ function renderComposer(v: ChatView): void {
   editButton.disabled = !c.enabled;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
   renderSendButton();
-  input.placeholder = c.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
+  input.placeholder = c.canSteer
+    ? STEER_PLACEHOLDER
+    : c.running
+      ? RUNNING_PLACEHOLDER
+      : IDLE_PLACEHOLDER;
   renderQueue(c.queued);
   history.setEntries(c.history);
   // Commands and current values can change while completing, and may arrive after `/` was typed.
@@ -1008,10 +1047,18 @@ function renderedComposer(): RenderedComposer {
   const box = input.getBoundingClientRect();
   const rowBox = row?.getBoundingClientRect();
   const sendBox = sendButton.getBoundingClientRect();
+  const steerBox = steerButton.getBoundingClientRect();
   const lastTool = tools.at(-1)?.getBoundingClientRect();
+  const end = row?.lastElementChild;
   return {
     tools: tools.map(button),
-    end: row?.lastElementChild === sendButton ? button(sendButton) : undefined,
+    end: end?.lastElementChild === sendButton ? button(sendButton) : undefined,
+    steer: steerButton.hidden ? undefined : button(steerButton),
+    steerLeftOfEnd:
+      !steerButton.hidden &&
+      steerButton.nextElementSibling === sendButton &&
+      steerBox.right <= sendBox.left &&
+      Math.abs(steerBox.top - sendBox.top) < 4,
     rowBelowInput: rowBox ? rowBox.top >= box.bottom - 1 : false,
     endAtRight: lastTool ? sendBox.left > lastTool.right && sendBox.right >= box.right - 1 : false,
     // Buttons beside the input, outside the row, the queue and the attachment chips.
@@ -1145,6 +1192,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         new KeyboardEvent('keydown', {
           key: msg.key,
           shiftKey: msg.shift === true,
+          metaKey: msg.mod === true,
+          ctrlKey: msg.mod === true,
           bubbles: true,
           cancelable: true,
         }),
@@ -1196,6 +1245,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     case 'attachments':
       attachments = msg.attachments;
       renderChips();
+      renderSendButton();
       input.focus();
       reportRendered();
       return;

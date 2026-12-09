@@ -278,7 +278,9 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
   the values of settings commands; #80), Cancel button while running, inline permission
   request cards (buttons per option) and elicitation forms. While a turn runs, prompts are queued and sent in
   order when the session is idle; Cancel puts them back into the input (#47). Settings commands (`/model sonnet`)
-  are applied at once as config changes instead (#56).
+  are applied at once as config changes instead (#56). Steer (button left of Send / Stop, `Cmd/Ctrl+Enter`, the
+  prompt editor) sends a prompt into the running turn without cancelling it when the agent can take it: v1
+  `_session/steering`, v2 any `session/prompt` (#84).
 - Keyboard (#62): `Cmd/Ctrl+Esc` toggles focus between the editor and the last active chat; `Alt+K` adds the editor
   selection to that chat; in the composer `ArrowUp`/`ArrowDown` recall the session's earlier prompts, `Shift+Tab`
   switches the mode, and `Escape` cancels the running turn once no popup is open. A history button lists the earlier
