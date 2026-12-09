@@ -131,6 +131,22 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #42 — Chat tabs keep the harness icon ✅
+
+Branch: `fix/chat-tab-icon-race`. Report (user, 2026-12-08): the chat tab no longer showed the Claude icon.
+
+- Cause: a restored tab asks for its icon before the ACP Registry has loaded, gets the default icon, and asks again
+  when the registry loads. The two answers were unordered, and the default one often arrived last. The icon cache
+  showed it: the Claude icon was cached once, then a default copy was written at every window start.
+- Fix: only a tab's newest icon request applies (`LatestRequest`, `src/util/latest.ts`, used by
+  `ChatPanelManager.applyIcon`). Each harness still gets its own icon: the `icon` setting when it is a URL or path,
+  else the registry icon (Claude Agent, Codex, Antigravity).
+- Unit test: `only the newest request per key applies, whatever order the answers arrive in`
+  (`test/unit/harnessIcons.test.ts`).
+- Not checked visually yet: reload the window with chat tabs open and check their icons.
+
+`npm run check:full` passed: 225 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
+
 ## #41 — Session Info: this session's modified files with Source Control status ✅
 
 Branch: `feature/session-modified-files`. Request (user, 2026-12-08): Modified Files should hold the files changed in
