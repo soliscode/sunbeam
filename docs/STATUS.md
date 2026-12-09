@@ -140,6 +140,19 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #45 — Extension icon `{AI}` ✅
+
+Branch: `feature/ai-icon`. Request (user, 2026-12-08): the extension icon should be the letters "AI" in curly braces,
+in a clear modern font consistent with the built-in view icons.
+
+- `media/sessions.svg` (activity bar container, default chat tab icon) now draws `{AI}` as strokes: 24×24,
+  `stroke="currentColor"`, width 1.5, round caps and joins, no fill, like the built-in icons. No SVG text, so it does
+  not depend on installed fonts. Braces span y 4–20, the letters y 5–19, spaced evenly.
+- Checked by rendering at 24 px and 192 px with the light (`#424242`) and dark (`#C5C5C5`) foregrounds.
+- `media/info.svg` (Session Info) is unchanged.
+
+`npm run check:full` passed: 227 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
+
 ## #44 — Session Info: the Branch row shows the base in use ✅
 
 Branch: `fix/info-branch-refresh`. Report (user, 2026-12-08): the branch information in Session Info was not updating.
