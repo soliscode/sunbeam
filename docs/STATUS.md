@@ -87,6 +87,7 @@ above are deliberate policy, not suppressions.
   without a picker; in the composer `ArrowUp`/`ArrowDown` recall the session's prompts, `Shift+Tab` switches the
   mode and `Escape` cancels the running turn once no popup is open.
 - "Add Selection to Chat" no longer asks which session when there is a last active chat or a selected session.
+- A history button in the composer's button row lists the earlier prompts to put one back into the input.
 
 ### 2026-12-09 — Composer button row (chat spec; #91)
 
@@ -247,15 +248,24 @@ last active chat tab, then the selected session.
 - VS Code 1.150 defaults checked in the workbench bundle: `Ctrl+Esc` is also bound on Linux only, in comment widgets
   and in VS Code's own chat while a request runs; `Alt+K` in the Keybindings editor's search and accessibility help.
   None of these clash with ours in practice.
+- History button (user request, same day; decisions in #62): newest first, filtered by the input, up to three lines
+  per row, picking replaces the input without sending. It reuses the completion popup (`showSuggestions()` with kind
+  `history`, class `.history`: full-width list, no details pane, `-webkit-line-clamp: 3`). `filterHistory()` in
+  `promptHistory.ts` (pure) filters with `matchLabel()`. Implementation choices: "No matching prompts" when nothing
+  matches, and Enter then only closes the list; slash-command completion waits while the list is open; opening it with
+  text typed filters by that text.
 - Test mode: `rendered.attachments` (chip labels); `testKey` takes `shift` and bubbles, so document listeners see it.
+  `rendered.suggestions` also reports `empty`, `lines` per row and `detailsShown`.
 - Tests:
   - unit (`keyboard.test.ts`): history browsing, draft, reset, entries arriving while browsing, first/last line,
-    `promptHistory()`, `nextMode()` with config options, legacy modes, unknown values and single choices;
+    `promptHistory()`, `filterHistory()`, `nextMode()` with config options, legacy modes, unknown values and single choices;
   - integration (`chatKeyboard.test.ts`, mock scenario `keyboard`): recall and draft, Shift+Tab through legacy modes,
     Escape closing the list then cancelling (`cancelled`), the focus toggle both ways, Alt+K going to the last active
-    chat with a second session connected and no picker.
+    chat with a second session connected and no picker; the history list's order, three-line rows, no details
+    pane, filtering, the empty state, picking without sending and the button closing it. The button-row test lists
+    the new button.
 
-`npm run check:full` passed: 274 unit tests, 84 integration tests, the packaging gate and the VSIX smoke test. Not
+`npm run check:full` passed: 276 unit tests, 85 integration tests, the packaging gate and the VSIX smoke test. Not
 tried by hand in the Extension Development Host or against the real agent.
 
 ## #91 — Chat composer: button row under the input ✅

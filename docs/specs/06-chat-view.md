@@ -114,6 +114,12 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     come from the session's transcript (user messages, blank ones and repeats in a row dropped, at most 100), so
     the history survives reloads through replay or the cache. Settings commands are notices, not prompts, and are
     not in it. While the completion list is open, the arrow keys move in the list.
+  - The history button (codicon `history`, "Previous prompts") in the button row, after Attach and `/`, opens the
+    same prompts as a scrollable list in the completion popup, without the details pane: newest first, up to three
+    lines per prompt (full text in the tooltip). The text in the input filters it (substring, any case, matches
+    highlighted) and typing keeps it open; "No matching prompts" when nothing matches. Arrow keys move, Enter, Tab
+    or a click replace the input with the prompt without sending it; Escape or the button again closes it. It is
+    disabled while the session has no prompts or the composer is disabled.
   - `Shift+Tab` in the input switches to the next mode (the `mode` config option, else legacy modes, wrapping
     around) when connected and the mode has two or more choices. Otherwise it moves the focus back as usual.
   - `Escape` anywhere in the chat closes the completion list if it is open. Otherwise it cancels the running turn,
