@@ -16,6 +16,9 @@ import {
   type ConfigCategory,
   type ConnectionIssue,
   type Cost,
+  type QuotaMeterInfo,
+  type QuotaPoolInfo,
+  type QuotaSnapshot,
   type SessionLive,
   type SessionNode,
 } from '../model/types';
@@ -181,7 +184,7 @@ export function formatUsage(
   return `${formatTokens(usage.used)} / ${formatTokens(usage.size)}${pct} · ${cost}`;
 }
 
-export type FieldKind = 'cwd' | 'mode' | 'model' | 'thought_level' | 'usage' | 'other';
+export type FieldKind = 'cwd' | 'mode' | 'model' | 'thought_level' | 'usage' | 'limits' | 'other';
 
 /** Config rows of their own, in row order (#36); the remaining categories go under Other Settings. */
 const CONFIG_FIELDS: readonly ('model' | 'thought_level' | 'mode')[] = [
@@ -199,6 +202,7 @@ const FIELD_LABELS: Record<FieldKind, string> = {
   model: 'Model',
   thought_level: 'Thought Level',
   usage: 'Context',
+  limits: 'Account Limits',
   other: 'Other Settings',
 };
 
@@ -224,9 +228,9 @@ export interface FieldRow {
 }
 
 /**
- * Expanded children in spec order (#36): Working Directory, Model, Thought Level, Mode, Context, Other Settings.
- * Config rows appear only for categories the agent exposes (legacy modes count as Mode); Context only once
- * reported; Other Settings only if it has any option.
+ * Expanded children in spec order (#36): Working Directory, Model, Thought Level, Mode, Context, Account Limits
+ * (#51), Other Settings. Config rows appear only for categories the agent exposes (legacy modes count as Mode);
+ * Context and Account Limits only once reported; Other Settings only if it has any option.
  */
 export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
   const rows: FieldRow[] = [
@@ -260,6 +264,16 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       description: formatUsage(u, locale),
       tooltip: `Context: ${u.used} of ${u.size} tokens\nCost: ${u.cost ? `${u.cost.amount} ${u.cost.currency}` : 'not reported'}`,
       contextValue: 'soliscodeAiCoder.field.usage',
+    });
+  }
+  const limits = session.quota?.pools.length ? quotaRows(session.quota, locale) : [];
+  if (session.quota && limits.length) {
+    rows.push({
+      field: 'limits',
+      label: FIELD_LABELS.limits,
+      description: quotaSummary(limits),
+      tooltip: quotaTooltip(session.quota, limits, locale),
+      contextValue: 'soliscodeAiCoder.field.limits',
     });
   }
   const other = otherSettings(session);
@@ -364,4 +378,210 @@ export function sessionTooltipLines(
   if (session.record.pinned) lines.push(['Pinned', 'yes']);
   if (session.record.archived) lines.push(['Archived', 'yes']);
   return lines;
+}
+
+// ---- Account quota (#51, RFD "Quotas and Limits") ----
+
+/** 0 = fine or not judged, 1 = warning, 2 = exceeded / pool not usable. */
+type QuotaSeverity = 0 | 1 | 2;
+
+export interface QuotaRow {
+  /** Stable within a snapshot: `<poolId>/<meterId>`, or `<poolId>` for a pool without meters. */
+  key: string;
+  label: string;
+  /** Reported values only; `—` when the agent reported none. */
+  description: string;
+  tooltip: string;
+  severity: QuotaSeverity;
+  /** Codicon ID and theme color ID. */
+  icon: string;
+  color?: string | undefined;
+  /** For ranking the summary. */
+  usedPercent?: number | undefined;
+}
+
+/** Share of a limit (in percent) from which a meter without a reported status counts as a warning. */
+const QUOTA_WARNING_PERCENT = 80;
+
+/** Pool state with the RFD rule applied: an unknown value counts as `unavailable`. */
+function poolState(pool: QuotaPoolInfo): 'available' | 'exhausted' | 'unavailable' | undefined {
+  const s = pool.state;
+  if (s === undefined) return undefined;
+  return s === 'available' || s === 'exhausted' ? s : 'unavailable';
+}
+
+/**
+ * A meter's severity. A reported status wins (an unknown one is neutral); without one it is worked out from
+ * `usedPercent`, as the RFD allows. A pool that cannot be used makes all its meters severe.
+ */
+export function meterSeverity(pool: QuotaPoolInfo, meter?: QuotaMeterInfo): QuotaSeverity {
+  const state = poolState(pool);
+  if (state === 'exhausted' || state === 'unavailable') return 2;
+  if (!meter) return 0;
+  switch (meter.status) {
+    case 'exceeded':
+      return 2;
+    case 'warning':
+      return 1;
+    case undefined:
+      if (meter.usedPercent === undefined) return 0;
+      return meter.usedPercent >= 100 ? 2 : meter.usedPercent >= QUOTA_WARNING_PERCENT ? 1 : 0;
+    default:
+      return 0;
+  }
+}
+
+/** An amount in a meter's unit: money for ISO 4217 codes, otherwise `<n> <unit>` (or the bare number). */
+function formatQuotaAmount(value: number, unit: string | undefined, locale?: string): string {
+  if (unit && /^[A-Z]{3}$/.test(unit)) return formatCost({ amount: value, currency: unit }, locale);
+  const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
+  return unit ? `${n} ${unit}` : n;
+}
+
+/** `in 42m` / `in 5h` / `in 3d`; `passed` once the reset time is over (the data is then out of date). */
+export function formatResetIn(resetsAt: string, now: number): string | undefined {
+  const at = Date.parse(resetsAt);
+  if (Number.isNaN(at)) return undefined;
+  const ms = at - now;
+  if (ms <= 0) return 'passed';
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes < 60) return `in ${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `in ${hours}h`;
+  return `in ${Math.round(hours / 24)}d`;
+}
+
+/** `PT5H` → `5 hours`, `P7D` → `7 days`, `P1M` → `1 month`; other durations are shown as sent. */
+export function formatQuotaWindow(window: string): string {
+  const m = /^P(?:(\d+)(Y|M|W|D))?(?:T(?:(\d+)([HMS]))?)?$/.exec(window);
+  const [, dn, du, tn, tu] = m ?? [];
+  const n = dn ?? tn;
+  const u = du ?? tu;
+  if (!m || !n || !u || (dn && tn)) return window;
+  const names: Record<string, string> = du
+    ? { Y: 'year', M: 'month', W: 'week', D: 'day' }
+    : { H: 'hour', M: 'minute', S: 'second' };
+  const name = names[u] ?? u;
+  return `${n} ${name}${n === '1' ? '' : 's'}`;
+}
+
+/** `42% · 12.5 / 50 USD · 37.5 USD left · resets in 2h`; only what was reported (`—` when nothing). */
+export function formatMeter(meter: QuotaMeterInfo, locale?: string, now = Date.now()): string {
+  const parts: string[] = [];
+  const amount = (v: number) => formatQuotaAmount(v, meter.unit, locale);
+  if (meter.usedPercent !== undefined) parts.push(`${Math.round(meter.usedPercent)}%`);
+  if (meter.used !== undefined && meter.limit !== undefined)
+    parts.push(`${amount(meter.used)} / ${amount(meter.limit)}`);
+  else if (meter.used !== undefined) parts.push(`${amount(meter.used)} used`);
+  else if (meter.limit !== undefined) parts.push(`limit ${amount(meter.limit)}`);
+  if (meter.remaining !== undefined) parts.push(`${amount(meter.remaining)} left`);
+  const reset = meter.resetsAt ? formatResetIn(meter.resetsAt, now) : undefined;
+  if (reset) parts.push(reset === 'passed' ? 'reset time passed' : `resets ${reset}`);
+  return parts.length ? parts.join(' · ') : '—';
+}
+
+const SEVERITY_ICON: Record<QuotaSeverity, { icon: string; color?: string }> = {
+  0: { icon: 'dashboard' },
+  1: { icon: 'warning', color: 'charts.yellow' },
+  2: { icon: 'error', color: 'errorForeground' },
+};
+
+function meterName(meter: QuotaMeterInfo): string {
+  return meter.label ?? (meter.window ? formatQuotaWindow(meter.window) : meter.meterId);
+}
+
+function poolStateText(pool: QuotaPoolInfo): string | undefined {
+  const state = poolState(pool);
+  if (!state || state === 'available') return undefined;
+  return pool.state === state ? state : `${state} (${pool.state ?? ''})`;
+}
+
+/** One row per meter (a pool without meters gets one row of its own), in the agent's display order. */
+export function quotaRows(snapshot: QuotaSnapshot, locale?: string, now = Date.now()): QuotaRow[] {
+  const multiplePools = snapshot.pools.length > 1;
+  const rows: QuotaRow[] = [];
+  for (const pool of snapshot.pools) {
+    const poolName = pool.label ?? pool.poolId;
+    const stateText = poolStateText(pool);
+    const poolLines = [
+      `Pool: ${poolName}`,
+      ...(stateText ? [`State: ${stateText}`] : []),
+      ...(pool.description ? [pool.description] : []),
+    ];
+    if (!pool.meters.length) {
+      const severity = meterSeverity(pool);
+      rows.push({
+        key: pool.poolId,
+        label: poolName,
+        description: stateText ?? pool.description ?? '—',
+        tooltip: poolLines.join('\n'),
+        severity,
+        ...SEVERITY_ICON[severity],
+      });
+      continue;
+    }
+    for (const meter of pool.meters) {
+      const severity = meterSeverity(pool, meter);
+      const value = formatMeter(meter, locale, now);
+      const reported = (label: string, v: string | undefined) =>
+        v === undefined ? [] : [`${label}: ${v}`];
+      const amount = (v: number | undefined) =>
+        v === undefined ? undefined : formatQuotaAmount(v, meter.unit, locale);
+      const resetAt = meter.resetsAt ? Date.parse(meter.resetsAt) : NaN;
+      rows.push({
+        key: `${pool.poolId}/${meter.meterId}`,
+        label: multiplePools ? `${poolName} · ${meterName(meter)}` : meterName(meter),
+        description: stateText ? `${stateText} · ${value}` : value,
+        tooltip: [
+          ...poolLines,
+          `Meter: ${meterName(meter)}`,
+          ...reported(
+            'Used',
+            meter.usedPercent === undefined ? undefined : `${meter.usedPercent}%`,
+          ),
+          ...reported('Used amount', amount(meter.used)),
+          ...reported('Limit', amount(meter.limit)),
+          ...reported('Remaining', amount(meter.remaining)),
+          ...reported('Window', meter.window ? formatQuotaWindow(meter.window) : undefined),
+          ...reported(
+            'Resets',
+            Number.isNaN(resetAt) ? meter.resetsAt : new Date(resetAt).toLocaleString(locale),
+          ),
+          ...reported('Status', meter.status),
+        ].join('\n'),
+        severity,
+        ...SEVERITY_ICON[severity],
+        usedPercent: meter.usedPercent,
+      });
+    }
+  }
+  return rows;
+}
+
+/** The most constrained row: highest severity, then highest `usedPercent`; first in display order on ties. */
+function mostConstrained(rows: readonly QuotaRow[]): QuotaRow | undefined {
+  let best: QuotaRow | undefined;
+  for (const r of rows) {
+    if (
+      !best ||
+      r.severity > best.severity ||
+      (r.severity === best.severity && (r.usedPercent ?? -1) > (best.usedPercent ?? -1))
+    )
+      best = r;
+  }
+  return best;
+}
+
+/** Description of the Account Limits row: the most constrained meter, `5-hour limit 42% · resets in 2h`. */
+export function quotaSummary(rows: readonly QuotaRow[]): string {
+  const top = mostConstrained(rows);
+  if (!top) return '—';
+  return top.description === '—' ? top.label : `${top.label} ${top.description}`;
+}
+
+function quotaTooltip(snapshot: QuotaSnapshot, rows: readonly QuotaRow[], locale?: string): string {
+  return [
+    ...rows.map((r) => `${r.label}: ${r.description}`),
+    `Updated ${new Date(snapshot.receivedAt).toLocaleTimeString(locale)}`,
+  ].join('\n');
 }
