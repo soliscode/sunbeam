@@ -5,7 +5,7 @@
  */
 import path from 'node:path';
 import { getConfig, modelLabel, resolvedLabel } from '../model/config';
-import { isClearCommand } from '../model/commands';
+import { isClearCommand, settingsCommandArgument } from '../model/commands';
 import { type SessionStore } from '../model/SessionStore';
 import {
   type ElicitationSchema,
@@ -699,6 +699,7 @@ export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
         name: c.name,
         description: c.description ?? '',
         hint: c.inputHint,
+        setting: node.kind === 'session' ? settingsCommandArgument(node, c.name) : undefined,
       })),
     },
     pendingKeys: node.pendingRequests.map((r) => r.key),

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { isClearCommand, settingsCommand } from '../../src/model/commands';
+import { isClearCommand, settingsCommand, settingsCommandArgument } from '../../src/model/commands';
 import { SessionStore } from '../../src/model/SessionStore';
 import { MemoryLogger } from '../support/fakes';
 
@@ -79,5 +79,40 @@ suite('slash commands (#41, #56)', () => {
     const s = session([]);
     assert.equal(settingsCommand(s, '/fast on'), undefined);
     assert.equal(settingsCommand(s, '/mode plan'), undefined);
+  });
+
+  test('settings command arguments: every value it accepts, the current one marked (#80)', () => {
+    const s = session(['fast', 'mode', 'review']);
+    const fast = settingsCommandArgument(s, 'FAST');
+    assert.deepEqual(fast, {
+      optionName: 'Fast mode',
+      currentLabel: 'Off',
+      choices: [
+        { value: 'on', name: 'On', current: false },
+        { value: 'off', name: 'Off', current: true },
+      ],
+    });
+    const mode = settingsCommandArgument(s, 'mode')!;
+    assert.deepEqual(
+      mode.choices.map((c) => [c.value, c.name, c.current]),
+      [
+        ['default', 'Ask', true],
+        ['plan', 'Plan', false],
+      ],
+    );
+    assert.equal(mode.currentLabel, 'Ask');
+    for (const [name, arg] of [
+      ['fast', fast],
+      ['mode', mode],
+    ] as const)
+      for (const c of arg.choices)
+        assert.ok(settingsCommand(s, `/${name} ${c.value}`), `/${name} ${c.value} is accepted`);
+    assert.equal(settingsCommandArgument(s, 'review'), undefined, 'not a settings command');
+    assert.equal(settingsCommandArgument(s, 'model'), undefined, 'not advertised');
+    assert.equal(
+      settingsCommandArgument(session([]), 'fast'),
+      undefined,
+      'only commands the agent advertises',
+    );
   });
 });

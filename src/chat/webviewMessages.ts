@@ -2,6 +2,7 @@
 import {
   type RenderedItem,
   type RenderedScroll,
+  type RenderedSuggestions,
   type RenderedTheme,
   type WebviewMessage,
 } from './webview/protocol';
@@ -29,6 +30,8 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         m['attachmentIds'].every(isString)
         ? { type: 'send', text: m['text'], attachmentIds: m['attachmentIds'] }
         : undefined;
+    case 'applySetting':
+      return isString(m['text']) ? { type: 'applySetting', text: m['text'] } : undefined;
     case 'removeAttachment':
     case 'editQueued':
     case 'removeQueued':
@@ -92,6 +95,9 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             scroll: parseScroll(m['scroll']),
             settings: Array.isArray(m['settings']) ? m['settings'].map(String) : [],
             theme: parseTheme(m['theme']),
+            suggestions: parseSuggestions(m['suggestions']),
+            input: typeof m['input'] === 'string' ? m['input'] : '',
+            inputHint: typeof m['inputHint'] === 'string' ? m['inputHint'] : '',
           }
         : undefined;
     default:
@@ -103,6 +109,20 @@ function parseTheme(raw: unknown): RenderedTheme {
   const t = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
   return { background: text(t['background']), panelBorder: text(t['panelBorder']) };
+}
+
+function parseSuggestions(raw: unknown): RenderedSuggestions | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const s = raw as Record<string, unknown>;
+  const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  return {
+    kind: s['kind'] === 'argument' ? 'argument' : 'command',
+    items: strings(s['items']),
+    highlighted: strings(s['highlighted']),
+    selected: typeof s['selected'] === 'number' ? s['selected'] : -1,
+    details: typeof s['details'] === 'string' ? s['details'] : '',
+    stacked: s['stacked'] === true,
+  };
 }
 
 function parseScroll(raw: unknown): RenderedScroll {

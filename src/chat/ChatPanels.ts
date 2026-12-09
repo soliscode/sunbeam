@@ -17,6 +17,7 @@ import {
   type HostMessage,
   type RenderedItem,
   type RenderedScroll,
+  type RenderedSuggestions,
   type RenderedTheme,
   type WebviewMessage,
 } from './webview/protocol';
@@ -78,6 +79,10 @@ export interface RenderedChat {
   /** Header settings as `Label: value` (#37). */
   settings: string[];
   theme: RenderedTheme;
+  /** The slash-command completion popup (#80), and the argument hint shown in the input. */
+  suggestions?: RenderedSuggestions | undefined;
+  input: string;
+  inputHint: string;
 }
 
 /** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */
@@ -183,7 +188,10 @@ class ChatPanel implements vscode.Disposable {
     message:
       | { type: 'testClick'; selector: string }
       | { type: 'testInput'; text: string }
-      | { type: 'testScroll'; to: 'top' | 'bottom' },
+      | { type: 'testScroll'; to: 'top' | 'bottom' }
+      | { type: 'testKey'; key: string }
+      | { type: 'testHover'; selector: string }
+      | { type: 'testWidth'; width?: number | undefined },
   ): void {
     const seq = ++this.testSeq;
     const full: HostMessage = { ...message, seq };
@@ -323,6 +331,11 @@ class ChatPanel implements vscode.Disposable {
         await deps.sessions.submit(this.sessionId, msg.text, attachments);
         return;
       }
+      case 'applySetting':
+        // Not a settings command (any more, e.g. the agent dropped it): it goes to the agent as typed.
+        if (!(await deps.sessions.applySettingsCommand(this.sessionId, msg.text)))
+          await deps.sessions.submit(this.sessionId, msg.text, []);
+        return;
       case 'editQueued': {
         const queued = deps.sessions.takeQueuedPrompt(this.sessionId, msg.id);
         if (queued) this.restoreInput(queued);
@@ -645,6 +658,19 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
 
   testScroll(sessionId: string, to: 'top' | 'bottom'): void {
     this.panels.get(sessionId)?.sendTest({ type: 'testScroll', to });
+  }
+
+  /** Test mode (#80): press a key in the composer, move the mouse over an element, narrow the composer. */
+  testKey(sessionId: string, key: string): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testKey', key });
+  }
+
+  testHover(sessionId: string, selector: string): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testHover', selector });
+  }
+
+  testWidth(sessionId: string, width: number | undefined): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testWidth', width });
   }
 
   dispose(): void {

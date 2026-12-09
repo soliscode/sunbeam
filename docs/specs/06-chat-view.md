@@ -70,7 +70,20 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 ### 4. Prompting (top-level sessions only)
 
 - Multi-line input; Enter sends, Shift+Enter newline; disabled with a reason when disconnected.
-- Slash-command completion from `available_commands_update` (name, description, input hint).
+- Slash-command completion from `available_commands_update` (name, description, input hint) (#80):
+  - Typing `/` lists the commands whose name contains what was typed after it, anywhere in the name: exact match,
+    then prefix, then a match at a word start (after `-`, `_`, `:`), then any other; alphabetical within each
+    group. A description matches too (at a word start, two or more characters), ranked last. Matched characters
+    are highlighted.
+  - The popup shows a scrollable list of names on the left and a details pane on the right with the selected
+    command's full description, its input hint and, for settings commands, the current value. The pane follows the
+    keyboard selection (Arrow Up/Down) and the mouse. Below about 420 px the pane moves below the list. The list is
+    a `listbox`; the selected option is described by the pane (`aria-describedby`).
+  - After `/<name>` and a space: a settings command (below) lists the values of its config option (on/off for a boolean
+    one), the current one marked. Enter or a click applies the value at once as a config change, idle or not, with
+    an info notice; no prompt is sent. Tab only inserts it. Any other command shows its input hint greyed out in
+    the input until something is typed. ACP gives commands only an unstructured hint (v1 `input.hint`, v2
+    `{type: "text", hint}`), so there is no list for their arguments.
 - `@file` mention: QuickPick of workspace files → attached as ACP resource link content blocks
   (only if the agent's prompt capabilities allow embedded context/resource links; otherwise plain
   path text).

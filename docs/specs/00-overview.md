@@ -263,7 +263,8 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
 - Header: Model, Thought Level and Mode as buttons that open the same QuickPick as the Sessions panel
   rows (#37); read-only for subagents and while disconnected.
 - Top-level sessions: prompt box (multi-line, Enter to send, Shift+Enter newline), slash-command
-  completion from `available_commands_update`, Cancel button while running, inline permission
+  completion from `available_commands_update` (matches anywhere in the name, a details pane beside the list, and
+  the values of settings commands; #80), Cancel button while running, inline permission
   request cards (buttons per option) and elicitation forms. While a turn runs, prompts are queued and sent in
   order when the session is idle; Cancel puts them back into the input (#47). Settings commands (`/model sonnet`)
   are applied at once as config changes instead (#56).

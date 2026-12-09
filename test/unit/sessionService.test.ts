@@ -313,6 +313,27 @@ suite('SessionService against the mock agent', function () {
     await turn;
   });
 
+  test('a settings value picked from the completion list is applied while idle, not prompted (#80)', async () => {
+    r = rig(dir, 'slash-completion');
+    const session = await r.service.startSession('mock', dir);
+    await waitFor(
+      () => (r!.store.flush(), (r!.store.getSession(session.id)?.commands.length ?? 0) > 0),
+      5000,
+      'commands',
+    );
+    assert.equal(await r.service.applySettingsCommand(session.id, '/model haiku'), true);
+    assert.equal(await r.service.applySettingsCommand(session.id, '/review main'), false);
+    r.store.flush();
+    const node = r.store.getSession(session.id)!;
+    assert.equal(node.configOptions.find((o) => o.id === 'model')?.currentValue, 'haiku');
+    assert.equal(node.state, 'idle', 'no turn was started');
+    assert.deepEqual(
+      node.transcript.map((t) => t.kind),
+      ['notice'],
+      'only the notice: no prompt reached the agent',
+    );
+  });
+
   test('cancel hands queued prompts back to the composer instead of sending them', async () => {
     r = rig(dir, 'cancel');
     r.inner.permissionAnswer = 'wait';

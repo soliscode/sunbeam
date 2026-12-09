@@ -142,23 +142,34 @@ export class SessionService {
   async submit(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
     const node = this.requireTopLevel(id, 'Prompting');
     if (this.isBusy(node) || node.queuedPrompts.length > 0) {
-      const command = attachments.length ? undefined : settingsCommand(node, text);
-      if (command) {
-        await this.setConfig(id, command.optionId, command.value);
-        this.options.store.apply(id, [
-          {
-            type: 'Notice',
-            severity: 'info',
-            title: `${command.optionName} set to ${command.valueName}`,
-            description: `${text.trim()} was applied now; the running turn goes on.`,
-          },
-        ]);
-        return;
-      }
+      if (!attachments.length && (await this.applySettingsCommand(id, text))) return;
       this.options.store.enqueuePrompt(id, text, attachments);
       return;
     }
     await this.prompt(id, text, attachments);
+  }
+
+  /**
+   * Applies a settings command (`/model sonnet`) as a config change, with a notice in the chat (#56); false when
+   * the text is not one. Also used for a value picked from the composer's completion list, idle or not (#80).
+   */
+  async applySettingsCommand(id: string, text: string): Promise<boolean> {
+    const node = this.requireTopLevel(id, 'Changing a setting');
+    const command = settingsCommand(node, text);
+    if (!command) return false;
+    const busy = this.isBusy(node);
+    await this.setConfig(id, command.optionId, command.value);
+    this.options.store.apply(id, [
+      {
+        type: 'Notice',
+        severity: 'info',
+        title: `${command.optionName} set to ${command.valueName}`,
+        description: busy
+          ? `${text.trim()} was applied now; the running turn goes on.`
+          : `${text.trim()} was applied as a setting.`,
+      },
+    ]);
+    return true;
   }
 
   /** Removes a queued prompt and returns it (to edit it, or to drop it). */
