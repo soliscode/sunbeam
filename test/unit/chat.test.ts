@@ -107,6 +107,33 @@ suite('chat view model', () => {
     );
   });
 
+  test('a /clear prompt hides everything before it', () => {
+    const { store, ctx } = setup();
+    store.apply('s', [
+      { type: 'MessageUpsert', role: 'user', messageId: 'u1', text: 'hi' },
+      { type: 'MessageChunk', role: 'agent', messageId: 'a1', text: 'Hello' },
+      { type: 'PlanUpsert', plan: { planId: 'p', type: 'items', entries: [{ content: 'step' }] } },
+    ]);
+    const node = store.get('s')!;
+    assert.equal(chatItems(ctx, node).length, 3);
+    store.apply('s', [{ type: 'MessageUpsert', role: 'user', messageId: 'u2', text: ' /clear ' }]);
+    assert.deepEqual(
+      chatItems(ctx, node).map((i) => (i.kind === 'user' ? i.text : i.kind)),
+      [' /clear '],
+      'the /clear prompt stays, everything before it goes',
+    );
+    store.apply('s', [
+      { type: 'MessageChunk', role: 'agent', messageId: 'a2', text: 'Cleared' },
+      { type: 'MessageUpsert', role: 'user', messageId: 'u3', text: '/clearly not a clear' },
+    ]);
+    assert.deepEqual(
+      chatItems(ctx, node).map((i) => i.kind),
+      ['user', 'agent', 'user'],
+      'only the /clear command itself clears',
+    );
+    assert.equal(node.transcript.length, 6, 'the transcript itself is kept');
+  });
+
   test('v2 terminal chunks decode per chunk without breaking multi-byte characters', () => {
     const { store, ctx } = setup();
     const bytes = Buffer.from('price €5');
