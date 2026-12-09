@@ -70,7 +70,7 @@ export interface RenderedPromptEditor {
   highlighted: boolean;
   send: { disabled: boolean; title: string };
   /** The Steer button (#84), when shown; `leftOfSend`: directly left of Send. */
-  steer?: { disabled: boolean; title: string; leftOfSend: boolean } | undefined;
+  steer?: { disabled: boolean; title: string; icon: string; leftOfSend: boolean } | undefined;
   reason: string;
   /** The editor fills the space between the toolbar and the bottom bar. */
   bottomBarAtBottom: boolean;

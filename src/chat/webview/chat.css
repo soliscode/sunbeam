@@ -908,3 +908,9 @@ summary:focus-visible {
 [hidden] {
   display: none !important;
 }
+
+/* Hand-drawn icons (#101), sized like a codicon. */
+.svg-icon {
+  display: block;
+  flex: none;
+}

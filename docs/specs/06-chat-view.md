@@ -157,8 +157,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   Claude Agent runs other commands only after the turn, or (via `_session/steering`) at once by ending the turn.
 - Steering (#84): while a turn runs and the agent can take input into it, a **Steer** button sits directly left of
   Send / Stop, and `Cmd/Ctrl+Enter` in the input steers too; Enter still queues. The prompt editor shows a Steer
-  button left of its Send. Steered input goes into the running turn without cancelling it and shows as a user
-  message tagged "Steered"; queued prompts stay queued.
+  button left of its Send. Both are icon-only, a steering wheel (#101). Steered input goes into the running turn
+  without cancelling it and shows as a user message tagged "Steered"; queued prompts stay queued.
   - Capability: v1 needs `_meta.steering.supported` in the initialize response (top level, beside
     `agentCapabilities`), and Steer sends `_session/steering` with `_meta.steering.idleBehavior: "promptRequired"`. v2
     has no such capability: a client may send `session/prompt` in any state, so Steer sends one at once and the

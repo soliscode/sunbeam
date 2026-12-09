@@ -254,6 +254,16 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #101 — Chat: icon-only Steer button with a steering wheel ✅
+
+Branch: `feature/steer-icon`. Request (user, 2026-12-09), follow-up to #84; decisions recorded in #101:
+
+- Both Steer buttons (chat composer and prompt editor) are icon-only, with the name in the tooltip and the
+  accessible name "Steer".
+- Codicons have no steering wheel, so `steeringWheelIcon()` in `src/chat/webview/dom.ts` draws one as SVG elements
+  (16 px, `currentColor`, like a codicon; no inline styles, so the CSP holds). `data-icon="steering-wheel"` names it
+  in the test-mode reports.
+
 ## #100 — Sessions panel: folder icon visible; detail rows line up across sessions ✅
 
 Branch: `fix/sessions-panel-alignment`. User report (2026-12-09) after #99. Both causes checked in the VS Code 1.150
@@ -305,9 +315,9 @@ turn ended with the question open, and stay open on Stop.
   `deriveState` counts async questions only once the node is otherwise idle; new `turnActive` (busy for queueing,
   composer, prompt editor) ignores `requires_action` caused by async questions alone. Prompt content building moved
   to `promptContent`.
-- Chat: `composer.canSteer`; Steer button (`compass` icon, "Steer") in a right-hand group with Send / Stop, disabled
-  while nothing is typed; `Cmd/Ctrl+Enter`; placeholder mentions Steer; `send.steer` message; "Steered" tag on user
-  messages. Prompt editor: `status.canSteer`, Steer button left of Send.
+- Chat: `composer.canSteer`; Steer button (`compass` icon, "Steer"; icon-only steering wheel since #101) in a right-hand
+  group with Send / Stop, disabled while nothing is typed; `Cmd/Ctrl+Enter`; placeholder mentions Steer; `send.steer`
+  message; "Steered" tag on user messages. Prompt editor: `status.canSteer`, Steer button left of Send.
 - Mock agent: `steering` / `steeringError` (v1 `_session/steering`), v2 mid-turn prompts are inserted, steps
   `waitForSteer` and `elicitAsync`; scenarios `steer`, `steer-error`, `steer-none`, `steer-chat`, `async-question`.
 - Tests: unit (capability detection; v1/v2 steering with the queue untouched; `promptRequired`; rejected and

@@ -65,7 +65,7 @@ suite('Chat mid-turn steering (integration, #84)', function () {
     await waitFor(() => row()?.end?.action === 'stop', 5000, 'Stop while the input is empty');
     assert.equal(row()?.steer?.disabled, true, 'nothing to steer with yet');
     assert.equal(row()?.steerLeftOfEnd, true, 'directly left of Stop, on the same line');
-    assert.equal(row()?.steer?.icon, 'compass');
+    assert.equal(row()?.steer?.icon, 'steering-wheel', 'icon only (#101)');
     assert.match(row()?.steer?.title ?? '', /^Steer \((⌘|Ctrl\+)Enter\)/);
 
     await type('only update v2');
@@ -106,8 +106,12 @@ suite('Chat mid-turn steering (integration, #84)', function () {
     await waitFor(() => editor()?.text === 'from the editor', 10_000, 'prompt editor');
     await waitFor(() => editor()?.steer !== undefined, 5000, 'Steer in the editor');
     assert.deepEqual(
-      { disabled: editor()?.steer?.disabled, leftOfSend: editor()?.steer?.leftOfSend },
-      { disabled: false, leftOfSend: true },
+      {
+        disabled: editor()?.steer?.disabled,
+        icon: editor()?.steer?.icon,
+        leftOfSend: editor()?.steer?.leftOfSend,
+      },
+      { disabled: false, icon: 'steering-wheel', leftOfSend: true },
     );
     api.promptEditors.testClick(sessionId, '[data-action="steer"]');
     await waitFor(() => api.promptEditors.panelFor(sessionId) === undefined, 5000, 'closed');
