@@ -148,7 +148,8 @@ in a clear modern font consistent with the built-in view icons.
 - `media/sessions.svg` (activity bar container, default chat tab icon) now draws `{AI}` as strokes: 24×24,
   `stroke="currentColor"`, width 1.5, round caps and joins, no fill, like the built-in icons. No SVG text, so it does
   not depend on installed fonts. It uses the full width: braces at x 0.75–3.75 and 20.25–23.25 (y 4.5–19.5), the
-  letters at x 7–17 (y 6–18), about 3.25 units from each brace (widened after review).
+  letters at x 6.25–16 (y 6–18). The `I` is 4.25 units from the right brace, more than the `A`'s foot from the left one,
+  because a single stroke looks closer than the slanted `A` (adjusted after review).
 - Checked by rendering at 24 px and 192 px with the light (`#424242`) and dark (`#C5C5C5`) foregrounds.
 - `media/info.svg` (Session Info) is unchanged.
 
