@@ -23,10 +23,12 @@ import {
   type RenderedItem,
   type RenderedSuggestions,
   type RenderedTheme,
+  type RenderedToolGroup,
   type WebviewMessage,
 } from './protocol';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
+import { groupSummary, staysVisible, toolGroups, type ToolRow } from './toolGroups';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -55,6 +57,10 @@ list.append(empty);
 let view: ChatView | undefined;
 const elements = new Map<string, HTMLElement>();
 let order: string[] = [];
+/** What grouping hidden tool calls needs of each item (#81), by id. */
+const rows = new Map<string, ToolRow>();
+/** Hidden tool calls (#81): one line per run of tool calls, keyed by the run's first tool call. */
+const groupLines = new Map<string, HTMLElement>();
 
 // Follow new content while the view is at the bottom (#30). The observer catches every growth, including
 // growth after an update: `content-visibility: auto` items getting their real height, details being opened,
@@ -141,7 +147,19 @@ function renderHeader(v: ChatView): void {
         post({ type: 'cancel' });
       }),
     );
+  // Shows the setting's state (#81): the icon, the tooltip and `aria-pressed` follow it.
+  const toolToggle = iconButton(
+    v.showToolCalls ? 'eye' : 'eye-closed',
+    v.showToolCalls ? 'Hide tool calls' : 'Show tool calls',
+    () => {
+      post({ type: 'toggleToolCalls' });
+    },
+  );
+  toolToggle.setAttribute('aria-label', 'Show tool calls');
+  toolToggle.setAttribute('aria-pressed', String(v.showToolCalls));
+  toolToggle.dataset['action'] = 'toggle-tool-calls';
   actions.append(
+    toolToggle,
     iconButton('info', 'Show in Session Info', () => {
       post({ type: 'openInfo' });
     }),
@@ -221,6 +239,12 @@ function renderHeader(v: ChatView): void {
 
 function upsertItems(items: ChatItem[]): void {
   for (const item of items) {
+    rows.set(
+      item.id,
+      item.kind === 'tool'
+        ? { id: item.id, kind: item.kind, status: item.status, title: item.title }
+        : { id: item.id, kind: item.kind },
+    );
     const el = renderItem(ctx, item);
     const old = elements.get(item.id);
     if (old) {
@@ -239,6 +263,7 @@ function applyOrder(ids: string[]): void {
       resizes.unobserve(el);
       el.remove();
       elements.delete(id);
+      rows.delete(id);
     }
   }
   // Append in order; elements already in place are moved only when out of order.
@@ -246,9 +271,8 @@ function applyOrder(ids: string[]): void {
   for (const id of ids) {
     const el = elements.get(id);
     if (!el) continue;
-    const expected: Element | null = previous
-      ? previous.nextElementSibling
-      : list.firstElementChild;
+    // Group lines (#81) sit between items; `applyToolVisibility` places them.
+    const expected = nextItem(previous ? previous.nextElementSibling : list.firstElementChild);
     if (expected !== el) {
       if (previous) previous.after(el);
       else list.prepend(el);
@@ -258,6 +282,57 @@ function applyOrder(ids: string[]): void {
   order = ids;
   empty.hidden = ids.length > 0;
   if (!empty.isConnected) list.append(empty);
+}
+
+function nextItem(el: Element | null): Element | null {
+  let e = el;
+  while (e?.classList.contains('tool-group')) e = e.nextElementSibling;
+  return e;
+}
+
+/**
+ * Shown or hidden tool calls (#81), over the whole history. Hidden: each run of consecutive tool calls is one
+ * line before the run, the tool running now (cut to fit) or, when none runs, "N tool calls, M failures";
+ * failed tool calls keep their card.
+ */
+function applyToolVisibility(): void {
+  const hide = view?.showToolCalls === false;
+  const groups = hide ? toolGroups(order.flatMap((id) => rows.get(id) ?? [])) : [];
+  const keep = new Set<string>();
+  for (const g of groups) {
+    const first = elements.get(g.ids[0] ?? '');
+    if (!first) continue;
+    keep.add(first.dataset['id'] ?? '');
+    let line = groupLines.get(first.dataset['id'] ?? '');
+    if (!line) {
+      line = h('div', { class: 'item tool-group', 'data-kind': 'toolGroup' });
+      groupLines.set(first.dataset['id'] ?? '', line);
+      resizes.observe(line);
+    }
+    const text = g.running ?? groupSummary(g);
+    const state = g.running ? 'running' : 'done';
+    // Rebuilt only when it changes, so the spinner keeps turning.
+    if (line.dataset['text'] !== text || line.dataset['state'] !== state) {
+      line.dataset['text'] = text;
+      line.dataset['state'] = state;
+      line.title = text;
+      line.replaceChildren(
+        icon(g.running ? 'loading~spin' : 'tools'),
+        h('span', { class: 'tool-group-text' }, text),
+      );
+    }
+    if (first.previousElementSibling !== line) first.before(line);
+  }
+  for (const [id, line] of groupLines) {
+    if (keep.has(id)) continue;
+    resizes.unobserve(line);
+    line.remove();
+    groupLines.delete(id);
+  }
+  for (const [id, el] of elements) {
+    const row = rows.get(id);
+    el.classList.toggle('tool-hidden', hide && row?.kind === 'tool' && !staysVisible(row.status));
+  }
 }
 
 // ---------------- composer ----------------
@@ -669,6 +744,41 @@ function renderedTheme(): RenderedTheme {
   return { background: getComputedStyle(document.body).backgroundColor, panelBorder };
 }
 
+/** Test mode: the hidden tool calls' lines (#81), in order. */
+function renderedToolGroups(): RenderedToolGroup[] {
+  return [...list.querySelectorAll<HTMLElement>(':scope > .tool-group')].map((line) => {
+    const text = line.querySelector<HTMLElement>('.tool-group-text');
+    return {
+      text: line.dataset['text'] ?? '',
+      running: line.dataset['state'] === 'running',
+      // One line, cut with an ellipsis rather than wrapped.
+      oneLine:
+        line.getBoundingClientRect().height <
+        (parseFloat(getComputedStyle(line).fontSize) || 13) * 2,
+      truncated: text ? text.scrollWidth > text.clientWidth : false,
+      // The run's tool call ids, for checking it sits right before them.
+      before:
+        line.nextElementSibling instanceof HTMLElement
+          ? (line.nextElementSibling.dataset['id'] ?? '')
+          : '',
+    };
+  });
+}
+
+/** Test mode: the header's tool-call toggle (#81). */
+function renderedToolToggle(): { pressed: boolean; title: string; icon: string } | undefined {
+  const b = header.querySelector<HTMLElement>('[data-action="toggle-tool-calls"]');
+  if (!b) return undefined;
+  const codicon = [...(b.querySelector('.codicon')?.classList ?? [])].find(
+    (c) => c.startsWith('codicon-') && c !== 'codicon-modifier-spin',
+  );
+  return {
+    pressed: b.getAttribute('aria-pressed') === 'true',
+    title: b.title,
+    icon: codicon?.slice('codicon-'.length) ?? '',
+  };
+}
+
 /** Test mode: the completion popup (#80). */
 function renderedSuggestions(): RenderedSuggestions | undefined {
   if (suggestions.hidden) return undefined;
@@ -706,6 +816,8 @@ function reportRendered(): void {
                   : undefined,
               oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
               cardStyle: cardStyle(el),
+              hidden:
+                el.dataset['kind'] === 'tool' ? el.classList.contains('tool-hidden') : undefined,
             },
           ]
         : [];
@@ -720,6 +832,8 @@ function reportRendered(): void {
       (el) => `${el.dataset['setting'] ?? ''}: ${el.dataset['value'] ?? ''}`,
     ),
     theme: renderedTheme(),
+    toolGroups: renderedToolGroups(),
+    toolToggle: renderedToolToggle(),
     suggestions: renderedSuggestions(),
     input: input.value,
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
@@ -784,8 +898,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         el.remove();
       }
       elements.clear();
+      rows.clear();
       upsertItems(msg.items);
       applyOrder(msg.items.map((i) => i.id));
+      applyToolVisibility();
       renderHeader(msg.view);
       renderComposer(msg.view);
       pin.pin();
@@ -796,6 +912,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       view = msg.view;
       upsertItems(msg.items);
       applyOrder(msg.order ?? order);
+      applyToolVisibility();
       renderHeader(msg.view);
       renderComposer(msg.view);
       followBottom();

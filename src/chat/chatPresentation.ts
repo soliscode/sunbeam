@@ -635,8 +635,11 @@ function headerSettings(node: SessionNode, editable: boolean): HeaderSetting[] {
   });
 }
 
-/** Header, composer and pending cards of a node's chat. */
-export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
+/** Header, composer and pending cards of a node's chat; the host adds the settings (`showToolCalls`). */
+export function chatView(
+  ctx: ChatContext,
+  node: SessionNode,
+): Omit<ChatView, 'showToolCalls' | 'testMode'> {
   const { store } = ctx;
   const status = statusOf(store, node);
   const root = store.rootOf(node.id);
