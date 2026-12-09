@@ -7,6 +7,7 @@ import { registerDevCommands } from './devCommands';
 import { HarnessIconCache } from './harness/harnessIcons';
 import { HarnessRegistry } from './harness/HarnessRegistry';
 import { resolveStartOptions } from './harness/startOptions';
+import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/agentInstructions';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { SessionService } from './model/SessionService';
 import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
@@ -124,6 +125,11 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     reconnectConcurrency: () => settings().get<number>('reconnectConcurrency', 3),
     startOptions: (harnessId, presetId) =>
       resolveStartOptions(registry.get(harnessId) ?? {}, presetId),
+    agentInstructions: (harnessId) =>
+      resolveAgentInstructions(
+        registry.get(harnessId)?.agentInstructions,
+        settings().get<string>('agentInstructions', DEFAULT_AGENT_INSTRUCTIONS),
+      ),
   });
   const errors = new ErrorNotifier({
     log,

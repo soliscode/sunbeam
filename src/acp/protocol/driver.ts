@@ -16,6 +16,7 @@ import {
   type SessionRoots,
   type SessionSetupResult,
   type SessionUpdateEvent,
+  type SetupExtras,
   type SteerOutcome,
 } from '../types';
 
@@ -48,17 +49,17 @@ export interface ProtocolDriver {
   initialize(): Promise<InitializeOutcome>;
   authenticate(methodId: string): Promise<void>;
   newSession(params: NewSessionParams): Promise<SessionSetupResult>;
-  /** `meta`: agent-specific `_meta`, sent again on every setup request (#28). */
+  /** `extras`: agent-specific `_meta` and the system prompt addition, sent again on every setup request. */
   loadSession(
     sessionId: string,
     roots: SessionRoots,
-    meta?: Record<string, unknown>,
+    extras?: SetupExtras,
   ): Promise<SessionSetupResult>;
   resumeSession(
     sessionId: string,
     roots: SessionRoots,
     replay: boolean,
-    meta?: Record<string, unknown>,
+    extras?: SetupExtras,
   ): Promise<SessionSetupResult>;
   listSessions(cwd?: string, cursor?: string): Promise<ListSessionsResult>;
   closeSession(sessionId: string): Promise<void>;
@@ -106,6 +107,19 @@ export function metaField(meta: Record<string, unknown> | undefined): {
   _meta?: Record<string, unknown>;
 } {
   return meta && Object.keys(meta).length ? { _meta: meta } : {};
+}
+
+/**
+ * `systemPrompt` for a setup request (#55): the text in `append` mode, only when the agent advertises the
+ * capability and there is text. Never `override`: the agent keeps its own instructions. Same shape in v1 and v2.
+ */
+export function systemPromptField(
+  text: string | undefined,
+  advertised: boolean,
+): { systemPrompt?: { mode: 'append'; content: [{ type: 'text'; text: string }] } } {
+  return advertised && text?.trim()
+    ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text }] } }
+    : {};
 }
 
 /** Whether an elicitation's raw params mark it as non-blocking (Codex async questions, #84). */

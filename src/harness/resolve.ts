@@ -117,6 +117,19 @@ function startSettings(
   };
 }
 
+/** A settings entry's `agentInstructions` (#55): a string, else the harness keeps what it has. */
+function agentInstructionsSetting(
+  def: Pick<HarnessDefinition, 'agentInstructions'>,
+  s: HarnessSetting,
+  warn: (message: string) => void,
+): Pick<HarnessDefinition, 'agentInstructions'> {
+  const raw = s.agentInstructions;
+  if (raw === undefined || typeof raw === 'string')
+    return { agentInstructions: raw ?? def.agentInstructions };
+  warn(`sunbeam.harnesses["${s.id}"].agentInstructions: expected a string; ignored.`);
+  return { agentInstructions: def.agentInstructions };
+}
+
 /** Merges env maps left to right; undefined when the result is empty. */
 function mergeEnv(
   ...envs: (Readonly<Record<string, string>> | undefined)[]
@@ -138,6 +151,7 @@ function applySetting(
     protocolPreference: s.protocolPreference ?? def.protocolPreference,
     modelProvider: s.modelProvider ?? def.modelProvider,
     ...startSettings(def, s, warn),
+    ...agentInstructionsSetting(def, s, warn),
   };
   if (s.command) {
     // A settings command replaces any registry launch (and any pending binary install).
@@ -237,6 +251,7 @@ export function buildHarnessDefinitions(
       protocolPreference: s.protocolPreference,
       modelProvider: s.modelProvider,
       ...startSettings({ startPresets: [] }, s, warn),
+      ...agentInstructionsSetting({}, s, warn),
     };
     if (s.command) {
       def.launch = {

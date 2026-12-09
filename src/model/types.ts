@@ -364,6 +364,16 @@ interface SessionCapabilities {
 }
 
 /**
+ * What became of the agent instructions (#55) when the session was last set up: `sent` (appended to the agent's
+ * system prompt), `unsupported` (the agent does not advertise `systemPrompt`) or `off` (turned off in the
+ * settings). `text`: what was sent or would have been.
+ */
+export interface AgentInstructionsState {
+  status: 'sent' | 'unsupported' | 'off';
+  text?: string | undefined;
+}
+
+/**
  * Why a top-level session is not connected, or that it is reconnecting (phase 8). Undefined while
  * connected, and for a session that was never reconnected in this window and has no known problem.
  */
@@ -417,6 +427,8 @@ export interface SessionLive extends SessionData {
    * subagents show their root's. In memory only; cleared when a connection attaches or ends.
    */
   quota?: QuotaSnapshot | undefined;
+  /** Agent instructions at the last setup (#55); in memory only, unknown until connected. */
+  agentInstructions?: AgentInstructionsState | undefined;
   /** Reconnect progress or the reason the session is disconnected (phase 8). */
   issue?: ConnectionIssue | undefined;
   /** `cache`: the transcript was restored from the local cache, not replayed by the agent. */

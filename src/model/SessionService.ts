@@ -26,6 +26,7 @@ import { type SessionStore } from './SessionStore';
 import { turnActive } from './stateDeriver';
 import { replacementPatches } from './replaceSession';
 import {
+  type AgentInstructionsState,
   type PromptAttachment,
   type QueuedPrompt,
   type SessionLive,
@@ -108,6 +109,11 @@ export interface SessionServiceOptions {
    * so `_meta` and re-run commands follow the current settings.
    */
   startOptions?: ((harnessId: string, presetId: string | undefined) => StartOptions) | undefined;
+  /**
+   * Agent instructions of a harness (#55): text appended to the agent's system prompt, undefined when turned off.
+   * Read at every setup (new, load, resume), so a reconnect sends the current text.
+   */
+  agentInstructions?: ((harnessId: string) => string | undefined) | undefined;
 }
 
 /** How reconnecting a session ended. */
@@ -254,6 +260,7 @@ export class SessionService {
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
     const opts = this.startOptionsFor(harnessId, start.presetId);
+    const instructions = this.agentInstructionsFor(harnessId, connection);
     // Updates can follow the `session/new` response before the session is attached (e.g. Claude Agent's
     // slash commands, ~2 ms later, while the base ref is read): keep them and apply them on attach (#56).
     const early: SessionUpdateEvent[] = [];
@@ -265,6 +272,7 @@ export class SessionService {
         additionalDirectories,
         configOptions: opts.configOptions,
         meta: opts.meta,
+        systemPrompt: instructions.systemPrompt,
       });
     } catch (err) {
       buffering.dispose();
@@ -302,6 +310,7 @@ export class SessionService {
         quota: connection.capabilities.quota,
         steering: connection.capabilities.steering,
       },
+      agentInstructions: instructions.state,
       connected: true,
     });
     buffering.dispose();
@@ -310,6 +319,26 @@ export class SessionService {
     if (!connection.capabilities.sessionOptions && opts.configOptions.length)
       await this.applyConfigOptions(node.id, opts.configOptions);
     return node;
+  }
+
+  /**
+   * The agent instructions for a setup request (#55): the text to send (only when the agent advertises
+   * `systemPrompt`) and the state Session Info shows. An agent without support is logged at info level.
+   */
+  private agentInstructionsFor(
+    harnessId: string,
+    connection: AcpConnection,
+    sessionId?: string,
+  ): { systemPrompt?: string; state: AgentInstructionsState } {
+    const text = this.options.agentInstructions?.(harnessId);
+    if (!text) return { state: { status: 'off' } };
+    if (connection.capabilities.systemPrompt)
+      return { systemPrompt: text, state: { status: 'sent', text } };
+    this.options.logger.info(
+      `${sessionId ? `Session ${sessionId}` : `New ${harnessId} session`}: agent instructions not sent; ` +
+        'the agent does not advertise systemPrompt support.',
+    );
+    return { state: { status: 'unsupported', text } };
   }
 
   private startOptionsFor(harnessId: string, presetId: string | undefined): StartOptions {
@@ -588,16 +617,20 @@ export class SessionService {
     const roots = { cwd, additionalDirectories };
     // `_meta` again: the agent starts a new process for the session (Claude Code reads its options then).
     const { meta } = this.startOptionsFor(harnessId, node.record.startPresetId);
+    // ACP: send the same system prompt again on load/resume (Claude Agent keeps the one recorded with the
+    // conversation until the next compaction).
+    const instructions = this.agentInstructionsFor(harnessId, connection, id);
+    const extras = { meta, systemPrompt: instructions.systemPrompt };
     // v1 resume never replays; v2 resume replays from the start; load always replays.
     let replay = method === 'load' || connection.protocolVersion === 2;
     store.beginReconnect(id, replay ? 'replay' : 'keep');
     this.listen(connection, id);
     try {
       let setup: SessionSetupResult;
-      if (method === 'load') setup = await connection.loadSession(id, roots, meta);
+      if (method === 'load') setup = await connection.loadSession(id, roots, extras);
       else {
         try {
-          setup = await connection.resumeSession(id, roots, { replay, meta });
+          setup = await connection.resumeSession(id, roots, { ...extras, replay });
         } catch (err) {
           if (!replay || errorCode(err) !== INVALID_PARAMS || !connection.isConnected) throw err;
           // The agent does not support this `replayFrom`: resume without history, show the cache instead.
@@ -605,7 +638,7 @@ export class SessionService {
           replay = false;
           store.endReplay(id, false);
           await this.rehydrate(id);
-          setup = await connection.resumeSession(id, roots, { replay: false, meta });
+          setup = await connection.resumeSession(id, roots, { ...extras, replay: false });
         }
       }
       if (replay) store.endReplay(id, true);
@@ -623,6 +656,7 @@ export class SessionService {
           quota: connection.capabilities.quota,
           steering: connection.capabilities.steering,
         },
+        agentInstructions: instructions.state,
         connected: true,
       });
       store.setConnected(id, true);

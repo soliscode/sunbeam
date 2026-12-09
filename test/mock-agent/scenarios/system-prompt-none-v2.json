@@ -1,0 +1,9 @@
+{
+  "protocolVersions": [2],
+  "agentInfo": {
+    "name": "mock-no-system-prompt",
+    "title": "Mock Without System Prompt",
+    "version": "1.0.0"
+  },
+  "prompt": { "v2": [{ "saySystemPrompt": true }] }
+}

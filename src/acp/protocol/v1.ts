@@ -12,6 +12,7 @@ import {
   type RawSessionUpdate,
   type SessionRoots,
   type SessionSetupResult,
+  type SetupExtras,
   type SteerOutcome,
 } from '../types';
 import {
@@ -19,6 +20,7 @@ import {
   isAsyncElicitation,
   metaField,
   present,
+  systemPromptField,
   toQuotaSnapshot,
   toAgentInfo,
   toContentBlocks,
@@ -227,6 +229,9 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
         }
       : {};
 
+  const systemPrompt = (text: string | undefined) =>
+    systemPromptField(text, present(capabilities.sessionCapabilities?.systemPrompt));
+
   return {
     version: 1,
     closed: conn.closed,
@@ -282,6 +287,7 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           quota: present((capabilities as Record<string, unknown>)['quota']),
           // Extension (#84): top-level `_meta`, a sibling of `agentCapabilities`.
           steering: advertisesSteering(res),
+          systemPrompt: present(sc.systemPrompt),
         },
         authMethods,
       };
@@ -298,30 +304,33 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
         mcpServers: [],
         ...additional(p.additionalDirectories),
         ...initialOptions(p.configOptions),
+        ...systemPrompt(p.systemPrompt),
         ...metaField(p.meta),
       };
       const res = await agent.request(acp.methods.agent.session.new, params);
       return setup(res.sessionId, res);
     },
 
-    async loadSession(sessionId, roots: SessionRoots, meta) {
+    async loadSession(sessionId, roots: SessionRoots, extras: SetupExtras = {}) {
       const res = await agent.request(acp.methods.agent.session.load, {
         sessionId,
         cwd: roots.cwd,
         mcpServers: [],
         ...additional(roots.additionalDirectories),
-        ...metaField(meta),
+        ...systemPrompt(extras.systemPrompt),
+        ...metaField(extras.meta),
       });
       return setup(sessionId, res);
     },
 
-    async resumeSession(sessionId, roots: SessionRoots, _replay, meta) {
+    async resumeSession(sessionId, roots: SessionRoots, _replay, extras: SetupExtras = {}) {
       const res = await agent.request(acp.methods.agent.session.resume, {
         sessionId,
         cwd: roots.cwd,
         mcpServers: [],
         ...additional(roots.additionalDirectories),
-        ...metaField(meta),
+        ...systemPrompt(extras.systemPrompt),
+        ...metaField(extras.meta),
       });
       return setup(sessionId, res);
     },

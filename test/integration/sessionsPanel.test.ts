@@ -175,7 +175,12 @@ suite('Sessions panel (integration)', () => {
       undefined,
       '#100: with a resourceUri VS Code draws the file icon theme folder, which Seti lacks',
     );
-    assert.equal(fields[4]?.description, '1', 'Speed is under Other Settings');
+    assert.equal(
+      fields[4]?.description,
+      '2',
+      'Speed and Agent Instructions (#55; this mock does not support them) are under Other Settings',
+    );
+    assert.match(fields[4].tooltip as string, /Agent Instructions: Not supported by agent/);
     assert.equal(fields[4].accessibilityInformation, undefined, 'named rows need no extra label');
   });
 
