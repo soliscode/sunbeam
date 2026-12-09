@@ -477,6 +477,14 @@ function scrollToItem(itemId: string): void {
   }, 1500);
 }
 
+/** Test mode: whether a tool card's summary row is a single line (less than two font sizes tall). */
+function summaryOneLine(el: HTMLElement): boolean | undefined {
+  const summary = el.querySelector<HTMLElement>(':scope > .card > details > summary');
+  if (!summary) return undefined;
+  const fontSize = parseFloat(getComputedStyle(summary).fontSize) || 13;
+  return summary.getBoundingClientRect().height < fontSize * 2;
+}
+
 /** Test mode: tell the host what is on screen. */
 function reportRendered(): void {
   if (!view?.testMode) return;
@@ -496,6 +504,7 @@ function reportRendered(): void {
                   ? (el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open ??
                     false)
                   : undefined,
+              oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
             },
           ]
         : [];

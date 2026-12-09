@@ -194,7 +194,8 @@ function toolBlock(ctx: RenderContext, itemId: string, toolCallId: string, block
 
 /** The title, with paths that resolve to files as links (the host sends only resolved ones). */
 function toolTitle(ctx: RenderContext, item: Extract<ChatItem, { kind: 'tool' }>): HTMLElement {
-  const span = h('span', { class: 'tool-title' });
+  // The full title on hover: a collapsed card cuts it off after one line.
+  const span = h('span', { class: 'tool-title', title: item.title });
   if (!item.titleParts) {
     span.textContent = item.title;
     return span;
