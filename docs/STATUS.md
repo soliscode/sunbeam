@@ -98,6 +98,46 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #32, #33 — New Session form; new session from a closed one ✅
+
+Branch: `feature/new-session-form`. User requests and decisions (2026-12-08):
+
+- **#32:** New Session is a form in an editor tab instead of step-by-step QuickPicks. The user chose it from
+  two mockups ("we are likely to add more options in the future").
+- **#33:** a closed session can be replaced by a new one. The old one is archived; the form opens prefilled.
+  It is offered for any session that is not connected.
+
+| Area | Files |
+| --- | --- |
+| Form model (pure) | `src/views/newSession/formModel.ts`: values, the choices that depend on them, validation and `toPlan()`. Git and file system lookups are injected. Reuses the pure item builders of `newSessionPresentation.ts`. |
+| Host | `src/views/newSession/NewSessionForms.ts`: one form at a time, with the same strict CSP as the chat. Webview messages are checked and handled one at a time, in order. Browse… uses `Prompter.browseFolder`. Create validates again; the form closes only once the session started, else it shows an error. |
+| Webview | `src/views/newSession/webview/` (`main.ts`, `form.css`, `protocol.ts`): bundled to `dist/newSession.js` and `.css`. Uses `dom.ts` from the chat webview. Labelled fields with hints and errors (`aria-describedby`, `aria-invalid`). Text fields report while typing (debounced) and on change. Escape cancels; Cmd/Ctrl+Enter creates. |
+| Replace (#33) | `src/model/replaceSession.ts` (pure): `inheritedOrigin` and `replacementPatches`. `SessionService.replaceSession` applies them after the new session started. Command `soliscodeAiCoder.newSessionFromSession` is in the context menu of disconnected rows. |
+| Tooling | The second webview has the chat's sandbox rules: its own tsconfig, ESLint `no-unsanitized`, dependency-cruiser (no `vscode`, no Node built-ins, no host modules), a Knip entry, the build, the VSIX allowlist (`dist/newSession.css`) and a size budget (256 KB; 9 KB now). |
+| Removed | `NewSessionFlow.ts` (the step flow), `Prompter.stepPick` / `stepInput` and `BACK`. |
+| Tests | `test/unit/newSessionForm.test.ts` (8). `test/support/newSessionForm.ts` (`FormDriver`) drives the real webview: fields are set in the DOM and buttons clicked; the webview reports what it rendered. The phase 7, Sessions panel and start-options integration tests use the form. New: replace a closed worktree session. |
+
+Decisions and deviations:
+
+1. **The webview exception** is recorded in CLAUDE.md (Conventions), overview §4 and the phase 7 spec §1. Only
+   the chat and this form are webviews.
+2. **Replacement origin:** with the same folder and no new worktree, the new session inherits `baseRef` and
+   `startCommit` (diffs stay against the same base). It also takes over the extension-created worktree:
+   `createdWorktree`, `createdBranch` and `worktreeRepo` move to it and are cleared on the old record. Cleanup
+   therefore never offers to remove a worktree that is in use, and archiving here offers no cleanup.
+   - Pin, group and rename always move to the new session.
+   - The archived old session is unpinned.
+   - If starting fails, the old session is left as it was.
+3. **A connected session cannot be replaced.** The command says to close it first; the menu item shows only on
+   disconnected rows.
+4. **Field values:** the same value sent again is no edit (the form re-sends text fields on Create), so a derived
+   location keeps following the branch. A new folder starts from its repository's current branch; the re-check
+   on Create keeps a chosen source.
+5. **Tab icon:** none. `WebviewPanel.iconPath` takes no `ThemeIcon` in VS Code 1.106.
+
+`npm run check:full` passes: 217 unit tests, 59 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
+
 ## #31 — Session Info: proposed plan while a plan-mode plan awaits approval ✅
 
 Branch: `feature/proposed-plan-info`. User report (2026-12-08): in plan mode, Session Info shows no plan.
