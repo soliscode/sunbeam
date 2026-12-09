@@ -69,6 +69,8 @@ export interface Scenario {
    * Each may carry `onSession` to send it on another session (a child's).
    */
   afterSetup?: { v1?: Json[] | undefined; v2?: Json[] | undefined } | undefined;
+  /** Live updates sent right after `session/new` responded (Claude Agent announces its slash commands so, #56). */
+  afterNew?: { v1?: Json[] | undefined; v2?: Json[] | undefined } | undefined;
   stopReason?: string | undefined;
   /** Exit the process (code 3) when a prompt arrives — simulates a crash. */
   crashOnPrompt?: boolean | undefined;
@@ -322,11 +324,14 @@ function listResponse(cwd: string | null | undefined) {
 }
 
 /** Sends `afterSetup` updates shortly after the setup response (the SDK sends the response first). */
-function afterSetup(version: 1 | 2, peer: Peer, sessionId: string, cwd: string): void {
-  const updates = expand(
-    (version === 1 ? scenario.afterSetup?.v1 : scenario.afterSetup?.v2) ?? [],
-    { cwd, sessionId },
-  );
+function afterSetup(
+  version: 1 | 2,
+  peer: Peer,
+  sessionId: string,
+  cwd: string,
+  steps = scenario.afterSetup,
+): void {
+  const updates = expand((version === 1 ? steps?.v1 : steps?.v2) ?? [], { cwd, sessionId });
   if (!updates.length) return;
   setTimeout(() => {
     void (async () => {
@@ -352,9 +357,10 @@ const v1Agent = v1
     authenticated = true;
     return {};
   })
-  .onRequest(v1.methods.agent.session.new, ({ params }) => {
+  .onRequest(v1.methods.agent.session.new, ({ params, client }) => {
     if (!authenticated) throw v1.RequestError.authRequired();
     const sessionId = newSessionId();
+    afterSetup(1, client, sessionId, params.cwd, scenario.afterNew);
     const config = scenario.configOptions
       ? (JSON.parse(JSON.stringify(scenario.configOptions)) as Json[])
       : undefined;
@@ -460,9 +466,10 @@ const v2Agent = v2
     authenticated = !scenario.requireAuth;
     return {};
   })
-  .onRequest(v2.methods.agent.session.new, ({ params }) => {
+  .onRequest(v2.methods.agent.session.new, ({ params, client }) => {
     if (!authenticated) throw v2.RequestError.authRequired();
     const sessionId = newSessionId();
+    afterSetup(2, client, sessionId, params.cwd, scenario.afterNew);
     sessions.set(sessionId, { cwd: params.cwd });
     return { sessionId };
   })

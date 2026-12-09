@@ -85,4 +85,44 @@ suite('Real agent: Claude Agent (opt-in)', function () {
       'steps are listed under the Plan section',
     );
   });
+
+  test('/model during a turn applies at once and the turn finishes (#56)', async () => {
+    const session = await api.sessions.startSession('claude-agent', workspace);
+    const model = () =>
+      api.store.getSession(session.id)?.configOptions.find((o) => o.category === 'model')
+        ?.currentValue;
+    // The agent announces its slash commands shortly after the session starts.
+    const t0 = Date.now();
+    await waitFor(
+      () => (api.store.getSession(session.id)?.commands.length ?? 0) > 0,
+      5000,
+      'available commands (sent right after session/new)',
+    );
+    console.log(`commands arrived after ${Date.now() - t0} ms`);
+    const turn = api.sessions.submit(
+      session.id,
+      'Write a 400-word story about a lighthouse keeper, then end with the line "THE END". No tools.',
+    );
+    await waitFor(
+      () => api.store.getSession(session.id)?.state === 'running',
+      60_000,
+      'turn running',
+    );
+    const before = model();
+    const target = before === 'haiku' ? 'sonnet' : 'haiku';
+    await api.sessions.submit(session.id, `/model ${target}`);
+    const node = () => api.store.getSession(session.id)!;
+    assert.equal(model(), target, 'set at once');
+    assert.equal(node().state, 'running', 'the turn goes on');
+    assert.deepEqual(node().queuedPrompts, [], 'not queued');
+    await turn;
+    await waitFor(() => node().state === 'idle', 120_000, 'turn ends');
+    api.store.flush();
+    const reply = node()
+      .transcript.filter((t) => t.kind === 'message' && t.role === 'agent')
+      .map((t) => (t.kind === 'message' ? t.text : ''))
+      .join('');
+    assert.match(reply, /THE END/, 'the story was not cut off');
+    assert.equal(node().stopReason, 'end_turn');
+  });
 });

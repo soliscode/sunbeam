@@ -30,7 +30,13 @@ interface Rig {
   connections: AcpConnection[];
 }
 
-function rig(dir: string, scenario: string, preferV2 = false): Rig {
+function rig(
+  dir: string,
+  scenario: string,
+  preferV2 = false,
+  /** A base-ref lookup that takes this long (the real one runs git after `session/new`). */
+  baseRefDelayMs?: number,
+): Rig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 5, worktreeProbe: new FsWorktreeProbe() });
   const inner = new ScriptedBroker();
@@ -52,6 +58,18 @@ function rig(dir: string, scenario: string, preferV2 = false): Rig {
       1,
     ),
     transcripts: new TranscriptCache(path.join(dir, '.cache'), logger, 1),
+    ...(baseRefDelayMs === undefined
+      ? {}
+      : {
+          baseRefs: {
+            capture: () =>
+              new Promise<{ baseRef?: string }>((res) =>
+                setTimeout(() => {
+                  res({ baseRef: 'main' });
+                }, baseRefDelayMs),
+              ),
+          },
+        }),
     connections: {
       connect: async (harnessId, cwd) => {
         const c = await AcpConnection.start({
@@ -245,6 +263,54 @@ suite('SessionService against the mock agent', function () {
     );
     assert.deepEqual(users(), ['first', 'second', 'third']);
     assert.deepEqual(r.store.getSession(session.id)?.queuedPrompts, []);
+  });
+
+  test('updates right after session/new are kept while the session is set up (#56)', async () => {
+    // The mock announces its commands 50 ms after `session/new`; the base-ref lookup takes 300 ms.
+    r = rig(dir, 'commands-after-new', false, 300);
+    const session = await r.service.startSession('mock', dir);
+    r.store.flush();
+    assert.deepEqual(
+      r.store.getSession(session.id)?.commands.map((c) => c.name),
+      ['model'],
+    );
+  });
+
+  test('a settings command during a turn is applied at once; other prompts still queue (#56)', async () => {
+    r = rig(dir, 'settings-busy');
+    r.inner.permissionAnswer = 'wait';
+    const session = await r.service.startSession('mock', dir);
+    const turn = r.service.prompt(session.id, 'go');
+    await waitFor(
+      () => r!.store.get(session.id)?.state === 'requires_action',
+      5000,
+      'requires_action',
+    );
+    r.store.flush();
+    const option = (id: string) =>
+      r!.store.getSession(session.id)!.configOptions.find((o) => o.id === id)?.currentValue;
+
+    await r.service.submit(session.id, '/model SONNET');
+    assert.equal(option('model'), 'sonnet', 'set at once, by value in any case');
+    await r.service.submit(session.id, '/effort Low');
+    assert.equal(option('effort'), 'low', 'by choice name');
+    // Not settings changes: an unknown value, a command without a setting, a command the agent lacks.
+    await r.service.submit(session.id, '/model gpt-9');
+    await r.service.submit(session.id, '/context');
+    await r.service.submit(session.id, '/mode plan');
+    await r.service.submit(session.id, 'plain prompt');
+    const node = r.store.getSession(session.id)!;
+    assert.deepEqual(
+      node.queuedPrompts.map((q) => q.text),
+      ['/model gpt-9', '/context', '/mode plan', 'plain prompt'],
+    );
+    r.store.flush();
+    const notices = node.transcript.flatMap((t) => (t.kind === 'notice' ? [t.title] : []));
+    assert.deepEqual(notices, ['Model set to Sonnet', 'Effort set to Low']);
+    assert.equal(node.state, 'requires_action', 'the turn goes on');
+
+    await r.service.cancel(session.id);
+    await turn;
   });
 
   test('cancel hands queued prompts back to the composer instead of sending them', async () => {
