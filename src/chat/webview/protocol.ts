@@ -27,7 +27,10 @@ interface ChatHeader {
 export interface HeaderSetting {
   /** The config option id (or the legacy-mode id) the host changes. */
   optionId: string;
+  /** Full name (tooltip, screen readers). */
   label: string;
+  /** Shown in the header row (#40), e.g. "Thought". */
+  short: string;
   value: string;
   /** False for subagents and while disconnected. */
   editable: boolean;

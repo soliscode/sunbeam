@@ -76,31 +76,39 @@ code {
 
 .subtitle {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 2px;
 }
 
-/* Model, Thought Level and Mode (#37). */
+/* Model, Thought Level and Mode (#37), on the harness row (#40). */
 .settings {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  align-items: center;
+  gap: 2px;
 }
 
 .setting {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--vscode-panel-border, transparent);
+  gap: 1px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 3px;
   font: inherit;
-  font-size: 0.9em;
   color: inherit;
   background: none;
   white-space: nowrap;
+}
+
+.setting .value {
+  color: var(--vscode-foreground);
+}
+
+.setting .codicon {
+  font-size: 12px;
 }
 
 .setting.editable {

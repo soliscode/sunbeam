@@ -65,6 +65,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Chat header settings on the harness row (phase 6 §2; #40)
+
+- The Model / Thought / Mode buttons moved onto the harness row, with short labels and no border.
+
 ### 2026-12-08 — `/clear` clears the chat (overview §6.3; #38)
 
 - The chat view starts at the last `/clear` prompt; the stored transcript keeps the full history.
@@ -134,6 +138,20 @@ before it.
 `npm run check:full` passed: 221 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
 Repeated integration runs showed flaky chat scroll-follow tests on slow runs, tracked in #39. Run the integration
 tests with `ELECTRON_RUN_AS_NODE` unset; a shell inside an Electron app sets it and VS Code then fails to start.
+
+## #40 — Chat header: settings on the harness row ✅
+
+Branch: `feature/compact-chat-settings`. Request (user, 2026-12-08): the setting buttons from #37 took too much space;
+put them on the same row as the harness label. Decision (user): keep short labels.
+
+- `HeaderSetting.short` ("Model", "Thought", "Mode") is what the row shows. `label` (the full name) stays in the
+  tooltip, `aria-label` and `data-setting`.
+- `renderHeader` puts the chips in the subtitle row between the harness and the usage bar; the separate row is gone.
+- CSS: chips without a border (`padding: 0 4px`), the value in the normal foreground color, a smaller chevron, the hover
+  background and focus outline kept. The subtitle wraps on narrow tabs.
+- The test-mode report lists settings as `data-setting: data-value`, so `chatSettings.test.ts` still compares
+  against the Sessions panel rows unchanged.
+- Not checked visually yet: the tests check what is rendered, not the layout.
 
 ## #37 — Chat header: change Model / Thought Level / Mode; both views stay in sync ✅
 

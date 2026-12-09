@@ -253,9 +253,15 @@ suite('chat view model', () => {
     ]);
     const top = chatView(ctx, store.get('s')!).header;
     assert.deepEqual(top.settings, [
-      { optionId: 'model', label: 'Model', value: 'Opus 5.5', editable: true },
-      { optionId: 'effort', label: 'Thought Level', value: 'High', editable: true },
-      { optionId: 'mode', label: 'Mode', value: 'Plan', editable: true },
+      { optionId: 'model', label: 'Model', short: 'Model', value: 'Opus 5.5', editable: true },
+      {
+        optionId: 'effort',
+        label: 'Thought Level',
+        short: 'Thought',
+        value: 'High',
+        editable: true,
+      },
+      { optionId: 'mode', label: 'Mode', short: 'Mode', value: 'Plan', editable: true },
     ]);
     assert.equal(top.subtitle, 'Mock Harness', 'the model is in the settings, not the subtitle');
     const child = chatView(ctx, store.get('c')!).header;

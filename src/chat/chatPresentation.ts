@@ -622,15 +622,17 @@ function connectionBanner(node: SessionLive): ConnectionBanner | undefined {
 
 /** Header settings (#37), in the Sessions panel's order: Model, Thought Level, Mode. */
 const HEADER_SETTINGS = [
-  ['model', 'Model'],
-  ['thought_level', 'Thought Level'],
-  ['mode', 'Mode'],
+  ['model', 'Model', 'Model'],
+  ['thought_level', 'Thought Level', 'Thought'],
+  ['mode', 'Mode', 'Mode'],
 ] as const;
 
 function headerSettings(node: SessionNode, editable: boolean): HeaderSetting[] {
-  return HEADER_SETTINGS.flatMap(([category, label]) => {
+  return HEADER_SETTINGS.flatMap(([category, label, short]) => {
     const view = getConfig(node, category);
-    return view ? [{ optionId: view.option.id, label, value: resolvedLabel(view), editable }] : [];
+    return view
+      ? [{ optionId: view.option.id, label, short, value: resolvedLabel(view), editable }]
+      : [];
   });
 }
 
