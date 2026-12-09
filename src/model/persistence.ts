@@ -3,6 +3,7 @@ import path from 'node:path';
 import { type Logger } from '../util/logger';
 import {
   type CachedHistory,
+  elicitationAnswers,
   type Interaction,
   type Plan,
   type SessionData,
@@ -195,9 +196,12 @@ export class TranscriptCache {
         plans: arrayOr<Plan>(data['plans']).filter(
           (p) => typeof (p as { planId?: unknown } | null)?.planId === 'string',
         ),
-        interactions: arrayOr<Interaction>(data['interactions']).filter(
-          (i) => typeof (i as { key?: unknown } | null)?.key === 'string',
-        ),
+        interactions: arrayOr<Interaction>(data['interactions'])
+          .filter((i) => typeof (i as { key?: unknown } | null)?.key === 'string')
+          .map(({ answers, ...i }) => {
+            const valid = answers === undefined ? undefined : elicitationAnswers(answers);
+            return valid ? { ...i, answers: valid } : i;
+          }),
       };
     } catch {
       return undefined;

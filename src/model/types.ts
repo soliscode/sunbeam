@@ -213,6 +213,29 @@ export interface Interaction {
   outcome?: string | undefined;
   /** URL-mode elicitation reported complete by the agent (`elicitation/complete`). */
   completed?: boolean | undefined;
+  /** Accepted form elicitation: the submitted values by field name (#95). */
+  answers?: ElicitationAnswers | undefined;
+}
+
+/** A submitted elicitation value: the flat-schema field types (string / number / boolean / multi-select). */
+export type ElicitationAnswer = string | number | boolean | string[];
+export type ElicitationAnswers = Record<string, ElicitationAnswer>;
+
+/** The well-formed values of submitted elicitation content; others are dropped (agent or cache input). */
+export function elicitationAnswers(content: unknown): ElicitationAnswers | undefined {
+  if (typeof content !== 'object' || content === null || Array.isArray(content)) return undefined;
+  const answers: ElicitationAnswers = {};
+  for (const [name, value] of Object.entries(content)) {
+    if (
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value))
+    )
+      answers[name] = value;
+    else if (Array.isArray(value) && value.every((v) => typeof v === 'string'))
+      answers[name] = value;
+  }
+  return answers;
 }
 
 export interface TerminalExitStatus {

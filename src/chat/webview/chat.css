@@ -520,6 +520,27 @@ code {
   word-break: break-all;
 }
 
+.elicitation-qa > summary .request-title {
+  margin-bottom: 0;
+}
+
+.elicitation-qa > summary .outcome {
+  margin: 0 0 0 auto;
+}
+
+.elicitation-answers {
+  margin: 6px 0 0;
+}
+
+.elicitation-answers dt {
+  font-weight: 600;
+}
+
+.elicitation-answers dd {
+  margin: 0 0 6px 1em;
+  white-space: pre-wrap;
+}
+
 .elicitation-form {
   display: flex;
   flex-direction: column;

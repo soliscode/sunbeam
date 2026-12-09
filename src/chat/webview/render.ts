@@ -375,29 +375,68 @@ function field(f: ElicitationFieldView, values: Map<string, () => unknown>): HTM
   return label;
 }
 
+/**
+ * An answered elicitation (#95): collapsed to the question and outcome; expands to what was asked (each
+ * field, or the URL) and what the user answered (`—` for no answer).
+ */
+function answeredElicitation(
+  ctx: RenderContext,
+  item: Extract<ChatItem, { kind: 'elicitation' }>,
+  outcome: string,
+): HTMLElement {
+  const summary = [
+    h('span', { class: 'request-title' }, icon('question'), ' ', item.message),
+    h(
+      'span',
+      { class: 'outcome' },
+      icon('check'),
+      ` ${outcome}${item.completed ? ' · completed' : ''}`,
+    ),
+  ];
+  const body: HTMLElement[] = [];
+  if (item.mode === 'url') {
+    if (item.url) body.push(h('div', { class: 'mono url' }, item.url));
+  } else if (item.fields.length > 0) {
+    const list = h('dl', { class: 'elicitation-answers' });
+    for (const f of item.fields) {
+      const answer = item.answers?.[f.name];
+      list.append(
+        h(
+          'dt',
+          {},
+          f.title,
+          f.description ? h('span', { class: 'muted' }, ` — ${f.description}`) : '',
+        ),
+        h('dd', answer === undefined ? { class: 'muted' } : {}, answer ?? '—'),
+      );
+    }
+    body.push(list);
+  }
+  if (item.mode !== 'url' && item.answers === undefined)
+    body.push(
+      h(
+        'div',
+        { class: 'muted' },
+        outcome === 'Accepted' ? 'Answers not recorded.' : `No answers (${outcome}).`,
+      ),
+    );
+  return collapsible(ctx, `${item.id}/answers`, false, summary, body, 'elicitation-qa');
+}
+
 function elicitationCard(
   ctx: RenderContext,
   item: Extract<ChatItem, { kind: 'elicitation' }>,
 ): HTMLElement {
+  const attrs = {
+    class: `card request elicitation ${item.outcome ? 'answered' : 'pending'}`,
+    'data-key': item.key,
+  };
+  if (item.outcome) return h('div', attrs, answeredElicitation(ctx, item, item.outcome));
   const card = h(
     'div',
-    {
-      class: `card request elicitation ${item.outcome ? 'answered' : 'pending'}`,
-      'data-key': item.key,
-    },
+    attrs,
     h('div', { class: 'request-title' }, icon('question'), ' ', item.message),
   );
-  if (item.outcome) {
-    card.append(
-      h(
-        'div',
-        { class: 'outcome' },
-        icon('check'),
-        ` ${item.outcome}${item.completed ? ' · completed' : ''}`,
-      ),
-    );
-    return card;
-  }
   const buttons = h('div', { class: 'buttons' });
   const answer = (
     action: 'accept' | 'decline' | 'cancel',

@@ -8,6 +8,7 @@ import { deriveState, mostUrgent } from './stateDeriver';
 import {
   emptySessionData,
   type ConnectionIssue,
+  type ElicitationAnswers,
   type Interaction,
   type InteractionDetail,
   type PendingRequest,
@@ -516,14 +517,20 @@ export class SessionStore {
     this.changedWithAncestors(node.id, 'pending', 'state', 'transcript');
   }
 
-  /** The request was answered (`outcome` = what the card shows) or cancelled. */
-  removePending(key: string, outcome?: string): void {
+  /**
+   * The request was answered (`outcome` = what the card shows) or cancelled. `answers`: the submitted
+   * values of an accepted form elicitation, kept for the answered card (#95).
+   */
+  removePending(key: string, outcome?: string, answers?: ElicitationAnswers): void {
     for (const node of this.nodes.values()) {
       const idx = node.pendingRequests.findIndex((r) => r.key === key);
       if (idx >= 0) {
         node.pendingRequests.splice(idx, 1);
         const interaction = node.interactions.get(key);
-        if (interaction) interaction.outcome = outcome ?? 'Cancelled';
+        if (interaction) {
+          interaction.outcome = outcome ?? 'Cancelled';
+          if (answers) interaction.answers = answers;
+        }
         this.recompute(node.id);
         this.changedWithAncestors(node.id, 'pending', 'state', 'transcript');
         return;

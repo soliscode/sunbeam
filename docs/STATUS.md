@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Answered questions expand to show the answers (chat spec §5; #95)
+
+- Answered elicitation cards are collapsed (question + outcome) and expand to the questions and the submitted
+  answers; accepted answers persist in the transcript cache.
+
 ### 2026-12-09 — Mid-turn steering and async questions (overview §6, chat spec §4–5; #84)
 
 - Steer sends a prompt into the running turn (button left of Send / Stop, `Cmd/Ctrl+Enter`, prompt editor); Enter
@@ -253,6 +258,31 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #95 — Chat: answered questions (elicitations) expand to show questions and answers ✅
+
+Branch: `feature/elicitation-answers`. Decisions (user, 2026-12-09), recorded in #95:
+
+- Answered cards start collapsed: the summary shows the question and the outcome badge.
+- Declined, cancelled and cached cards without stored answers also expand; they list the questions with `—` and
+  a note ("No answers (Declined)" / "Answers not recorded.").
+- URL-mode cards expand to show the requested URL.
+- Accepted answers persist in the transcript cache, like prompts and messages.
+
+Implementation:
+
+- `Interaction.answers` (`src/model/types.ts`) holds the accepted values by field name. `elicitationAnswers()` keeps
+  only flat-schema values (string, finite number, boolean, string array) and drops anything else. It runs on the
+  agent-facing answer and again when the cache loads, so a malformed cache entry loses only its answers.
+- `TrackingBroker` passes the answers to `SessionStore.removePending(key, outcome, answers)`.
+- `chatPresentation` adds `answers` (display text by field name) to the elicitation `ChatItem`: enum and
+  multi-select values map to their option labels, booleans to Yes/No. An empty answer counts as not given.
+- The webview renders answered cards with the shared `collapsible` (key `<item id>/answers`, so the open state
+  lives in `RenderContext.open`) and a `<dl>` of questions and answers. Test mode reports `expanded` for
+  elicitation cards.
+- Tests: unit (broker stores and filters answers, declined has none, display labels; cache load validates
+  answers); integration (live accept → collapsed → expand shows Q&A; cached accepted / declined / legacy /
+  URL cards expand and stay open across a transcript update).
 
 ## #101 — Chat: icon-only Steer button with a steering wheel ✅
 

@@ -214,6 +214,11 @@ export type ChatItem = { id: string } &
         url?: string | undefined;
         outcome?: string | undefined;
         completed: boolean;
+        /**
+         * Accepted form: each field's answer as display text by field name (enum labels, Yes/No), absent
+         * for fields left empty. Undefined when no answers were recorded (#95).
+         */
+        answers?: Record<string, string> | undefined;
       }
     | { kind: 'unknown'; variant: string }
   );
@@ -236,7 +241,7 @@ export interface RenderedItem {
   kind: string;
   status?: string | undefined;
   text: string;
-  /** Tool calls: whether the card body is open. */
+  /** Tool calls: whether the card body is open. Answered elicitations: whether the Q&A is open (#95). */
   expanded?: boolean | undefined;
   /** Tool calls: whether the summary row takes a single line. */
   oneLine?: boolean | undefined;
