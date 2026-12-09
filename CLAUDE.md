@@ -81,6 +81,7 @@ Where reality differs from the spec, follow reality and document it.
 ## Commands
 
 - `npm run build` | `npm run watch` | `npm test` | `npm run package`
+- `npm run test:real-agent`: opt-in check against the real Claude Agent (uses your Claude login; not part of `npm test`).
 - `npm run check` (format, types, lint, architecture, unused code, Markdown, spelling) |
   `npm run check:full` (`check` + tests + packaging gate). Tools and configs: `docs/STATUS.md` → Tooling.
 - F5 launches the Extension Development Host.

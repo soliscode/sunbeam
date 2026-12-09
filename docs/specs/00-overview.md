@@ -329,7 +329,8 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   available; otherwise a cached transcript (bounded) from storage is shown with a "history from
   cache" marker.
 - **Settings** (namespace `soliscodeAiCoder`): `harnesses` (array of harness overrides/custom commands, each with
-  optional `startOptions` and `presets` for session start options, #28),
+  optional `startOptions` and `presets` for session start options, #28; `env` merges over a built-in's default env,
+  e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB), `notifications`,
   `notifyOnTurnEnd` (default `false`), `doubleClickMs` (default 400),

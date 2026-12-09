@@ -65,6 +65,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Built-in harness default env (overview §6 Settings; #53)
+
+- A built-in harness can carry a default env. It applies over the registry env and under the `harnesses[].env`
+  setting, including when a setting replaces the command. Claude Agent's is `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`.
+
 ### 2026-12-09 — Session Info section order (overview §6.2; phase 4; #52)
 
 - Subagents now comes right after Plan, before Modified Files.
@@ -163,6 +168,41 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #53 — Claude Agent plan steps: enable Claude Code's todo tools, verified against the real agent ✅
+
+Branch: `feature/claude-todo-tools`. Report (user, 2026-12-09): plan steps still never show for real Claude Agent
+sessions, although the mock-agent tests pass. Needed: test against a real agent.
+
+**Root cause (checked 2026-12-09 against the real agent):**
+
+- Claude Agent ACP 0.115.1 runs Claude Code 2.1.337 through the Agent SDK. In that version, the TodoWrite and Task
+  tools (TaskCreate, TaskUpdate, …) are off for models outside a fixed list of older models, including the whole
+  Claude 5 family. They come back only when `CLAUDE_CODE_ENABLE_TODO_TOOLS` is true or the launch tool list names
+  them (`bwe()` / `Q4e()` in the binary).
+- Without those tools the agent never makes a checklist. The adapter then has nothing to map to ACP `plan`
+  updates, so Session Info had no steps. The extension's own plan handling was correct.
+- A standalone ACP client against the real adapter showed this. With the default env, the agent had no TodoWrite or
+  TaskCreate tool and sent no `plan` updates. With `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, TaskCreate and TaskUpdate ran
+  and `plan` updates with the checklist entries arrived.
+
+**What was built:**
+
+- `BuiltinHarness.env` (`src/harness/builtins.ts`): the default env for a built-in. Claude Agent's is
+  `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`. `buildHarnessDefinitions` merges it over the registry env (npx launch or binary
+  install). A `harnesses[].env` setting merges over it, and a settings `command` keeps it, so a user can still set
+  the variable to `0`.
+- Opt-in real-agent integration suite: `test/integration/realAgent.test.ts`, run with `npm run test:real-agent`. It
+  launches the built-in Claude Agent from the ACP Registry with the developer's own Claude login, asks it to make a
+  three-item checklist, and asserts that the steps show under Plan in Session Info. Permission requests are
+  cancelled, never granted. The suite is skipped unless `SOLISCODE_REAL_AGENT=1`, which
+  `scripts/run-integration.mjs` now passes through, so `npm test` and `check:full` never call a real agent.
+- Unit tests: the Claude Agent default env, no default env for Codex, a settings command keeping it, and a settings
+  env overriding it.
+
+**Verified:** `npm run test:real-agent` passes with the fix; Session Info shows Plan → alpha, beta, gamma. With
+the default env removed it fails, with no Plan section. `npm run check:full` passed: 242 unit tests, 65 integration
+tests (the real-agent suite is skipped there), the packaging gate and the VSIX smoke test.
 
 ## #52 — Session Info: Subagents after Plan ✅
 
@@ -1177,6 +1217,7 @@ Branch: `phase-5-git-and-diff-links` (#5, also closes #17).
     checks that `undo` also ignores a user edit before skipping. On 1.106 the full assertion still runs.
     Tracked in #23.
 11. **Test helpers**: `MOCHA_GREP=<pattern> npm run test:integration` runs matching integration tests only.
+    `npm run test:real-agent` runs the opt-in suite against the real Claude Agent (#53).
 
 ### Follow-ups
 
