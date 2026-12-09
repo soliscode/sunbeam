@@ -51,6 +51,8 @@ export interface ChatPanelDeps {
   /** Shows the node in the Sessions and Session Info panels. */
   focusInfo(nodeId: string): void;
   showProtocolLog(sessionId: string): void;
+  /** The Sessions panel's QuickPick for a setting (#37): `soliscodeAiCoder.changeSetting`. */
+  changeSetting(sessionId: string, optionId: string): Promise<void>;
   /** Reports a failed action (throttled toast, details in the logs). */
   reportError(sessionId: string, err: unknown): void;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
@@ -69,6 +71,8 @@ export interface RenderedChat {
   composerEnabled: boolean;
   banner: string;
   scroll: RenderedScroll;
+  /** Header settings as `Label: value` (#37). */
+  settings: string[];
 }
 
 /** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */
@@ -338,6 +342,11 @@ class ChatPanel implements vscode.Disposable {
       }
       case 'openInfo':
         deps.focusInfo(this.sessionId);
+        return;
+      case 'changeSetting':
+        // Top-level sessions only; the host's command checks the option and the connection again.
+        if (deps.store.getSession(this.sessionId))
+          await deps.changeSetting(this.sessionId, msg.optionId);
         return;
       case 'reconnect':
         if (deps.store.getSession(this.sessionId)) await deps.sessions.reconnect(this.sessionId);

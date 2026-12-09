@@ -207,6 +207,9 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     showProtocolLog: (id) => {
       void manager?.showProtocolLog(id);
     },
+    changeSetting: async (id, optionId) => {
+      await vscode.commands.executeCommand('soliscodeAiCoder.changeSetting', id, optionId);
+    },
     reportError: (id, err) => {
       errors.report(id, err);
     },

@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import * as vscode from 'vscode';
+import { type SolisCodeApi } from '../../src/extension';
+import { waitFor } from '../support/fakes';
+import { mockLaunch } from '../support/mockAgent';
+import { ScriptedPrompter } from '../support/prompter';
+
+const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+
+/**
+ * #37: Model, Thought Level and Mode in the chat header. A change made in the chat, or reported by the agent,
+ * shows in both the chat header and the Sessions panel rows.
+ */
+suite('Chat header settings (integration)', function () {
+  this.timeout(60_000);
+  let api: SolisCodeApi;
+  let workspace: string;
+  let sessionId: string;
+  const prompter = new ScriptedPrompter();
+  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const rendered = () => api.chat.rendered(sessionId);
+  const provider = () => api.sessionsPanel.provider;
+  /** The Sessions panel's Model, Thought Level and Mode rows, as `Label: value`. */
+  const panelRows = () => {
+    api.store.flush();
+    return provider()
+      .getChildren(provider().sessionElement(sessionId))
+      .map((e) => provider().getTreeItem(e))
+      .map((i) => [typeof i.label === 'string' ? i.label : (i.label?.label ?? ''), i.description])
+      .filter(([label]) => ['Model', 'Thought Level', 'Mode'].includes(label as string))
+      .map(([label, value]) => `${label as string}: ${String(value)}`);
+  };
+  const chatSettings = () => rendered()?.settings.join(' | ') ?? '';
+
+  async function both(expected: string[], what: string): Promise<void> {
+    await waitFor(() => chatSettings() === expected.join(' | '), 10_000, `chat: ${what}`);
+    assert.deepEqual(panelRows(), expected, `Sessions panel: ${what}`);
+  }
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    api.setPrompter(prompter);
+    api.setInteractionBroker(undefined);
+    const launch = mockLaunch('chat-settings');
+    await config().update(
+      'harnesses',
+      [
+        {
+          id: 'mock-chat-settings',
+          displayName: 'Mock chat settings',
+          command: launch.command,
+          args: launch.args,
+          env: launch.env,
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    await waitFor(() => !!api.registry.get('mock-chat-settings'), 5000, 'settings harness');
+    sessionId = (await api.sessions.startSession('mock-chat-settings', workspace)).id;
+    api.chat.open(sessionId);
+    await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'composer ready');
+  });
+
+  suiteTeardown(async () => {
+    for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  });
+
+  test('the header shows the values in use, like the Sessions panel', async () => {
+    await both(['Model: Opus 5.5', 'Thought Level: High', 'Mode: Ask'], 'initial values');
+  });
+
+  test('a change made in the chat header updates both views', async () => {
+    prompter.pickWith = (items) => items.find((i) => i.label === 'Low');
+    api.chat.testClick(sessionId, '[data-setting="Thought Level"]');
+    await both(['Model: Opus 5.5', 'Thought Level: Low', 'Mode: Ask'], 'effort set in the chat');
+    const shown = prompter.picks.at(-1)!;
+    assert.deepEqual(
+      shown.map((i) => i.label),
+      ['High', 'Low'],
+      "the Sessions panel's QuickPick",
+    );
+  });
+
+  test('a change the agent reports during a turn updates both views', async () => {
+    api.chat.testInput(sessionId, 'switch');
+    api.chat.testClick(sessionId, '.send');
+    await both(['Model: Sonnet', 'Thought Level: Low', 'Mode: Plan'], 'config_option_update');
+  });
+
+  test('read-only while disconnected', async () => {
+    await api.sessions.close(sessionId);
+    await waitFor(() => rendered()?.composerEnabled === false, 10_000, 'disconnected');
+    const before = prompter.picks.length;
+    api.chat.testClick(sessionId, '[data-setting="Model"]');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(prompter.picks.length, before, 'no QuickPick: the chips are plain text');
+  });
+});
