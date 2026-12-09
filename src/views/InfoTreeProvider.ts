@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type ChangedFile, type GitService } from '../git/GitService';
-import { findPlan, isProposedPlanId } from '../model/plans';
+import { findPlan, isProposedPlanId, planSteps } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { type Plan, type SessionNode } from '../model/types';
 import {
@@ -11,6 +11,7 @@ import {
   planDocLabel,
   planEntryIcon,
   planLabel,
+  planProgress,
   showNoPlan,
   subagentRow,
   visiblePlans,
@@ -235,16 +236,16 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     return rows;
   }
 
+  /** One row per step (checklist entries, or a Markdown plan's items, #49), then the document of a Markdown plan. */
   private planChildren(nodeId: string, plan: Plan): InfoElement[] {
-    if (plan.type === 'items' && 'entries' in plan) {
-      return plan.entries.map((_, index) => ({
-        type: 'planEntry',
-        nodeId,
-        planId: plan.planId,
-        index,
-      }));
-    }
-    return [{ type: 'planDoc', nodeId, planId: plan.planId }];
+    const steps: InfoElement[] = (planSteps(plan) ?? []).map((_, index) => ({
+      type: 'planEntry',
+      nodeId,
+      planId: plan.planId,
+      index,
+    }));
+    if (plan.type === 'items' && 'entries' in plan) return steps;
+    return [...steps, { type: 'planDoc', nodeId, planId: plan.planId }];
   }
 
   private subagents(parentId: string): InfoElement[] {
@@ -286,12 +287,12 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         );
         item.id = `${base}/plan/${element.planId}`;
         item.iconPath = new vscode.ThemeIcon(plan?.type === 'markdown' ? 'markdown' : 'checklist');
+        item.description = plan ? planProgress(plan) : '';
         item.contextValue = 'soliscodeAiCoder.info.planGroup';
         return item;
       }
       case 'planEntry': {
-        const plan = findPlan(node, element.planId);
-        const entry = plan && 'entries' in plan ? plan.entries[element.index] : undefined;
+        const entry = planSteps(findPlan(node, element.planId))?.[element.index];
         const item = new vscode.TreeItem(entry?.content ?? '');
         const icon = planEntryIcon(entry?.status);
         item.id = `${base}/plan/${element.planId}/${element.index}`;
@@ -301,7 +302,11 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         );
         item.description = entry ? planEntryDescription(entry) : '';
         item.tooltip = entry
-          ? `${entry.content}\n\nStatus: ${entry.status ?? '—'} · Priority: ${entry.priority ?? '—'}`
+          ? [
+              entry.content,
+              ...(entry.detail ? [entry.detail] : []),
+              `Status: ${entry.status ?? '—'} · Priority: ${entry.priority ?? '—'}`,
+            ].join('\n\n')
           : '';
         item.contextValue = 'soliscodeAiCoder.info.planEntry';
         return item;

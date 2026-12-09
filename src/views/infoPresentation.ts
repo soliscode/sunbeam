@@ -3,7 +3,7 @@
  * rows, subagent rows and the drill-in breadcrumb. No VS Code API, so it is unit-tested in plain Node.
  */
 import path from 'node:path';
-import { isProposedPlanId, proposedPlan } from '../model/plans';
+import { isProposedPlanId, planSteps, proposedPlan } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { type ModifiedFile, type Plan, type PlanEntry, type SessionNode } from '../model/types';
 import { statusOf, type StatusPresentation } from './sessionPresentation';
@@ -31,13 +31,22 @@ function isEmptyPlan(plan: Plan): boolean {
 }
 
 /**
- * Plans to show: a proposed plan awaiting approval first (#31), then the current plan unless it is empty or
- * removed (#43: the plan the agent sent or changed last in this conversation).
+ * Plans to show: a proposed plan awaiting approval first (#31), then the current plan document, then the current
+ * checklist with the step statuses (#49), each unless it is empty or removed (#43: the plan of its kind the agent
+ * sent or changed last in this conversation).
  */
 export function visiblePlans(node: SessionNode): Plan[] {
-  const proposed = proposedPlan(node);
-  const current = node.currentPlanId === undefined ? undefined : node.plans.get(node.currentPlanId);
-  return [...(proposed ? [proposed] : []), ...(current && !isEmptyPlan(current) ? [current] : [])];
+  const current = (id: string | undefined) => (id === undefined ? undefined : node.plans.get(id));
+  return [proposedPlan(node), current(node.currentPlanId), current(node.currentChecklistId)].filter(
+    (p): p is Plan => p !== undefined && !isEmptyPlan(p),
+  );
+}
+
+/** Progress of a plan with steps, e.g. "2/5 done"; empty when it has none. */
+export function planProgress(plan: Plan): string {
+  const steps = planSteps(plan);
+  if (!steps?.length) return '';
+  return `${steps.filter((s) => s.status === 'completed').length}/${steps.length} done`;
 }
 
 /** Label of a markdown plan's document row. */
@@ -45,13 +54,11 @@ export function planDocLabel(plan: Plan | undefined): string {
   return plan && isProposedPlanId(plan.planId) ? 'Proposed plan' : 'Plan document';
 }
 
-/** Label of a plan when several are shown: first entry / first markdown line, else its id. */
+/** Label of a plan when several are shown: "Checklist" / first markdown line, else its id. */
 export function planLabel(plan: Plan): string {
   if (plan.planId === '__legacy') return 'Plan';
   if (isProposedPlanId(plan.planId)) return 'Proposed plan';
-  if (plan.type === 'items' && 'entries' in plan && plan.entries[0]) {
-    return truncate(plan.entries[0].content, 48);
-  }
+  if (plan.type === 'items') return 'Checklist';
   if (plan.type === 'markdown' && 'content' in plan) {
     const line = plan.content.split('\n').find((l) => l.trim() !== '');
     if (line) return truncate(line.replace(/^#+\s*/, ''), 48);
