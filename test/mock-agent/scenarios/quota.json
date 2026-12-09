@@ -1,0 +1,97 @@
+{
+  "protocolVersions": [1, 2],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Agent", "version": "1.0.0" },
+  "quota": {
+    "pools": [
+      {
+        "poolId": "plan",
+        "label": "Plan usage",
+        "state": "available",
+        "meters": [
+          {
+            "meterId": "5h",
+            "label": "5-hour limit",
+            "usedPercent": 42,
+            "window": "PT5H",
+            "resetsAt": "2099-01-01T00:00:00Z",
+            "status": "ok"
+          },
+          { "meterId": "weekly", "window": "P7D", "usedPercent": 85 }
+        ]
+      },
+      {
+        "poolId": "extra",
+        "label": "Extra usage",
+        "state": "_paused",
+        "description": "Turned off by an admin",
+        "meters": [
+          {
+            "meterId": "spend",
+            "label": "Spend cap",
+            "used": 12.5,
+            "limit": 50,
+            "unit": "USD",
+            "status": "_soft"
+          }
+        ]
+      }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "quotaUpdate": {
+          "pools": [
+            {
+              "poolId": "plan",
+              "label": "Plan usage",
+              "state": "exhausted",
+              "meters": [
+                {
+                  "meterId": "5h",
+                  "label": "5-hour limit",
+                  "usedPercent": 100,
+                  "status": "exceeded"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "done" }
+        }
+      }
+    ],
+    "v2": [
+      {
+        "quotaUpdate": {
+          "pools": [
+            {
+              "poolId": "plan",
+              "label": "Plan usage",
+              "state": "exhausted",
+              "meters": [
+                {
+                  "meterId": "5h",
+                  "label": "5-hour limit",
+                  "usedPercent": 100,
+                  "status": "exceeded"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": { "type": "text", "text": "done" }
+        }
+      }
+    ]
+  }
+}

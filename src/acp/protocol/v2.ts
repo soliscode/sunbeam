@@ -18,6 +18,7 @@ import {
 import {
   metaField,
   present,
+  toQuotaSnapshot,
   ProtocolDowngradeError,
   toAgentInfo,
   toContentBlocks,
@@ -163,6 +164,9 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
         });
       }
     })
+    .onNotification(acp.methods.client.quota.statusUpdate, ({ params }) => {
+      o.onQuota(toQuotaSnapshot(params, o.logger));
+    })
     .onNotification('*', ({ method }) => {
       o.logger.debug(`Ignoring unhandled agent notification ${method}`);
     });
@@ -281,6 +285,8 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           sessionOptions: present(
             (session as Record<string, unknown> | null | undefined)?.['options'],
           ),
+          // Unstable (#51).
+          quota: present((capabilities as Record<string, unknown>)['quota']),
         },
         authMethods,
       };
@@ -368,6 +374,11 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           : { sessionId, configId, type: 'id', value };
       const res = await agent.request(acp.methods.agent.session.setConfigOption, params);
       return res.configOptions;
+    },
+
+    async quotaStatus() {
+      const res: unknown = await agent.request(acp.methods.agent.quota.status, {});
+      return toQuotaSnapshot(res, o.logger);
     },
 
     close() {

@@ -26,6 +26,8 @@ export interface NormalizedAgentCapabilities {
    * `sessionCapabilities.options`, v2 `capabilities.session.options`).
    */
   sessionOptions: boolean;
+  /** Account quota (`quota/status`, `quota/status_update`; unstable, #51). v1 `agentCapabilities.quota`, v2 `capabilities.quota`. */
+  quota: boolean;
 }
 
 export interface AuthMethodInfo {
@@ -59,6 +61,45 @@ export interface SessionUpdateEvent {
   update: RawSessionUpdate;
   /** False for variants the SDK/protocol version does not know. */
   known: boolean;
+}
+
+/**
+ * One measurement of a quota pool (a 5-hour window, a weekly window, a balance, a spend cap). Every value is
+ * optional: agents report only what their provider reports. Unknown `status` strings are kept as sent.
+ */
+export interface QuotaMeterInfo {
+  meterId: string;
+  label?: string | undefined;
+  /** 0–100; may exceed 100 when the provider reports usage over the limit. */
+  usedPercent?: number | undefined;
+  used?: number | undefined;
+  limit?: number | undefined;
+  remaining?: number | undefined;
+  /** ISO 4217 currency code (`USD`) or a lowercase unit (`tokens`, `credits`). */
+  unit?: string | undefined;
+  /** ISO 8601 duration (`PT5H`, `P7D`). */
+  window?: string | undefined;
+  /** RFC 3339 timestamp. */
+  resetsAt?: string | undefined;
+  /** `ok` | `warning` | `exceeded` | unknown. */
+  status?: string | undefined;
+}
+
+/** An allowance usage counts against (plan allowance, per-model allowance, credit balance, extra-usage budget). */
+export interface QuotaPoolInfo {
+  poolId: string;
+  label?: string | undefined;
+  description?: string | undefined;
+  /** `available` | `exhausted` | `unavailable` | unknown. */
+  state?: string | undefined;
+  meters: QuotaMeterInfo[];
+}
+
+/** A full quota snapshot (`quota/status` response or `quota/status_update`); replaces the previous one. */
+export interface QuotaSnapshot {
+  pools: QuotaPoolInfo[];
+  /** Epoch ms when the client received it. */
+  receivedAt: number;
 }
 
 export interface SessionRoots {

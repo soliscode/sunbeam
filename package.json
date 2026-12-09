@@ -186,6 +186,12 @@
         "category": "SolisCode AI Coder"
       },
       {
+        "command": "soliscodeAiCoder.refreshQuota",
+        "title": "Refresh Account Limits",
+        "category": "SolisCode AI Coder",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "soliscodeAiCoder.internal.click",
         "title": "Select Session",
         "category": "SolisCode AI Coder"
@@ -727,6 +733,11 @@
           "command": "soliscodeAiCoder.dev.prompt",
           "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bconnected\\b/ && soliscodeAiCoder.dev",
           "group": "9_dev@1"
+        },
+        {
+          "command": "soliscodeAiCoder.refreshQuota",
+          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.limits",
+          "group": "inline"
         },
         {
           "command": "soliscodeAiCoder.revealWorkingDirectory",

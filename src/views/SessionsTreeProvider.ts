@@ -5,6 +5,7 @@ import {
   fieldRows,
   harnessName,
   otherSettings,
+  quotaRows,
   sessionContextValue,
   sessionDescription,
   sessionTitle,
@@ -27,7 +28,9 @@ export type SessionsElement =
   | { type: 'group'; key: string }
   | { type: 'session'; sessionId: string }
   | { type: 'field'; sessionId: string; field: FieldKind }
-  | { type: 'otherOption'; sessionId: string; optionId: string };
+  | { type: 'otherOption'; sessionId: string; optionId: string }
+  /** One quota meter (or meter-less pool) under Account Limits (#51); `key` from `QuotaRow.key`. */
+  | { type: 'quota'; sessionId: string; key: string };
 
 /** Keys whose change can reorder, add, hide or restyle top-level rows. */
 const ROOT_KEYS: ReadonlySet<ChangeKey> = new Set([
@@ -151,6 +154,10 @@ export class SessionsTreeProvider
     }));
   }
 
+  private quotaElement(sessionId: string, key: string): SessionsElement {
+    return this.element(`q:${sessionId}:${key}`, () => ({ type: 'quota', sessionId, key }));
+  }
+
   /** Top-level sessions after the archived toggle and the filter, sorted. */
   visibleSessions(): SessionLive[] {
     const all = this.store
@@ -209,6 +216,9 @@ export class SessionsTreeProvider
     if (element.type === 'field' && element.field === 'other') {
       return otherSettings(session).map((o) => this.optionElement(session.id, o.option.id));
     }
+    if (element.type === 'field' && element.field === 'limits' && session.quota) {
+      return quotaRows(session.quota, this.locale).map((r) => this.quotaElement(session.id, r.key));
+    }
     return [];
   }
 
@@ -220,6 +230,7 @@ export class SessionsTreeProvider
       return key ? this.groupElement(key) : undefined;
     }
     if (element.type === 'field') return this.sessionElement(element.sessionId);
+    if (element.type === 'quota') return this.fieldElement(element.sessionId, 'limits');
     return this.fieldElement(element.sessionId, 'other');
   }
 
@@ -234,6 +245,8 @@ export class SessionsTreeProvider
         return this.fieldItem(session, element.field);
       case 'otherOption':
         return this.optionItem(session, element.optionId);
+      case 'quota':
+        return this.quotaItem(session, element.key);
     }
   }
 
@@ -283,7 +296,7 @@ export class SessionsTreeProvider
     if (!row) return new vscode.TreeItem('(not available)');
     const item = new vscode.TreeItem(
       row.label,
-      field === 'other'
+      field === 'other' || field === 'limits'
         ? vscode.TreeItemCollapsibleState.Collapsed
         : vscode.TreeItemCollapsibleState.None,
     );
@@ -313,6 +326,21 @@ export class SessionsTreeProvider
     item.tooltip = view.option.description ?? view.option.name;
     item.contextValue = 'soliscodeAiCoder.field.otherOption';
     item.command = { command: CHANGE_SETTING, title: 'Change', arguments: [session.id, optionId] };
+    return item;
+  }
+
+  private quotaItem(session: SessionLive, key: string): vscode.TreeItem {
+    const row = session.quota && quotaRows(session.quota, this.locale).find((r) => r.key === key);
+    if (!row) return new vscode.TreeItem('(no longer reported)');
+    const item = new vscode.TreeItem(row.label, vscode.TreeItemCollapsibleState.None);
+    item.id = `quota:${session.id}:${key}`;
+    item.description = row.description;
+    item.tooltip = row.tooltip;
+    item.iconPath = new vscode.ThemeIcon(
+      row.icon,
+      row.color ? new vscode.ThemeColor(row.color) : undefined,
+    );
+    item.contextValue = 'soliscodeAiCoder.field.quotaMeter';
     return item;
   }
 

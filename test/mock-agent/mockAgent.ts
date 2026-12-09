@@ -35,6 +35,8 @@ export type Step =
       };
     }
   | { elicit: Json }
+  /** Send `quota/status_update` with this snapshot (`{ pools }`); later `quota/status` calls answer it too. */
+  | { quotaUpdate: Json }
   | { sleep: number }
   | { waitForCancel: true }
   /** Exit the process with `code` after `afterMs` (not awaited: later steps run meanwhile) — a mid-turn crash. */
@@ -86,6 +88,13 @@ export interface Scenario {
    * the key ends the turn after replying with the text, without running the prompt steps.
    */
   commandReplies?: Record<string, string> | undefined;
+  /**
+   * Account quota (#51, unstable): advertise `quota` and answer `quota/status` with this snapshot (`{ pools }`).
+   * Prompt steps may replace it with `quotaUpdate`.
+   */
+  quota?: Json | undefined;
+  /** `quota/status` fails (the agent cannot get quota data). */
+  quotaError?: boolean | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -103,6 +112,12 @@ const sessions = new Map<
 let nextSession = 1;
 let nextMessage = 1;
 let authenticated = !scenario.requireAuth;
+let quota = scenario.quota;
+
+function quotaStatus(): Json {
+  if (scenario.quotaError || !quota) throw new Error('No quota data from the provider');
+  return quota;
+}
 
 function expand<T>(value: T, vars: Record<string, string>): T {
   if (typeof value === 'string') {
@@ -220,6 +235,9 @@ async function runSteps(
           ...step.elicit,
         })) as Json;
         await say(`elicit:${JSON.stringify(res)}`);
+      } else if ('quotaUpdate' in step) {
+        quota = step.quotaUpdate;
+        await peer.notify('quota/status_update', quota);
       } else if ('exit' in step) {
         const code = step.exit;
         setTimeout(() => process.exit(code), step.afterMs ?? 0);
@@ -256,6 +274,7 @@ function v1Capabilities(): Json {
         additionalDirectories: {},
         ...(scenario.sessionOptions ? { options: {} } : {}),
       },
+      ...(scenario.quota ? { quota: {} } : {}),
     }
   );
 }
@@ -269,6 +288,7 @@ function v2Capabilities(): Json {
         additionalDirectories: {},
         ...(scenario.sessionOptions ? { options: {} } : {}),
       },
+      ...(scenario.quota ? { quota: {} } : {}),
     }
   );
 }
@@ -382,6 +402,10 @@ const v1Agent = v1
     sessions.delete(params.sessionId);
     return {};
   })
+  .onRequest(
+    v1.methods.agent.quota.status,
+    () => quotaStatus() as unknown as v1.QuotaStatusResponse,
+  )
   .onRequest(v1.methods.agent.session.setMode, () => ({}))
   .onRequest(v1.methods.agent.session.setConfigOption, ({ params }) => {
     // Update the tracked option and answer with the full set (the client replaces its options with it).
@@ -477,6 +501,10 @@ const v2Agent = v2
     return {};
   })
   .onRequest(v2.methods.agent.session.setConfigOption, () => ({ configOptions: [] }))
+  .onRequest(
+    v2.methods.agent.quota.status,
+    () => quotaStatus() as unknown as v2.QuotaStatusResponse,
+  )
   .onRequest(v2.methods.agent.session.prompt, ({ params, client }) => {
     if (scenario.crashOnPrompt) process.exit(3);
     const session = sessions.get(params.sessionId);

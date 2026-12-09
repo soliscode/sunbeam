@@ -10,6 +10,9 @@ import {
   type PromptInput,
   type PromptResult,
   type ProtocolVersion,
+  type QuotaMeterInfo,
+  type QuotaPoolInfo,
+  type QuotaSnapshot,
   type SessionRoots,
   type SessionSetupResult,
   type SessionUpdateEvent,
@@ -27,6 +30,8 @@ export interface DriverOptions {
   services: ClientServices;
   clientInfo: { name: string; title: string; version: string };
   onUpdate(event: SessionUpdateEvent): void;
+  /** `quota/status_update` (a full snapshot). */
+  onQuota(snapshot: QuotaSnapshot): void;
   /** Observes raw JSON-RPC messages for the traffic log. */
   observer: TapObserver<unknown>;
   logger: Logger;
@@ -65,6 +70,8 @@ export interface ProtocolDriver {
     configId: string,
     value: string | boolean,
   ): Promise<unknown[] | undefined>;
+  /** `quota/status` (unstable). Callers check `capabilities.quota` first. */
+  quotaStatus(): Promise<QuotaSnapshot>;
   close(): void;
 }
 
@@ -105,4 +112,62 @@ export function toAgentInfo(
 ): AgentInfo | undefined {
   if (!impl) return undefined;
   return { name: impl.name, title: impl.title ?? undefined, version: impl.version ?? undefined };
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const num = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+/**
+ * Normalizes a `quota/status` response or `quota/status_update` payload (same shape in v1 and v2). Never throws:
+ * pools and meters without an id are dropped with a log line; wrongly typed optional fields read as unreported.
+ */
+export function toQuotaSnapshot(
+  raw: unknown,
+  logger: Pick<Logger, 'warn'>,
+  now = Date.now(),
+): QuotaSnapshot {
+  const pools = (raw as { pools?: unknown } | null | undefined)?.pools;
+  if (!Array.isArray(pools)) {
+    logger.warn('Quota snapshot without a pools list; treating it as empty');
+    return { pools: [], receivedAt: now };
+  }
+  const out: QuotaPoolInfo[] = [];
+  for (const p of pools as unknown[]) {
+    const pool = (p ?? {}) as Record<string, unknown>;
+    const poolId = str(pool['poolId']);
+    if (!poolId) {
+      logger.warn('Ignoring a quota pool without a poolId');
+      continue;
+    }
+    const meters: QuotaMeterInfo[] = [];
+    for (const m of Array.isArray(pool['meters']) ? (pool['meters'] as unknown[]) : []) {
+      const meter = (m ?? {}) as Record<string, unknown>;
+      const meterId = str(meter['meterId']);
+      if (!meterId) {
+        logger.warn(`Ignoring a meter without a meterId in quota pool "${poolId}"`);
+        continue;
+      }
+      meters.push({
+        meterId,
+        label: str(meter['label']),
+        usedPercent: num(meter['usedPercent']),
+        used: num(meter['used']),
+        limit: num(meter['limit']),
+        remaining: num(meter['remaining']),
+        unit: str(meter['unit']),
+        window: str(meter['window']),
+        resetsAt: str(meter['resetsAt']),
+        status: str(meter['status']),
+      });
+    }
+    out.push({
+      poolId,
+      label: str(pool['label']),
+      description: str(pool['description']),
+      state: str(pool['state']),
+      meters,
+    });
+  }
+  return { pools: out, receivedAt: now };
 }
