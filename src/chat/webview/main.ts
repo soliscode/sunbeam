@@ -83,15 +83,22 @@ function iconButton(id: string, title: string, onClick: () => void): HTMLButtonE
   return b;
 }
 
-/** A header setting (#37): a button with the current value; read-only ones are plain text. */
+/**
+ * A header setting (#37) on the harness row (#40): a compact button with the short label and the current
+ * value; read-only ones are plain text.
+ */
 function settingChip(s: HeaderSetting): HTMLElement {
-  const text = [h('span', { class: 'muted' }, `${s.label}: `), h('span', {}, s.value)];
-  if (!s.editable) return h('span', { class: 'setting', 'data-setting': s.label }, ...text);
+  const text = [
+    h('span', { class: 'muted' }, `${s.short}: `),
+    h('span', { class: 'value' }, s.value),
+  ];
+  const data = { 'data-setting': s.label, 'data-value': s.value };
+  if (!s.editable) return h('span', { class: 'setting', title: s.label, ...data }, ...text);
   const b = h(
     'button',
     {
       class: 'setting editable',
-      'data-setting': s.label,
+      ...data,
       title: `Change ${s.label}`,
       'aria-label': `${s.label}: ${s.value}. Change`,
     },
@@ -138,16 +145,20 @@ function renderHeader(v: ChatView): void {
       statusPill(hd.statusIcon, hd.statusColor, hd.statusLabel),
       actions,
     ),
-    h('div', { class: 'subtitle muted' }, hd.subtitle, usage ? ' ' : '', usage),
+    h(
+      'div',
+      { class: 'subtitle muted' },
+      h('span', {}, hd.subtitle),
+      hd.settings.length
+        ? h(
+            'span',
+            { class: 'settings', role: 'group', 'aria-label': 'Session settings' },
+            ...hd.settings.map(settingChip),
+          )
+        : '',
+      usage ?? '',
+    ),
   );
-  if (hd.settings.length)
-    header.append(
-      h(
-        'div',
-        { class: 'settings', role: 'group', 'aria-label': 'Session settings' },
-        ...hd.settings.map(settingChip),
-      ),
-    );
   header.querySelector('.pill')?.setAttribute('data-state', hd.statusLabel);
   if (hd.subagentOf) {
     const parent = h('a', { href: '#', class: 'link' }, 'Open parent chat');
@@ -451,7 +462,10 @@ function reportRendered(): void {
     composerVisible: !composer.hidden,
     composerEnabled: !input.disabled,
     banner: banner.hidden ? '' : banner.textContent,
-    settings: [...header.querySelectorAll('.setting')].map((el) => el.textContent),
+    // Full label and value, as the Sessions panel shows them (the row shows the short label).
+    settings: [...header.querySelectorAll<HTMLElement>('.setting')].map(
+      (el) => `${el.dataset['setting'] ?? ''}: ${el.dataset['value'] ?? ''}`,
+    ),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,
