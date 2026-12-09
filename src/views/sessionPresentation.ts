@@ -12,6 +12,7 @@ import {
   type ConfigView,
 } from '../model/config';
 import { type SessionStore } from '../model/SessionStore';
+import { toText } from '../util/text';
 import {
   type ConfigCategory,
   type ConnectionIssue,
@@ -142,13 +143,38 @@ export function harnessName(session: SessionLive, harnessDisplayName: string | u
   );
 }
 
-/** Row description: `$(pinned)` prefix + `<harness> · <model>`, omitting unknown parts. */
+/**
+ * The model with its effort (#98): `Opus 5.5 (High)`, the effort being the `thought_level` option's value;
+ * just the model without one. Undefined when the agent reports no model.
+ */
+function modelWithEffort(session: SessionNode): string | undefined {
+  const model = getConfig(session, 'model');
+  if (!model) return undefined;
+  const effort = getConfig(session, 'thought_level');
+  if (!effort) return modelLabel(session);
+  // `Opus (Anthropic) (High)` would read badly: with an effort the model's group (provider) is left to the tooltip.
+  const { option } = model;
+  const choice =
+    option.type === 'select'
+      ? option.choices.find((c) => c.value === toText(option.currentValue))
+      : undefined;
+  const name = resolvedLabel(choice ? { ...model, currentLabel: choice.name } : model);
+  return `${name} (${resolvedLabel(effort)})`;
+}
+
+/**
+ * Row description (#98): `<harness> · <Model> (<Effort>)`, after `pinned` and `archived` markers, omitting
+ * unknown parts. Plain text: tree item descriptions do not render `$(icon)` syntax.
+ */
 export function sessionDescription(session: SessionLive, harness: string): string {
-  const model = modelLabel(session);
-  const text = [session.record.archived ? 'archived' : undefined, harness, model]
+  return [
+    session.record.pinned ? 'pinned' : undefined,
+    session.record.archived ? 'archived' : undefined,
+    harness,
+    modelWithEffort(session),
+  ]
     .filter((p) => p !== undefined && p !== '')
     .join(' · ');
-  return session.record.pinned ? `$(pinned) ${text}` : text;
 }
 
 /** Token counts as `53k`, `1.5M`. */
@@ -197,14 +223,7 @@ export function formatUsage(
   return `${formatTokens(usage.used)} / ${formatTokens(usage.size)}${pct} · ${cost}`;
 }
 
-export type FieldKind = 'cwd' | 'mode' | 'model' | 'thought_level' | 'usage' | 'limits' | 'other';
-
-/** Config rows of their own, in row order (#36); the remaining categories go under Other Settings. */
-const CONFIG_FIELDS: readonly ('model' | 'thought_level' | 'mode')[] = [
-  'model',
-  'thought_level',
-  'mode',
-];
+export type FieldKind = 'cwd' | 'mode' | 'model' | 'usage' | 'limits' | 'other';
 
 /** Categories without a row of their own (for now, #36): listed under Other Settings, still changeable. */
 const OTHER_CATEGORIES: readonly Exclude<ConfigCategory, 'other'>[] = ['model_config', 'speed'];
@@ -213,7 +232,6 @@ const FIELD_LABELS: Record<FieldKind, string> = {
   cwd: 'Working Directory',
   mode: 'Mode',
   model: 'Model',
-  thought_level: 'Thought Level',
   usage: 'Context',
   limits: 'Account Limits',
   other: 'Other Settings',
@@ -230,51 +248,84 @@ export function otherSettings(session: SessionLive): ConfigView[] {
   ];
 }
 
+/**
+ * The row's icon (#98): a codicon id, or `harness` for the agent's own icon (the Model row). Rows without one
+ * (Account Limits, Other Settings) keep their name as the label.
+ */
+export type FieldIcon = 'folder' | 'harness' | 'play' | 'pie-chart';
+
 export interface FieldRow {
   field: FieldKind;
+  /** The row's name (tooltip, screen readers; the label of rows without an icon). */
+  name: string;
+  /** What the row shows: the value for rows with an icon (#98), else the name. */
   label: string;
-  description: string;
+  description?: string | undefined;
+  icon?: FieldIcon | undefined;
   tooltip: string;
   contextValue: string;
   /** For config fields: the option shown (incl. legacy modes). */
   config?: ConfigView | undefined;
 }
 
+/** A config option's value with its tooltip line: `Name: shown (raw)`, then the description. */
+function configTooltip(view: ConfigView): string {
+  const shown = resolvedLabel(view);
+  const value = shown === view.currentLabel ? shown : `${shown} (${view.currentLabel})`;
+  return `${view.option.name}: ${value}${view.option.description ? `\n${view.option.description}` : ''}`;
+}
+
 /**
- * Expanded children in spec order (#36): Working Directory, Model, Thought Level, Mode, Context, Account Limits
- * (#51), Other Settings. Config rows appear only for categories the agent exposes (legacy modes count as Mode);
- * Context and Account Limits only once reported; Other Settings only if it has any option.
+ * Expanded children (#36, #98): Working Directory, Model, Mode, Context, Account Limits (#51), Other Settings.
+ * The first four show an icon and their value instead of their name (#98); the effort is part of the Model row.
+ * Model and Mode appear only when the agent exposes them (legacy modes count as Mode); Context and Account
+ * Limits only once reported; Other Settings only if it has any option.
  */
 export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
+  const cwd = session.record.cwd;
   const rows: FieldRow[] = [
     {
       field: 'cwd',
-      label: FIELD_LABELS.cwd,
-      description: session.record.cwd,
-      tooltip: [session.record.cwd, ...session.record.additionalDirectories].join('\n'),
+      name: FIELD_LABELS.cwd,
+      label: cwd,
+      icon: 'folder',
+      tooltip: [`${FIELD_LABELS.cwd}: ${cwd}`, ...session.record.additionalDirectories].join('\n'),
       contextValue: 'sunbeam.field.cwd',
     },
   ];
-  for (const field of CONFIG_FIELDS) {
-    const config = getConfig(session, field);
-    if (!config) continue;
-    const shown = resolvedLabel(config);
-    const value = shown === config.currentLabel ? shown : `${shown} (${config.currentLabel})`;
+  const model = getConfig(session, 'model');
+  if (model) {
+    const effort = getConfig(session, 'thought_level');
     rows.push({
-      field,
-      label: FIELD_LABELS[field],
-      description: shown,
-      tooltip: `${config.option.name}: ${value}${config.option.description ? `\n${config.option.description}` : ''}`,
-      contextValue: `sunbeam.field.${field}`,
-      config,
+      field: 'model',
+      name: FIELD_LABELS.model,
+      label: modelWithEffort(session) ?? resolvedLabel(model),
+      icon: 'harness',
+      tooltip: [configTooltip(model), ...(effort ? [configTooltip(effort)] : [])].join('\n'),
+      // `effort`: the row's context menu offers Change Effort… (the effort has no row of its own, #98).
+      contextValue: effort ? 'sunbeam.field.model effort' : 'sunbeam.field.model',
+      config: model,
+    });
+  }
+  const mode = getConfig(session, 'mode');
+  if (mode) {
+    rows.push({
+      field: 'mode',
+      name: FIELD_LABELS.mode,
+      label: resolvedLabel(mode),
+      icon: 'play',
+      tooltip: configTooltip(mode),
+      contextValue: 'sunbeam.field.mode',
+      config: mode,
     });
   }
   if (session.usage) {
     const u = session.usage;
     rows.push({
       field: 'usage',
-      label: FIELD_LABELS.usage,
-      description: formatUsage(u, locale),
+      name: FIELD_LABELS.usage,
+      label: formatUsage(u, locale),
+      icon: 'pie-chart',
       tooltip: `Context: ${u.used} of ${u.size} tokens\nCost: ${u.cost ? `${u.cost.amount} ${u.cost.currency}` : 'not reported'}`,
       contextValue: 'sunbeam.field.usage',
     });
@@ -283,6 +334,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
   if (session.quota && limits.length) {
     rows.push({
       field: 'limits',
+      name: FIELD_LABELS.limits,
       label: FIELD_LABELS.limits,
       description: quotaSummary(limits),
       tooltip: quotaTooltip(session.quota, limits, locale),
@@ -293,6 +345,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
   if (other.length) {
     rows.push({
       field: 'other',
+      name: FIELD_LABELS.other,
       label: FIELD_LABELS.other,
       description: `${other.length}`,
       tooltip: other.map((o) => `${o.option.name}: ${o.currentLabel}`).join('\n'),
@@ -316,19 +369,6 @@ export function sessionContextValue(store: SessionStore, session: SessionLive): 
   if (session.connected && session.capabilities?.delete) tokens.push('deletable');
   if (store.aggregateState(session.id) === 'requires_action') tokens.push('needsAction');
   return tokens.join(' ');
-}
-
-const STATE_RANK: Partial<Record<string, number>> = { requires_action: 0, running: 1 };
-
-/** Root order: pinned first, then needing action, running, then most recent activity. */
-export function sortSessions(store: SessionStore, sessions: SessionLive[]): SessionLive[] {
-  return [...sessions].sort((a, b) => {
-    if (a.record.pinned !== b.record.pinned) return a.record.pinned ? -1 : 1;
-    const ra = STATE_RANK[store.aggregateState(a.id) ?? ''] ?? 2;
-    const rb = STATE_RANK[store.aggregateState(b.id) ?? ''] ?? 2;
-    if (ra !== rb) return ra - rb;
-    return b.record.lastSeenAt.localeCompare(a.record.lastSeenAt);
-  });
 }
 
 export interface PickItem {
@@ -385,7 +425,8 @@ export function sessionTooltipLines(
     if (row.field === 'other') {
       for (const o of otherSettings(session)) lines.push([o.option.name, o.currentLabel]);
     } else {
-      lines.push([row.label, row.description]);
+      // Rows with an icon show their value as the label; the others (Account Limits) a summary.
+      lines.push([row.name, row.icon ? row.label : (row.description ?? '')]);
     }
   }
   if (session.record.pinned) lines.push(['Pinned', 'yes']);

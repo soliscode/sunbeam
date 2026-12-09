@@ -10,12 +10,13 @@ import {
   sessionDescription,
   sessionTitle,
   sessionTooltipLines,
-  sortSessions,
   statusIconFile,
   statusOf,
+  type FieldIcon,
   type FieldKind,
   type StatusPresentation,
 } from './sessionPresentation';
+import { orderSessions } from './sessionOrder';
 import {
   containingFolder,
   defaultViewState,
@@ -55,7 +56,9 @@ export const COPY_SESSION_ID = 'sunbeam.copySessionId';
 export class SessionsTreeProvider
   implements vscode.TreeDataProvider<SessionsElement>, vscode.Disposable
 {
-  private readonly changeEmitter = new vscode.EventEmitter<SessionsElement | undefined>();
+  private readonly changeEmitter = new vscode.EventEmitter<
+    SessionsElement | SessionsElement[] | undefined
+  >();
   readonly onDidChangeTreeData = this.changeEmitter.event;
   private readonly elements = new Map<string, SessionsElement>();
   private readonly disposables: { dispose(): void }[] = [this.changeEmitter];
@@ -64,6 +67,10 @@ export class SessionsTreeProvider
   private rootDirty = false;
   private readonly dirtySessions = new Set<string>();
   private lastRootIds = '';
+  /** The manual order (#98): session ids. */
+  private order: readonly string[] = [];
+  /** Agent icons for the Model row (#98), by harness id; `null` while loading or when there is none. */
+  private readonly harnessIcons = new Map<string, vscode.IconPath | null>();
 
   constructor(
     private readonly store: SessionStore,
@@ -71,6 +78,8 @@ export class SessionsTreeProvider
     private readonly locale: string | undefined,
     /** Extension root, for the colored status icons; without it the status shows as a `ThemeIcon`. */
     private readonly extensionUri?: vscode.Uri,
+    /** The agent's icon files (the chat tab icon), for the Model row (#98). */
+    private readonly harnessIcon?: (harnessId: string) => Promise<vscode.IconPath | undefined>,
   ) {
     this.disposables.push(
       store.onDidChangeSession((c) => {
@@ -89,9 +98,11 @@ export class SessionsTreeProvider
     if (this.rootDirty || rootIds !== this.lastRootIds) {
       this.changeEmitter.fire(undefined);
     } else {
-      for (const id of this.dirtySessions) {
-        if (this.store.getSession(id)) this.changeEmitter.fire(this.sessionElement(id));
-      }
+      // One event per batch: rows no longer move while sessions run (#98), so busy sessions only update in place.
+      const changed = [...this.dirtySessions]
+        .filter((id) => this.store.getSession(id))
+        .map((id) => this.sessionElement(id));
+      if (changed.length) this.changeEmitter.fire(changed);
     }
     this.lastRootIds = rootIds;
     this.rootDirty = false;
@@ -129,6 +140,18 @@ export class SessionsTreeProvider
     this.changeEmitter.fire(undefined);
   }
 
+  /** The manual order (#98). */
+  setOrder(order: readonly string[]): void {
+    this.order = order;
+    this.refresh();
+  }
+
+  /** The agents' icons changed (the registry loaded): look them up again. */
+  resetHarnessIcons(): void {
+    this.harnessIcons.clear();
+    this.refresh();
+  }
+
   private element(key: string, make: () => SessionsElement): SessionsElement {
     let e = this.elements.get(key);
     if (!e) {
@@ -162,7 +185,7 @@ export class SessionsTreeProvider
     return this.element(`q:${sessionId}:${key}`, () => ({ type: 'quota', sessionId, key }));
   }
 
-  /** Top-level sessions after the archived toggle and the filter, sorted. */
+  /** Top-level sessions after the archived toggle and the filter, in the manual order (#98). */
   visibleSessions(): SessionLive[] {
     const all = this.store
       .topLevel()
@@ -171,7 +194,7 @@ export class SessionsTreeProvider
           (this.showArchived || !s.record.archived) &&
           matchesFilter(this.store, s, this.viewState.filter),
       );
-    return sortSessions(this.store, all);
+    return orderSessions(all, this.order);
   }
 
   private groupContext() {
@@ -191,7 +214,8 @@ export class SessionsTreeProvider
     return groupSessions(this.store, sessions, groupBy, this.groupContext());
   }
 
-  private groupKeyOf(session: SessionLive): string | undefined {
+  /** The key of the group the session is shown in; undefined without grouping. */
+  groupKeyOf(session: SessionLive): string | undefined {
     const groupBy = this.viewState.groupBy;
     if (groupBy === 'none') return undefined;
     return groupOf(this.store, session, groupBy, this.groupContext()).key;
@@ -314,12 +338,16 @@ export class SessionsTreeProvider
         : vscode.TreeItemCollapsibleState.None,
     );
     item.id = `field:${session.id}:${field}`;
-    item.description = row.description;
+    if (row.description !== undefined) item.description = row.description;
     item.tooltip = row.tooltip;
     item.contextValue = row.contextValue;
+    // Rows with an icon show only their value (#98): screen readers still hear the row's name.
+    if (row.icon) {
+      item.iconPath = this.fieldIcon(row.icon, session);
+      item.accessibilityInformation = { label: `${row.name}: ${row.label}` };
+    }
     if (field === 'cwd') {
       item.resourceUri = vscode.Uri.file(session.record.cwd);
-      item.iconPath = vscode.ThemeIcon.Folder;
     } else if (row.config) {
       item.command = {
         command: CHANGE_SETTING,
@@ -328,6 +356,29 @@ export class SessionsTreeProvider
       };
     }
     return item;
+  }
+
+  private fieldIcon(icon: FieldIcon, session: SessionLive): vscode.IconPath {
+    if (icon === 'folder') return vscode.ThemeIcon.Folder;
+    if (icon === 'harness') return this.agentIcon(session.record.harnessId);
+    return new vscode.ThemeIcon(icon);
+  }
+
+  /** The agent's icon (loaded once per harness; `hubot` until it is ready, or when there is none). */
+  private agentIcon(harnessId: string): vscode.IconPath {
+    const fallback = new vscode.ThemeIcon('hubot');
+    const known = this.harnessIcons.get(harnessId);
+    if (known !== undefined || !this.harnessIcon) return known ?? fallback;
+    this.harnessIcons.set(harnessId, null);
+    void this.harnessIcon(harnessId).then(
+      (icon) => {
+        if (!icon || this.harnessIcons.get(harnessId) !== null) return;
+        this.harnessIcons.set(harnessId, icon);
+        this.refresh();
+      },
+      () => undefined,
+    );
+    return fallback;
   }
 
   private optionItem(session: SessionLive, optionId: string): vscode.TreeItem {

@@ -129,7 +129,11 @@ suite('Sessions panel (integration)', () => {
     let item = sessionItem(id);
     const folderName = workspace.split('/').pop();
     assert.equal(item.label, folderName, 'default title: the folder name (#34)');
-    assert.equal(item.description, 'Mock Agent · Opus (Anthropic)');
+    assert.equal(
+      item.description,
+      'Mock Agent · Opus (High)',
+      '#98: model (effort), no provider group',
+    );
     assert.equal(iconId(item), 'circle-outline');
     assert.equal(api.selection.sessionId, id, 'New Session selects the new row');
 
@@ -143,18 +147,18 @@ suite('Sessions panel (integration)', () => {
     const fields = fieldItems(id);
     assert.deepEqual(
       fields.map((f) => f.label),
-      ['Working Directory', 'Model', 'Thought Level', 'Mode', 'Context', 'Other Settings'],
-      '#36: no Session ID, Speed or Model Config rows; Speed is under Other Settings',
+      [workspace, 'Opus (High)', 'Default', '54k / 200k (27%) · —', 'Other Settings'],
+      '#36, #98: values with icons; no Session ID, Speed, Model Config or Thought Level rows',
     );
-    const byLabel = new Map(fields.map((f) => [f.label, f]));
-    assert.equal(byLabel.get('Mode')?.description, 'Default', 'legacy modes');
-    assert.equal(byLabel.get('Other Settings')?.description, '1', 'Speed');
-    assert.equal(
-      byLabel.get('Context')?.description,
-      '54k / 200k (27%) · —',
-      'unknown cost, never $0',
+    assert.deepEqual(
+      fields.map((f) =>
+        f.iconPath instanceof vscode.ThemeIcon ? f.iconPath.id : typeof f.iconPath,
+      ),
+      ['folder', 'hubot', 'play', 'pie-chart', 'undefined'],
+      'the Model row shows the agent icon; the mock agent has none, so the fallback',
     );
-    assert.equal(byLabel.get('Working Directory')?.resourceUri?.fsPath, workspace);
+    assert.equal(fields[4]?.description, '1', 'Speed is under Other Settings');
+    assert.equal(fields[0]?.resourceUri?.fsPath, workspace);
   });
 
   test('Account Limits row: summary, one child per meter, quota/status_update, refresh (#51)', async () => {
@@ -227,9 +231,14 @@ suite('Sessions panel (integration)', () => {
       'groups shown as separators',
     );
     api.store.flush();
-    const model = fieldItems(id).find((f) => f.label === 'Model');
-    assert.equal(model?.description, 'Qwen (Local)', 'row updated from the response');
-    assert.equal(sessionItem(id).description, 'Mock Agent · Qwen (Local)');
+    const model = fieldItems(id).find((f) =>
+      f.accessibilityInformation?.label.startsWith('Model: '),
+    );
+    assert.equal(model?.label, 'Qwen (High)', 'row updated from the response');
+    const tooltip = model.tooltip;
+    assert.ok(typeof tooltip === 'string');
+    assert.match(tooltip, /^Model: Qwen \(Local\)/, 'the provider in the tooltip');
+    assert.equal(sessionItem(id).description, 'Mock Agent · Qwen (High)');
     const traffic = sinks.map((s) => s.text).join('\n');
     assert.match(
       traffic,
@@ -285,13 +294,78 @@ suite('Sessions panel (integration)', () => {
       await waitFor(() => reveals.some(([id]) => id === a), 3000, 'reveal a');
       assert.deepEqual(reveals.at(-1), [a, true], 'revealed with preserveFocus');
 
+      // #98: a single click opens the chat and keeps the focus; a double click moves the focus into it.
       await vscode.commands.executeCommand('sunbeam.internal.click', b);
-      assert.equal(api.chat.isOpen(b), false, 'single click does not open');
+      assert.equal(api.chat.isOpen(b), true, 'single click opens the chat');
+      reveals.length = 0;
       await vscode.commands.executeCommand('sunbeam.internal.click', b);
-      assert.equal(api.chat.isOpen(b), true, 'double click opens the chat');
+      assert.deepEqual(reveals.at(-1), [b, false], 'double click focuses the chat');
+      await new Promise((r) => setTimeout(r, 600));
+      reveals.length = 0;
+      await vscode.commands.executeCommand('sunbeam.internal.click', b);
+      assert.deepEqual(reveals.at(-1), [b, true], 'a later single click reveals it, focus kept');
     } finally {
       api.chat.reveal = original;
     }
+  });
+
+  test('manual order (#98): new sessions last, running keeps the place, drag and drop, reload, groups', async () => {
+    const a = await startViaNewSession('mock-panel', 'Order A');
+    const b = await startViaNewSession('mock-panel', 'Order B');
+    const c = await startViaNewSession('mock-panel', 'Order C');
+    const ids = (parent?: SessionsElement) => {
+      api.store.flush();
+      return provider()
+        .getChildren(parent)
+        .map(idOf)
+        .filter((id) => id === a || id === b || id === c);
+    };
+    assert.deepEqual(ids(), [a, b, c], 'new sessions go to the end');
+    await api.sessions.prompt(c, 'go');
+    assert.deepEqual(ids(), [a, b, c], 'a session that ran keeps its place');
+
+    const token = new vscode.CancellationTokenSource().token;
+    const drop = async (moving: string, target: SessionsElement | undefined) => {
+      const data = new vscode.DataTransfer();
+      await api.sessionsPanel.dragAndDrop.handleDrag?.(
+        [provider().sessionElement(moving)],
+        data,
+        token,
+      );
+      await api.sessionsPanel.dragAndDrop.handleDrop?.(target, data, token);
+    };
+    await drop(c, provider().sessionElement(a));
+    assert.deepEqual(ids(), [c, a, b], 'dragged up: before the target');
+    await drop(c, provider().sessionElement(a));
+    assert.deepEqual(ids(), [a, c, b], 'dragged down: after the target');
+    await drop(a, undefined);
+    assert.deepEqual(ids(), [c, b, a], 'empty space: to the end');
+
+    provider().setOrder([]);
+    assert.deepEqual(ids(), [a, b, c], 'without an order: creation order');
+    api.sessionsPanel.restoreViewState();
+    assert.deepEqual(ids(), [c, b, a], 'the order survives a reload');
+
+    // Grouped by custom group: dropping on a row of another group moves the session into that group.
+    api.sessions.setGroup(a, 'Drag Group');
+    await vscode.commands.executeCommand('sunbeam.groupBy.custom');
+    try {
+      const group = () =>
+        provider()
+          .getChildren()
+          .find((e) => e.type === 'group' && e.key === 'custom:Drag Group');
+      await drop(b, provider().sessionElement(a));
+      assert.equal(api.store.getSession(b)?.record.group, 'Drag Group', 'moved into the group');
+      assert.deepEqual(ids(group()), [a, b], 'dragged down: after the target');
+      // A group header: to the end of that group.
+      await drop(a, group());
+      assert.deepEqual(ids(group()), [b, a], 'header: to the end of the group');
+    } finally {
+      api.sessions.setGroup(a, undefined);
+      api.sessions.setGroup(b, undefined);
+      await vscode.commands.executeCommand('sunbeam.groupBy.none');
+    }
+    for (const id of [a, b, c]) await api.sessions.close(id);
   });
 
   test('rename, pin and archive update the row; close disconnects', async () => {
@@ -301,8 +375,8 @@ suite('Sessions panel (integration)', () => {
     await vscode.commands.executeCommand('sunbeam.pinSession', id);
     api.store.flush();
     assert.equal(sessionItem(id).label, 'Renamed');
-    assert.match(String(sessionItem(id).description), /^\$\(pinned\) /);
-    assert.equal(idOf(provider().getChildren()[0]), id, 'pinned sorts first');
+    assert.match(String(sessionItem(id).description), /^pinned · /);
+    assert.equal(idOf(provider().getChildren().at(-1)), id, 'pinning does not move it (#98)');
 
     prompter.inputValue = '';
     await vscode.commands.executeCommand('sunbeam.renameSession', id);

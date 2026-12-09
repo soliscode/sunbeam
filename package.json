@@ -187,6 +187,11 @@
         "category": "Sunbeam"
       },
       {
+        "command": "sunbeam.changeEffort",
+        "title": "Change Effort…",
+        "category": "Sunbeam"
+      },
+      {
         "command": "sunbeam.refreshQuota",
         "title": "Refresh Account Limits",
         "category": "Sunbeam",
@@ -463,6 +468,10 @@
         },
         {
           "command": "sunbeam.changeSetting",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.changeEffort",
           "when": "false"
         },
         {
@@ -748,6 +757,11 @@
           "command": "sunbeam.dev.prompt",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bconnected\\b/ && sunbeam.dev",
           "group": "9_dev@1"
+        },
+        {
+          "command": "sunbeam.changeEffort",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.field\\.model\\b.*\\beffort\\b/",
+          "group": "1_change@1"
         },
         {
           "command": "sunbeam.refreshQuota",

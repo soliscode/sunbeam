@@ -19,7 +19,6 @@ import {
   sessionDescription,
   sessionTitle,
   sessionTooltipLines,
-  sortSessions,
   statusIconFile,
   statusOf,
 } from '../../src/views/sessionPresentation';
@@ -180,7 +179,7 @@ suite('session presentation', () => {
     assert.equal(sessionDescription(s, 'Codex CLI'), 'Codex CLI', 'unknown model omitted');
     store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([MODEL]) }]);
     store.updateRecord('s', { pinned: true });
-    assert.equal(sessionDescription(s, 'Codex CLI'), '$(pinned) Codex CLI · Opus (Anthropic)');
+    assert.equal(sessionDescription(s, 'Codex CLI'), 'pinned · Codex CLI · Opus (Anthropic)');
   });
 
   test('token, cost and usage formatting', () => {
@@ -202,7 +201,7 @@ suite('session presentation', () => {
     assert.equal(formatUsage({ used: 53_000, size: 200_000 }, 'en-US'), '53k / 200k (27%) · —');
   });
 
-  test('field rows (#36): order, only exposed categories, legacy mode, context, other', () => {
+  test('field rows (#36, #98): order, icons, model with effort, legacy mode, context, other', () => {
     const store = storeWith('s');
     const s = store.getSession('s')!;
     const fields = () => fieldRows(s, 'en-US').map((r) => r.field);
@@ -241,16 +240,24 @@ suite('session presentation', () => {
     ]);
     assert.deepEqual(
       fields(),
-      ['cwd', 'model', 'thought_level', 'mode', 'usage', 'other'],
-      'no Speed / Model Config rows',
+      ['cwd', 'model', 'mode', 'usage', 'other'],
+      'no Speed / Model Config / Thought Level rows',
     );
     const rows = fieldRows(s, 'en-US');
     const row = (f: string) => rows.find((r) => r.field === f);
-    assert.equal(row('mode')?.description, 'Plan');
-    assert.equal(row('thought_level')?.description, 'Default', 'nothing says what it resolves to');
-    assert.equal(row('usage')?.label, 'Context');
-    assert.equal(row('usage')?.description, '1k / 10k (10%) · —');
-    assert.equal(row('model')?.contextValue, 'sunbeam.field.model');
+    assert.deepEqual(
+      rows.map((r) => [r.icon, r.label]),
+      [
+        ['folder', s.record.cwd],
+        ['harness', 'Opus (Default)'],
+        ['play', 'Plan'],
+        ['pie-chart', '1k / 10k (10%) · —'],
+        [undefined, 'Other Settings'],
+      ],
+    );
+    assert.equal(row('model')?.contextValue, 'sunbeam.field.model effort');
+    assert.match(row('model')?.tooltip ?? '', /^Model: Opus[\s\S]*\nEffort: Default$/);
+    assert.equal(sessionDescription(s, 'Mock'), 'Mock · Opus (Default)', 'effort in the row too');
     assert.deepEqual(
       otherSettings(s).map((o) => o.option.name),
       ['Fast', 'X'],
@@ -277,15 +284,16 @@ suite('session presentation', () => {
     });
     store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([model('Opus 5.5')]) }]);
     const row = () => fieldRows(s, 'en-US').find((r) => r.field === 'model')!;
-    assert.equal(row().description, 'Opus 5.5');
+    assert.equal(row().label, 'Opus 5.5');
+    assert.equal(row().contextValue, 'sunbeam.field.model', 'no effort option, no Change Effort…');
     assert.match(row().tooltip, /^Model: Opus 5\.5 \(Default \(recommended\)\)/);
     assert.equal(sessionDescription(s, 'Claude'), 'Claude · Opus 5.5', 'collapsed row too');
 
     const prose = 'Use the default model for your account, which may change over time';
     store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([model(prose)]) }]);
-    assert.equal(row().description, 'Default (recommended)', 'prose is not a model name');
+    assert.equal(row().label, 'Default (recommended)', 'prose is not a model name');
     store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([model(undefined)]) }]);
-    assert.equal(row().description, 'Default (recommended)');
+    assert.equal(row().label, 'Default (recommended)');
   });
 
   test('QuickPick items: groups as separators, current marked; booleans On/Off', () => {
@@ -332,19 +340,6 @@ suite('session presentation', () => {
     );
     store.setConnected('s', false);
     assert.doesNotMatch(sessionContextValue(store, s), /\b(connected|deletable|active)\b/);
-  });
-
-  test('sorting: pinned, needs action, running, then most recent activity', () => {
-    const store = storeWith('old', 'new', 'busy', 'pin', 'ask');
-    store.updateRecord('old', { lastSeenAt: '2026-01-01T00:00:00.000Z' });
-    store.updateRecord('new', { lastSeenAt: '2026-06-01T00:00:00.000Z' });
-    store.setPromptInFlight('busy', true);
-    store.updateRecord('pin', { pinned: true });
-    store.addPending({ key: 'k', sessionId: 'ask', kind: 'permission', title: '', createdAt: '' });
-    assert.deepEqual(
-      sortSessions(store, store.topLevel()).map((s) => s.id),
-      ['pin', 'ask', 'busy', 'new', 'old'],
-    );
   });
 });
 

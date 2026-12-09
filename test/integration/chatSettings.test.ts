@@ -20,21 +20,25 @@ suite('Chat header settings (integration)', function () {
   const config = () => vscode.workspace.getConfiguration('sunbeam');
   const rendered = () => api.chat.rendered(sessionId);
   const provider = () => api.sessionsPanel.provider;
-  /** The Sessions panel's Model, Thought Level and Mode rows, as `Label: value`. */
+  /** The Sessions panel's Model and Mode rows, as `Name: value` (#98: the effort is part of the Model row). */
   const panelRows = () => {
     api.store.flush();
     return provider()
       .getChildren(provider().sessionElement(sessionId))
-      .map((e) => provider().getTreeItem(e))
-      .map((i) => [typeof i.label === 'string' ? i.label : (i.label?.label ?? ''), i.description])
-      .filter(([label]) => ['Model', 'Thought Level', 'Mode'].includes(label as string))
-      .map(([label, value]) => `${label as string}: ${String(value)}`);
+      .map((e) => provider().getTreeItem(e).accessibilityInformation?.label ?? '')
+      .filter((label) => /^(Model|Mode): /.test(label));
+  };
+  /** The chat header's `Model`, `Thought Level`, `Mode` as the Sessions panel shows them. */
+  const asPanel = (chat: string[]) => {
+    const value = (name: string) =>
+      chat.find((c) => c.startsWith(`${name}: `))?.slice(name.length + 2);
+    return [`Model: ${value('Model')} (${value('Thought Level')})`, `Mode: ${value('Mode')}`];
   };
   const chatSettings = () => rendered()?.settings.join(' | ') ?? '';
 
   async function both(expected: string[], what: string): Promise<void> {
     await waitFor(() => chatSettings() === expected.join(' | '), 10_000, `chat: ${what}`);
-    assert.deepEqual(panelRows(), expected, `Sessions panel: ${what}`);
+    assert.deepEqual(panelRows(), asPanel(expected), `Sessions panel: ${what}`);
   }
 
   suiteSetup(async () => {

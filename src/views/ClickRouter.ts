@@ -1,7 +1,7 @@
 /**
  * Double-click detection for tree rows (overview D4): a TreeItem's command fires on every click, so two
- * clicks on the same id within `doubleClickMs` count as a double click. Single clicks only select (handled
- * by the TreeView's selection event), so the router reports double clicks only.
+ * clicks on the same id within `doubleClickMs` count as a double click. The Sessions panel opens the chat on
+ * every click and moves the focus into it on a double click only (#98).
  */
 export class ClickRouter {
   private last: { id: string; at: number } | undefined;
