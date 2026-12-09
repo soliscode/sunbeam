@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 /**
  * #80: slash-command completion in the chat composer: matches anywhere in the name, a details pane that follows
@@ -12,9 +12,9 @@ const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
  */
 suite('Chat slash-command completion (integration)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let sessionId: string;
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const rendered = () => api.chat.rendered(sessionId);
   const popup = () => rendered()?.suggestions;
 
@@ -24,7 +24,7 @@ suite('Chat slash-command completion (integration)', function () {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;

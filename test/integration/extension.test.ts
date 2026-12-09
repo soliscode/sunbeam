@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { type AcpConnection } from '../../src/acp/AcpConnection';
 import { type SessionUpdateEvent } from '../../src/acp/types';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { dumpStore } from '../../src/model/serialize';
 import { type SubagentNode } from '../../src/model/types';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
@@ -12,7 +12,7 @@ import { ensureRepo, ensureWorktree } from '../support/gitRepo';
 import { assertGolden, normalizeDump } from '../support/golden';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 function texts(updates: SessionUpdateEvent[]): string[] {
   return updates
@@ -21,15 +21,15 @@ function texts(updates: SessionUpdateEvent[]): string[] {
 }
 
 suite('Extension (integration)', () => {
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   const broker = new ScriptedBroker();
   const sinks: MemorySink[] = [];
   const connections: AcpConnection[] = [];
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext, 'extension is installed');
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -76,11 +76,11 @@ suite('Extension (integration)', () => {
   test('contributes commands and the built-in harnesses', async () => {
     const commands = await vscode.commands.getCommands(true);
     for (const id of [
-      'soliscodeAiCoder.showHarnesses',
-      'soliscodeAiCoder.showProtocolLog',
-      'soliscodeAiCoder.newSession',
-      'soliscodeAiCoder.dev.prompt',
-      'soliscodeAiCoder.dev.dumpStore',
+      'sunbeam.showHarnesses',
+      'sunbeam.showProtocolLog',
+      'sunbeam.newSession',
+      'sunbeam.dev.prompt',
+      'sunbeam.dev.dumpStore',
     ]) {
       assert.ok(commands.includes(id), id);
     }
@@ -192,7 +192,7 @@ suite('Extension (integration)', () => {
     await c.listSessions();
     assert.equal(sink.lines.length, mark, 'off: nothing logged');
 
-    await vscode.commands.executeCommand('soliscodeAiCoder.showProtocolLog', sessionId);
+    await vscode.commands.executeCommand('sunbeam.showProtocolLog', sessionId);
     assert.equal(sink.shown, true);
   });
 
@@ -248,7 +248,7 @@ suite('Extension (integration)', () => {
     );
 
     // The debug command renders the same store as JSON.
-    await vscode.commands.executeCommand('soliscodeAiCoder.dev.dumpStore');
+    await vscode.commands.executeCommand('sunbeam.dev.dumpStore');
     const doc = vscode.window.activeTextEditor?.document;
     assert.equal(doc?.languageId, 'json');
     assert.ok(doc.getText().includes('"child-wt"'));

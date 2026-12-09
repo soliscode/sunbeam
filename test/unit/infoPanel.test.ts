@@ -261,14 +261,14 @@ suite('info presentation', () => {
     const wt = subagentRow(store, store.get('wt')!);
     assert.equal(wt.label, 'Worker');
     assert.equal(wt.description, '$(git-branch) Builds the thing');
-    assert.equal(wt.contextValue, 'soliscodeAiCoder.info.subagent.worktree cancellable');
+    assert.equal(wt.contextValue, 'sunbeam.info.subagent.worktree cancellable');
     assert.equal(wt.status.icon, 'loading~spin');
     assert.match(wt.tooltip, /Working directory: \/repo\/\.wt/);
     const plain = subagentRow(store, store.get('plain')!);
     assert.equal(plain.label, 'plain');
     assert.equal(plain.description, '—');
     assert.equal(plain.status.icon, 'ellipsis');
-    assert.equal(plain.contextValue, 'soliscodeAiCoder.info.subagent');
+    assert.equal(plain.contextValue, 'sunbeam.info.subagent');
   });
 
   test('breadcrumb and truncation', () => {

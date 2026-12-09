@@ -232,7 +232,7 @@ suite('phase 8: pure parts', () => {
   });
 
   test('transcript cache reads version 1 files and ignores garbage', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-p8-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-p8-'));
     const cache = new TranscriptCache(dir, new MemoryLogger(), 1);
     await fs.writeFile(
       path.join(dir, 'old.json'),
@@ -484,7 +484,7 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
   const rigs: Rig[] = [];
 
   setup(async () => {
-    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-p8-')));
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-p8-')));
     cacheDir = path.join(dir, '.cache');
     await fs.writeFile(path.join(dir, 'a.txt'), 'line1\n');
   });

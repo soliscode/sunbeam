@@ -1,14 +1,14 @@
 {
-  "name": "soliscode-ai-coder",
-  "displayName": "SolisCode AI Coder",
-  "description": "Run and supervise several AI coding sessions (Claude Agent, Codex, Antigravity) through the Agent Client Protocol.",
+  "name": "sunbeam",
+  "displayName": "Sunbeam",
+  "description": "Supervise multiple AI coding sessions in VS Code through the Agent Client Protocol.",
   "version": "0.0.1",
   "publisher": "soliscode",
   "license": "MIT",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://gitlab.com/soliscode/soliscode-ai-coder.git"
+    "url": "https://gitlab.com/soliscode/sunbeam.git"
   },
   "engines": {
     "vscode": "^1.106.0"
@@ -19,17 +19,17 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onView:soliscodeAiCoder.sessions",
+    "onView:sunbeam.sessions",
     "onStartupFinished",
-    "onWebviewPanel:soliscodeAiCoder.chat"
+    "onWebviewPanel:sunbeam.chat"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "Launching AI agents requires a trusted workspace.",
       "restrictedConfigurations": [
-        "soliscodeAiCoder.harnesses",
-        "soliscodeAiCoder.registryUrl"
+        "sunbeam.harnesses",
+        "sunbeam.registryUrl"
       ]
     },
     "virtualWorkspaces": false
@@ -37,882 +37,882 @@
   "contributes": {
     "commands": [
       {
-        "command": "soliscodeAiCoder.showHarnesses",
+        "command": "sunbeam.showHarnesses",
         "title": "Show Harnesses",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.showProtocolLog",
+        "command": "sunbeam.showProtocolLog",
         "title": "Show Protocol Log",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.refreshRegistry",
+        "command": "sunbeam.refreshRegistry",
         "title": "Refresh ACP Registry",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.forgetAuthMethods",
+        "command": "sunbeam.forgetAuthMethods",
         "title": "Forget Remembered Sign-in Methods…",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.dev.prompt",
+        "command": "sunbeam.dev.prompt",
         "title": "Dev: Send Prompt",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.dev.dumpStore",
+        "command": "sunbeam.dev.dumpStore",
         "title": "Dev: Dump Session Store",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.newSession",
+        "command": "sunbeam.newSession",
         "title": "New Session",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(add)"
       },
       {
-        "command": "soliscodeAiCoder.newSessionFromSession",
+        "command": "sunbeam.newSessionFromSession",
         "title": "New Session from This One…",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(debug-restart)"
       },
       {
-        "command": "soliscodeAiCoder.refreshSessions",
+        "command": "sunbeam.refreshSessions",
         "title": "Refresh Sessions",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(refresh)"
       },
       {
-        "command": "soliscodeAiCoder.showArchived",
+        "command": "sunbeam.showArchived",
         "title": "Show Archived Sessions",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(archive)"
       },
       {
-        "command": "soliscodeAiCoder.hideArchived",
+        "command": "sunbeam.hideArchived",
         "title": "Hide Archived Sessions",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(eye-closed)"
       },
       {
-        "command": "soliscodeAiCoder.openChat",
+        "command": "sunbeam.openChat",
         "title": "Open Chat",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "soliscodeAiCoder.renameSession",
+        "command": "sunbeam.renameSession",
         "title": "Rename Session…",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(edit)"
       },
       {
-        "command": "soliscodeAiCoder.pinSession",
+        "command": "sunbeam.pinSession",
         "title": "Pin Session",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(pin)"
       },
       {
-        "command": "soliscodeAiCoder.unpinSession",
+        "command": "sunbeam.unpinSession",
         "title": "Unpin Session",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(pinned)"
       },
       {
-        "command": "soliscodeAiCoder.archiveSession",
+        "command": "sunbeam.archiveSession",
         "title": "Archive Session",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(archive)"
       },
       {
-        "command": "soliscodeAiCoder.unarchiveSession",
+        "command": "sunbeam.unarchiveSession",
         "title": "Unarchive Session",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(inbox)"
       },
       {
-        "command": "soliscodeAiCoder.cancelTurn",
+        "command": "sunbeam.cancelTurn",
         "title": "Cancel Turn",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(debug-stop)"
       },
       {
-        "command": "soliscodeAiCoder.closeSession",
+        "command": "sunbeam.closeSession",
         "title": "Close Session",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(close)"
       },
       {
-        "command": "soliscodeAiCoder.deleteSession",
+        "command": "sunbeam.deleteSession",
         "title": "Delete Session…",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(trash)"
       },
       {
-        "command": "soliscodeAiCoder.copySessionId",
+        "command": "sunbeam.copySessionId",
         "title": "Copy Session ID",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(copy)"
       },
       {
-        "command": "soliscodeAiCoder.revealWorkingDirectory",
+        "command": "sunbeam.revealWorkingDirectory",
         "title": "Reveal Working Directory in Explorer",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(folder-opened)"
       },
       {
-        "command": "soliscodeAiCoder.openWorkingDirectoryInNewWindow",
+        "command": "sunbeam.openWorkingDirectoryInNewWindow",
         "title": "Open Working Directory in New Window",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(empty-window)"
       },
       {
-        "command": "soliscodeAiCoder.copyWorkingDirectory",
+        "command": "sunbeam.copyWorkingDirectory",
         "title": "Copy Working Directory Path",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(copy)"
       },
       {
-        "command": "soliscodeAiCoder.openSessionProtocolLog",
+        "command": "sunbeam.openSessionProtocolLog",
         "title": "Open Protocol Log",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(output)"
       },
       {
-        "command": "soliscodeAiCoder.changeSetting",
+        "command": "sunbeam.changeSetting",
         "title": "Change Session Setting",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.refreshQuota",
+        "command": "sunbeam.refreshQuota",
         "title": "Refresh Account Limits",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(refresh)"
       },
       {
-        "command": "soliscodeAiCoder.internal.click",
+        "command": "sunbeam.internal.click",
         "title": "Select Session",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.info.back",
+        "command": "sunbeam.info.back",
         "title": "Back",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(arrow-left)"
       },
       {
-        "command": "soliscodeAiCoder.info.backToSession",
+        "command": "sunbeam.info.backToSession",
         "title": "Back to Session",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(home)"
       },
       {
-        "command": "soliscodeAiCoder.info.drillIn",
+        "command": "sunbeam.info.drillIn",
         "title": "Focus Info",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(arrow-right)"
       },
       {
-        "command": "soliscodeAiCoder.info.openChat",
+        "command": "sunbeam.info.openChat",
         "title": "Open Chat",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "soliscodeAiCoder.info.cancelSubagent",
+        "command": "sunbeam.info.cancelSubagent",
         "title": "Cancel Subagent",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(debug-stop)"
       },
       {
-        "command": "soliscodeAiCoder.info.copySessionId",
+        "command": "sunbeam.info.copySessionId",
         "title": "Copy Session ID",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(copy)"
       },
       {
-        "command": "soliscodeAiCoder.info.showBranchChanges",
+        "command": "sunbeam.info.showBranchChanges",
         "title": "Show All Branch Changes",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(git-compare)"
       },
       {
-        "command": "soliscodeAiCoder.info.showAgentChanges",
+        "command": "sunbeam.info.showAgentChanges",
         "title": "Show Agent Changes",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(hubot)"
       },
       {
-        "command": "soliscodeAiCoder.info.click",
+        "command": "sunbeam.info.click",
         "title": "Select Subagent",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.info.openPlan",
+        "command": "sunbeam.info.openPlan",
         "title": "Open Plan",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.info.openFile",
+        "command": "sunbeam.info.openFile",
         "title": "Open Changes",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.info.openBranchGraph",
+        "command": "sunbeam.info.openBranchGraph",
         "title": "Open Branch Graph",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(git-branch)"
       },
       {
-        "command": "soliscodeAiCoder.info.openAllChanges",
+        "command": "sunbeam.info.openAllChanges",
         "title": "Open All Changes",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(diff-multiple)"
       },
       {
-        "command": "soliscodeAiCoder.info.openInBuiltInGraph",
+        "command": "sunbeam.info.openInBuiltInGraph",
         "title": "Open in Built-in Graph",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(git-branch)"
       },
       {
-        "command": "soliscodeAiCoder.info.copyBranchName",
+        "command": "sunbeam.info.copyBranchName",
         "title": "Copy Branch Name",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(copy)"
       },
       {
-        "command": "soliscodeAiCoder.info.openFileOnly",
+        "command": "sunbeam.info.openFileOnly",
         "title": "Open File",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(go-to-file)"
       },
       {
-        "command": "soliscodeAiCoder.info.openChangesVsHead",
+        "command": "sunbeam.info.openChangesVsHead",
         "title": "Open Changes vs HEAD",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(git-compare)"
       },
       {
-        "command": "soliscodeAiCoder.info.revealFileInExplorer",
+        "command": "sunbeam.info.revealFileInExplorer",
         "title": "Reveal in Explorer",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(folder-opened)"
       },
       {
-        "command": "soliscodeAiCoder.info.revealFileInScm",
+        "command": "sunbeam.info.revealFileInScm",
         "title": "Reveal in Source Control",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(source-control)"
       },
       {
-        "command": "soliscodeAiCoder.info.copyFilePath",
+        "command": "sunbeam.info.copyFilePath",
         "title": "Copy Path",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(copy)"
       },
       {
-        "command": "soliscodeAiCoder.info.copyRelativeFilePath",
+        "command": "sunbeam.info.copyRelativeFilePath",
         "title": "Copy Relative Path",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(copy)"
       },
       {
-        "command": "soliscodeAiCoder.respondToPendingRequest",
+        "command": "sunbeam.respondToPendingRequest",
         "title": "Respond to Pending Request…",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(question)"
       },
       {
-        "command": "soliscodeAiCoder.addSelectionToChat",
+        "command": "sunbeam.addSelectionToChat",
         "title": "Add Selection to Chat",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "soliscodeAiCoder.toggleChatFocus",
+        "command": "sunbeam.toggleChatFocus",
         "title": "Toggle Focus Between Editor and Chat",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.cleanupWorktrees",
+        "command": "sunbeam.cleanupWorktrees",
         "title": "Clean Up Session Worktrees…",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(trash)"
       },
       {
-        "command": "soliscodeAiCoder.moveToGroup",
+        "command": "sunbeam.moveToGroup",
         "title": "Move to Group…",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(folder)"
       },
       {
-        "command": "soliscodeAiCoder.archiveAllIdle",
+        "command": "sunbeam.archiveAllIdle",
         "title": "Archive All Idle Sessions",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(archive)"
       },
       {
-        "command": "soliscodeAiCoder.closeAll",
+        "command": "sunbeam.closeAll",
         "title": "Close All Sessions",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(close-all)"
       },
       {
-        "command": "soliscodeAiCoder.focusAttention",
+        "command": "sunbeam.focusAttention",
         "title": "Show Session Needing Attention",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(question)"
       },
       {
-        "command": "soliscodeAiCoder.groupBy.none",
+        "command": "sunbeam.groupBy.none",
         "title": "Group By: None",
-        "category": "SolisCode AI Coder",
-        "toggled": "soliscodeAiCoder.groupBy == none"
+        "category": "Sunbeam",
+        "toggled": "sunbeam.groupBy == none"
       },
       {
-        "command": "soliscodeAiCoder.groupBy.folder",
+        "command": "sunbeam.groupBy.folder",
         "title": "Group By: Workspace Folder",
-        "category": "SolisCode AI Coder",
-        "toggled": "soliscodeAiCoder.groupBy == folder"
+        "category": "Sunbeam",
+        "toggled": "sunbeam.groupBy == folder"
       },
       {
-        "command": "soliscodeAiCoder.groupBy.harness",
+        "command": "sunbeam.groupBy.harness",
         "title": "Group By: Harness",
-        "category": "SolisCode AI Coder",
-        "toggled": "soliscodeAiCoder.groupBy == harness"
+        "category": "Sunbeam",
+        "toggled": "sunbeam.groupBy == harness"
       },
       {
-        "command": "soliscodeAiCoder.groupBy.state",
+        "command": "sunbeam.groupBy.state",
         "title": "Group By: State",
-        "category": "SolisCode AI Coder",
-        "toggled": "soliscodeAiCoder.groupBy == state"
+        "category": "Sunbeam",
+        "toggled": "sunbeam.groupBy == state"
       },
       {
-        "command": "soliscodeAiCoder.groupBy.custom",
+        "command": "sunbeam.groupBy.custom",
         "title": "Group By: Custom Group",
-        "category": "SolisCode AI Coder",
-        "toggled": "soliscodeAiCoder.groupBy == custom"
+        "category": "Sunbeam",
+        "toggled": "sunbeam.groupBy == custom"
       },
       {
-        "command": "soliscodeAiCoder.filter.state",
+        "command": "sunbeam.filter.state",
         "title": "Filter by State…",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.filter.harness",
+        "command": "sunbeam.filter.harness",
         "title": "Filter by Harness…",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.filter.needsAttention",
+        "command": "sunbeam.filter.needsAttention",
         "title": "Show Only Sessions Needing Attention",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.filter.allSessions",
+        "command": "sunbeam.filter.allSessions",
         "title": "Show Sessions in Any State",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.filter.text",
+        "command": "sunbeam.filter.text",
         "title": "Filter by Text…",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(search)"
       },
       {
-        "command": "soliscodeAiCoder.filter.clear",
+        "command": "sunbeam.filter.clear",
         "title": "Clear Session Filter",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(clear-all)"
       },
       {
-        "command": "soliscodeAiCoder.reconnectSession",
+        "command": "sunbeam.reconnectSession",
         "title": "Reconnect",
-        "category": "SolisCode AI Coder",
+        "category": "Sunbeam",
         "icon": "$(plug)"
       },
       {
-        "command": "soliscodeAiCoder.reconnectAll",
+        "command": "sunbeam.reconnectAll",
         "title": "Reconnect All Sessions",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       },
       {
-        "command": "soliscodeAiCoder.importSessions",
+        "command": "sunbeam.importSessions",
         "title": "Import Sessions from Harness…",
-        "category": "SolisCode AI Coder"
+        "category": "Sunbeam"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "soliscodeAiCoder.internal.click",
+          "command": "sunbeam.internal.click",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.changeSetting",
+          "command": "sunbeam.changeSetting",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.dev.prompt",
+          "command": "sunbeam.dev.prompt",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.dev.dumpStore",
-          "when": "soliscodeAiCoder.dev"
+          "command": "sunbeam.dev.dumpStore",
+          "when": "sunbeam.dev"
         },
         {
-          "command": "soliscodeAiCoder.showArchived",
-          "when": "!soliscodeAiCoder.showArchived"
+          "command": "sunbeam.showArchived",
+          "when": "!sunbeam.showArchived"
         },
         {
-          "command": "soliscodeAiCoder.hideArchived",
-          "when": "soliscodeAiCoder.showArchived"
+          "command": "sunbeam.hideArchived",
+          "when": "sunbeam.showArchived"
         },
         {
-          "command": "soliscodeAiCoder.info.click",
+          "command": "sunbeam.info.click",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.openPlan",
+          "command": "sunbeam.info.openPlan",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.openFile",
+          "command": "sunbeam.info.openFile",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.openBranchGraph",
+          "command": "sunbeam.info.openBranchGraph",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.drillIn",
+          "command": "sunbeam.info.drillIn",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.openChat",
+          "command": "sunbeam.info.openChat",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.cancelSubagent",
+          "command": "sunbeam.info.cancelSubagent",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.copySessionId",
+          "command": "sunbeam.info.copySessionId",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.back",
-          "when": "soliscodeAiCoder.info.drilled"
+          "command": "sunbeam.info.back",
+          "when": "sunbeam.info.drilled"
         },
         {
-          "command": "soliscodeAiCoder.info.backToSession",
-          "when": "soliscodeAiCoder.info.drilled"
+          "command": "sunbeam.info.backToSession",
+          "when": "sunbeam.info.drilled"
         },
         {
-          "command": "soliscodeAiCoder.info.showBranchChanges",
-          "when": "!soliscodeAiCoder.info.branchChanges"
+          "command": "sunbeam.info.showBranchChanges",
+          "when": "!sunbeam.info.branchChanges"
         },
         {
-          "command": "soliscodeAiCoder.info.showAgentChanges",
-          "when": "soliscodeAiCoder.info.branchChanges"
+          "command": "sunbeam.info.showAgentChanges",
+          "when": "sunbeam.info.branchChanges"
         },
         {
-          "command": "soliscodeAiCoder.info.openAllChanges",
+          "command": "sunbeam.info.openAllChanges",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.openInBuiltInGraph",
+          "command": "sunbeam.info.openInBuiltInGraph",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.copyBranchName",
+          "command": "sunbeam.info.copyBranchName",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.openFileOnly",
+          "command": "sunbeam.info.openFileOnly",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.openChangesVsHead",
+          "command": "sunbeam.info.openChangesVsHead",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.revealFileInExplorer",
+          "command": "sunbeam.info.revealFileInExplorer",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.revealFileInScm",
+          "command": "sunbeam.info.revealFileInScm",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.copyFilePath",
+          "command": "sunbeam.info.copyFilePath",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.info.copyRelativeFilePath",
+          "command": "sunbeam.info.copyRelativeFilePath",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.addSelectionToChat",
+          "command": "sunbeam.addSelectionToChat",
           "when": "editorHasSelection"
         },
         {
-          "command": "soliscodeAiCoder.moveToGroup",
+          "command": "sunbeam.moveToGroup",
           "when": "false"
         },
         {
-          "command": "soliscodeAiCoder.filter.needsAttention",
-          "when": "!soliscodeAiCoder.filter.needsAttention"
+          "command": "sunbeam.filter.needsAttention",
+          "when": "!sunbeam.filter.needsAttention"
         },
         {
-          "command": "soliscodeAiCoder.filter.allSessions",
-          "when": "soliscodeAiCoder.filter.needsAttention"
+          "command": "sunbeam.filter.allSessions",
+          "when": "sunbeam.filter.needsAttention"
         },
         {
-          "command": "soliscodeAiCoder.filter.clear",
-          "when": "soliscodeAiCoder.filtered"
+          "command": "sunbeam.filter.clear",
+          "when": "sunbeam.filtered"
         }
       ],
       "view/title": [
         {
-          "command": "soliscodeAiCoder.newSession",
-          "when": "view == soliscodeAiCoder.sessions",
+          "command": "sunbeam.newSession",
+          "when": "view == sunbeam.sessions",
           "group": "navigation@1"
         },
         {
-          "submenu": "soliscodeAiCoder.groupByMenu",
-          "when": "view == soliscodeAiCoder.sessions",
+          "submenu": "sunbeam.groupByMenu",
+          "when": "view == sunbeam.sessions",
           "group": "navigation@1.2"
         },
         {
-          "submenu": "soliscodeAiCoder.filterMenu",
-          "when": "view == soliscodeAiCoder.sessions",
+          "submenu": "sunbeam.filterMenu",
+          "when": "view == sunbeam.sessions",
           "group": "navigation@1.3"
         },
         {
-          "command": "soliscodeAiCoder.filter.clear",
-          "when": "view == soliscodeAiCoder.sessions && soliscodeAiCoder.filtered",
+          "command": "sunbeam.filter.clear",
+          "when": "view == sunbeam.sessions && sunbeam.filtered",
           "group": "navigation@1.4"
         },
         {
-          "command": "soliscodeAiCoder.refreshSessions",
-          "when": "view == soliscodeAiCoder.sessions",
+          "command": "sunbeam.refreshSessions",
+          "when": "view == sunbeam.sessions",
           "group": "navigation@2"
         },
         {
-          "command": "soliscodeAiCoder.showArchived",
-          "when": "view == soliscodeAiCoder.sessions && !soliscodeAiCoder.showArchived",
+          "command": "sunbeam.showArchived",
+          "when": "view == sunbeam.sessions && !sunbeam.showArchived",
           "group": "navigation@3"
         },
         {
-          "command": "soliscodeAiCoder.hideArchived",
-          "when": "view == soliscodeAiCoder.sessions && soliscodeAiCoder.showArchived",
+          "command": "sunbeam.hideArchived",
+          "when": "view == sunbeam.sessions && sunbeam.showArchived",
           "group": "navigation@3"
         },
         {
-          "command": "soliscodeAiCoder.info.back",
-          "when": "view == soliscodeAiCoder.info && soliscodeAiCoder.info.drilled",
+          "command": "sunbeam.info.back",
+          "when": "view == sunbeam.info && sunbeam.info.drilled",
           "group": "navigation@1"
         },
         {
-          "command": "soliscodeAiCoder.info.backToSession",
-          "when": "view == soliscodeAiCoder.info && soliscodeAiCoder.info.drilled",
+          "command": "sunbeam.info.backToSession",
+          "when": "view == sunbeam.info && sunbeam.info.drilled",
           "group": "navigation@2"
         },
         {
-          "command": "soliscodeAiCoder.archiveAllIdle",
-          "when": "view == soliscodeAiCoder.sessions",
+          "command": "sunbeam.archiveAllIdle",
+          "when": "view == sunbeam.sessions",
           "group": "1_bulk@1"
         },
         {
-          "command": "soliscodeAiCoder.closeAll",
-          "when": "view == soliscodeAiCoder.sessions",
+          "command": "sunbeam.closeAll",
+          "when": "view == sunbeam.sessions",
           "group": "1_bulk@2"
         },
         {
-          "command": "soliscodeAiCoder.cleanupWorktrees",
-          "when": "view == soliscodeAiCoder.sessions",
+          "command": "sunbeam.cleanupWorktrees",
+          "when": "view == sunbeam.sessions",
           "group": "2_worktrees@1"
         },
         {
-          "command": "soliscodeAiCoder.importSessions",
-          "when": "view == soliscodeAiCoder.sessions",
+          "command": "sunbeam.importSessions",
+          "when": "view == sunbeam.sessions",
           "group": "3_import@1"
         },
         {
-          "command": "soliscodeAiCoder.reconnectAll",
-          "when": "view == soliscodeAiCoder.sessions",
+          "command": "sunbeam.reconnectAll",
+          "when": "view == sunbeam.sessions",
           "group": "3_import@2"
         }
       ],
       "view/item/context": [
         {
-          "command": "soliscodeAiCoder.cancelTurn",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bactive\\b/",
+          "command": "sunbeam.cancelTurn",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bactive\\b/",
           "group": "inline"
         },
         {
-          "command": "soliscodeAiCoder.openChat",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "command": "sunbeam.openChat",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/",
           "group": "1_open@1"
         },
         {
-          "command": "soliscodeAiCoder.renameSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "command": "sunbeam.renameSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/",
           "group": "2_edit@1"
         },
         {
-          "command": "soliscodeAiCoder.pinSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bunpinned\\b/",
+          "command": "sunbeam.pinSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bunpinned\\b/",
           "group": "2_edit@2"
         },
         {
-          "command": "soliscodeAiCoder.unpinSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bpinned\\b/",
+          "command": "sunbeam.unpinSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bpinned\\b/",
           "group": "2_edit@2"
         },
         {
-          "command": "soliscodeAiCoder.moveToGroup",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "command": "sunbeam.moveToGroup",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/",
           "group": "2_edit@4"
         },
         {
-          "command": "soliscodeAiCoder.archiveSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bunarchived\\b/",
+          "command": "sunbeam.archiveSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bunarchived\\b/",
           "group": "2_edit@3"
         },
         {
-          "command": "soliscodeAiCoder.unarchiveSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\barchived\\b/",
+          "command": "sunbeam.unarchiveSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\barchived\\b/",
           "group": "2_edit@3"
         },
         {
-          "command": "soliscodeAiCoder.cancelTurn",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bactive\\b/",
+          "command": "sunbeam.cancelTurn",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bactive\\b/",
           "group": "3_session@1"
         },
         {
-          "command": "soliscodeAiCoder.reconnectSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/",
+          "command": "sunbeam.reconnectSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/",
           "group": "3_session@1"
         },
         {
-          "command": "soliscodeAiCoder.newSessionFromSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/",
+          "command": "sunbeam.newSessionFromSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/",
           "group": "3_session@2"
         },
         {
-          "command": "soliscodeAiCoder.reconnectSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/ && viewItem =~ /\\bunarchived\\b/",
+          "command": "sunbeam.reconnectSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/ && viewItem =~ /\\bunarchived\\b/",
           "group": "inline"
         },
         {
-          "command": "soliscodeAiCoder.closeSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bconnected\\b/",
+          "command": "sunbeam.closeSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bconnected\\b/",
           "group": "3_session@2"
         },
         {
-          "command": "soliscodeAiCoder.deleteSession",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdeletable\\b/",
+          "command": "sunbeam.deleteSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bdeletable\\b/",
           "group": "3_session@3"
         },
         {
-          "command": "soliscodeAiCoder.copySessionId",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "command": "sunbeam.copySessionId",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/",
           "group": "4_info@1"
         },
         {
-          "command": "soliscodeAiCoder.revealWorkingDirectory",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "command": "sunbeam.revealWorkingDirectory",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/",
           "group": "4_info@2"
         },
         {
-          "command": "soliscodeAiCoder.openSessionProtocolLog",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/",
+          "command": "sunbeam.openSessionProtocolLog",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/",
           "group": "4_info@3"
         },
         {
-          "command": "soliscodeAiCoder.dev.prompt",
-          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bconnected\\b/ && soliscodeAiCoder.dev",
+          "command": "sunbeam.dev.prompt",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bconnected\\b/ && sunbeam.dev",
           "group": "9_dev@1"
         },
         {
-          "command": "soliscodeAiCoder.refreshQuota",
-          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.limits",
+          "command": "sunbeam.refreshQuota",
+          "when": "view == sunbeam.sessions && viewItem == sunbeam.field.limits",
           "group": "inline"
         },
         {
-          "command": "soliscodeAiCoder.revealWorkingDirectory",
-          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
+          "command": "sunbeam.revealWorkingDirectory",
+          "when": "view == sunbeam.sessions && viewItem == sunbeam.field.cwd",
           "group": "1_reveal@1"
         },
         {
-          "command": "soliscodeAiCoder.openWorkingDirectoryInNewWindow",
-          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
+          "command": "sunbeam.openWorkingDirectoryInNewWindow",
+          "when": "view == sunbeam.sessions && viewItem == sunbeam.field.cwd",
           "group": "1_reveal@2"
         },
         {
-          "command": "soliscodeAiCoder.copyWorkingDirectory",
-          "when": "view == soliscodeAiCoder.sessions && viewItem == soliscodeAiCoder.field.cwd",
+          "command": "sunbeam.copyWorkingDirectory",
+          "when": "view == sunbeam.sessions && viewItem == sunbeam.field.cwd",
           "group": "2_copy@1"
         },
         {
-          "command": "soliscodeAiCoder.info.showBranchChanges",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.section.files && !soliscodeAiCoder.info.branchChanges",
+          "command": "sunbeam.info.showBranchChanges",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.section.files && !sunbeam.info.branchChanges",
           "group": "inline"
         },
         {
-          "command": "soliscodeAiCoder.info.showAgentChanges",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.section.files && soliscodeAiCoder.info.branchChanges",
+          "command": "sunbeam.info.showAgentChanges",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.section.files && sunbeam.info.branchChanges",
           "group": "inline"
         },
         {
-          "command": "soliscodeAiCoder.info.drillIn",
-          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\.worktree\\b/",
+          "command": "sunbeam.info.drillIn",
+          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\.worktree\\b/",
           "group": "inline"
         },
         {
-          "command": "soliscodeAiCoder.info.openChat",
-          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\b/",
+          "command": "sunbeam.info.openChat",
+          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\b/",
           "group": "1_open@1"
         },
         {
-          "command": "soliscodeAiCoder.info.drillIn",
-          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\.worktree\\b/",
+          "command": "sunbeam.info.drillIn",
+          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\.worktree\\b/",
           "group": "1_open@2"
         },
         {
-          "command": "soliscodeAiCoder.info.cancelSubagent",
-          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\b/ && viewItem =~ /\\bcancellable\\b/",
+          "command": "sunbeam.info.cancelSubagent",
+          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\b/ && viewItem =~ /\\bcancellable\\b/",
           "group": "2_session@1"
         },
         {
-          "command": "soliscodeAiCoder.info.copySessionId",
-          "when": "view == soliscodeAiCoder.info && viewItem =~ /^soliscodeAiCoder\\.info\\.subagent\\b/",
+          "command": "sunbeam.info.copySessionId",
+          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\b/",
           "group": "3_info@1"
         },
         {
-          "command": "soliscodeAiCoder.info.openBranchGraph",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "command": "sunbeam.info.openBranchGraph",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.branch",
           "group": "1_open@1"
         },
         {
-          "command": "soliscodeAiCoder.info.openAllChanges",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "command": "sunbeam.info.openAllChanges",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.branch",
           "group": "1_open@2"
         },
         {
-          "command": "soliscodeAiCoder.info.openInBuiltInGraph",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "command": "sunbeam.info.openInBuiltInGraph",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.branch",
           "group": "1_open@3"
         },
         {
-          "command": "soliscodeAiCoder.info.copyBranchName",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.branch",
+          "command": "sunbeam.info.copyBranchName",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.branch",
           "group": "2_copy@1"
         },
         {
-          "command": "soliscodeAiCoder.info.openFileOnly",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "command": "sunbeam.info.openFileOnly",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "inline"
         },
         {
-          "command": "soliscodeAiCoder.info.openFileOnly",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "command": "sunbeam.info.openFileOnly",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "1_open@1"
         },
         {
-          "command": "soliscodeAiCoder.info.openChangesVsHead",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "command": "sunbeam.info.openChangesVsHead",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "1_open@2"
         },
         {
-          "command": "soliscodeAiCoder.info.revealFileInExplorer",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "command": "sunbeam.info.revealFileInExplorer",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "2_reveal@1"
         },
         {
-          "command": "soliscodeAiCoder.info.revealFileInScm",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "command": "sunbeam.info.revealFileInScm",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "2_reveal@2"
         },
         {
-          "command": "soliscodeAiCoder.info.copyFilePath",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "command": "sunbeam.info.copyFilePath",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "3_copy@1"
         },
         {
-          "command": "soliscodeAiCoder.info.copyRelativeFilePath",
-          "when": "view == soliscodeAiCoder.info && viewItem == soliscodeAiCoder.info.file",
+          "command": "sunbeam.info.copyRelativeFilePath",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "3_copy@2"
         }
       ],
       "editor/context": [
         {
-          "command": "soliscodeAiCoder.addSelectionToChat",
+          "command": "sunbeam.addSelectionToChat",
           "when": "editorHasSelection",
-          "group": "9_soliscode@1"
+          "group": "9_sunbeam@1"
         }
       ],
-      "soliscodeAiCoder.groupByMenu": [
+      "sunbeam.groupByMenu": [
         {
-          "command": "soliscodeAiCoder.groupBy.none",
+          "command": "sunbeam.groupBy.none",
           "group": "1_group@1"
         },
         {
-          "command": "soliscodeAiCoder.groupBy.folder",
+          "command": "sunbeam.groupBy.folder",
           "group": "1_group@2"
         },
         {
-          "command": "soliscodeAiCoder.groupBy.harness",
+          "command": "sunbeam.groupBy.harness",
           "group": "1_group@3"
         },
         {
-          "command": "soliscodeAiCoder.groupBy.state",
+          "command": "sunbeam.groupBy.state",
           "group": "1_group@4"
         },
         {
-          "command": "soliscodeAiCoder.groupBy.custom",
+          "command": "sunbeam.groupBy.custom",
           "group": "1_group@5"
         }
       ],
-      "soliscodeAiCoder.filterMenu": [
+      "sunbeam.filterMenu": [
         {
-          "command": "soliscodeAiCoder.filter.state",
+          "command": "sunbeam.filter.state",
           "group": "1_filter@1"
         },
         {
-          "command": "soliscodeAiCoder.filter.harness",
+          "command": "sunbeam.filter.harness",
           "group": "1_filter@2"
         },
         {
-          "command": "soliscodeAiCoder.filter.text",
+          "command": "sunbeam.filter.text",
           "group": "1_filter@3"
         },
         {
-          "command": "soliscodeAiCoder.filter.needsAttention",
-          "when": "!soliscodeAiCoder.filter.needsAttention",
+          "command": "sunbeam.filter.needsAttention",
+          "when": "!sunbeam.filter.needsAttention",
           "group": "2_attention@1"
         },
         {
-          "command": "soliscodeAiCoder.filter.allSessions",
-          "when": "soliscodeAiCoder.filter.needsAttention",
+          "command": "sunbeam.filter.allSessions",
+          "when": "sunbeam.filter.needsAttention",
           "group": "2_attention@1"
         },
         {
-          "command": "soliscodeAiCoder.filter.clear",
-          "when": "soliscodeAiCoder.filtered",
+          "command": "sunbeam.filter.clear",
+          "when": "sunbeam.filtered",
           "group": "3_clear@1"
         }
       ]
     },
     "configuration": {
-      "title": "SolisCode AI Coder",
+      "title": "Sunbeam",
       "properties": {
-        "soliscodeAiCoder.harnesses": {
+        "sunbeam.harnesses": {
           "type": "array",
           "default": [],
           "markdownDescription": "Override built-in harnesses (`claude-agent`, `codex`, `antigravity`) or add custom command harnesses. Entries here win over the ACP Registry.",
@@ -1085,42 +1085,42 @@
             }
           }
         },
-        "soliscodeAiCoder.registryUrl": {
+        "sunbeam.registryUrl": {
           "type": "string",
           "default": "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
           "description": "URL of the ACP Registry JSON used to resolve built-in harnesses."
         },
-        "soliscodeAiCoder.experimental.protocolV2": {
+        "sunbeam.experimental.protocolV2": {
           "type": "boolean",
           "default": false,
           "description": "Request ACP protocol v2 (Preview) from agents. Falls back to v1 when the agent selects v1."
         },
-        "soliscodeAiCoder.reconnectOnStartup": {
+        "sunbeam.reconnectOnStartup": {
           "type": "boolean",
           "default": true,
           "description": "Reconnect the sessions of this workspace (except archived ones) when the window opens. When off, a session reconnects when its chat is first opened, or with the Reconnect command."
         },
-        "soliscodeAiCoder.reconnectConcurrency": {
+        "sunbeam.reconnectConcurrency": {
           "type": "integer",
           "default": 3,
           "minimum": 1,
           "maximum": 16,
           "description": "How many agent processes are launched at the same time when reconnecting sessions."
         },
-        "soliscodeAiCoder.transcript.cacheItems": {
+        "sunbeam.transcript.cacheItems": {
           "type": "integer",
           "default": 500,
           "minimum": 0,
           "maximum": 10000,
           "markdownDescription": "Chat items kept per session in the local transcript cache. The cache is shown after a window reload when the agent cannot replay the session history. `0` disables the cache."
         },
-        "soliscodeAiCoder.transcript.maxTerminalOutput": {
+        "sunbeam.transcript.maxTerminalOutput": {
           "type": "integer",
           "default": 1048576,
           "minimum": 1024,
           "markdownDescription": "Terminal output kept per tool call in the chat, in characters (default 1 MiB). Earlier output is dropped and marked as truncated."
         },
-        "soliscodeAiCoder.log.level": {
+        "sunbeam.log.level": {
           "type": "string",
           "enum": [
             "off",
@@ -1130,19 +1130,19 @@
           "default": "info",
           "markdownDescription": "ACP traffic log detail. `info` logs message summaries; `trace` logs every JSON-RPC message (pretty-printed, redacted)."
         },
-        "soliscodeAiCoder.chat.showToolCalls": {
+        "sunbeam.chat.showToolCalls": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show tool calls in the chat as cards. When off, each run of consecutive tool calls is one line: the tool running now, then `N tool calls` when they are done. Failed tool calls are still shown. The chat's header button toggles it."
         },
-        "soliscodeAiCoder.doubleClickMs": {
+        "sunbeam.doubleClickMs": {
           "type": "integer",
           "default": 400,
           "minimum": 100,
           "maximum": 2000,
           "description": "Two clicks on the same session within this many milliseconds open its chat (double click)."
         },
-        "soliscodeAiCoder.modifiedFiles.defaultView": {
+        "sunbeam.modifiedFiles.defaultView": {
           "type": "string",
           "enum": [
             "agent",
@@ -1155,12 +1155,12 @@
           ],
           "description": "What the Modified Files section of the Session Info panel shows by default (the toggle is remembered per session)."
         },
-        "soliscodeAiCoder.worktrees.location": {
+        "sunbeam.worktrees.location": {
           "type": "string",
           "default": "${repoParent}/${repoName}.worktrees",
           "markdownDescription": "Folder for worktrees created by **New Session → New worktree**. Each worktree goes into a subfolder named after its branch. Supports `${repoParent}`, `${repoName}` and `${userHome}`; a relative path is relative to the repository."
         },
-        "soliscodeAiCoder.notifications": {
+        "sunbeam.notifications": {
           "type": "string",
           "enum": [
             "always",
@@ -1175,82 +1175,82 @@
           ],
           "description": "When to show a notification because a session or subagent needs your input."
         },
-        "soliscodeAiCoder.notifyOnTurnEnd": {
+        "sunbeam.notifyOnTurnEnd": {
           "type": "boolean",
           "default": false,
-          "description": "Also notify when a session finishes its turn while its chat is not visible (follows soliscodeAiCoder.notifications)."
+          "description": "Also notify when a session finishes its turn while its chat is not visible (follows sunbeam.notifications)."
         }
       }
     },
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "soliscodeAiCoder",
+          "id": "sunbeam",
           "title": "AI Sessions",
           "icon": "media/sessions.svg"
         }
       ],
       "secondarySidebar": [
         {
-          "id": "soliscodeAiCoderInfo",
+          "id": "sunbeamInfo",
           "title": "Session Info",
           "icon": "media/info.svg"
         }
       ]
     },
     "views": {
-      "soliscodeAiCoder": [
+      "sunbeam": [
         {
-          "id": "soliscodeAiCoder.sessions",
+          "id": "sunbeam.sessions",
           "name": "AI Sessions",
           "icon": "media/sessions.svg",
-          "contextualTitle": "SolisCode AI Coder"
+          "contextualTitle": "Sunbeam"
         }
       ],
-      "soliscodeAiCoderInfo": [
+      "sunbeamInfo": [
         {
-          "id": "soliscodeAiCoder.info",
+          "id": "sunbeam.info",
           "name": "Session Info",
           "icon": "media/info.svg",
-          "contextualTitle": "SolisCode AI Coder"
+          "contextualTitle": "Sunbeam"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "soliscodeAiCoder.sessions",
-        "contents": "No sessions yet.\n[New Session](command:soliscodeAiCoder.newSession)"
+        "view": "sunbeam.sessions",
+        "contents": "No sessions yet.\n[New Session](command:sunbeam.newSession)"
       },
       {
-        "view": "soliscodeAiCoder.info",
+        "view": "sunbeam.info",
         "contents": "Select a session in the Sessions view to see its branch, plan, modified files and subagents."
       }
     ],
     "keybindings": [
       {
-        "command": "soliscodeAiCoder.openChat",
+        "command": "sunbeam.openChat",
         "key": "enter",
-        "when": "focusedView == soliscodeAiCoder.sessions && !inputFocus"
+        "when": "focusedView == sunbeam.sessions && !inputFocus"
       },
       {
-        "command": "soliscodeAiCoder.toggleChatFocus",
+        "command": "sunbeam.toggleChatFocus",
         "key": "ctrl+escape",
         "mac": "cmd+escape"
       },
       {
-        "command": "soliscodeAiCoder.addSelectionToChat",
+        "command": "sunbeam.addSelectionToChat",
         "key": "alt+k",
         "when": "editorTextFocus && editorHasSelection"
       }
     ],
     "submenus": [
       {
-        "id": "soliscodeAiCoder.groupByMenu",
+        "id": "sunbeam.groupByMenu",
         "label": "Group By",
         "icon": "$(list-tree)"
       },
       {
-        "id": "soliscodeAiCoder.filterMenu",
+        "id": "sunbeam.filterMenu",
         "label": "Filter",
         "icon": "$(filter)"
       }
@@ -1274,7 +1274,7 @@
     "test": "npm run build && npm run test:unit && npm run test:integration",
     "test:unit": "mocha --ui tdd \"out/test/unit/**/*.test.js\"",
     "test:integration": "node scripts/run-integration.mjs",
-    "test:real-agent": "npm run build && SOLISCODE_REAL_AGENT=1 MOCHA_GREP=\"Real agent\" node scripts/run-integration.mjs",
+    "test:real-agent": "npm run build && SUNBEAM_REAL_AGENT=1 MOCHA_GREP=\"Real agent\" node scripts/run-integration.mjs",
     "package": "npm run build -- --production && vsce package --no-dependencies",
     "notices": "node scripts/third-party-notices.mjs",
     "package:check": "node scripts/third-party-notices.mjs --check && node scripts/package-check.mjs",

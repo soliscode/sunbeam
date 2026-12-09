@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 const TOGGLE = '[data-action="toggle-tool-calls"]';
 
 suite('Chat view, hidden tool calls (integration, #81)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   let sessionId: string;
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const showToolCalls = () => config().get<boolean>('chat.showToolCalls');
   const rendered = () => api.chat.rendered(sessionId);
   const items = () => rendered()?.items ?? [];
@@ -25,7 +25,7 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;

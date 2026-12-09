@@ -37,11 +37,11 @@ import {
   type SessionsElement,
 } from './SessionsTreeProvider';
 
-const SESSIONS_VIEW_ID = 'soliscodeAiCoder.sessions';
-const SHOW_ARCHIVED_KEY = 'soliscodeAiCoder.showArchived';
-const GROUP_BY_CONTEXT = 'soliscodeAiCoder.groupBy';
-const FILTERED_CONTEXT = 'soliscodeAiCoder.filtered';
-const NEEDS_ATTENTION_CONTEXT = 'soliscodeAiCoder.filter.needsAttention';
+const SESSIONS_VIEW_ID = 'sunbeam.sessions';
+const SHOW_ARCHIVED_KEY = 'sunbeam.showArchived';
+const GROUP_BY_CONTEXT = 'sunbeam.groupBy';
+const FILTERED_CONTEXT = 'sunbeam.filtered';
+const NEEDS_ATTENTION_CONTEXT = 'sunbeam.filter.needsAttention';
 const NEW_GROUP = '$new';
 const NO_GROUP = '$none';
 
@@ -101,7 +101,7 @@ export class SessionsPanel implements vscode.Disposable {
       showCollapseAll: true,
     });
     this.clicks = new ClickRouter(() =>
-      vscode.workspace.getConfiguration('soliscodeAiCoder').get<number>('doubleClickMs', 400),
+      vscode.workspace.getConfiguration('sunbeam').get<number>('doubleClickMs', 400),
     );
     this.disposables.push(
       this.provider,
@@ -216,19 +216,19 @@ export class SessionsPanel implements vscode.Disposable {
     register(INTERNAL_CLICK, (sessionId: string) => {
       if (this.clicks.click(sessionId)) chat.open(sessionId);
     });
-    register('soliscodeAiCoder.openChat', (arg: SessionArg) => {
+    register('sunbeam.openChat', (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) chat.open(session.id);
     });
     register(CHANGE_SETTING, (sessionId: string, optionId: string) =>
       this.changeSetting(sessionId, optionId),
     );
-    register('soliscodeAiCoder.refreshQuota', async (arg: SessionArg) => {
+    register('sunbeam.refreshQuota', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (!session) return;
       if (!(await sessions.refreshQuota(session.id)))
         void vscode.window.showWarningMessage(
-          'The agent did not report account limits. See the SolisCode AI Coder log for details.',
+          'The agent did not report account limits. See the Sunbeam log for details.',
         );
     });
     register(COPY_SESSION_ID, async (arg: SessionArg) => {
@@ -237,7 +237,7 @@ export class SessionsPanel implements vscode.Disposable {
       await vscode.env.clipboard.writeText(session.id);
       vscode.window.setStatusBarMessage('Copied', 2000);
     });
-    register('soliscodeAiCoder.renameSession', async (arg: SessionArg) => {
+    register('sunbeam.renameSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (!session) return;
       const value = await this.deps.prompter().input({
@@ -248,49 +248,49 @@ export class SessionsPanel implements vscode.Disposable {
       if (value !== undefined) sessions.rename(session.id, value);
     });
     for (const [id, pinned] of [
-      ['soliscodeAiCoder.pinSession', true],
-      ['soliscodeAiCoder.unpinSession', false],
+      ['sunbeam.pinSession', true],
+      ['sunbeam.unpinSession', false],
     ] as const) {
       register(id, (arg: SessionArg) => {
         const session = this.session(arg);
         if (session) sessions.setPinned(session.id, pinned);
       });
     }
-    register('soliscodeAiCoder.archiveSession', async (arg: SessionArg) => {
+    register('sunbeam.archiveSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.archive(session);
     });
-    register('soliscodeAiCoder.newSessionFromSession', async (arg: SessionArg) => {
+    register('sunbeam.newSessionFromSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.newSessionFrom(session);
     });
-    register('soliscodeAiCoder.unarchiveSession', async (arg: SessionArg) => {
+    register('sunbeam.unarchiveSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.run('Unarchive', () => sessions.setArchived(session.id, false));
     });
-    register('soliscodeAiCoder.moveToGroup', async (arg: SessionArg) => {
+    register('sunbeam.moveToGroup', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.moveToGroup(session);
     });
-    register('soliscodeAiCoder.cleanupWorktrees', (): Promise<CleanupResult | undefined> =>
+    register('sunbeam.cleanupWorktrees', (): Promise<CleanupResult | undefined> =>
       this.cleanup.run(),
     );
-    register('soliscodeAiCoder.archiveAllIdle', () => this.archiveAllIdle());
-    register('soliscodeAiCoder.closeAll', () => this.closeAll());
+    register('sunbeam.archiveAllIdle', () => this.archiveAllIdle());
+    register('sunbeam.closeAll', () => this.closeAll());
     for (const groupBy of GROUP_BY_VALUES) {
-      register(`soliscodeAiCoder.groupBy.${groupBy}`, () => {
+      register(`sunbeam.groupBy.${groupBy}`, () => {
         this.updateViewState((s) => ({ ...s, groupBy }));
       });
     }
-    register('soliscodeAiCoder.filter.state', () => this.filterByState());
-    register('soliscodeAiCoder.filter.harness', () => this.filterByHarness());
-    register('soliscodeAiCoder.filter.needsAttention', () => {
+    register('sunbeam.filter.state', () => this.filterByState());
+    register('sunbeam.filter.harness', () => this.filterByHarness());
+    register('sunbeam.filter.needsAttention', () => {
       this.updateViewState((s) => ({ ...s, filter: { ...s.filter, needsAttention: true } }));
     });
-    register('soliscodeAiCoder.filter.allSessions', () => {
+    register('sunbeam.filter.allSessions', () => {
       this.updateViewState((s) => ({ ...s, filter: { ...s.filter, needsAttention: false } }));
     });
-    register('soliscodeAiCoder.filter.text', async () => {
+    register('sunbeam.filter.text', async () => {
       const value = await this.deps.prompter().input({
         title: 'Filter Sessions',
         value: this.provider.state.filter.text,
@@ -299,13 +299,13 @@ export class SessionsPanel implements vscode.Disposable {
       if (value !== undefined)
         this.updateViewState((s) => ({ ...s, filter: { ...s.filter, text: value.trim() } }));
     });
-    register('soliscodeAiCoder.filter.clear', () => {
+    register('sunbeam.filter.clear', () => {
       this.updateViewState((s) => ({
         ...s,
         filter: { states: [], harnesses: [], needsAttention: false, text: '' },
       }));
     });
-    register('soliscodeAiCoder.reconnectSession', async (arg: SessionArg) => {
+    register('sunbeam.reconnectSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (!session) return;
       const outcome = await sessions.reconnect(session.id);
@@ -322,8 +322,8 @@ export class SessionsPanel implements vscode.Disposable {
         );
       return outcome;
     });
-    register('soliscodeAiCoder.reconnectAll', () => sessions.reconnectAll());
-    register('soliscodeAiCoder.importSessions', () =>
+    register('sunbeam.reconnectAll', () => sessions.reconnectAll());
+    register('sunbeam.importSessions', () =>
       importSessions({
         sessions,
         registry: this.deps.registry,
@@ -332,11 +332,11 @@ export class SessionsPanel implements vscode.Disposable {
         folders: () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
       }),
     );
-    register('soliscodeAiCoder.cancelTurn', async (arg: SessionArg) => {
+    register('sunbeam.cancelTurn', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.run('Cancel', () => sessions.cancel(session.id));
     });
-    register('soliscodeAiCoder.closeSession', async (arg: SessionArg) => {
+    register('sunbeam.closeSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (!session) return;
       const active = session.state === 'running' || session.state === 'requires_action';
@@ -354,7 +354,7 @@ export class SessionsPanel implements vscode.Disposable {
       }
       await this.run('Close session', () => sessions.close(session.id));
     });
-    register('soliscodeAiCoder.deleteSession', async (arg: SessionArg) => {
+    register('sunbeam.deleteSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (!session) return;
       const confirmed = await this.deps
@@ -369,7 +369,7 @@ export class SessionsPanel implements vscode.Disposable {
       await this.run('Worktree cleanup', () => this.cleanup.offerForSession(session.id));
       await this.run('Delete session', () => sessions.delete(session.id));
     });
-    register('soliscodeAiCoder.revealWorkingDirectory', async (arg: SessionArg) => {
+    register('sunbeam.revealWorkingDirectory', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) {
         await vscode.commands.executeCommand(
@@ -378,7 +378,7 @@ export class SessionsPanel implements vscode.Disposable {
         );
       }
     });
-    register('soliscodeAiCoder.openWorkingDirectoryInNewWindow', async (arg: SessionArg) => {
+    register('sunbeam.openWorkingDirectoryInNewWindow', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) {
         await vscode.commands.executeCommand(
@@ -388,24 +388,23 @@ export class SessionsPanel implements vscode.Disposable {
         );
       }
     });
-    register('soliscodeAiCoder.copyWorkingDirectory', async (arg: SessionArg) => {
+    register('sunbeam.copyWorkingDirectory', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (!session) return;
       await vscode.env.clipboard.writeText(session.record.cwd);
       vscode.window.setStatusBarMessage('Copied', 2000);
     });
-    register('soliscodeAiCoder.openSessionProtocolLog', async (arg: SessionArg) => {
+    register('sunbeam.openSessionProtocolLog', async (arg: SessionArg) => {
       const session = this.session(arg);
-      if (session)
-        await vscode.commands.executeCommand('soliscodeAiCoder.showProtocolLog', session.id);
+      if (session) await vscode.commands.executeCommand('sunbeam.showProtocolLog', session.id);
     });
-    register('soliscodeAiCoder.newSession', () => this.newSession());
-    register('soliscodeAiCoder.refreshSessions', () => {
+    register('sunbeam.newSession', () => this.newSession());
+    register('sunbeam.refreshSessions', () => {
       this.provider.refresh();
     });
     for (const [id, show] of [
-      ['soliscodeAiCoder.showArchived', true],
-      ['soliscodeAiCoder.hideArchived', false],
+      ['sunbeam.showArchived', true],
+      ['sunbeam.hideArchived', false],
     ] as const) {
       register(id, async () => {
         this.provider.setShowArchived(show);
@@ -454,13 +453,13 @@ export class SessionsPanel implements vscode.Disposable {
     );
   }
 
-  /** `soliscodeAiCoder.newSession`: opens the New Session form (#32); Create runs the plan. */
+  /** `sunbeam.newSession`: opens the New Session form (#32); Create runs the plan. */
   private async newSession(): Promise<void> {
     await this.newSessionForms.open((plan) => this.submitPlan(plan));
   }
 
   /**
-   * `soliscodeAiCoder.newSessionFromSession` (#33): the form, prefilled from a session that is not connected;
+   * `sunbeam.newSessionFromSession` (#33): the form, prefilled from a session that is not connected;
    * the new session replaces it.
    */
   private async newSessionFrom(session: SessionLive): Promise<void> {

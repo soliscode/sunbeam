@@ -1,4 +1,4 @@
-# SolisCode AI Coder — specification prompts
+# Sunbeam — specification prompts
 
 These files specify a VS Code extension for supervising several AI coding sessions (Claude Agent,
 Codex, Antigravity to start with) through the Agent Client Protocol, with deep links into VS Code's

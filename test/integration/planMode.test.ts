@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { ScriptedBroker, waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 interface Row {
   label: string;
@@ -17,11 +17,11 @@ interface Row {
 /** #31: a plan-mode plan shows in Session Info while it awaits approval (mock of Claude Agent ACP 0.115.1). */
 suite('Session Info, proposed plan in plan mode (integration)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   let sessionId: string;
   const broker = new ScriptedBroker();
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const provider = () => api.infoPanel.provider;
 
   async function rows(element?: InfoElement): Promise<Row[]> {
@@ -50,7 +50,7 @@ suite('Session Info, proposed plan in plan mode (integration)', function () {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -91,15 +91,11 @@ suite('Session Info, proposed plan in plan mode (integration)', function () {
     assert.deepEqual(await planRows(), [['Proposed plan', 'awaiting approval', 'question']]);
 
     // It opens like a markdown plan, as a read-only document.
-    await vscode.commands.executeCommand(
-      'soliscodeAiCoder.info.openPlan',
-      sessionId,
-      'proposed:exit-plan',
-    );
+    await vscode.commands.executeCommand('sunbeam.info.openPlan', sessionId, 'proposed:exit-plan');
     const planDoc = () =>
       vscode.workspace.textDocuments.find(
         (d) =>
-          d.uri.scheme === 'soliscode-plan' &&
+          d.uri.scheme === 'sunbeam-plan' &&
           decodeURIComponent(d.uri.path).includes('proposed:exit-plan'),
       );
     await waitFor(() => planDoc() !== undefined, 5000, 'proposed plan document');

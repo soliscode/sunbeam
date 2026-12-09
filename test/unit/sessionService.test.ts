@@ -103,7 +103,7 @@ suite('SessionService against the mock agent', function () {
   let r: Rig | undefined;
 
   setup(async () => {
-    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-svc-')));
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-svc-')));
     await fs.writeFile(path.join(dir, 'a.txt'), 'line1\nline2\n');
     await fs.mkdir(path.join(dir, '.git'));
     await fs.mkdir(path.join(dir, '.worktrees', 'wt1'), { recursive: true });
@@ -165,7 +165,7 @@ suite('SessionService against the mock agent', function () {
     r.service.rename(session.id, 'Renamed');
     r.service.setPinned(session.id, true);
     await new Promise((res) => setTimeout(res, 20));
-    const saved = r.kv.get('soliscodeAiCoder.sessionRecords') as {
+    const saved = r.kv.get('sunbeam.sessionRecords') as {
       id: string;
       titleOverride?: string;
       pinned: boolean;

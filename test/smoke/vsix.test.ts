@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 /**
  * Runs against the extension installed from the `.vsix` (not the development folder): the three panels work
  * with the mock agent.
  */
 suite('VSIX smoke test', () => {
-  let api: SolisCodeApi;
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  let api: SunbeamApi;
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext, 'the packaged extension is installed');
-    const expected = process.env['SOLISCODE_SMOKE_EXTENSION_PATH'];
+    const expected = process.env['SUNBEAM_SMOKE_EXTENSION_PATH'];
     if (expected) assert.equal(ext.extensionPath, expected, 'running the installed copy');
     api = await ext.activate();
     const launch = mockLaunch('info-v1');
@@ -43,7 +43,7 @@ suite('VSIX smoke test', () => {
   });
 
   test('Sessions panel, Session Info panel and chat work against the mock agent', async () => {
-    await vscode.commands.executeCommand('soliscodeAiCoder.sessions.focus');
+    await vscode.commands.executeCommand('sunbeam.sessions.focus');
     const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     const session = await api.sessions.startSession('mock', workspace);
     await api.sessions.prompt(session.id, 'smoke');

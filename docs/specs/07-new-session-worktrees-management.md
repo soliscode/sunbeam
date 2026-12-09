@@ -11,7 +11,7 @@ group/filter in the Sessions Panel, and attention signals (badge, status bar, no
 
 ## Requirements
 
-### 1. New Session flow (`soliscodeAiCoder.newSession`)
+### 1. New Session flow (`sunbeam.newSession`)
 
 A **form in an editor-area webview tab** (#32), with all options on one page and Cancel / Create. It
 replaced the original multi-step QuickPick, by user decision (2026-12-08): more options will be added,
@@ -23,7 +23,7 @@ and a form shows them all at once. This is the one exception to "webviews only f
 4. Isolation (only if the folder is in a git repo):
    - **Current branch** — work in the folder as is.
    - **New worktree** — inputs: branch name (default `agent/<harness>-<yyyyMMdd-HHmm>`), source branch
-     (default current branch), location (setting `soliscodeAiCoder.worktrees.location`). Create with
+     (default current branch), location (setting `sunbeam.worktrees.location`). Create with
      `git worktree add -b <branch> <path> <source>` (via the Git API if it supports worktrees, else
      the git CLI found by the Git extension). Open the worktree repo in SCM.
 5. Title (#34): prefilled with the last part of the session's working directory (the new worktree's
@@ -57,7 +57,7 @@ archived. On Create:
   `startCommit`, and takes over the worktree the extension created: `createdWorktree`, `createdBranch`
   and `worktreeRepo` move from the old record to the new one.
 
-### 2. Worktree cleanup (`soliscodeAiCoder.cleanupWorktrees`)
+### 2. Worktree cleanup (`sunbeam.cleanupWorktrees`)
 
 - Lists worktrees **created by this extension** (from records), with: branch, path, owning session
   state (closed/archived/active), uncommitted change count, ahead/behind vs base.
@@ -78,20 +78,20 @@ archived. On Create:
   Custom Group. Group nodes are collapsible with counts; custom groups set via "Move to Group…"
   (QuickPick with create-new).
 - **Filter** (view title submenu, persisted, shown in view `description` when active): State
-  (multi), Harness (multi), "Needs attention only". Plus a text filter command (`soliscodeAiCoder.filter.text`,
+  (multi), Harness (multi), "Needs attention only". Plus a text filter command (`sunbeam.filter.text`,
   matches title/cwd/branch) using an InputBox; clear via title action.
 - Bulk: "Archive All Idle", "Close All" (confirm).
 
 ### 4. Attention signals
 
-- **Badge** on `soliscodeAiCoder.sessions` view: number of sessions/subagents in `requires_action`
+- **Badge** on `sunbeam.sessions` view: number of sessions/subagents in `requires_action`
   (tooltip lists them). Cleared to undefined at 0.
 - **Status bar item** (left): `$(hubot) 3 running · 1 needs you`; hidden when no sessions; click →
   if any `requires_action`, open that session's chat scrolled to the pending card; else focus the
   Sessions view. Background color `statusBarItem.warningBackground` while anything needs action.
 - **Notifications** on transition into `requires_action` (session or subagent) and on turn
   completion of a session whose chat isn't visible (completion notices off by default:
-  `soliscodeAiCoder.notifications.onTurnEnd`). Policy `soliscodeAiCoder.notifications`:
+  `sunbeam.notifications.onTurnEnd`). Policy `sunbeam.notifications`:
   `always | whenUnfocused | never` (default `whenUnfocused` = window not focused OR the session's chat
   not visible). Message: "\<title> needs your input: \<tool title>" with buttons Open / Dismiss.
   Coalesce bursts (max one per session per 10 s).

@@ -184,7 +184,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     if (!this.warned) {
       this.warned = true;
       void vscode.window.showInformationMessage(
-        `SolisCode AI Coder: branch, merge-base and diff links are hidden because ${reason}.`,
+        `Sunbeam: branch, merge-base and diff links are hidden because ${reason}.`,
       );
     }
     return undefined;

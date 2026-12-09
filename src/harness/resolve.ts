@@ -106,7 +106,7 @@ function startSettings(
   s: HarnessSetting,
   warn: (message: string) => void,
 ): Pick<HarnessDefinition, 'startDefaults' | 'startPresets'> {
-  const at = `soliscodeAiCoder.harnesses["${s.id}"]`;
+  const at = `sunbeam.harnesses["${s.id}"]`;
   return {
     startDefaults:
       parseStartOptions(s.startOptions, `${at}.startOptions`, warn) ?? def.startDefaults,
@@ -172,12 +172,12 @@ function applySetting(
 }
 
 /**
- * Merges built-ins (resolved from the registry) with the `soliscodeAiCoder.harnesses` setting.
+ * Merges built-ins (resolved from the registry) with the `sunbeam.harnesses` setting.
  * Settings win over the registry. Settings entries with unknown IDs become Custom command harnesses.
  */
 export function buildHarnessDefinitions(
   registry: RegistryDocument | undefined,
-  /** Raw `soliscodeAiCoder.harnesses` entries — user input, validated here. */
+  /** Raw `sunbeam.harnesses` entries — user input, validated here. */
   settings: readonly unknown[],
   platform: string | undefined,
   /** Reports invalid settings (left out, never thrown). */

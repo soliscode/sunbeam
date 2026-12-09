@@ -63,7 +63,7 @@ export class WorktreeCleanup {
     );
   }
 
-  /** `soliscodeAiCoder.cleanupWorktrees`. Resolves undefined when cancelled or there is nothing to do. */
+  /** `sunbeam.cleanupWorktrees`. Resolves undefined when cancelled or there is nothing to do. */
   async run(): Promise<CleanupResult | undefined> {
     const prompter = this.deps.prompter();
     const entries = await vscode.window.withProgress(
@@ -72,7 +72,7 @@ export class WorktreeCleanup {
     );
     if (!entries.length) {
       void vscode.window.showInformationMessage(
-        'There are no worktrees created by SolisCode AI Coder sessions.',
+        'There are no worktrees created by Sunbeam sessions.',
       );
       return undefined;
     }

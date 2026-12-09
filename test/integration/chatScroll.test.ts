@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { type RenderedChat } from '../../src/chat/ChatPanels';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 /** #30: tool calls start collapsed; the transcript follows new content while it is at the bottom. */
 suite('Chat view, collapsed tool calls and following new content (integration)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   let sessionId: string;
   let turns = 0;
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const rendered = () => api.chat.rendered(sessionId);
   // Settled: a report taken after the items got their real heights (until then, `content-visibility`
   // sizes a new item at its placeholder height, so a report right after an update can be short).
@@ -56,7 +56,7 @@ suite('Chat view, collapsed tool calls and following new content (integration)',
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;

@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { type PermissionOutcome, type PermissionRequest } from '../../src/acp/types';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { ScriptedBroker, waitFor } from '../support/fakes';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 /** Records permission requests and never grants one. */
 class CancellingBroker extends ScriptedBroker {
@@ -22,9 +22,9 @@ class CancellingBroker extends ScriptedBroker {
  * extension. Opt-in only (`npm run test:real-agent`), so normal test runs never call a real agent (#53).
  */
 suite('Real agent: Claude Agent (opt-in)', function () {
-  if (process.env['SOLISCODE_REAL_AGENT'] !== '1') return;
+  if (process.env['SUNBEAM_REAL_AGENT'] !== '1') return;
   this.timeout(300_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
 
   async function labelsUnder(element?: InfoElement, depth = 0): Promise<string[]> {
@@ -38,7 +38,7 @@ suite('Real agent: Claude Agent (opt-in)', function () {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -171,7 +171,7 @@ suite('Real agent: Claude Agent (opt-in)', function () {
   });
 
   test('hidden tool calls: a running line during the turn, a count per run after it (#81)', async () => {
-    const config = vscode.workspace.getConfiguration('soliscodeAiCoder');
+    const config = vscode.workspace.getConfiguration('sunbeam');
     await config.update('chat.showToolCalls', false, vscode.ConfigurationTarget.Global);
     try {
       await fs.writeFile(path.join(workspace, 't81-one.txt'), 'one\n');

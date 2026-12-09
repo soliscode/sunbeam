@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { type RenderedForm } from '../../src/views/newSession/NewSessionForms';
 import { type FieldName } from '../../src/views/newSession/webview/protocol';
 import { waitFor } from './fakes';
@@ -9,7 +9,7 @@ import { waitFor } from './fakes';
  * `change`), buttons clicked; the webview reports what it rendered after each update.
  */
 export class FormDriver {
-  constructor(private readonly api: SolisCodeApi) {}
+  constructor(private readonly api: SunbeamApi) {}
 
   private get forms() {
     return this.api.sessionsPanel.newSessionForms;
@@ -20,7 +20,7 @@ export class FormDriver {
   }
 
   /** Runs `command` (New Session, or New Session from This One with `arg`) and waits for the form. */
-  async open(command = 'soliscodeAiCoder.newSession', arg?: unknown): Promise<RenderedForm> {
+  async open(command = 'sunbeam.newSession', arg?: unknown): Promise<RenderedForm> {
     await vscode.commands.executeCommand(command, arg);
     await waitFor(() => this.rendered() !== undefined, 10_000, 'New Session form rendered');
     return this.rendered()!;

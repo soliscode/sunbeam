@@ -23,7 +23,7 @@ suite('session roots', () => {
 
   test('symlinks cannot escape the roots', async function () {
     if (process.platform === 'win32') this.skip();
-    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-roots-')));
+    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-roots-')));
     const root = path.join(base, 'root');
     const outside = path.join(base, 'outside');
     await fs.mkdir(root);
@@ -56,7 +56,7 @@ suite('ClientHandlers', () => {
   const terminals = new TerminalManager();
 
   setup(async () => {
-    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-handlers-')));
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-handlers-')));
     await fs.writeFile(path.join(dir, 'a.txt'), '1\n2\n3\n');
     broker = new ScriptedBroker();
     handlers = new ClientHandlers(

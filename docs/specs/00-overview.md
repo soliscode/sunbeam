@@ -1,7 +1,7 @@
-# SolisCode AI Coder (VS Code extension) — Product & Technical Specification
+# Sunbeam (VS Code extension) — Product & Technical Specification
 
-> Name: **SolisCode AI Coder** — repo and extension package name `soliscode-ai-coder`, display name
-> "SolisCode AI Coder", command/setting/view ID prefix `soliscodeAiCoder`.
+> Name: **Sunbeam** — repo and extension package name `sunbeam`, display name
+> "Sunbeam", command/setting/view ID prefix `sunbeam`.
 > This file is the single source of truth. Every phase prompt (`01-…` to `08-…`) assumes the
 > coding agent has read this file first. If a phase prompt and this file disagree, this file wins
 > unless the phase prompt says it is deliberately overriding it.
@@ -24,7 +24,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 | # | Decision |
 | --- | ---------- |
 | D1 | The extension **launches agents itself** as an ACP client (agents are subprocesses over stdio) and provides a chat view per session. It cannot observe sessions started elsewhere (e.g. in a terminal) except by resuming them over ACP. |
-| D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `soliscodeAiCoder.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
+| D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `sunbeam.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
 | D3 | Initial harnesses: **Claude Agent, Codex, Antigravity** (Google Antigravity replaced Gemini CLI on 2026-12-08, by user decision). Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. |
 | D4 | Panels are **native VS Code TreeViews**, not webviews. Double-click is detected by click timing. |
 | D5 | Sessions Panel lives in the **primary side bar**; Session Info Panel in the **secondary side bar** (to the right). |
@@ -180,7 +180,7 @@ interface SubagentNode { id; parentId; title?; description?; cwd?; additionalDir
 
 ## 6. UI specification
 
-### 6.1 Sessions Panel (primary side bar, TreeView `soliscodeAiCoder.sessions`)
+### 6.1 Sessions Panel (primary side bar, TreeView `sunbeam.sessions`)
 
 The view and its activity-bar container are both titled "AI Sessions" (#54).
 Top-level sessions only. Each session is a collapsible tree item.
@@ -217,7 +217,7 @@ new tab. Context menu: Open Chat, Rename, Pin/Unpin, Archive/Unarchive, Cancel T
 Delete Session (if supported), Copy Session ID, Reveal Working Directory, Open Protocol Log.
 View title actions: New Session, Group By ▸, Filter ▸, Show Archived toggle, Refresh.
 
-### 6.2 Session Info Panel (secondary side bar, TreeView `soliscodeAiCoder.info`)
+### 6.2 Session Info Panel (secondary side bar, TreeView `sunbeam.info`)
 
 Shows the selected session — or, after drill-in, a subagent. Sections (collapsible root nodes):
 
@@ -232,7 +232,7 @@ Shows the selected session — or, after drill-in, a subagent. Sections (collaps
    earlier ones are hidden, #58) with status icon (`circle-large-outline` / `loading~spin` / `pass-filled`) and priority
    in description; these ACP entries are the only source of steps. `markdown` plans: one document row (steps
    are not parsed from the content); click opens `path` if given, else opens content in a read-only virtual
-   document (`soliscode-plan:` URI). Empty plans hidden. `plan_removed` hides it. A plan-mode
+   document (`sunbeam-plan:` URI). Empty plans hidden. `plan_removed` hides it. A plan-mode
    plan awaiting approval (an open `switch_mode` tool call with `rawInput.plan`) shows first as a
    "Proposed plan" (#31).
 3. **Subagents** — one row per direct child: state icon, title, description (role) in tooltip.
@@ -248,7 +248,7 @@ Shows the selected session — or, after drill-in, a subagent. Sections (collaps
 
 **Drill-in:** the panel re-roots on the subagent (same four sections, using the subagent's cwd/
 branch/plans/files/children). View `description` shows a breadcrumb (`parent › child`). A view
-title **Back** action (`arrow-left`, only when context key `soliscodeAiCoder.info.drilled` is true) pops
+title **Back** action (`arrow-left`, only when context key `sunbeam.info.drilled` is true) pops
 one level. Selecting a different session in the Sessions Panel resets the drill stack.
 
 ### 6.3 Chat view (editor tab per session; WebviewPanel)
@@ -332,14 +332,14 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   `requires_action`; status bar item `$(hubot) 2 running · 1 needs you` → click focuses the first
   needing action; OS-visible notification (`showInformationMessage` with "Open") when a session
   enters `requires_action` and the window is not focused or the session's chat is not visible.
-  Setting `soliscodeAiCoder.notifications`: `always | whenUnfocused | never` (default `whenUnfocused`).
+  Setting `sunbeam.notifications`: `always | whenUnfocused | never` (default `whenUnfocused`).
 - **Persistence:** `SessionRecord`s in `workspaceState` (global option later). On activation sessions
   appear as `unknown` ("disconnected"); reconnect with `session/resume` (or `session/load` when only
-  that is supported) — automatically for non-archived sessions if `soliscodeAiCoder.reconnectOnStartup`
+  that is supported) — automatically for non-archived sessions if `sunbeam.reconnectOnStartup`
   (default `true`), otherwise on first open. Chat transcript is rebuilt from load replay when
   available; otherwise a cached transcript (bounded) from storage is shown with a "history from
   cache" marker.
-- **Settings** (namespace `soliscodeAiCoder`): `harnesses` (array of harness overrides/custom commands, each with
+- **Settings** (namespace `sunbeam`): `harnesses` (array of harness overrides/custom commands, each with
   optional `startOptions` and `presets` for session start options, #28; `env` merges over a built-in's default env,
   e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),

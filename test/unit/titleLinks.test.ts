@@ -165,7 +165,7 @@ suite('file existence cache (#24)', () => {
   });
 
   test('isFileInRoots: regular files inside the roots, not directories or symlinks out', async () => {
-    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-title-')));
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-title-')));
     const root = path.join(dir, 'root');
     const outside = path.join(dir, 'outside.txt');
     await fs.mkdir(path.join(root, 'sub'), { recursive: true });

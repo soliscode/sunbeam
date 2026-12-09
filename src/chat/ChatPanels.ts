@@ -26,16 +26,16 @@ import {
   type WebviewMessage,
 } from './webview/protocol';
 
-export const CHAT_VIEW_TYPE = 'soliscodeAiCoder.chat';
+export const CHAT_VIEW_TYPE = 'sunbeam.chat';
 const SHOW_TOOL_CALLS = 'chat.showToolCalls';
 
 function showToolCalls(): boolean {
-  return vscode.workspace.getConfiguration('soliscodeAiCoder').get<boolean>(SHOW_TOOL_CALLS, true);
+  return vscode.workspace.getConfiguration('sunbeam').get<boolean>(SHOW_TOOL_CALLS, true);
 }
 
 /** Flips the setting where it is set: a workspace value would hide a user-level change. */
 async function toggleToolCalls(): Promise<void> {
-  const config = vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = vscode.workspace.getConfiguration('sunbeam');
   const info = config.inspect<boolean>(SHOW_TOOL_CALLS);
   const target =
     info?.workspaceFolderValue !== undefined
@@ -80,7 +80,7 @@ export interface ChatPanelDeps {
   /** Shows the node in the Sessions and Session Info panels. */
   focusInfo(nodeId: string): void;
   showProtocolLog(sessionId: string): void;
-  /** The Sessions panel's QuickPick for a setting (#37): `soliscodeAiCoder.changeSetting`. */
+  /** The Sessions panel's QuickPick for a setting (#37): `sunbeam.changeSetting`. */
   changeSetting(sessionId: string, optionId: string): Promise<void>;
   /** Reports a failed action (throttled toast, details in the logs). */
   reportError(sessionId: string, err: unknown): void;
@@ -598,7 +598,7 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
       }),
       // Every open chat follows the setting at once, including its history (#81).
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration(`soliscodeAiCoder.${SHOW_TOOL_CALLS}`))
+        if (e.affectsConfiguration(`sunbeam.${SHOW_TOOL_CALLS}`))
           for (const panel of this.panels.values()) panel.scheduleUpdate();
       }),
     );

@@ -19,9 +19,9 @@ import {
 import { type SelectionService } from './SelectionService';
 import { sessionTitle } from './sessionPresentation';
 
-const INFO_VIEW_ID = 'soliscodeAiCoder.info';
-const DRILLED_KEY = 'soliscodeAiCoder.info.drilled';
-const BRANCH_CHANGES_KEY = 'soliscodeAiCoder.info.branchChanges';
+const INFO_VIEW_ID = 'sunbeam.info';
+const DRILLED_KEY = 'sunbeam.info.drilled';
+const BRANCH_CHANGES_KEY = 'sunbeam.info.branchChanges';
 
 export interface InfoPanelDeps {
   store: SessionStore;
@@ -60,7 +60,7 @@ export class InfoPanel implements vscode.Disposable {
       decorations,
       () =>
         vscode.workspace
-          .getConfiguration('soliscodeAiCoder')
+          .getConfiguration('sunbeam')
           .get<string>('modifiedFiles.defaultView', 'agent') === 'branch',
       (message) => {
         deps.log.warn(message);
@@ -68,7 +68,7 @@ export class InfoPanel implements vscode.Disposable {
     );
     this.treeView = vscode.window.createTreeView(INFO_VIEW_ID, { treeDataProvider: this.provider });
     this.clicks = new DeferredClicks(() =>
-      vscode.workspace.getConfiguration('soliscodeAiCoder').get<number>('doubleClickMs', 400),
+      vscode.workspace.getConfiguration('sunbeam').get<number>('doubleClickMs', 400),
     );
     this.disposables.push(
       this.provider,
@@ -161,19 +161,19 @@ export class InfoPanel implements vscode.Disposable {
         },
       );
     });
-    register('soliscodeAiCoder.info.drillIn', (arg: NodeArg) => {
+    register('sunbeam.info.drillIn', (arg: NodeArg) => {
       const id = this.nodeId(arg);
       if (id) this.drillIn(id);
     });
-    register('soliscodeAiCoder.info.back', () => selection.back());
-    register('soliscodeAiCoder.info.backToSession', () => {
+    register('sunbeam.info.back', () => selection.back());
+    register('sunbeam.info.backToSession', () => {
       selection.backToRoot();
     });
-    register('soliscodeAiCoder.info.openChat', (arg: NodeArg) => {
+    register('sunbeam.info.openChat', (arg: NodeArg) => {
       const id = this.nodeId(arg);
       if (id) chat.open(id);
     });
-    register('soliscodeAiCoder.info.cancelSubagent', async (arg: NodeArg) => {
+    register('sunbeam.info.cancelSubagent', async (arg: NodeArg) => {
       const id = this.nodeId(arg);
       if (!id) return;
       try {
@@ -183,7 +183,7 @@ export class InfoPanel implements vscode.Disposable {
         void vscode.window.showErrorMessage(`Cancel failed: ${errorMessage(err)}`);
       }
     });
-    register('soliscodeAiCoder.info.copySessionId', async (arg: NodeArg) => {
+    register('sunbeam.info.copySessionId', async (arg: NodeArg) => {
       const id = this.nodeId(arg);
       if (!id) return;
       await vscode.env.clipboard.writeText(id);
@@ -199,9 +199,9 @@ export class InfoPanel implements vscode.Disposable {
     const branchNode = (arg: InfoElement | string | undefined) =>
       typeof arg === 'string' ? arg : arg?.nodeId;
     const branchCommands: [string, (nodeId: string) => Promise<void>][] = [
-      ['soliscodeAiCoder.info.openAllChanges', (id) => links.openAllChanges(id)],
-      ['soliscodeAiCoder.info.openInBuiltInGraph', (id) => links.openInBuiltInGraph(id)],
-      ['soliscodeAiCoder.info.copyBranchName', (id) => links.copyBranchName(id)],
+      ['sunbeam.info.openAllChanges', (id) => links.openAllChanges(id)],
+      ['sunbeam.info.openInBuiltInGraph', (id) => links.openInBuiltInGraph(id)],
+      ['sunbeam.info.copyBranchName', (id) => links.copyBranchName(id)],
     ];
     for (const [id, run] of branchCommands) {
       register(id, async (arg: InfoElement | string | undefined) => {
@@ -212,12 +212,12 @@ export class InfoPanel implements vscode.Disposable {
 
     // File row menu (and the inline Open File action).
     const fileCommands: [string, (nodeId: string, file: string) => Promise<void>][] = [
-      ['soliscodeAiCoder.info.openFileOnly', (_n, f) => links.openFile(f)],
-      ['soliscodeAiCoder.info.openChangesVsHead', (_n, f) => links.openChangesVsHead(f)],
-      ['soliscodeAiCoder.info.revealFileInExplorer', (_n, f) => links.revealInExplorer(f)],
-      ['soliscodeAiCoder.info.revealFileInScm', (_n, f) => links.revealInScm(f)],
-      ['soliscodeAiCoder.info.copyFilePath', (_n, f) => links.copyPath(f)],
-      ['soliscodeAiCoder.info.copyRelativeFilePath', (n, f) => links.copyRelativePath(n, f)],
+      ['sunbeam.info.openFileOnly', (_n, f) => links.openFile(f)],
+      ['sunbeam.info.openChangesVsHead', (_n, f) => links.openChangesVsHead(f)],
+      ['sunbeam.info.revealFileInExplorer', (_n, f) => links.revealInExplorer(f)],
+      ['sunbeam.info.revealFileInScm', (_n, f) => links.revealInScm(f)],
+      ['sunbeam.info.copyFilePath', (_n, f) => links.copyPath(f)],
+      ['sunbeam.info.copyRelativeFilePath', (n, f) => links.copyRelativePath(n, f)],
     ];
     for (const [id, run] of fileCommands) {
       register(id, async (arg: InfoElement | undefined) => {
@@ -225,8 +225,8 @@ export class InfoPanel implements vscode.Disposable {
       });
     }
     for (const [id, show] of [
-      ['soliscodeAiCoder.info.showBranchChanges', true],
-      ['soliscodeAiCoder.info.showAgentChanges', false],
+      ['sunbeam.info.showBranchChanges', true],
+      ['sunbeam.info.showAgentChanges', false],
     ] as const) {
       register(id, async () => {
         this.provider.setBranchChanges(show);

@@ -13,7 +13,7 @@ import {
   type AttentionSummary,
 } from './attentionModel';
 
-const FOCUS_ATTENTION_COMMAND = 'soliscodeAiCoder.focusAttention';
+const FOCUS_ATTENTION_COMMAND = 'sunbeam.focusAttention';
 
 /** What the attention signals need from the chat tabs. */
 interface AttentionChats {
@@ -59,11 +59,11 @@ export class AttentionService implements vscode.Disposable {
   constructor(private readonly deps: AttentionDeps) {
     this.gate = new NotificationGate(deps.now ?? (() => Date.now()));
     this.statusBar = vscode.window.createStatusBarItem(
-      'soliscodeAiCoder.attention',
+      'sunbeam.attention',
       vscode.StatusBarAlignment.Left,
       100,
     );
-    this.statusBar.name = 'SolisCode AI Coder Sessions';
+    this.statusBar.name = 'Sunbeam Sessions';
     this.statusBar.command = FOCUS_ATTENTION_COMMAND;
     this.disposables.push(
       this.statusBar,
@@ -101,7 +101,7 @@ export class AttentionService implements vscode.Disposable {
       const needs = this.current.needsYou;
       this.statusBar.tooltip = needs.length
         ? `Needs your input:\n${needs.map((n) => (n.request ? `${n.title}: ${n.request}` : n.title)).join('\n')}\nClick to open the first.`
-        : 'SolisCode AI Coder sessions. Click to show them.';
+        : 'Sunbeam sessions. Click to show them.';
       this.statusBar.backgroundColor = needs.length
         ? new vscode.ThemeColor('statusBarItem.warningBackground')
         : undefined;
@@ -126,7 +126,7 @@ export class AttentionService implements vscode.Disposable {
   }
 
   private notify(event: AttentionEvent): void {
-    const config = vscode.workspace.getConfiguration('soliscodeAiCoder');
+    const config = vscode.workspace.getConfiguration('sunbeam');
     const policy = parsePolicy(config.get('notifications'));
     if (event.kind === 'turnEnd' && !config.get<boolean>('notifyOnTurnEnd', false)) return;
     const focused = (this.deps.windowFocused ?? (() => vscode.window.state.focused))();

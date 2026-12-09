@@ -307,7 +307,7 @@ suite('session start options (#28): against the mock agent', function () {
   const open: Rig[] = [];
   setup(
     async () =>
-      (dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-start-')))),
+      (dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-start-')))),
   );
   teardown(async () => {
     for (const r of open.splice(0)) {

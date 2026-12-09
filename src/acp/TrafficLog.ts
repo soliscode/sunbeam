@@ -30,7 +30,7 @@ interface Entry {
  * knows the session up front (`sessionId` in the constructor), so even a failed attempt is named after it.
  * Logs of the same session share one channel when the factory pools them (`SessionLogSinks`).
  *
- * Level (`soliscodeAiCoder.log.level`, read live on every message): `off` logs nothing; `info` logs one summary
+ * Level (`sunbeam.log.level`, read live on every message): `off` logs nothing; `info` logs one summary
  * line per message plus stderr; `trace` additionally logs the redacted, pretty-printed payload.
  */
 export class TrafficLog {

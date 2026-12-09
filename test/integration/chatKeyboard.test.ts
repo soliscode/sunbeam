@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 /**
  * #62: keyboard shortcuts. Prompt history on ArrowUp / ArrowDown, Shift+Tab cycling the mode, Escape cancelling
@@ -13,9 +13,9 @@ const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
  */
 suite('Chat keyboard shortcuts (integration, #62)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let sessionId: string;
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const rendered = () => api.chat.rendered(sessionId);
   const session = () => api.store.getSession(sessionId);
 
@@ -42,7 +42,7 @@ suite('Chat keyboard shortcuts (integration, #62)', function () {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -163,9 +163,9 @@ suite('Chat keyboard shortcuts (integration, #62)', function () {
     const doc = await vscode.workspace.openTextDocument({ content: 'hello\nworld' });
     await vscode.window.showTextDocument(doc);
     await waitFor(() => api.chat.activeChat() === undefined, 5000, 'editor active');
-    await vscode.commands.executeCommand('soliscodeAiCoder.toggleChatFocus');
+    await vscode.commands.executeCommand('sunbeam.toggleChatFocus');
     await waitFor(() => api.chat.activeChat() === sessionId, 5000, 'chat active');
-    await vscode.commands.executeCommand('soliscodeAiCoder.toggleChatFocus');
+    await vscode.commands.executeCommand('sunbeam.toggleChatFocus');
     await waitFor(
       () => api.chat.activeChat() === undefined && vscode.window.activeTextEditor?.document === doc,
       5000,
@@ -181,7 +181,7 @@ suite('Chat keyboard shortcuts (integration, #62)', function () {
     const editor = await vscode.window.showTextDocument(doc);
     editor.selection = new vscode.Selection(1, 0, 2, 5);
     const picked = await Promise.race([
-      Promise.resolve(vscode.commands.executeCommand('soliscodeAiCoder.addSelectionToChat')).then(
+      Promise.resolve(vscode.commands.executeCommand('sunbeam.addSelectionToChat')).then(
         () => 'done',
       ),
       new Promise((r) => {

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
 /** Query marker on Info Panel file URIs, so these decorations never leak into the Explorer or SCM. */
-const INFO_URI_QUERY = 'soliscodeAiCoder';
+const INFO_URI_QUERY = 'sunbeam';
 
 const COLORS: Record<string, string> = {
   A: 'gitDecoration.addedResourceForeground',

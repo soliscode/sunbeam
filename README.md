@@ -1,4 +1,6 @@
-# SolisCode AI Coder
+# Sunbeam
+
+Sunbeam by SolisCode.
 
 Run and supervise several AI coding sessions at once (Claude Agent, Codex, Antigravity, or any agent that
 speaks the [Agent Client Protocol](https://agentclientprotocol.com)) from VS Code.
@@ -51,15 +53,15 @@ login methods.
 | Codex | `codex` | `npx @agentclientprotocol/codex-acp` | Login methods offered by the agent, handled over ACP |
 | Antigravity | `antigravity` | Registry binary (`antigravity-acp`) | Over ACP; an existing Antigravity login is reused |
 
-`npx` harnesses need Node.js on your `PATH`. Run **SolisCode AI Coder: Show Harnesses** to see what each
+`npx` harnesses need Node.js on your `PATH`. Run **Sunbeam: Show Harnesses** to see what each
 harness resolves to.
 
 ### Custom and local-model harnesses
 
-Add any ACP agent, or override a built-in one, with `soliscodeAiCoder.harnesses`:
+Add any ACP agent, or override a built-in one, with `sunbeam.harnesses`:
 
 ```jsonc
-"soliscodeAiCoder.harnesses": [
+"sunbeam.harnesses": [
   {
     "id": "my-agent",
     "displayName": "My Agent",
@@ -79,7 +81,7 @@ Each harness entry can set what its new sessions start with, and named presets t
 (field "Start options"):
 
 ```jsonc
-"soliscodeAiCoder.harnesses": [
+"sunbeam.harnesses": [
   {
     "id": "claude-agent",
     "startOptions": { "configOptions": { "mode": "default" } },
@@ -110,19 +112,19 @@ built-in **Remote Control** preset (`/remote-control`, sent again after a reconn
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `soliscodeAiCoder.harnesses` | `[]` | Override built-in harnesses or add custom command harnesses |
-| `soliscodeAiCoder.registryUrl` | ACP Registry v1 | Registry JSON used to resolve the built-in harnesses |
-| `soliscodeAiCoder.experimental.protocolV2` | `false` | Request ACP v2 (preview); falls back to v1 |
-| `soliscodeAiCoder.reconnectOnStartup` | `true` | Reconnect non-archived sessions when the window opens; otherwise on first Open Chat |
-| `soliscodeAiCoder.reconnectConcurrency` | `3` | Agent processes launched at the same time while reconnecting |
-| `soliscodeAiCoder.transcript.cacheItems` | `500` | Chat items cached per session for agents that cannot replay history (`0` = off) |
-| `soliscodeAiCoder.transcript.maxTerminalOutput` | `1048576` | Terminal output kept per tool call, in characters; the start is dropped |
-| `soliscodeAiCoder.log.level` | `info` | Protocol log detail: `off`, `info` or `trace` |
-| `soliscodeAiCoder.doubleClickMs` | `400` | Double-click interval in the panels |
-| `soliscodeAiCoder.modifiedFiles.defaultView` | `agent` | Modified Files shows the agent's files or all branch changes |
-| `soliscodeAiCoder.worktrees.location` | `${repoParent}/${repoName}.worktrees` | Where New Session creates worktrees |
-| `soliscodeAiCoder.notifications` | `whenUnfocused` | When to notify that a session needs you: `always`, `whenUnfocused`, `never` |
-| `soliscodeAiCoder.notifyOnTurnEnd` | `false` | Also notify when a turn ends while its chat is not visible |
+| `sunbeam.harnesses` | `[]` | Override built-in harnesses or add custom command harnesses |
+| `sunbeam.registryUrl` | ACP Registry v1 | Registry JSON used to resolve the built-in harnesses |
+| `sunbeam.experimental.protocolV2` | `false` | Request ACP v2 (preview); falls back to v1 |
+| `sunbeam.reconnectOnStartup` | `true` | Reconnect non-archived sessions when the window opens; otherwise on first Open Chat |
+| `sunbeam.reconnectConcurrency` | `3` | Agent processes launched at the same time while reconnecting |
+| `sunbeam.transcript.cacheItems` | `500` | Chat items cached per session for agents that cannot replay history (`0` = off) |
+| `sunbeam.transcript.maxTerminalOutput` | `1048576` | Terminal output kept per tool call, in characters; the start is dropped |
+| `sunbeam.log.level` | `info` | Protocol log detail: `off`, `info` or `trace` |
+| `sunbeam.doubleClickMs` | `400` | Double-click interval in the panels |
+| `sunbeam.modifiedFiles.defaultView` | `agent` | Modified Files shows the agent's files or all branch changes |
+| `sunbeam.worktrees.location` | `${repoParent}/${repoName}.worktrees` | Where New Session creates worktrees |
+| `sunbeam.notifications` | `whenUnfocused` | When to notify that a session needs you: `always`, `whenUnfocused`, `never` |
+| `sunbeam.notifyOnTurnEnd` | `false` | Also notify when a turn ends while its chat is not visible |
 
 ## Privacy
 
@@ -140,12 +142,12 @@ built-in **Remote Control** preset (`/remote-control`, sent again after a reconn
 - `npm run build` | `npm run watch` | `npm test` | `npm run package`
 - `npm run check` (format, types, lint, architecture, unused code, Markdown, spelling) and `npm run check:full`
   (`check`, tests, the packaging gate and the VSIX smoke test).
-- F5 launches the Extension Development Host. In development mode the `SolisCode AI Coder: Dev: …` commands
+- F5 launches the Extension Development Host. In development mode the `Sunbeam: Dev: …` commands
   start a session with any harness and send prompts.
 - Design and status: [`docs/specs/00-overview.md`](docs/specs/00-overview.md), [`docs/STATUS.md`](docs/STATUS.md),
   [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## License
 
-[MIT](LICENSE) © 2026 the SolisCode AI Coder contributors. Bundled third-party packages and their
+[MIT](LICENSE) © 2026 the Sunbeam contributors. Bundled third-party packages and their
 licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

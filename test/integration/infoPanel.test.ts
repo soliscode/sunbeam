@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
 import { ensureRepo, ensureWorktree } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 interface Row {
   label: string;
@@ -18,14 +18,14 @@ interface Row {
 }
 
 suite('Session Info panel (integration)', () => {
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   let sessionId: string;
   /** Subagent ids are per session in the scenario (`child-wt-<sessionId>`), so suites never collide. */
   const wt = () => `child-wt-${sessionId}`;
   const plain = () => `child-plain-${sessionId}`;
   const sinks: MemorySink[] = [];
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const provider = () => api.infoPanel.provider;
 
   /** Renders the Info tree (or a subtree) as plain rows. */
@@ -58,7 +58,7 @@ suite('Session Info panel (integration)', () => {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -103,7 +103,7 @@ suite('Session Info panel (integration)', () => {
   });
 
   test('lives in its own view container (secondary side bar) and follows the selection', async () => {
-    await vscode.commands.executeCommand('workbench.view.extension.soliscodeAiCoderInfo');
+    await vscode.commands.executeCommand('workbench.view.extension.sunbeamInfo');
     assert.equal(api.selection.focusedId, sessionId);
     const tree = await rows();
     // The workspace is a git repository on `main`, so the Branch section is there from the start.
@@ -138,9 +138,9 @@ suite('Session Info panel (integration)', () => {
     );
 
     // The markdown plan has no path: a read-only virtual document, shown in the Markdown preview.
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.openPlan', sessionId, 'plan-md');
+    await vscode.commands.executeCommand('sunbeam.info.openPlan', sessionId, 'plan-md');
     const planDoc = () =>
-      vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'soliscode-plan');
+      vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'sunbeam-plan');
     await waitFor(() => planDoc() !== undefined, 5000, 'plan document loaded by the preview');
     assert.match(planDoc()?.getText() ?? '', /# Rollout/);
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
@@ -182,8 +182,8 @@ suite('Session Info panel (integration)', () => {
     assert.deepEqual(
       files.children.map((r) => [r.label, r.description, r.contextValue]),
       [
-        ['a.txt', '1 edit', 'soliscodeAiCoder.info.file'],
-        ['src/loc.ts', '1 edit', 'soliscodeAiCoder.info.file'],
+        ['a.txt', '1 edit', 'sunbeam.info.file'],
+        ['src/loc.ts', '1 edit', 'sunbeam.info.file'],
       ],
     );
   });
@@ -194,7 +194,7 @@ suite('Session Info panel (integration)', () => {
     assert.equal(worker?.label, 'Worktree worker');
     assert.equal(worker.icon, 'loading~spin');
     assert.match(worker.description, /^\$\(git-branch\) /, 'worktree badge');
-    assert.equal(worker.contextValue, 'soliscodeAiCoder.info.subagent.worktree cancellable');
+    assert.equal(worker.contextValue, 'sunbeam.info.subagent.worktree cancellable');
     assert.deepEqual(
       worker.children.map((r) => [r.label, r.icon, r.description]),
       [['Test runner', 'ellipsis', '—']],
@@ -202,12 +202,12 @@ suite('Session Info panel (integration)', () => {
     );
     assert.equal(explorer?.label, 'Explorer');
     assert.equal(explorer.icon, 'pass-filled', 'finished with end_turn, not viewed yet (§6.4)');
-    assert.equal(explorer.contextValue, 'soliscodeAiCoder.info.subagent', 'no cancel offered');
+    assert.equal(explorer.contextValue, 'sunbeam.info.subagent', 'no cancel offered');
   });
 
   test('Cancel is offered only when allowed and sends session/cancel with the child id', async () => {
     const mark = sinks.map((s) => s.lines.length);
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.cancelSubagent', wt());
+    await vscode.commands.executeCommand('sunbeam.info.cancelSubagent', wt());
     await waitFor(
       () =>
         sinks.some((s, i) => s.lines.slice(mark[i] ?? 0).some((l) => l.includes('session/cancel'))),
@@ -224,7 +224,7 @@ suite('Session Info panel (integration)', () => {
 
   test('drill into a worktree subagent, Back, double click, reset and removal', async () => {
     // Single click on a worktree subagent drills in (after the double-click window).
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.click', wt());
+    await vscode.commands.executeCommand('sunbeam.info.click', wt());
     await waitFor(() => api.selection.focusedId === wt(), 3000, 'drill-in');
     // The session keeps its folder name; the agent's title ("Info session") is not used (#34).
     assert.equal(
@@ -247,19 +247,19 @@ suite('Session Info panel (integration)', () => {
     assert.deepEqual(labels(section(tree, 'Subagents')?.children), ['Test runner']);
 
     // Back restores the parent.
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.back');
+    await vscode.commands.executeCommand('sunbeam.info.back');
     assert.equal(api.selection.focusedId, sessionId);
     assert.equal(api.infoPanel.treeView.description, '');
 
     // A non-worktree subagent never drills; a double click opens its chat.
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.click', plain());
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.click', plain());
+    await vscode.commands.executeCommand('sunbeam.info.click', plain());
+    await vscode.commands.executeCommand('sunbeam.info.click', plain());
     assert.ok(api.chat.isOpen(plain()), 'double click opens the subagent chat');
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(api.selection.focusedId, sessionId, 'no drill-in');
 
     // Selecting another session resets the stack.
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.drillIn', wt());
+    await vscode.commands.executeCommand('sunbeam.info.drillIn', wt());
     assert.equal(api.selection.drilled, true);
     const other = await api.sessions.startSession('mock-info', workspace);
     await selectSession(other.id);
@@ -267,7 +267,7 @@ suite('Session Info panel (integration)', () => {
 
     // A drilled subagent that disappears pops to the nearest existing ancestor.
     await selectSession(sessionId);
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.drillIn', wt());
+    await vscode.commands.executeCommand('sunbeam.info.drillIn', wt());
     assert.deepEqual(api.selection.path, [sessionId, wt()]);
     api.store.removeSession(wt());
     await settle();
@@ -282,7 +282,7 @@ suite('Session Info panel (integration)', () => {
     const branch = section(await rows(), 'Branch');
     assert.deepEqual(
       branch?.children.map((r) => [r.label, r.description, r.contextValue]),
-      [['main', 'base: main', 'soliscodeAiCoder.info.branch']],
+      [['main', 'base: main', 'sunbeam.info.branch']],
     );
   });
 });

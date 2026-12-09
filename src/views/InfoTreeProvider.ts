@@ -44,10 +44,10 @@ async function isDirectory(p: string): Promise<boolean> {
   }
 }
 
-export const INFO_CLICK = 'soliscodeAiCoder.info.click';
-export const INFO_OPEN_PLAN = 'soliscodeAiCoder.info.openPlan';
-export const INFO_OPEN_FILE = 'soliscodeAiCoder.info.openFile';
-export const INFO_OPEN_BRANCH = 'soliscodeAiCoder.info.openBranchGraph';
+export const INFO_CLICK = 'sunbeam.info.click';
+export const INFO_OPEN_PLAN = 'sunbeam.info.openPlan';
+export const INFO_OPEN_FILE = 'sunbeam.info.openFile';
+export const INFO_OPEN_BRANCH = 'sunbeam.info.openBranchGraph';
 
 const SECTION_LABELS: Record<InfoSection, string> = {
   branch: 'Branch',
@@ -72,7 +72,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     private readonly selection: SelectionService,
     private readonly git: GitService,
     private readonly decorations: InfoFileDecorations,
-    /** `soliscodeAiCoder.modifiedFiles.defaultView === 'branch'`. */
+    /** `sunbeam.modifiedFiles.defaultView === 'branch'`. */
     private readonly branchViewByDefault: () => boolean,
     private readonly log?: ((message: string) => void) | undefined,
   ) {
@@ -278,7 +278,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
           : info?.detachedSha
             ? 'detached HEAD'
             : '';
-        item.contextValue = 'soliscodeAiCoder.info.branch';
+        item.contextValue = 'sunbeam.info.branch';
         item.command = { command: INFO_OPEN_BRANCH, title: 'Open Branch', arguments: [node.id] };
         return item;
       }
@@ -291,7 +291,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         item.id = `${base}/plan/${element.planId}`;
         item.iconPath = new vscode.ThemeIcon(plan?.type === 'markdown' ? 'markdown' : 'checklist');
         item.description = plan ? planProgress(plan) : '';
-        item.contextValue = 'soliscodeAiCoder.info.planGroup';
+        item.contextValue = 'sunbeam.info.planGroup';
         return item;
       }
       case 'planEntry': {
@@ -308,7 +308,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         item.tooltip = entry
           ? `${entry.content}\n\nStatus: ${entry.status ?? '—'} · Priority: ${entry.priority ?? '—'}`
           : '';
-        item.contextValue = 'soliscodeAiCoder.info.planEntry';
+        item.contextValue = 'sunbeam.info.planEntry';
         return item;
       }
       case 'planDoc': {
@@ -323,7 +323,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
             ? plan.path
             : '';
         if (proposed) item.tooltip = 'The plan the agent asks you to approve. Open it to read it.';
-        item.contextValue = 'soliscodeAiCoder.info.planDocument';
+        item.contextValue = 'sunbeam.info.planDocument';
         item.command = {
           command: INFO_OPEN_PLAN,
           title: 'Open Plan',
@@ -355,7 +355,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
           new vscode.ThemeColor('problemsWarningIcon.foreground'),
         );
         item.tooltip = element.message;
-        item.contextValue = 'soliscodeAiCoder.info.warning';
+        item.contextValue = 'sunbeam.info.warning';
         return item;
       }
       case 'subagent':
@@ -369,7 +369,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       vscode.TreeItemCollapsibleState.Expanded,
     );
     item.id = `${node.id}/${section}`;
-    item.contextValue = `soliscodeAiCoder.info.section.${section}`;
+    item.contextValue = `sunbeam.info.section.${section}`;
     if (section === 'files') {
       item.description = this.showsBranchChanges
         ? 'all branch changes'
@@ -397,7 +397,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     item.id = `${node.id}/files/${element.branchView ? 'branch' : 'agent'}/${filePath}`;
     item.description = element.branchView ? (agentFile ? 'agent' : '') : (row?.description ?? '');
     item.tooltip = row?.tooltip ?? filePath;
-    item.contextValue = 'soliscodeAiCoder.info.file';
+    item.contextValue = 'sunbeam.info.file';
     item.command = {
       command: INFO_OPEN_FILE,
       title: 'Open Changes',

@@ -252,7 +252,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       label: FIELD_LABELS.cwd,
       description: session.record.cwd,
       tooltip: [session.record.cwd, ...session.record.additionalDirectories].join('\n'),
-      contextValue: 'soliscodeAiCoder.field.cwd',
+      contextValue: 'sunbeam.field.cwd',
     },
   ];
   for (const field of CONFIG_FIELDS) {
@@ -265,7 +265,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       label: FIELD_LABELS[field],
       description: shown,
       tooltip: `${config.option.name}: ${value}${config.option.description ? `\n${config.option.description}` : ''}`,
-      contextValue: `soliscodeAiCoder.field.${field}`,
+      contextValue: `sunbeam.field.${field}`,
       config,
     });
   }
@@ -276,7 +276,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       label: FIELD_LABELS.usage,
       description: formatUsage(u, locale),
       tooltip: `Context: ${u.used} of ${u.size} tokens\nCost: ${u.cost ? `${u.cost.amount} ${u.cost.currency}` : 'not reported'}`,
-      contextValue: 'soliscodeAiCoder.field.usage',
+      contextValue: 'sunbeam.field.usage',
     });
   }
   const limits = session.quota?.pools.length ? quotaRows(session.quota, locale) : [];
@@ -286,7 +286,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       label: FIELD_LABELS.limits,
       description: quotaSummary(limits),
       tooltip: quotaTooltip(session.quota, limits, locale),
-      contextValue: 'soliscodeAiCoder.field.limits',
+      contextValue: 'sunbeam.field.limits',
     });
   }
   const other = otherSettings(session);
@@ -296,18 +296,18 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       label: FIELD_LABELS.other,
       description: `${other.length}`,
       tooltip: other.map((o) => `${o.option.name}: ${o.currentLabel}`).join('\n'),
-      contextValue: 'soliscodeAiCoder.field.other',
+      contextValue: 'sunbeam.field.other',
     });
   }
   return rows;
 }
 
 /**
- * Space-separated tokens for `viewItem` when-clauses, e.g. `soliscodeAiCoder.session active pinned`.
+ * Space-separated tokens for `viewItem` when-clauses, e.g. `sunbeam.session active pinned`.
  * Menus match with `viewItem =~ /\bactive\b/`.
  */
 export function sessionContextValue(store: SessionStore, session: SessionLive): string {
-  const tokens = ['soliscodeAiCoder.session'];
+  const tokens = ['sunbeam.session'];
   if (session.state === 'running' || session.state === 'requires_action') tokens.push('active');
   tokens.push(session.record.pinned ? 'pinned' : 'unpinned');
   tokens.push(session.record.archived ? 'archived' : 'unarchived');

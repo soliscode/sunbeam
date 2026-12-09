@@ -17,7 +17,7 @@ the extension degrades gracefully on every failure, and it is ready to package a
 
 - On activation: load `SessionRecord`s → show each non-archived session as `unknown`
   ("disconnected", `$(debug-disconnect)` icon) immediately, with cached title/branch.
-- If `soliscodeAiCoder.reconnectOnStartup` (default true): for each, launch its harness (cwd = record cwd;
+- If `sunbeam.reconnectOnStartup` (default true): for each, launch its harness (cwd = record cwd;
   if the cwd no longer exists, mark "missing folder" and stop), `initialize`, then:
   - `session/resume` if `sessionCapabilities.resume` (v2: resume, with `replayFrom` when supported);
   - else `session/load` if `loadSession` (history is replayed → rebuild transcript, mark replayed
@@ -39,7 +39,7 @@ the extension degrades gracefully on every failure, and it is ready to package a
 - Protocol errors: show toast once per session per minute; full details in protocol log.
 - Git unavailable / repo deleted / worktree removed externally → sections hide or show a warning row;
   no exceptions bubble to the user.
-- Huge outputs: cap transcript cache size (setting `soliscodeAiCoder.transcript.cacheItems`, default 500)
+- Huge outputs: cap transcript cache size (setting `sunbeam.transcript.cacheItems`, default 500)
   and terminal output per tool call (default 1 MB, truncated marker).
 - Extension deactivate: `session/close` (if supported) with a short timeout, then kill processes.
 

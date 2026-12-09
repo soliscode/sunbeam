@@ -17,7 +17,7 @@ export interface KeyValueStore {
   update(key: string, value: unknown): Thenable<void> | Promise<void>;
 }
 
-export const RECORDS_KEY = 'soliscodeAiCoder.sessionRecords';
+export const RECORDS_KEY = 'sunbeam.sessionRecords';
 
 /** Top-level session records in `workspaceState`. Writes are debounced; subagents are never persisted. */
 export class RecordPersistence {
@@ -117,7 +117,7 @@ export function cacheSnapshot(node: SessionData, limit: number): CachedHistory {
 const arrayOr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 /**
- * Bounded transcript cache per session (setting `soliscodeAiCoder.transcript.cacheItems`, default 500 items) as
+ * Bounded transcript cache per session (setting `sunbeam.transcript.cacheItems`, default 500 items) as
  * JSON files in the workspace `storageUri`, written debounced. Shown when the agent cannot replay history
  * (phase 8). Version 1 files (items only) are still read.
  */

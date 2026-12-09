@@ -4,14 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { closeRepositories } from '../support/gitClose';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { type SessionRecord, type SubagentNode } from '../../src/model/types';
 import { infoFileUri } from '../../src/views/FileDecorations';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { waitFor } from '../support/fakes';
 import { commitFile, git } from '../support/gitRepo';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 function record(id: string, cwd: string, extra: Partial<SessionRecord>): SessionRecord {
   const at = new Date().toISOString();
@@ -30,7 +30,7 @@ function record(id: string, cwd: string, extra: Partial<SessionRecord>): Session
 
 suite('Git integration and links (integration, temp repositories)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let base: string;
   let repo: string;
   let worktree: string;
@@ -41,7 +41,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
   const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     // Inside the workspace folder: VS Code 1.106's Git extension does not open repositories outside the
@@ -141,13 +141,13 @@ suite('Git integration and links (integration, temp repositories)', function () 
     await api.links.openFileDiff(S, path.join(repo, 'b.txt'));
     input = activeTab()?.input;
     assert.ok(input instanceof vscode.TabInputTextDiff);
-    assert.equal(input.original.scheme, 'soliscode-edit', 'added: empty left side');
+    assert.equal(input.original.scheme, 'sunbeam-edit', 'added: empty left side');
 
     await api.links.openFileDiff(S, path.join(repo, 'c.txt'));
     input = activeTab()?.input;
     assert.ok(input instanceof vscode.TabInputTextDiff);
     assert.equal(input.original.scheme, 'git');
-    assert.equal(input.modified.scheme, 'soliscode-edit', 'deleted: empty right side');
+    assert.equal(input.modified.scheme, 'sunbeam-edit', 'deleted: empty right side');
 
     await api.links.openChangesVsHead(path.join(repo, 'a.txt'));
     input = activeTab()?.input;
@@ -211,7 +211,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
       (await files()).map(([label]) => label),
       ['a.txt'],
     );
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.showBranchChanges');
+    await vscode.commands.executeCommand('sunbeam.info.showBranchChanges');
     assert.deepEqual(await files(), [
       ['a.txt', 'agent'],
       ['b.txt', ''],
@@ -232,7 +232,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
     assert.equal(api.infoPanel.provider.showsBranchChanges, false);
     await api.sessionsPanel.select(S);
     assert.equal(api.infoPanel.provider.showsBranchChanges, true);
-    await vscode.commands.executeCommand('soliscodeAiCoder.info.showAgentChanges');
+    await vscode.commands.executeCommand('sunbeam.info.showAgentChanges');
   });
 
   test('a branch switch in the repository updates the Info panel', async () => {
@@ -257,9 +257,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
   });
 
   test('a worktree outside the workspace folders is watched for branch switches', async function () {
-    const outside = await fs.realpath(
-      await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-git-wt-')),
-    );
+    const outside = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-git-wt-')));
     try {
       const wt = path.join(outside, 'wt');
       git(repo, 'worktree', 'add', '-q', '-b', 'outside-branch', wt);

@@ -28,7 +28,7 @@ import {
   type RenderedField,
 } from './webview/protocol';
 
-const VIEW_TYPE = 'soliscodeAiCoder.newSession';
+const VIEW_TYPE = 'sunbeam.newSession';
 
 const FIELDS: readonly FieldName[] = [
   'harness',
@@ -330,9 +330,7 @@ export class NewSessionForms implements vscode.Disposable {
       exists,
       worktreeLocation: (root, branch) =>
         worktreePath(
-          vscode.workspace
-            .getConfiguration('soliscodeAiCoder')
-            .get<string>('worktrees.location', ''),
+          vscode.workspace.getConfiguration('sunbeam').get<string>('worktrees.location', ''),
           root,
           branch,
           os.homedir(),

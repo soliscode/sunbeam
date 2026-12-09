@@ -30,7 +30,7 @@ run(process.execPath, ['scripts/build.mjs', '--production']);
 const vsix = path.join(root, 'out', 'smoke.vsix');
 run(process.execPath, [vsce, 'package', '--no-dependencies', '-o', vsix]);
 
-const temp = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'soliscode-vsix-')));
+const temp = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'sunbeam-vsix-')));
 const extensionsDir = path.join(temp, 'extensions');
 const userDataDir = path.join(temp, 'user');
 const workspace = path.join(temp, 'workspace');
@@ -49,9 +49,7 @@ try {
       vsix,
     ]),
   );
-  const installed = readdirSync(extensionsDir).find((d) =>
-    d.startsWith('soliscode.soliscode-ai-coder-'),
-  );
+  const installed = readdirSync(extensionsDir).find((d) => d.startsWith('soliscode.sunbeam-'));
   if (!installed) throw new Error(`the VSIX was not installed into ${extensionsDir}`);
   const extensionPath = path.join(extensionsDir, installed);
   // The installed folder is the development path, so VS Code runs exactly the packaged files.
@@ -59,7 +57,7 @@ try {
     version: process.env.VSCODE_TEST_VERSION ?? 'stable',
     extensionDevelopmentPath: extensionPath,
     extensionTestsPath: path.join(root, 'out', 'test', 'smoke', 'index.js'),
-    extensionTestsEnv: { SOLISCODE_SMOKE_EXTENSION_PATH: extensionPath },
+    extensionTestsEnv: { SUNBEAM_SMOKE_EXTENSION_PATH: extensionPath },
     launchArgs: [
       workspace,
       '--disable-workspace-trust',

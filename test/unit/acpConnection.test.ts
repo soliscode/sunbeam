@@ -45,7 +45,7 @@ async function start(
     launch: mockLaunch(scenario),
     processCwd: cwd,
     preferV2: false,
-    clientInfo: { name: 'soliscode-ai-coder-test', title: 'Test', version: '0.0.0' },
+    clientInfo: { name: 'sunbeam-test', title: 'Test', version: '0.0.0' },
     trafficLog,
     files: new NodeFileAccess(),
     broker: () => broker,
@@ -71,7 +71,7 @@ suite('AcpConnection against the mock agent', function () {
   const open: AcpConnection[] = [];
 
   setup(async () => {
-    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-acp-')));
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-acp-')));
     await fs.writeFile(path.join(dir, 'a.txt'), 'line1\nline2\nline3\n');
   });
 

@@ -233,7 +233,7 @@ suite('Account quota (#51)', () => {
     assert.ok(row);
     assert.equal(row.label, 'Account Limits');
     assert.equal(row.description, '5-hour limit 42%');
-    assert.equal(row.contextValue, 'soliscodeAiCoder.field.limits');
+    assert.equal(row.contextValue, 'sunbeam.field.limits');
 
     store.setQuota('root', undefined);
     assert.equal(store.getSession('root')?.quota, undefined);

@@ -314,7 +314,7 @@ suite('SessionStore', () => {
   });
 
   test('isWorktree: different effective cwd that is a git worktree root', async () => {
-    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-wt-')));
+    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-wt-')));
     const wt = path.join(base, 'wt');
     const plain = path.join(base, 'plain');
     await fs.mkdir(wt);

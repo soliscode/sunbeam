@@ -6,7 +6,7 @@
  */
 import { type AuthMethodInfo } from './types';
 
-export const AUTH_METHODS_KEY = 'soliscodeAiCoder.authMethods';
+export const AUTH_METHODS_KEY = 'sunbeam.authMethods';
 
 /** Persistent harness ID → method ID map (the extension's `globalState`). */
 export interface AuthMethodStore {

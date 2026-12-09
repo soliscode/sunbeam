@@ -150,7 +150,7 @@ export function subagentRow(store: SessionStore, child: SessionNode): SubagentRo
       .join('\n'),
     status,
     contextValue: [
-      isWorktree ? 'soliscodeAiCoder.info.subagent.worktree' : 'soliscodeAiCoder.info.subagent',
+      isWorktree ? 'sunbeam.info.subagent.worktree' : 'sunbeam.info.subagent',
       ...(canCancel ? ['cancellable'] : []),
     ].join(' '),
   };

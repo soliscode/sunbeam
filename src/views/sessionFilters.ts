@@ -7,7 +7,7 @@ import { type SessionStore } from '../model/SessionStore';
 import { type SessionLive } from '../model/types';
 import { sessionTitle } from './sessionPresentation';
 
-export const VIEW_STATE_KEY = 'soliscodeAiCoder.sessionsView';
+export const VIEW_STATE_KEY = 'sunbeam.sessionsView';
 
 export const GROUP_BY_VALUES = ['none', 'folder', 'harness', 'state', 'custom'] as const;
 export type GroupBy = (typeof GROUP_BY_VALUES)[number];

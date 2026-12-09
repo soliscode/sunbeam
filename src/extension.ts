@@ -27,7 +27,7 @@ import { nodeTitle } from './chat/chatPresentation';
 import { type ConnectionIssue } from './model/types';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
-export interface SolisCodeApi {
+export interface SunbeamApi {
   registry: HarnessRegistry;
   connections: ConnectionManager;
   store: SessionStore;
@@ -59,11 +59,11 @@ export interface SolisCodeApi {
 let manager: ConnectionManager | undefined;
 let sessions: SessionService | undefined;
 
-export function activate(context: vscode.ExtensionContext): SolisCodeApi {
-  const log = vscode.window.createOutputChannel('SolisCode AI Coder', { log: true });
+export function activate(context: vscode.ExtensionContext): SunbeamApi {
+  const log = vscode.window.createOutputChannel('Sunbeam', { log: true });
   context.subscriptions.push(log);
   const version = (context.extension.packageJSON as { version?: string }).version ?? '0.0.0';
-  log.info(`SolisCode AI Coder ${version} activated (${vscode.env.appName} ${vscode.version})`);
+  log.info(`Sunbeam ${version} activated (${vscode.env.appName} ${vscode.version})`);
 
   const registry = new HarnessRegistry(context.globalStorageUri.fsPath, log);
   context.subscriptions.push(registry);
@@ -71,7 +71,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
 
   // The store asks git whether a subagent's cwd is a worktree root, and git needs the store: the probe
   // closure refers to `gitService`, which exists before the store can call it.
-  const settings = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const settings = () => vscode.workspace.getConfiguration('sunbeam');
   const store: SessionStore = new SessionStore({
     logger: log,
     maxTerminalOutput: () =>
@@ -108,7 +108,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     authHandler: createAuthHandler(context.globalState, (message) => {
       log.info(message);
     }),
-    clientInfo: { name: 'soliscode-ai-coder', title: 'SolisCode AI Coder', version },
+    clientInfo: { name: 'sunbeam', title: 'Sunbeam', version },
   });
   sessions = new SessionService({
     store,
@@ -208,7 +208,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
       void manager?.showProtocolLog(id);
     },
     changeSetting: async (id, optionId) => {
-      await vscode.commands.executeCommand('soliscodeAiCoder.changeSetting', id, optionId);
+      await vscode.commands.executeCommand('sunbeam.changeSetting', id, optionId);
     },
     reportError: (id, err) => {
       errors.report(id, err);
@@ -236,7 +236,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     view: sessionsPanel.treeView,
     chats: chat,
     log,
-    focusSessionsView: () => vscode.commands.executeCommand('soliscodeAiCoder.sessions.focus'),
+    focusSessionsView: () => vscode.commands.executeCommand('sunbeam.sessions.focus'),
   });
   const infoPanel = new InfoPanel({
     store,
@@ -252,7 +252,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
     if (!root) return;
     void sessionsPanel.select(root.id).then(async () => {
       if (id !== root.id) selection.drill(id);
-      await vscode.commands.executeCommand('workbench.view.extension.soliscodeAiCoderInfo');
+      await vscode.commands.executeCommand('workbench.view.extension.sunbeamInfo');
     });
   };
   context.subscriptions.push(
@@ -266,7 +266,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('soliscodeAiCoder.showHarnesses', async () => {
+    vscode.commands.registerCommand('sunbeam.showHarnesses', async () => {
       const status = registry.registryStatus;
       const items = registry.getAll().map((h) => ({
         label: `$(${h.icon && !h.icon.includes('/') ? h.icon : 'hubot'}) ${h.displayName}`,
@@ -284,13 +284,13 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
         matchOnDetail: true,
       });
     }),
-    vscode.commands.registerCommand('soliscodeAiCoder.showProtocolLog', (sessionId?: unknown) =>
+    vscode.commands.registerCommand('sunbeam.showProtocolLog', (sessionId?: unknown) =>
       manager?.showProtocolLog(typeof sessionId === 'string' ? sessionId : undefined),
     ),
-    vscode.commands.registerCommand('soliscodeAiCoder.forgetAuthMethods', () =>
+    vscode.commands.registerCommand('sunbeam.forgetAuthMethods', () =>
       forgetAuthMethods(context.globalState, (id) => registry.get(id)?.displayName),
     ),
-    vscode.commands.registerCommand('soliscodeAiCoder.refreshRegistry', async () => {
+    vscode.commands.registerCommand('sunbeam.refreshRegistry', async () => {
       const result = await registry.refresh(true);
       if (result.error) void vscode.window.showWarningMessage(result.error);
       else
@@ -301,7 +301,7 @@ export function activate(context: vscode.ExtensionContext): SolisCodeApi {
   );
 
   const devMode = context.extensionMode !== vscode.ExtensionMode.Production;
-  void vscode.commands.executeCommand('setContext', 'soliscodeAiCoder.dev', devMode);
+  void vscode.commands.executeCommand('setContext', 'sunbeam.dev', devMode);
   registerDevCommands(context, sessions, () => selection.sessionId, log);
 
   return {

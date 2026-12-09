@@ -61,7 +61,7 @@ export interface HarnessDefinition {
   startPresets?: StartPreset[] | undefined;
 }
 
-/** One entry of the `soliscodeAiCoder.harnesses` setting. */
+/** One entry of the `sunbeam.harnesses` setting. */
 export interface HarnessSetting {
   id: string;
   displayName?: string | undefined;

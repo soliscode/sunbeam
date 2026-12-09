@@ -1,6 +1,6 @@
-# SolisCode AI Coder
+# Sunbeam
 
-A VS Code extension (package `soliscode-ai-coder`, display name "SolisCode AI Coder") for running
+A VS Code extension (package `sunbeam`, display name "Sunbeam") for running
 and supervising several AI coding sessions (Claude Agent, Codex, Antigravity) through the
 Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Explorer views.
 
@@ -27,8 +27,8 @@ Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Ex
 
 ## Work tracking (GitLab work items)
 
-All future work lives as work items in the GitLab project `soliscode/soliscode-ai-coder`
-(<https://gitlab.com/soliscode/soliscode-ai-coder/-/work_items>). Use them both to find work and to capture it.
+All future work lives as work items in the GitLab project `soliscode/sunbeam`
+(<https://gitlab.com/soliscode/sunbeam/-/work_items>). Use them both to find work and to capture it.
 
 - **Finding work:** at the start of a session, list the open work items. Pick up items labelled
   `workflow::in-progress` first, then `workflow::planned`. Each phase is an Issue (#1 Phase 1 … #8 Phase 8);
@@ -58,9 +58,9 @@ Where reality differs from the spec, follow reality and document it.
 ## Conventions
 
 - TypeScript strict mode, esbuild bundle, ESLint + Prettier. No `any` without a comment explaining why.
-- All command, setting, view and context-key IDs use the prefix `soliscodeAiCoder`
-  (e.g. `soliscodeAiCoder.newSession`, `soliscodeAiCoder.sessions`).
-  Virtual document schemes: `soliscode-plan:`, `soliscode-edit:`.
+- All command, setting, view and context-key IDs use the prefix `sunbeam`
+  (e.g. `sunbeam.newSession`, `sunbeam.sessions`).
+  Virtual document schemes: `sunbeam-plan:`, `sunbeam-edit:`.
 - Folder layout per overview §4: `harness/`, `acp/`, `model/`, `git/`, `views/`, `chat/`,
   `links/`, `attention/`.
 - UI reads only from `SessionStore`; views never call ACP connections directly.

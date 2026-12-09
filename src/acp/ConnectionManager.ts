@@ -93,14 +93,13 @@ export class ConnectionManager implements vscode.Disposable {
     if (!def) throw new Error(`Unknown harness "${harnessId}"`);
     const launch = await this.options.registry.prepareLaunch(def, sessionCwd);
     const preferV2 =
-      vscode.workspace
-        .getConfiguration('soliscodeAiCoder')
-        .get<boolean>('experimental.protocolV2', false) && def.protocolPreference !== 1;
+      vscode.workspace.getConfiguration('sunbeam').get<boolean>('experimental.protocolV2', false) &&
+      def.protocolPreference !== 1;
     const trafficLog = new TrafficLog(
       def.displayName,
       ++this.logSequence,
       this.sinks.factory,
-      () => normalizeLevel(vscode.workspace.getConfiguration('soliscodeAiCoder').get('log.level')),
+      () => normalizeLevel(vscode.workspace.getConfiguration('sunbeam').get('log.level')),
       forSession,
     );
     this.logs.add(trafficLog);
