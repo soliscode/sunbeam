@@ -1,0 +1,401 @@
+/**
+ * The New Session form (#32) without UI: field values, the choices that depend on them, validation and the
+ * resulting plan. Pure apart from the injected lookups (git, file system), so it is unit-tested in plain Node.
+ */
+import path from 'node:path';
+import { type RepoInfo } from '../../git/WorktreeService';
+import { branchNameProblem, defaultBranchName } from '../../git/worktrees';
+import { type StartOptionsSpec, type StartPreset } from '../../harness/startOptions';
+import {
+  DEFAULTS_PRESET,
+  folderItems,
+  harnessItems,
+  ISOLATION_WORKTREE,
+  isolationItems,
+  presetItems,
+  sourceItems,
+} from '../newSessionPresentation';
+import { type PickItem } from '../sessionPresentation';
+import { type Choice, type FieldName, type FieldView, type FormView } from './webview/protocol';
+
+/** Recently used harnesses (globalState key), most recent first. */
+export const RECENT_HARNESSES_KEY = 'soliscodeAiCoder.recentHarnesses';
+
+/** What the New Session form collected; `SessionsPanel.startPlan` runs it. */
+export interface NewSessionPlan {
+  harnessId: string;
+  harnessName: string;
+  folder: string;
+  /** Present when the user chose "New worktree". */
+  worktree?: { repoRoot: string; branch: string; source: string; path: string } | undefined;
+  /** Empty = just create the session. */
+  prompt: string;
+  /** Start preset (#28); undefined = the harness defaults only. */
+  presetId?: string | undefined;
+  /** "New session from this one" (#33): the session the new one replaces. */
+  replaces?: string | undefined;
+}
+
+export interface FormHarness {
+  id: string;
+  displayName: string;
+  launchError?: string | undefined;
+  startDefaults?: StartOptionsSpec | undefined;
+  startPresets?: readonly StartPreset[] | undefined;
+}
+
+/** Everything the form offers, read once when it opens. */
+export interface FormContext {
+  harnesses: readonly FormHarness[];
+  recentHarnesses: readonly string[];
+  workspaceFolders: readonly { name: string; path: string }[];
+  /** Recent session working directories that still exist, most recent first. */
+  recentFolders: readonly string[];
+}
+
+/** Starting values: "New session from this one" (#33). */
+export interface FormPrefill {
+  harnessId: string;
+  presetId?: string | undefined;
+  folder: string;
+  replaces: { sessionId: string; title: string };
+}
+
+export interface FormLookups {
+  repoInfo(dir: string): Promise<RepoInfo | undefined>;
+  branchExists(repoRoot: string, name: string): Promise<boolean>;
+  isDirectory(p: string): Promise<boolean>;
+  exists(p: string): Promise<boolean>;
+  /** The default worktree folder for a branch (setting `soliscodeAiCoder.worktrees.location`). */
+  worktreeLocation(repoRoot: string, branch: string): string;
+  now(): Date;
+}
+
+const ISOLATION_CURRENT = 'current';
+
+const choices = (items: readonly PickItem[]): Choice[] =>
+  items.flatMap((i) =>
+    i.separator || typeof i.value !== 'string'
+      ? []
+      : [
+          {
+            value: i.value,
+            label: i.label.replace(/^\$\([^)]+\)\s*/, ''),
+            ...(i.description ? { description: i.description } : {}),
+          },
+        ],
+  );
+
+const hidden = (value = ''): FieldView => ({ visible: false, value });
+
+export class NewSessionFormModel {
+  private harness = '';
+  private preset = DEFAULTS_PRESET;
+  private folder = '';
+  private isolation = ISOLATION_CURRENT;
+  private branch = '';
+  private source = '';
+  private location = '';
+  private prompt = '';
+  /** The user typed a branch / location: stop deriving it. */
+  private branchEdited = false;
+  private locationEdited = false;
+  private repo: RepoInfo | undefined;
+  /** Which folder `repo` belongs to (a lookup for an older folder is dropped). */
+  private repoFolder: string | undefined;
+  private errors: Partial<Record<FieldName, string>> = {};
+  private busy = false;
+  private formError: string | undefined;
+
+  constructor(
+    private readonly context: FormContext,
+    private readonly lookups: FormLookups,
+    private readonly prefill?: FormPrefill,
+  ) {}
+
+  /** Default values; call once before `view()`. */
+  async init(): Promise<void> {
+    const harnesses = harnessItems(this.context.harnesses, this.context.recentHarnesses);
+    const fromPrefill =
+      this.prefill && this.context.harnesses.some((h) => h.id === this.prefill?.harnessId)
+        ? this.prefill.harnessId
+        : undefined;
+    this.harness = fromPrefill ?? (harnesses[0]?.value as string | undefined) ?? '';
+    const preset = this.prefill?.presetId;
+    this.preset =
+      fromPrefill && preset && this.harnessDef()?.startPresets?.some((p) => p.id === preset)
+        ? preset
+        : DEFAULTS_PRESET;
+    this.folder =
+      this.prefill?.folder ??
+      choices(folderItems(this.context.workspaceFolders, this.context.recentFolders))[0]?.value ??
+      '';
+    this.branch = this.defaultBranch();
+    await this.folderChanged();
+  }
+
+  private harnessDef(): FormHarness | undefined {
+    return this.context.harnesses.find((h) => h.id === this.harness);
+  }
+
+  private defaultBranch(): string {
+    return defaultBranchName(this.harness || 'agent', this.lookups.now());
+  }
+
+  private worktree(): boolean {
+    return !!this.repo && this.isolation === ISOLATION_WORKTREE;
+  }
+
+  private value(field: FieldName): string {
+    switch (field) {
+      case 'harness':
+        return this.harness;
+      case 'preset':
+        return this.preset;
+      case 'folder':
+        return this.folder;
+      case 'isolation':
+        return this.isolation;
+      case 'branch':
+        return this.branch;
+      case 'source':
+        return this.source;
+      case 'location':
+        return this.location;
+      case 'prompt':
+        return this.prompt;
+    }
+  }
+
+  /** A field changed in the form. The same value again (the form re-sends text fields on Create) is no edit. */
+  async change(field: FieldName, raw: string): Promise<void> {
+    const value = field === 'prompt' ? raw : raw.trim();
+    if (value === this.value(field)) return;
+    this.formError = undefined;
+    switch (field) {
+      case 'harness':
+        this.harness = value;
+        // Presets belong to a harness.
+        this.preset = DEFAULTS_PRESET;
+        if (!this.branchEdited) {
+          this.branch = this.defaultBranch();
+          this.deriveLocation();
+        }
+        delete this.errors.harness;
+        return;
+      case 'preset':
+        this.preset = value;
+        return;
+      case 'folder':
+        this.folder = value;
+        await this.folderChanged();
+        return;
+      case 'isolation':
+        this.isolation = value === ISOLATION_WORKTREE ? ISOLATION_WORKTREE : ISOLATION_CURRENT;
+        if (this.worktree()) await this.checkWorktree();
+        return;
+      case 'branch':
+        this.branch = value;
+        this.branchEdited = true;
+        this.deriveLocation();
+        await this.checkWorktree();
+        return;
+      case 'source':
+        this.source = value;
+        return;
+      case 'location':
+        this.location = value;
+        this.locationEdited = value !== '';
+        if (!this.locationEdited) this.deriveLocation();
+        await this.checkLocation();
+        return;
+      case 'prompt':
+        this.prompt = value;
+        return;
+    }
+  }
+
+  /**
+   * Looks up the folder's repository. A newly chosen folder (`reset`) starts from its current branch; the
+   * re-check on Create keeps the choices that are still valid.
+   */
+  private async folderChanged(reset = true): Promise<void> {
+    const folder = this.folder;
+    delete this.errors.folder;
+    this.repo = undefined;
+    this.repoFolder = folder;
+    if (!folder) return;
+    if (!path.isAbsolute(folder)) {
+      this.errors.folder = 'Enter an absolute path.';
+      return;
+    }
+    if (!(await this.lookups.isDirectory(folder))) {
+      if (this.folder === folder) this.errors.folder = 'This folder does not exist.';
+      return;
+    }
+    const repo = await this.lookups.repoInfo(folder);
+    if (this.repoFolder !== folder) return; // the folder changed again meanwhile
+    this.repo = repo;
+    if (!repo) {
+      this.isolation = ISOLATION_CURRENT;
+      return;
+    }
+    if (reset || (!repo.branches.includes(this.source) && this.source !== repo.head))
+      this.source = repo.branch ?? repo.head ?? '';
+    this.deriveLocation();
+    if (this.worktree()) await this.checkWorktree();
+  }
+
+  private deriveLocation(): void {
+    if (this.locationEdited || !this.repo) return;
+    this.location = this.branch ? this.lookups.worktreeLocation(this.repo.root, this.branch) : '';
+  }
+
+  private async checkWorktree(): Promise<void> {
+    await Promise.all([this.checkBranch(), this.checkLocation()]);
+  }
+
+  private async checkBranch(): Promise<void> {
+    const name = this.branch;
+    const problem = branchNameProblem(name);
+    if (problem) {
+      this.errors.branch = problem;
+      return;
+    }
+    const exists = this.repo ? await this.lookups.branchExists(this.repo.root, name) : false;
+    if (this.branch !== name) return;
+    if (exists) this.errors.branch = `A branch named "${name}" already exists.`;
+    else delete this.errors.branch;
+  }
+
+  private async checkLocation(): Promise<void> {
+    const loc = this.locationPath();
+    if (!loc) {
+      this.errors.location = 'Enter a folder.';
+      return;
+    }
+    const exists = await this.lookups.exists(loc);
+    if (this.locationPath() !== loc) return;
+    if (exists) this.errors.location = `${loc} already exists.`;
+    else delete this.errors.location;
+  }
+
+  private locationPath(): string {
+    return this.repo && this.location ? path.resolve(this.repo.root, this.location) : '';
+  }
+
+  /** All checks again (the host runs them on Create); true when the form can be submitted. */
+  async validate(): Promise<boolean> {
+    if (!this.harnessDef()) this.errors.harness = 'Choose a harness.';
+    if (!this.folder) this.errors.folder = 'Choose a folder.';
+    else await this.folderChanged(false);
+    if (this.worktree()) {
+      await this.checkWorktree();
+      if (!this.source) this.errors.source = 'Choose a source branch.';
+      else delete this.errors.source;
+    } else {
+      delete this.errors.branch;
+      delete this.errors.location;
+      delete this.errors.source;
+    }
+    return !Object.values(this.errors).some(Boolean);
+  }
+
+  setBusy(busy: boolean, formError?: string): void {
+    this.busy = busy;
+    this.formError = formError;
+  }
+
+  /** The plan to run; call after `validate()` returned true. */
+  toPlan(): NewSessionPlan {
+    const harness = this.harnessDef();
+    const repo = this.repo;
+    return {
+      harnessId: this.harness,
+      harnessName: harness?.displayName ?? this.harness,
+      folder: this.folder,
+      worktree:
+        repo && this.worktree()
+          ? {
+              repoRoot: repo.root,
+              branch: this.branch,
+              source: this.source,
+              path: this.locationPath(),
+            }
+          : undefined,
+      prompt: this.prompt.trim(),
+      presetId: this.preset && this.preset !== DEFAULTS_PRESET ? this.preset : undefined,
+      replaces: this.prefill?.replaces.sessionId,
+    };
+  }
+
+  view(): FormView {
+    const harness = this.harnessDef();
+    const presets = harness?.startPresets ?? [];
+    const repo = this.repo;
+    const worktree = this.worktree();
+    const field = (name: FieldName, view: Omit<FieldView, 'error'>): FieldView => {
+      const error = this.errors[name];
+      return { ...view, ...(error ? { error } : {}) };
+    };
+    const presetChoices = harness ? choices(presetItems(harness, this.preset || undefined)) : [];
+    return {
+      title: this.prefill ? `New Session from "${this.prefill.replaces.title}"` : 'New Session',
+      ...(this.prefill ? { replaces: this.prefill.replaces.title } : {}),
+      busy: this.busy,
+      ...(this.formError ? { formError: this.formError } : {}),
+      fields: {
+        harness: field('harness', {
+          visible: true,
+          value: this.harness,
+          choices: choices(harnessItems(this.context.harnesses, this.context.recentHarnesses)),
+          hint: harness?.launchError ? `⚠ ${harness.launchError}` : undefined,
+        }),
+        preset: presets.length
+          ? field('preset', {
+              visible: true,
+              value: this.preset,
+              choices: presetChoices,
+              hint: presetChoices.find((c) => c.value === this.preset)?.description,
+            })
+          : hidden(this.preset),
+        folder: field('folder', {
+          visible: true,
+          value: this.folder,
+          choices: choices(folderItems(this.context.workspaceFolders, this.context.recentFolders)),
+          hint: repo ? `Git repository: ${repo.root}` : undefined,
+        }),
+        isolation: repo
+          ? field('isolation', {
+              visible: true,
+              value: this.isolation,
+              choices: choices(isolationItems(repo.branch, repo.head)),
+            })
+          : hidden(this.isolation),
+        branch: worktree
+          ? field('branch', { visible: true, value: this.branch })
+          : hidden(this.branch),
+        source:
+          worktree && repo
+            ? field('source', {
+                visible: true,
+                value: this.source,
+                choices: choices(sourceItems(repo.branches, repo.branch, repo.head, this.source)),
+              })
+            : hidden(this.source),
+        location: worktree
+          ? field('location', {
+              visible: true,
+              value: this.location,
+              hint: 'Setting: soliscodeAiCoder.worktrees.location',
+            })
+          : hidden(this.location),
+        prompt: field('prompt', {
+          visible: true,
+          value: this.prompt,
+          hint: 'Optional. Leave empty to just create the session.',
+        }),
+      },
+    };
+  }
+}

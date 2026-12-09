@@ -13,20 +13,44 @@ group/filter in the Sessions Panel, and attention signals (badge, status bar, no
 
 ### 1. New Session flow (`soliscodeAiCoder.newSession`)
 
-Multi-step QuickPick (`createQuickPick` with back button):
+A **form in an editor-area webview tab** (#32), with all options on one page and Cancel / Create. It
+replaced the original multi-step QuickPick, by user decision (2026-12-08): more options will be added,
+and a form shows them all at once. This is the one exception to "webviews only for the chat view". Fields:
 
-1. Harness (last used first; shows auth status if known).
-2. Folder: workspace folders, "Browse…", recent session cwds.
-3. Isolation (only if the folder is in a git repo):
+1. Harness (last used first; shows launch problems).
+2. Start options (#28), only for harnesses with presets: Defaults or a preset, with its summary.
+3. Folder: workspace folders, recent session cwds, a typed path, or "Browse…".
+4. Isolation (only if the folder is in a git repo):
    - **Current branch** — work in the folder as is.
    - **New worktree** — inputs: branch name (default `agent/<harness>-<yyyyMMdd-HHmm>`), source branch
      (default current branch), location (setting `soliscodeAiCoder.worktrees.location`). Create with
      `git worktree add -b <branch> <path> <source>` (via the Git API if it supports worktrees, else
      the git CLI found by the Git extension). Open the worktree repo in SCM.
-4. Optional initial prompt (input box; empty = just create).
+5. Optional initial prompt (multi-line; empty = just create).
+
+Fields validate live (branch name syntax, branch already exists, location already exists, folder is a
+directory); the host validates again on Create and shows errors at the field. Escape or Cancel closes
+the tab without creating anything. Only one New Session form is open at a time (a second command
+reveals it).
+
 Then: launch harness with cwd = folder or worktree, `session/new`, record `baseRef` (= source branch
 for new worktrees), `startCommit`, `createdWorktree`, select the session, open its chat, send the
 initial prompt if given.
+
+### 1a. New session from a closed one (#33)
+
+Context menu on a top-level session that is not connected (closed, disconnected, crashed or archived):
+**New Session from This One…**. It opens the form prefilled with the old session's harness, start
+preset, folder (its cwd) and isolation "current checkout", and says that the old session will be
+archived. On Create:
+
+- The new session starts first. If that fails, the old session is left as it was.
+- The old session is archived (transcript kept, reachable through Show Archived). Worktree cleanup is
+  not offered for it.
+- The new session inherits the old one's pin, custom group and rename (`titleOverride`).
+- If the folder is unchanged and no new worktree is created, it also inherits `baseRef` and
+  `startCommit`, and takes over the worktree the extension created: `createdWorktree`, `createdBranch`
+  and `worktreeRepo` move from the old record to the new one.
 
 ### 2. Worktree cleanup (`soliscodeAiCoder.cleanupWorktrees`)
 

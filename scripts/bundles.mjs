@@ -34,5 +34,17 @@ export function shippedBundles(production) {
       loader: { '.ttf': 'file' },
       assetNames: '[name]',
     },
+    {
+      // New Session form (#32): a second webview, same sandbox rules; styles land in dist/newSession.css.
+      ...nodeOptions(production),
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      external: [],
+      entryPoints: ['src/views/newSession/webview/main.ts'],
+      outfile: 'dist/newSession.js',
+      loader: { '.ttf': 'file' },
+      assetNames: '[name]',
+    },
   ];
 }

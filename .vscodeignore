@@ -8,5 +8,6 @@
 !THIRD_PARTY_NOTICES.md
 !dist/*.js
 !dist/webview.css
+!dist/newSession.css
 !dist/codicon.ttf
 !media/**

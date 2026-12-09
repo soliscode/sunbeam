@@ -64,7 +64,8 @@ Where reality differs from the spec, follow reality and document it.
 - Use the official ACP SDK; never hand-roll JSON-RPC. All v1/v2 differences live in the
   protocol adapters.
 - Prefer built-in VS Code functionality (TreeViews, diff/multi-diff editors, Git extension API,
-  QuickPicks, Output channels) over custom UI. Webviews only for the chat view.
+  QuickPicks, Output channels) over custom UI. Webviews only for the chat view and the New Session form
+  (user decision, #32).
 - Unknown ACP update variants or enum values are logged and ignored, never thrown.
 - Run `npm run check` before every commit; a phase is done only when `npm run check:full` passes.
 

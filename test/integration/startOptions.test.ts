@@ -4,7 +4,8 @@ import { type SolisCodeApi } from '../../src/extension';
 import { DEFAULTS_PRESET } from '../../src/views/newSessionPresentation';
 import { ScriptedBroker, waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
-import { activeItem, ScriptedPrompter } from '../support/prompter';
+import { FormDriver } from '../support/newSessionForm';
+import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
 
@@ -64,25 +65,17 @@ suite('Session start options (#28, integration)', function () {
   });
 
   test('New Session → Start Options preset: config options, startup command, then the initial prompt', async () => {
-    prompter.stepPickWith = (items, options) => {
-      if (options.title.endsWith('Harness')) return items.find((i) => i.value === 'mock-start');
-      if (options.title.endsWith('Start Options')) return items.find((i) => i.value === 'rc');
-      if (options.title.endsWith('Working Directory'))
-        return items.find((i) => i.value === workspace) ?? activeItem(items);
-      return activeItem(items);
-    };
-    prompter.stepInputWith = (options) =>
-      options.title.endsWith('Initial Prompt') ? 'after start' : (options.value ?? '');
-    const before = new Set(api.store.topLevel().map((s) => s.id));
-    await vscode.commands.executeCommand('soliscodeAiCoder.newSession');
-    const created = api.store.topLevel().find((s) => !before.has(s.id));
+    const form = new FormDriver(api);
+    await form.open();
+    const rendered = await form.set('harness', 'mock-start');
+    assert.equal(rendered.fields.preset.visible, true, 'start options for a harness with presets');
+    assert.deepEqual(rendered.fields.preset.choices, [DEFAULTS_PRESET, 'rc'], 'defaults first');
+    await form.set('preset', 'rc');
+    await form.set('folder', workspace);
+    await form.set('prompt', 'after start');
+    const created = api.store.getSession(await form.create());
     assert.ok(created, 'a session was created');
     ids.push(created.id);
-
-    const steps = prompter.steps.map((s) => s.title.replace('New Session — ', ''));
-    assert.equal(steps[1], 'Start Options', 'the step follows the harness');
-    const options = prompter.steps[1]?.items?.map((i) => i.value);
-    assert.deepEqual(options, [DEFAULTS_PRESET, 'rc'], 'defaults first');
 
     assert.equal(created.record.startPresetId, 'rc');
     const value = (id: string) =>

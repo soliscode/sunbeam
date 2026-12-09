@@ -118,7 +118,7 @@ extension.ts
  │                 StateDeriver, ModifiedFilesTracker, persistence (Memento)
  ├─ git/           GitService (wraps vscode.git API v1), BaseRefRecorder, WorktreeService
  ├─ views/         SessionsTreeProvider, SessionInfoTreeProvider, ClickRouter (double-click),
- │                 decorations, context keys
+ │                 decorations, context keys; newSession/: New Session form (webview tab, #32)
  ├─ chat/          ChatPanelManager (WebviewPanel per session), serializer, webview app
  ├─ links/         LinkService: openBranchGraph, openFileDiff, openAllChanges, openFile, reveal…
  └─ attention/     badge, status bar item, notifications

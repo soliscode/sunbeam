@@ -10,7 +10,9 @@ import { type SessionStore } from '../model/SessionStore';
 import { type SessionLive, type SessionRecord } from '../model/types';
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
-import { NewSessionFlow, RECENT_HARNESSES_KEY, type NewSessionPlan } from './NewSessionFlow';
+import { inheritedOrigin } from '../model/replaceSession';
+import { type NewSessionPlan, RECENT_HARNESSES_KEY } from './newSession/formModel';
+import { NewSessionForms } from './newSession/NewSessionForms';
 import { pushRecent } from './newSessionPresentation';
 import {
   customGroups,
@@ -56,6 +58,10 @@ export interface SessionsPanelDeps {
   workspaceState: KeyValueStore;
   /** Recently used harnesses (persisted globally). */
   globalState: KeyValueStore;
+  /** For the New Session form's webview (#32). */
+  extensionUri: vscode.Uri;
+  /** Integration tests: the New Session form reports what it renders. */
+  testMode?: boolean | undefined;
 }
 
 /** A command argument: a tree element (menus), a session id (internal calls) or nothing (palette, keys). */
@@ -68,9 +74,22 @@ export class SessionsPanel implements vscode.Disposable {
   private readonly clicks: ClickRouter;
   private readonly disposables: { dispose(): void }[] = [];
   readonly cleanup: WorktreeCleanup;
+  /** The New Session form (#32). */
+  readonly newSessionForms: NewSessionForms;
 
   constructor(private readonly deps: SessionsPanelDeps) {
     const { store, registry, selection, chat } = deps;
+    this.newSessionForms = new NewSessionForms({
+      extensionUri: deps.extensionUri,
+      registry,
+      store,
+      worktrees: deps.worktrees,
+      memory: deps.globalState,
+      prompter: deps.prompter,
+      log: deps.log,
+      testMode: deps.testMode,
+    });
+    this.disposables.push(this.newSessionForms);
     this.provider = new SessionsTreeProvider(
       store,
       (id) => registry.get(id)?.displayName,
@@ -231,6 +250,10 @@ export class SessionsPanel implements vscode.Disposable {
     register('soliscodeAiCoder.archiveSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.archive(session);
+    });
+    register('soliscodeAiCoder.newSessionFromSession', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      if (session) await this.newSessionFrom(session);
     });
     register('soliscodeAiCoder.unarchiveSession', async (arg: SessionArg) => {
       const session = this.session(arg);
@@ -422,16 +445,32 @@ export class SessionsPanel implements vscode.Disposable {
     );
   }
 
-  /** `soliscodeAiCoder.newSession`: the multi-step flow, then launch (phase 7 §1). */
-  private async newSession(): Promise<string | undefined> {
-    const plan = await new NewSessionFlow({
-      registry: this.deps.registry,
-      store: this.deps.store,
-      worktrees: this.deps.worktrees,
-      prompter: this.deps.prompter(),
-      memory: this.deps.globalState,
-    }).collect();
-    return plan ? this.startPlan(plan) : undefined;
+  /** `soliscodeAiCoder.newSession`: opens the New Session form (#32); Create runs the plan. */
+  private async newSession(): Promise<void> {
+    await this.newSessionForms.open((plan) => this.submitPlan(plan));
+  }
+
+  /**
+   * `soliscodeAiCoder.newSessionFromSession` (#33): the form, prefilled from a session that is not connected;
+   * the new session replaces it.
+   */
+  private async newSessionFrom(session: SessionLive): Promise<void> {
+    if (session.connected) {
+      void vscode.window.showInformationMessage(
+        'The session is still connected. Close it first to replace it with a new one.',
+      );
+      return;
+    }
+    await this.newSessionForms.open((plan) => this.submitPlan(plan), {
+      harnessId: session.record.harnessId,
+      presetId: session.record.startPresetId,
+      folder: session.record.cwd,
+      replaces: { sessionId: session.id, title: sessionTitle(session) },
+    });
+  }
+
+  private async submitPlan(plan: NewSessionPlan): Promise<boolean> {
+    return (await this.startPlan(plan)) !== undefined;
   }
 
   /** Creates the worktree (if any), starts the session, selects it, opens its chat and sends the prompt. */
@@ -439,6 +478,12 @@ export class SessionsPanel implements vscode.Disposable {
     const { sessions, worktrees, log } = this.deps;
     let cwd = plan.folder;
     let origin: Parameters<SessionService['startSession']>[3] = {};
+    // #33: a replacement in the same folder keeps the base and takes over the worktree the extension created.
+    const replaced = plan.replaces ? this.deps.store.getSession(plan.replaces) : undefined;
+    const inherited = replaced
+      ? inheritedOrigin(replaced.record, plan.folder, plan.worktree !== undefined)
+      : undefined;
+    if (inherited) origin = inherited;
     if (plan.worktree) {
       const wt = plan.worktree;
       try {
@@ -485,6 +530,11 @@ export class SessionsPanel implements vscode.Disposable {
         plan.harnessId,
       ),
     );
+    if (replaced) {
+      await this.run('Replacing the session', () =>
+        sessions.replaceSession(replaced.id, sessionId, !!inherited?.createdWorktree),
+      );
+    }
     await this.select(sessionId);
     this.deps.chat.open(sessionId);
     // Startup commands of the harness / preset (#28), then the initial prompt.

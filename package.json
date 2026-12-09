@@ -73,6 +73,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "soliscodeAiCoder.newSessionFromSession",
+        "title": "New Session from This One…",
+        "category": "SolisCode AI Coder",
+        "icon": "$(debug-restart)"
+      },
+      {
         "command": "soliscodeAiCoder.refreshSessions",
         "title": "Refresh Sessions",
         "category": "SolisCode AI Coder",
@@ -683,6 +689,11 @@
           "group": "3_session@1"
         },
         {
+          "command": "soliscodeAiCoder.newSessionFromSession",
+          "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/",
+          "group": "3_session@2"
+        },
+        {
           "command": "soliscodeAiCoder.reconnectSession",
           "when": "view == soliscodeAiCoder.sessions && viewItem =~ /^soliscodeAiCoder\\.session\\b/ && viewItem =~ /\\bdisconnected\\b/ && viewItem =~ /\\bunarchived\\b/",
           "group": "inline"
@@ -1222,7 +1233,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test && tsc -p src/chat/webview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test && tsc -p src/chat/webview && tsc -p src/views/newSession/webview",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

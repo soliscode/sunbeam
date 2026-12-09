@@ -46,24 +46,25 @@ module.exports = {
       name: 'webview-no-vscode',
       severity: 'error',
       comment:
-        'The chat webview runs in a browser sandbox: it talks to the extension via postMessage only.',
-      from: { path: '^src/chat/webview/' },
+        'The webviews run in a browser sandbox: they talk to the extension via postMessage only.',
+      from: { path: '^src/(chat|views/newSession)/webview/' },
       // `vscode` resolves to its typings package.
       to: { path: ['^vscode$', 'node_modules/@types/vscode/'] },
     },
     {
       name: 'webview-no-node-builtins',
       severity: 'error',
-      comment: 'The chat webview runs in a browser sandbox without Node.js.',
-      from: { path: '^src/chat/webview/' },
+      comment: 'The webviews run in a browser sandbox without Node.js.',
+      from: { path: '^src/(chat|views/newSession)/webview/' },
       to: { dependencyTypes: ['core'] },
     },
     {
       name: 'webview-only-webview',
       severity: 'error',
-      comment: 'The webview bundle must not pull in extension-host modules.',
-      from: { path: '^src/chat/webview/' },
-      to: { path: '^src/', pathNot: '^src/chat/webview/' },
+      comment:
+        'A webview bundle must not pull in extension-host modules (webview code may share webview modules).',
+      from: { path: '^src/(chat|views/newSession)/webview/' },
+      to: { path: '^src/', pathNot: '^src/(chat|views/newSession)/webview/' },
     },
     {
       name: 'no-test-from-src',
@@ -110,6 +111,7 @@ module.exports = {
           // Entry points.
           '^src/extension\\.ts$',
           '^src/chat/webview/main\\.ts$',
+          '^src/views/newSession/webview/main\\.ts$',
         ],
       },
       to: {},

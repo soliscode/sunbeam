@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import { inheritedOrigin, replacementPatches } from '../../src/model/replaceSession';
+import { type SessionRecord } from '../../src/model/types';
+import { type RepoInfo } from '../../src/git/WorktreeService';
+import {
+  type FormContext,
+  type FormLookups,
+  NewSessionFormModel,
+} from '../../src/views/newSession/formModel';
+
+const REPO: RepoInfo = {
+  root: '/repo',
+  branch: 'feature',
+  head: 'abc1234',
+  branches: ['feature', 'main'],
+};
+
+const context: FormContext = {
+  harnesses: [
+    { id: 'claude', displayName: 'Claude Agent' },
+    {
+      id: 'codex',
+      displayName: 'Codex',
+      launchError: 'codex-acp not found',
+      startPresets: [{ id: 'rc', label: 'Remote', configOptions: [], startupCommands: [] }],
+    },
+  ],
+  recentHarnesses: ['codex'],
+  workspaceFolders: [{ name: 'repo', path: '/repo' }],
+  recentFolders: ['/plain'],
+};
+
+function lookups(extra: Partial<FormLookups> = {}): FormLookups {
+  return {
+    repoInfo: (dir) => Promise.resolve(dir === '/repo' ? REPO : undefined),
+    branchExists: (_root, name) => Promise.resolve(REPO.branches.includes(name)),
+    isDirectory: (p) => Promise.resolve(p === '/repo' || p === '/plain'),
+    exists: (p) => Promise.resolve(p === '/taken'),
+    worktreeLocation: (root, branch) => `${root}.worktrees/${branch.replace(/\//g, '-')}`,
+    now: () => new Date(2026, 11, 8, 9, 5),
+    ...extra,
+  };
+}
+
+async function model(prefill?: ConstructorParameters<typeof NewSessionFormModel>[2]) {
+  const m = new NewSessionFormModel(context, lookups(), prefill);
+  await m.init();
+  return m;
+}
+
+suite('New Session form model (#32)', () => {
+  test('defaults: last used harness, first folder, current checkout; fields follow the choices', async () => {
+    const m = await model();
+    let v = m.view();
+    assert.equal(v.title, 'New Session');
+    assert.equal(v.fields.harness.value, 'codex', 'last used first');
+    assert.deepEqual(
+      v.fields.harness.choices?.map((c) => c.value),
+      ['codex', 'claude'],
+    );
+    assert.equal(v.fields.harness.hint, '⚠ codex-acp not found', 'launch problem shown');
+    assert.equal(v.fields.preset.visible, true, 'Codex has presets');
+    assert.deepEqual(
+      v.fields.preset.choices?.map((c) => c.value),
+      ['', 'rc'],
+    );
+    assert.equal(v.fields.folder.value, '/repo');
+    assert.equal(v.fields.isolation.visible, true, 'a git folder');
+    assert.equal(v.fields.isolation.value, 'current');
+    assert.equal(v.fields.branch.visible, false);
+
+    await m.change('harness', 'claude');
+    v = m.view();
+    assert.equal(v.fields.preset.visible, false, 'no presets');
+    await m.change('folder', '/plain');
+    assert.equal(m.view().fields.isolation.visible, false, 'not a git folder');
+    await m.change('folder', '/nowhere');
+    assert.equal(m.view().fields.folder.error, 'This folder does not exist.');
+    await m.change('folder', 'relative/path');
+    assert.equal(m.view().fields.folder.error, 'Enter an absolute path.');
+  });
+
+  test('new worktree: derived branch and location, live errors, edits stop the derivation', async () => {
+    const m = await model();
+    await m.change('isolation', 'worktree');
+    let v = m.view();
+    assert.equal(v.fields.branch.value, 'agent/codex-20261208-0905');
+    assert.equal(v.fields.location.value, '/repo.worktrees/agent-codex-20261208-0905');
+    assert.equal(v.fields.source.value, 'feature', 'the current branch');
+    assert.deepEqual(
+      v.fields.source.choices?.map((c) => c.value),
+      ['feature', 'main'],
+    );
+
+    await m.change('branch', 'main');
+    assert.equal(m.view().fields.branch.error, 'A branch named "main" already exists.');
+    await m.change('branch', 'bad..name');
+    assert.ok(m.view().fields.branch.error, 'invalid name');
+    await m.change('branch', 'agent/x');
+    v = m.view();
+    assert.equal(v.fields.branch.error, undefined);
+    assert.equal(v.fields.location.value, '/repo.worktrees/agent-x', 'location follows the branch');
+
+    // The form re-sends text fields on Create: the same value is no edit (#32 regression).
+    await m.change('location', '/repo.worktrees/agent-x');
+    await m.change('branch', 'agent/y');
+    assert.equal(m.view().fields.location.value, '/repo.worktrees/agent-y');
+
+    await m.change('location', '/taken');
+    assert.equal(m.view().fields.location.error, '/taken already exists.');
+    await m.change('branch', 'agent/z');
+    assert.equal(m.view().fields.location.value, '/taken', 'a typed location is kept');
+    assert.equal(await m.validate(), false);
+    await m.change('location', '/free');
+    assert.equal(await m.validate(), true);
+    await m.change('source', 'main');
+    await m.change('prompt', '  do it  ');
+    assert.equal(await m.validate(), true, 'the re-check keeps the chosen source');
+    assert.deepEqual(m.toPlan(), {
+      harnessId: 'codex',
+      harnessName: 'Codex',
+      folder: '/repo',
+      worktree: { repoRoot: '/repo', branch: 'agent/z', source: 'main', path: '/free' },
+      prompt: 'do it',
+      presetId: undefined,
+      replaces: undefined,
+    });
+  });
+
+  test('another repository starts from its own current branch', async () => {
+    const other: RepoInfo = { root: '/other', branch: 'main', branches: ['feature', 'main'] };
+    const m = new NewSessionFormModel(
+      { ...context, workspaceFolders: [{ name: 'other', path: '/other' }] },
+      lookups({
+        repoInfo: (dir) =>
+          Promise.resolve(dir === '/repo' ? REPO : dir === '/other' ? other : undefined),
+        isDirectory: () => Promise.resolve(true),
+      }),
+    );
+    await m.init();
+    await m.change('isolation', 'worktree');
+    assert.equal(m.view().fields.source.value, 'main');
+    await m.change('folder', '/repo');
+    assert.equal(m.view().fields.source.value, 'feature', "not the previous repository's branch");
+  });
+
+  test('a new harness resets the preset and, unless edited, the branch name', async () => {
+    const m = await model();
+    await m.change('preset', 'rc');
+    assert.equal(m.toPlan().presetId, 'rc');
+    await m.change('harness', 'claude');
+    assert.equal(m.toPlan().presetId, undefined);
+    await m.change('isolation', 'worktree');
+    assert.equal(m.view().fields.branch.value, 'agent/claude-20261208-0905');
+  });
+
+  test('current checkout: worktree errors do not block; busy and form errors', async () => {
+    const m = await model();
+    await m.change('isolation', 'worktree');
+    await m.change('branch', 'main');
+    await m.change('isolation', 'current');
+    assert.equal(await m.validate(), true, 'worktree fields are ignored');
+    assert.equal(m.toPlan().worktree, undefined);
+    m.setBusy(false, 'The session did not start.');
+    assert.equal(m.view().formError, 'The session did not start.');
+    await m.change('prompt', 'x');
+    assert.equal(m.view().formError, undefined, 'cleared by an edit');
+  });
+
+  test('prefilled from a session it replaces (#33)', async () => {
+    const m = await model({
+      harnessId: 'codex',
+      presetId: 'rc',
+      folder: '/plain',
+      replaces: { sessionId: 'old-1', title: 'Fix the plans' },
+    });
+    const v = m.view();
+    assert.equal(v.title, 'New Session from "Fix the plans"');
+    assert.equal(v.replaces, 'Fix the plans');
+    assert.equal(v.fields.preset.value, 'rc');
+    assert.equal(v.fields.folder.value, '/plain');
+    assert.equal(m.toPlan().replaces, 'old-1');
+
+    const gone = await model({
+      harnessId: 'removed',
+      presetId: 'rc',
+      folder: '/repo',
+      replaces: { sessionId: 'old-2', title: 'Gone' },
+    });
+    assert.equal(gone.view().fields.harness.value, 'codex', 'an unknown harness falls back');
+    assert.equal(gone.toPlan().presetId, undefined, 'its preset too');
+  });
+});
+
+suite('replacing a session (#33)', () => {
+  const old: SessionRecord = {
+    id: 'old',
+    harnessId: 'claude',
+    cwd: '/repo.worktrees/agent-x',
+    additionalDirectories: [],
+    titleOverride: 'Fix the plans',
+    baseRef: 'main',
+    startCommit: 'abc',
+    createdWorktree: '/repo.worktrees/agent-x',
+    createdBranch: 'agent/x',
+    worktreeRepo: '/repo',
+    pinned: true,
+    archived: false,
+    group: 'Team A',
+    createdAt: '2026-12-08T00:00:00.000Z',
+    lastSeenAt: '2026-12-08T00:00:00.000Z',
+  };
+
+  test('the same folder inherits the base and the worktree; another folder or a new worktree nothing', () => {
+    assert.deepEqual(inheritedOrigin(old, old.cwd, false), {
+      baseRef: 'main',
+      startCommit: 'abc',
+      createdWorktree: '/repo.worktrees/agent-x',
+      createdBranch: 'agent/x',
+      worktreeRepo: '/repo',
+    });
+    assert.equal(inheritedOrigin(old, '/elsewhere', false), undefined);
+    assert.equal(inheritedOrigin(old, old.cwd, true), undefined);
+    const plain: SessionRecord = {
+      ...old,
+      baseRef: undefined,
+      startCommit: undefined,
+      createdWorktree: undefined,
+      createdBranch: undefined,
+      worktreeRepo: undefined,
+    };
+    assert.equal(inheritedOrigin(plain, old.cwd, false), undefined, 'nothing recorded');
+  });
+
+  test('the new session takes the place; the old one is archived and gives up the worktree', () => {
+    assert.deepEqual(replacementPatches(old, true), {
+      forNew: { pinned: true, group: 'Team A', titleOverride: 'Fix the plans' },
+      forOld: {
+        archived: true,
+        pinned: false,
+        createdWorktree: undefined,
+        createdBranch: undefined,
+        worktreeRepo: undefined,
+      },
+    });
+    assert.deepEqual(replacementPatches(old, false).forOld, { archived: true, pinned: false });
+  });
+});

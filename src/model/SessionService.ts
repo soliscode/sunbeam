@@ -20,6 +20,7 @@ import {
   type TranscriptCache,
 } from './persistence';
 import { type SessionStore } from './SessionStore';
+import { replacementPatches } from './replaceSession';
 import { type SessionLive, type SessionRecord } from './types';
 
 /** JSON-RPC "invalid params": a v2 agent rejecting an unsupported `replayFrom`. */
@@ -677,6 +678,20 @@ export class SessionService {
   setGroup(id: string, group: string | undefined): void {
     this.requireTopLevel(id, 'Grouping');
     this.options.store.updateRecord(id, { group: group?.trim() || undefined });
+  }
+
+  /**
+   * "New session from this one" (#33), after the new session started: it takes the old one's place (pin,
+   * group, rename) and the old one is archived (closed first if it is connected). `worktreeMoved`: the new
+   * session works in the old one's extension-created worktree and now owns it.
+   */
+  async replaceSession(oldId: string, newId: string, worktreeMoved: boolean): Promise<void> {
+    const old = this.requireTopLevel(oldId, 'Replacing');
+    this.requireTopLevel(newId, 'Replacing');
+    const { forNew, forOld } = replacementPatches(old.record, worktreeMoved);
+    if (old.connected) await this.close(oldId);
+    this.options.store.updateRecord(newId, forNew);
+    this.options.store.updateRecord(oldId, forOld);
   }
 
   /** Forgets the worktree a session created, after cleanup removed it. */

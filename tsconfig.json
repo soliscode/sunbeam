@@ -1,6 +1,7 @@
 {
-  // Extension host code (Node + VS Code API). The chat webview and the tests have their own tsconfig.json
-  // (src/chat/webview/, test/); typescript-eslint's projectService picks the nearest one per file.
+  // Extension host code (Node + VS Code API). The webviews and the tests have their own tsconfig.json
+  // (src/chat/webview/, src/views/newSession/webview/, test/); typescript-eslint's projectService picks the
+  // nearest one per file.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     // DOM provides the WHATWG stream types used by the ACP SDK's declarations.
@@ -8,5 +9,5 @@
     "types": ["node", "vscode"]
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/chat/webview/**"]
+  "exclude": ["src/chat/webview/**", "src/views/newSession/webview/**"]
 }

@@ -1,0 +1,318 @@
+/**
+ * New Session form (#32): all options on one page. Renders the host's `FormView` and reports every change;
+ * the host owns the values, derives the dependent choices and validates. Runs in the browser sandbox.
+ */
+import '@vscode/codicons/dist/codicon.css';
+import './form.css';
+import { h, icon } from '../../../chat/webview/dom';
+import {
+  type Choice,
+  type FieldName,
+  type FieldView,
+  type FormMessage,
+  type FormView,
+  type HostMessage,
+  type RenderedField,
+} from './protocol';
+
+interface VsCodeApi {
+  postMessage(message: FormMessage): void;
+}
+
+declare function acquireVsCodeApi(): VsCodeApi;
+const vscode = acquireVsCodeApi();
+const post = (message: FormMessage) => {
+  vscode.postMessage(message);
+};
+
+type Control = HTMLSelectElement | HTMLInputElement | HTMLTextAreaElement;
+
+interface FieldUi {
+  row: HTMLElement;
+  /** Text and select fields; radio groups use `radios`. */
+  control?: Control | undefined;
+  radios?: HTMLElement | undefined;
+  datalist?: HTMLDataListElement | undefined;
+  hint: HTMLElement;
+  error: HTMLElement;
+  /** Choices last rendered, to rebuild options only when they change. */
+  choices: string;
+}
+
+const LABELS: Record<FieldName, string> = {
+  harness: 'Harness',
+  preset: 'Start options',
+  folder: 'Folder',
+  isolation: 'Isolation',
+  branch: 'New branch',
+  source: 'From',
+  location: 'Location',
+  prompt: 'Initial prompt',
+};
+
+/** Worktree fields are indented under Isolation. */
+const NESTED = new Set<FieldName>(['branch', 'source', 'location']);
+
+const title = h('h1', { class: 'title' });
+const replaces = h('div', { class: 'notice', hidden: true });
+const form = h('form', { class: 'form', novalidate: true });
+const formError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+const cancel = h('button', { type: 'button', class: 'button secondary' }, 'Cancel');
+const create = h('button', { type: 'submit', class: 'button primary' }, 'Create');
+const browse = h(
+  'button',
+  { type: 'button', class: 'button secondary', title: 'Browse for a folder' },
+  icon('folder-opened'),
+  ' Browse…',
+);
+
+let view: FormView | undefined;
+const fields = new Map<FieldName, FieldUi>();
+
+function emit(field: FieldName, value: string): void {
+  post({ type: 'change', field, value });
+}
+
+/** Text inputs report on change (blur / Enter) and, debounced, while typing so errors show early. */
+function watchText(field: FieldName, el: HTMLInputElement | HTMLTextAreaElement): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  el.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      emit(field, el.value);
+    }, 400);
+  });
+  el.addEventListener('change', () => {
+    clearTimeout(timer);
+    emit(field, el.value);
+  });
+}
+
+function fieldRow(field: FieldName): FieldUi {
+  const id = `field-${field}`;
+  const hint = h('div', { class: 'hint muted', id: `${id}-hint` });
+  const error = h('div', { class: 'error', id: `${id}-error`, role: 'alert' });
+  const label = h('label', { class: 'label', for: id }, LABELS[field]);
+  const described = `${id}-hint ${id}-error`;
+  let control: Control | undefined;
+  let radios: HTMLElement | undefined;
+  let datalist: HTMLDataListElement | undefined;
+  const input = h('div', { class: 'input' });
+  switch (field) {
+    case 'harness':
+    case 'preset':
+    case 'source': {
+      const select = h('select', { id, 'aria-describedby': described });
+      select.addEventListener('change', () => {
+        emit(field, select.value);
+      });
+      control = select;
+      input.append(select);
+      break;
+    }
+    case 'isolation':
+      radios = h('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': `${id}-label` });
+      label.id = `${id}-label`;
+      label.removeAttribute('for');
+      input.append(radios);
+      break;
+    case 'folder': {
+      datalist = h('datalist', { id: `${id}-list` });
+      const text = h('input', {
+        id,
+        type: 'text',
+        list: `${id}-list`,
+        spellcheck: 'false',
+        'aria-describedby': described,
+      });
+      watchText(field, text);
+      control = text;
+      browse.addEventListener('click', () => {
+        post({ type: 'browse' });
+      });
+      input.append(h('div', { class: 'with-button' }, text, browse), datalist);
+      break;
+    }
+    case 'branch':
+    case 'location': {
+      const text = h('input', {
+        id,
+        type: 'text',
+        spellcheck: 'false',
+        'aria-describedby': described,
+      });
+      watchText(field, text);
+      control = text;
+      input.append(text);
+      break;
+    }
+    case 'prompt': {
+      const area = h('textarea', {
+        id,
+        rows: '5',
+        placeholder: 'What should the agent do?',
+        'aria-describedby': described,
+      });
+      watchText(field, area);
+      control = area;
+      input.append(area);
+      break;
+    }
+  }
+  input.append(hint, error);
+  const row = h('div', { class: `row${NESTED.has(field) ? ' nested' : ''}` }, label, input);
+  return { row, control, radios, datalist, hint, error, choices: '' };
+}
+
+for (const field of Object.keys(LABELS) as FieldName[]) {
+  const ui = fieldRow(field);
+  fields.set(field, ui);
+  form.append(ui.row);
+}
+
+form.append(formError, h('div', { class: 'buttons' }, cancel, create));
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  // Text fields report on change; send the latest values first so Create sees them.
+  for (const [field, ui] of fields) {
+    if (ui.control && !(ui.control instanceof HTMLSelectElement) && !ui.row.hidden)
+      emit(field, ui.control.value);
+  }
+  post({ type: 'create' });
+});
+cancel.addEventListener('click', () => {
+  post({ type: 'cancel' });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') post({ type: 'cancel' });
+  // Cmd/Ctrl+Enter creates from anywhere, including the prompt.
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) form.requestSubmit();
+});
+
+document.body.append(h('main', { class: 'page' }, title, replaces, form));
+
+function renderChoices(ui: FieldUi, field: FieldName, f: FieldView): void {
+  const list: Choice[] = f.choices ?? [];
+  const key = JSON.stringify(list);
+  if (key === ui.choices) return;
+  ui.choices = key;
+  if (ui.control instanceof HTMLSelectElement) {
+    ui.control.replaceChildren(
+      ...list.map((c) =>
+        h('option', { value: c.value }, c.description ? `${c.label} — ${c.description}` : c.label),
+      ),
+    );
+  } else if (ui.datalist) {
+    ui.datalist.replaceChildren(
+      ...list.map((c) => h('option', { value: c.value, label: c.label })),
+    );
+  } else if (ui.radios) {
+    ui.radios.replaceChildren(
+      ...list.map((c) => {
+        const radio = h('input', { type: 'radio', name: field, value: c.value });
+        radio.addEventListener('change', () => {
+          if (radio.checked) emit(field, c.value);
+        });
+        return h(
+          'label',
+          { class: 'radio' },
+          radio,
+          ` ${c.label}`,
+          c.description ? h('span', { class: 'muted' }, ` — ${c.description}`) : null,
+        );
+      }),
+    );
+  }
+}
+
+function render(v: FormView): void {
+  view = v;
+  document.title = v.title;
+  title.textContent = v.title;
+  replaces.hidden = !v.replaces;
+  replaces.replaceChildren(
+    ...(v.replaces
+      ? [
+          icon('archive'),
+          ` Creating it archives "${v.replaces}". The new session takes its place (pin, group, name).`,
+        ]
+      : []),
+  );
+  for (const [field, ui] of fields) {
+    const f = v.fields[field];
+    ui.row.hidden = !f.visible;
+    renderChoices(ui, field, f);
+    // Never overwrite what the user is typing.
+    if (ui.control && document.activeElement !== ui.control && ui.control.value !== f.value)
+      ui.control.value = f.value;
+    if (ui.radios)
+      for (const radio of ui.radios.querySelectorAll('input'))
+        radio.checked = radio.value === f.value;
+    ui.hint.textContent = f.hint ?? '';
+    ui.hint.hidden = !f.hint;
+    ui.error.textContent = f.error ?? '';
+    ui.error.hidden = !f.error;
+    ui.control?.toggleAttribute('aria-invalid', !!f.error);
+    for (const el of ui.row.querySelectorAll('input, select, textarea, button'))
+      (el as HTMLInputElement).disabled = v.busy;
+  }
+  formError.textContent = v.formError ?? '';
+  formError.hidden = !v.formError;
+  create.disabled = v.busy;
+  create.textContent = v.busy ? 'Creating…' : 'Create';
+  browse.disabled = v.busy;
+  reportRendered();
+}
+
+/** Test mode: tell the host what is on screen. */
+function reportRendered(): void {
+  if (!view?.testMode) return;
+  const out = {} as Record<FieldName, RenderedField>;
+  for (const [field, ui] of fields) {
+    const checked = ui.radios?.querySelector<HTMLInputElement>('input:checked');
+    out[field] = {
+      visible: !ui.row.hidden,
+      value: ui.control?.value ?? checked?.value ?? '',
+      error: ui.error.hidden ? '' : ui.error.textContent,
+      choices: (JSON.parse(ui.choices || '[]') as Choice[]).map((c) => c.value),
+    };
+  }
+  post({
+    type: 'rendered',
+    fields: out,
+    replaces: replaces.hidden ? '' : replaces.textContent,
+    busy: create.disabled,
+    formError: formError.hidden ? '' : formError.textContent,
+  });
+}
+
+window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
+  const msg = event.data;
+  switch (msg.type) {
+    case 'view':
+      render(msg.view);
+      return;
+    case 'testSet': {
+      if (!view?.testMode) return;
+      const ui = fields.get(msg.field);
+      const radio = ui?.radios?.querySelector<HTMLInputElement>(
+        `input[value="${CSS.escape(msg.value)}"]`,
+      );
+      if (radio) {
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change'));
+      } else if (ui?.control) {
+        ui.control.value = msg.value;
+        ui.control.dispatchEvent(new Event('change'));
+      }
+      return;
+    }
+    case 'testClick':
+      if (!view?.testMode) return;
+      if (msg.action === 'create') form.requestSubmit();
+      else (msg.action === 'cancel' ? cancel : browse).click();
+      return;
+  }
+});
+
+post({ type: 'ready' });
