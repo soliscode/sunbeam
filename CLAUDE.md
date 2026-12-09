@@ -19,6 +19,9 @@ Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Ex
 - A phase is done only when its acceptance criteria pass and `npm run build`, `npm run lint`
   and `npm test` all succeed. Then summarize the phase in `docs/STATUS.md` and stop so the
   work can be reviewed in a GitLab merge request.
+- Before starting any task (phase, work item or ad-hoc request), ask questions until the requirements are
+  clear: behavior, scope, edge cases and acceptance. Do not begin implementing while any of these is open;
+  record the answers in the work item.
 - If the spec is ambiguous or a decision in §2 of the overview would need to change, stop and ask
   instead of guessing. Small implementation choices: decide, then note them in `docs/STATUS.md`.
 
