@@ -84,3 +84,17 @@ export function modelLabel(node: SessionNode): string | undefined {
   const view = getConfig(node, 'model');
   return view && resolvedLabel(view);
 }
+
+/**
+ * The mode after the current one (#62, Shift+Tab in the composer): the `mode`-category select option, or legacy
+ * modes, wrapping around. Undefined when there is no mode with at least two choices.
+ */
+export function nextMode(node: SessionNode): { optionId: string; value: string } | undefined {
+  const view = getConfig(node, 'mode');
+  if (view?.option.type !== 'select') return undefined;
+  const { choices, currentValue, id } = view.option;
+  if (choices.length < 2) return undefined;
+  const at = choices.findIndex((c) => c.value === toText(currentValue));
+  const next = choices[(at + 1) % choices.length];
+  return next && { optionId: id, value: next.value };
+}

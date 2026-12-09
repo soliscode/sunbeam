@@ -21,6 +21,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
   switch (m['type']) {
     case 'ready':
     case 'cancel':
+    case 'cycleMode':
     case 'mentionFile':
     case 'openInfo':
     case 'openLog':
@@ -111,6 +112,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             suggestions: parseSuggestions(m['suggestions']),
             input: typeof m['input'] === 'string' ? m['input'] : '',
             inputHint: typeof m['inputHint'] === 'string' ? m['inputHint'] : '',
+            attachments: Array.isArray(m['attachments']) ? m['attachments'].filter(isString) : [],
           }
         : undefined;
     default:
@@ -139,7 +141,10 @@ function parseSuggestions(raw: unknown): RenderedSuggestions | undefined {
   const s = raw as Record<string, unknown>;
   const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   return {
-    kind: s['kind'] === 'argument' ? 'argument' : 'command',
+    kind: s['kind'] === 'argument' || s['kind'] === 'history' ? s['kind'] : 'command',
+    empty: typeof s['empty'] === 'string' ? s['empty'] : '',
+    lines: Array.isArray(s['lines']) ? s['lines'].map(Number) : [],
+    detailsShown: s['detailsShown'] === true,
     items: strings(s['items']),
     highlighted: strings(s['highlighted']),
     selected: typeof s['selected'] === 'number' ? s['selected'] : -1,

@@ -332,6 +332,11 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "soliscodeAiCoder.toggleChatFocus",
+        "title": "Toggle Focus Between Editor and Chat",
+        "category": "SolisCode AI Coder"
+      },
+      {
         "command": "soliscodeAiCoder.cleanupWorktrees",
         "title": "Clean Up Session Worktrees…",
         "category": "SolisCode AI Coder",
@@ -1226,6 +1231,16 @@
         "command": "soliscodeAiCoder.openChat",
         "key": "enter",
         "when": "focusedView == soliscodeAiCoder.sessions && !inputFocus"
+      },
+      {
+        "command": "soliscodeAiCoder.toggleChatFocus",
+        "key": "ctrl+escape",
+        "mac": "cmd+escape"
+      },
+      {
+        "command": "soliscodeAiCoder.addSelectionToChat",
+        "key": "alt+k",
+        "when": "editorTextFocus && editorHasSelection"
       }
     ],
     "submenus": [

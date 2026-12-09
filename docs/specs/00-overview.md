@@ -268,6 +268,10 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
   request cards (buttons per option) and elicitation forms. While a turn runs, prompts are queued and sent in
   order when the session is idle; Cancel puts them back into the input (#47). Settings commands (`/model sonnet`)
   are applied at once as config changes instead (#56).
+- Keyboard (#62): `Cmd/Ctrl+Esc` toggles focus between the editor and the last active chat; `Alt+K` adds the editor
+  selection to that chat; in the composer `ArrowUp`/`ArrowDown` recall the session's earlier prompts, `Shift+Tab`
+  switches the mode, and `Escape` cancels the running turn once no popup is open. A history button lists the earlier
+  prompts (filtered by the input) to put one back into the input.
 - A `/clear` prompt clears the chat: the view starts at the last `/clear` prompt (#38). The stored transcript keeps
   the full history.
 - Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.

@@ -73,6 +73,10 @@ interface ChatComposer {
   commands: ComposerCommand[];
   /** Prompts typed while the agent was busy, sent in order when the turn ends. */
   queued: QueuedPromptView[];
+  /** Prompts sent in this session, oldest first, for ArrowUp / ArrowDown (#62). */
+  history: string[];
+  /** Shift+Tab can switch to the next mode (#62): connected, and a mode with two or more choices. */
+  canCycleMode: boolean;
 }
 
 export interface QueuedPromptView {
@@ -286,7 +290,13 @@ export interface RenderedTheme {
 
 /** The slash-command completion popup (integration tests, #80); undefined while it is closed. */
 export interface RenderedSuggestions {
-  kind: 'command' | 'argument';
+  kind: 'command' | 'argument' | 'history';
+  /** The history list's "nothing matches" row (#62); empty otherwise. */
+  empty: string;
+  /** Lines each row's label takes (the history list shows up to three, #62). */
+  lines: number[];
+  /** The details pane is displayed (not for the history list, #62). */
+  detailsShown: boolean;
   /** Row labels, in order. */
   items: string[];
   /** The highlighted characters of each row, joined. */
@@ -326,7 +336,7 @@ export type HostMessage =
   /** Test mode only: scroll the transcript like a user would. */
   | { type: 'testScroll'; seq: number; to: 'top' | 'bottom' }
   /** Test mode only (#80): a key pressed in the composer, the mouse over an element, the composer's width. */
-  | { type: 'testKey'; seq: number; key: string }
+  | { type: 'testKey'; seq: number; key: string; shift?: boolean | undefined }
   | { type: 'testHover'; seq: number; selector: string }
   | { type: 'testWidth'; seq: number; width?: number | undefined };
 
@@ -344,6 +354,8 @@ export type WebviewMessage =
   /** A settings value picked from the completion list (#80): `/model sonnet`, applied as a config change. */
   | { type: 'applySetting'; text: string }
   | { type: 'cancel' }
+  /** Shift+Tab in the composer (#62): switch to the next mode. */
+  | { type: 'cycleMode' }
   | { type: 'mentionFile' }
   | { type: 'removeAttachment'; id: string }
   /** A queued prompt: move it back into the composer, or drop it. */
@@ -396,4 +408,5 @@ export type WebviewMessage =
       /** The composer's text, and the greyed argument hint after `/<name> ` (#80; empty when none). */
       input: string;
       inputHint: string;
+      attachments: string[];
     };

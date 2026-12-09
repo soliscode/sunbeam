@@ -807,6 +807,43 @@ summary:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* The history list (#62): the whole width, up to three lines per prompt, no details pane. */
+.suggest.history .suggest-list {
+  flex: 1;
+  width: auto;
+  max-width: none;
+}
+
+.suggest.history .suggest-details {
+  display: none;
+}
+
+.suggest.history li {
+  align-items: flex-start;
+  padding: 3px 8px;
+  white-space: normal;
+}
+
+.suggest.history li + li {
+  border-top: 1px solid
+    var(--vscode-editorSuggestWidget-border, var(--vscode-widget-border, transparent));
+}
+
+.suggest.history .suggest-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.suggest-list .suggest-empty {
+  cursor: default;
+  font-style: italic;
+}
+
 @container (max-width: 420px) {
   .suggest {
     flex-direction: column;

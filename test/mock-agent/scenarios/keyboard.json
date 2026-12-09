@@ -1,0 +1,25 @@
+{
+  "protocolVersions": [1],
+  "commandReplies": { "first": "Done first.", "second": "Done second." },
+  "afterNew": {
+    "v1": [
+      {
+        "sessionUpdate": "available_commands_update",
+        "availableCommands": [
+          { "name": "review", "description": "Review the changes on the current branch" }
+        ]
+      }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "Working until cancelled." }
+        }
+      },
+      { "waitForCancel": true }
+    ]
+  }
+}

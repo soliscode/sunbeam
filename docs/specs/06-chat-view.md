@@ -102,8 +102,28 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   resource link content blocks
   (only if the agent's prompt capabilities allow embedded context/resource links; otherwise plain
   path text).
-- Optional "Add selection" command from the editor context menu: sends the current selection as an
-  embedded resource to the session chosen via QuickPick (defaults to the selected session).
+- "Add Selection to Chat" (editor context menu, `Alt+K` with a selection, #62): sends the current selection as an
+  embedded resource to the last active chat tab's session (its parent for a subagent tab), else the session
+  selected in the Sessions panel. Only when neither is connected does a QuickPick ask which session.
+- Keyboard (#62):
+  - `Cmd+Esc` / `Ctrl+Esc` ("Toggle Focus Between Editor and Chat") goes from anywhere to the last active chat tab
+    (else the selected session's chat), opening it if it is closed. From a chat tab it goes back to the last text
+    editor.
+  - `ArrowUp` with the caret on the input's first line recalls the previous prompt of the session. `ArrowDown` on
+    the last line goes forward, and past the newest prompt restores the draft that was being typed. The prompts
+    come from the session's transcript (user messages, blank ones and repeats in a row dropped, at most 100), so
+    the history survives reloads through replay or the cache. Settings commands are notices, not prompts, and are
+    not in it. While the completion list is open, the arrow keys move in the list.
+  - The history button (codicon `history`, "Previous prompts") in the button row, after Attach and `/`, opens the
+    same prompts as a scrollable list in the completion popup, without the details pane: newest first, up to three
+    lines per prompt (full text in the tooltip). The text in the input filters it (substring, any case, matches
+    highlighted) and typing keeps it open; "No matching prompts" when nothing matches. Arrow keys move, Enter, Tab
+    or a click replace the input with the prompt without sending it; Escape or the button again closes it. It is
+    disabled while the session has no prompts or the composer is disabled.
+  - `Shift+Tab` in the input switches to the next mode (the `mode` config option, else legacy modes, wrapping
+    around) when connected and the mode has two or more choices. Otherwise it moves the focus back as usual.
+  - `Escape` anywhere in the chat closes the completion list if it is open. Otherwise it cancels the running turn,
+    like Stop, so queued prompts go back into the input.
 - While a turn runs (or waits for the user), the input stays enabled and Send becomes Stop while the input is
   empty (#91). Enter queues the
   prompt with its attachments (only one turn runs at a time). Queued prompts show above the input, oldest first,

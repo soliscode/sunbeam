@@ -81,6 +81,14 @@ above are deliberate policy, not suppressions.
   layout uses a container query on the composer. Test mode reports the popup and accepts `testKey`, `testHover` and
   `testWidth`.
 
+### 2026-12-09 — Keyboard shortcuts and prompt history (overview §6.3, chat spec; #62)
+
+- `Cmd/Ctrl+Esc` toggles focus between the editor and the last active chat; `Alt+K` adds the selection to that chat
+  without a picker; in the composer `ArrowUp`/`ArrowDown` recall the session's prompts, `Shift+Tab` switches the
+  mode and `Escape` cancels the running turn once no popup is open.
+- "Add Selection to Chat" no longer asks which session when there is a last active chat or a selected session.
+- A history button in the composer's button row lists the earlier prompts to put one back into the input.
+
 ### 2026-12-09 — Composer button row (chat spec; #91)
 
 - The composer's buttons moved to one row under the input: Attach (paper clip) and Slash commands ("/") on the left,
@@ -214,6 +222,51 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #62 — Chat & navigation: keyboard shortcuts and composer prompt history ✅
+
+Branch: `feature/keyboard-shortcuts`. Decisions (user, 2026-12-09, recorded in #62): history from the session
+transcript; arrows recall on the first / last line; Shift+Tab only in the composer; the keyboard commands target the
+last active chat tab, then the selected session.
+
+- `package.json`: command `soliscodeAiCoder.toggleChatFocus` ("Toggle Focus Between Editor and Chat") on
+  `cmd+escape` (macOS) / `ctrl+escape`, with no `when` clause so it works from the editor, a chat tab or a panel;
+  `alt+k` on `addSelectionToChat` when `editorTextFocus && editorHasSelection`. Users can rebind both.
+- `ChatPanels`: `activeChat()` (the chat tab that is the active editor) and `lastActiveChat()` (tracked from
+  `onDidChangeViewState`, kept after the tab closes while the node exists). `chatCommands.ts` remembers the last text
+  editor to go back to. Add Selection uses the last active chat's root session if it is connected, else the selected
+  session, else the old picker.
+- Composer: `ChatView.composer.history` (`promptHistory()` in `chatPresentation.ts`: user messages of the whole
+  transcript, before a `/clear` too, blank ones and repeats in a row dropped, last 100) and `canCycleMode`.
+  `src/chat/webview/promptHistory.ts` (pure) does the browsing; the draft is kept until the text is sent or replaced.
+  A recalled `/command` does not open the completion list.
+- Shift+Tab posts a new `cycleMode` webview message; the host applies `nextMode()` (`model/config.ts`) through
+  `SessionService.setConfig`. Without a mode to cycle it moves the focus back.
+- Implementation choices: Escape is handled on the whole document, after the completion list has had it (it marks the
+  event handled); it cancels whenever a turn runs and the header allows cancel, even with text typed. Editing a recalled
+  prompt and then browsing again drops the edit.
+- VS Code 1.150 defaults checked in the workbench bundle: `Ctrl+Esc` is also bound on Linux only, in comment widgets
+  and in VS Code's own chat while a request runs; `Alt+K` in the Keybindings editor's search and accessibility help.
+  None of these clash with ours in practice.
+- History button (user request, same day; decisions in #62): newest first, filtered by the input, up to three lines
+  per row, picking replaces the input without sending. It reuses the completion popup (`showSuggestions()` with kind
+  `history`, class `.history`: full-width list, no details pane, `-webkit-line-clamp: 3`). `filterHistory()` in
+  `promptHistory.ts` (pure) filters with `matchLabel()`. Implementation choices: "No matching prompts" when nothing
+  matches, and Enter then only closes the list; slash-command completion waits while the list is open; opening it with
+  text typed filters by that text.
+- Test mode: `rendered.attachments` (chip labels); `testKey` takes `shift` and bubbles, so document listeners see it.
+  `rendered.suggestions` also reports `empty`, `lines` per row and `detailsShown`.
+- Tests:
+  - unit (`keyboard.test.ts`): history browsing, draft, reset, entries arriving while browsing, first/last line,
+    `promptHistory()`, `filterHistory()`, `nextMode()` with config options, legacy modes, unknown values and single choices;
+  - integration (`chatKeyboard.test.ts`, mock scenario `keyboard`): recall and draft, Shift+Tab through legacy modes,
+    Escape closing the list then cancelling (`cancelled`), the focus toggle both ways, Alt+K going to the last active
+    chat with a second session connected and no picker; the history list's order, three-line rows, no details
+    pane, filtering, the empty state, picking without sending and the button closing it. The button-row test lists
+    the new button.
+
+`npm run check:full` passed: 276 unit tests, 85 integration tests, the packaging gate and the VSIX smoke test. Not
+tried by hand in the Extension Development Host or against the real agent.
 
 ## #91 — Chat composer: button row under the input ✅
 
