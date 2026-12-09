@@ -14,6 +14,7 @@ import {
   planProgress,
   showNoPlan,
   subagentRow,
+  shownPlan,
   visiblePlans,
 } from './infoPresentation';
 import { infoFileUri, type InfoFileDecorations } from './FileDecorations';
@@ -132,7 +133,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         }
         return [];
       case 'plan': {
-        const plan = findPlan(node, element.planId);
+        const plan = shownPlan(node, element.planId) ?? findPlan(node, element.planId);
         return plan ? this.planChildren(nodeId, plan) : [];
       }
       case 'subagent':
@@ -282,7 +283,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         return item;
       }
       case 'plan': {
-        const plan = findPlan(node, element.planId);
+        const plan = shownPlan(node, element.planId) ?? findPlan(node, element.planId);
         const item = new vscode.TreeItem(
           plan ? planLabel(plan) : element.planId,
           vscode.TreeItemCollapsibleState.Expanded,
@@ -294,7 +295,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         return item;
       }
       case 'planEntry': {
-        const plan = findPlan(node, element.planId);
+        const plan = shownPlan(node, element.planId) ?? findPlan(node, element.planId);
         const entry = plan && 'entries' in plan ? plan.entries[element.index] : undefined;
         const item = new vscode.TreeItem(entry?.content ?? '');
         const icon = planEntryIcon(entry?.status);

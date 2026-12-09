@@ -103,6 +103,73 @@ suite('info presentation', () => {
     assert.equal(showNoPlan(node), true, 'had a plan, now gone: placeholder');
   });
 
+  test('a finished checklist followed by new entries in the same plan shows only the new ones (#58)', () => {
+    const store = storeWithSession();
+    // Claude Agent: one checklist plan id; finished tasks stay, the next checklist's tasks are appended.
+    const list = (...entries: [string, string][]): InternalEvent => ({
+      type: 'PlanUpsert',
+      plan: {
+        planId: 'checklist',
+        type: 'items',
+        entries: entries.map(([content, status]) => ({ content, status })),
+      },
+    });
+    const shown = () =>
+      visiblePlans(store.get('s')!).flatMap((p) =>
+        'entries' in p ? p.entries.map((e) => `${e.content}:${e.status ?? ''}`) : [],
+      );
+    store.apply('s', [list(['a', 'in_progress'], ['b', 'pending'])]);
+    store.apply('s', [
+      list(['a', 'completed'], ['b', 'pending']),
+      list(['a', 'completed'], ['b', 'pending'], ['c', 'pending']),
+    ]);
+    assert.deepEqual(
+      shown(),
+      ['a:completed', 'b:pending', 'c:pending'],
+      'unfinished: the list grows',
+    );
+
+    store.apply('s', [list(['a', 'completed'], ['b', 'completed'], ['c', 'completed'])]);
+    assert.deepEqual(
+      shown(),
+      ['a:completed', 'b:completed', 'c:completed'],
+      'finished: still shown',
+    );
+    store.apply('s', [
+      list(['a', 'completed'], ['b', 'completed'], ['c', 'completed'], ['d', 'in_progress']),
+    ]);
+    assert.deepEqual(
+      shown(),
+      ['d:in_progress'],
+      'new entries after a finished checklist start a new one',
+    );
+    assert.equal(
+      planProgress(visiblePlans(store.get('s')!)[0]!),
+      '0/1 done',
+      'progress of the new one',
+    );
+
+    store.apply('s', [
+      list(
+        ['a', 'completed'],
+        ['b', 'completed'],
+        ['c', 'completed'],
+        ['d', 'completed'],
+        ['e', 'pending'],
+      ),
+    ]);
+    assert.deepEqual(shown(), ['e:pending'], 'and again');
+
+    store.apply('s', [list(['x', 'pending'])]);
+    assert.deepEqual(shown(), ['x:pending'], 'a replaced list shows whole');
+
+    store.apply('s', [list(['x', 'completed']), list(['x', 'completed'], ['y', 'pending'])]);
+    assert.deepEqual(shown(), ['y:pending']);
+    store.startNewConversation('s');
+    store.apply('s', [list(['x', 'completed'], ['y', 'pending'])]);
+    assert.deepEqual(shown(), ['x:completed', 'y:pending'], '/clear starts over');
+  });
+
   test('planProgress counts the ACP checklist entries; a Markdown plan has no parsed steps (#49)', () => {
     assert.equal(
       planProgress({

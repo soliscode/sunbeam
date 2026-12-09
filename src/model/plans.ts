@@ -2,7 +2,7 @@
  * Plans the UI shows that the agent has not published as plans (#31). Pure: derived from the store's
  * node, so the views keep reading only from `SessionStore`.
  */
-import { type Plan, type SessionNode, type ToolCall } from './types';
+import { type Plan, type PlanEntry, type SessionNode, type ToolCall } from './types';
 
 /** Plan id prefix of a proposed plan; the rest is the tool call id. */
 const PROPOSED_PLAN_PREFIX = 'proposed:';
@@ -51,4 +51,30 @@ export function findPlan(node: SessionNode | undefined, planId: string): Plan | 
   if (plan || !isProposedPlanId(planId)) return plan;
   const proposed = proposedPlan(node);
   return proposed?.planId === planId ? proposed : undefined;
+}
+
+/**
+ * Where the checklist Session Info shows starts after an update (#58). The agent may keep finished entries in the
+ * same plan and append the next checklist's: entries added once every shown entry is completed (also in the same
+ * update) start a new checklist. While the earlier entries are unchanged (same text, same order) the start is kept; any other change
+ * (a replaced or reordered list) shows the whole list again.
+ */
+export function nextChecklistStart(
+  previous: PlanEntry[] | undefined,
+  next: PlanEntry[],
+  start: number,
+): number {
+  if (!previous) return 0;
+  const kept =
+    previous.length <= next.length && previous.every((e, i) => next[i]?.content === e.content);
+  if (!kept) return 0;
+  // The earlier shown entries as they are now: one completed in this very update counts too.
+  const shown = next.slice(start, previous.length);
+  if (
+    next.length > previous.length &&
+    shown.length > 0 &&
+    shown.every((e) => e.status === 'completed')
+  )
+    return previous.length;
+  return Math.min(start, next.length);
 }

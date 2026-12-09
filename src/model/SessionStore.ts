@@ -3,6 +3,7 @@ import { Emitter } from '../util/emitter';
 import { type Logger } from '../util/logger';
 import { type InternalEvent, type Patch, type SubagentPatch, type ToolCallPatch } from './events';
 import { ModifiedFilesTracker } from './ModifiedFilesTracker';
+import { nextChecklistStart } from './plans';
 import { deriveState, mostUrgent } from './stateDeriver';
 import {
   emptySessionData,
@@ -326,6 +327,7 @@ export class SessionStore {
     this.trackers.delete(id);
     s.currentPlanId = undefined;
     s.currentChecklistId = undefined;
+    s.checklistStart = undefined;
     s.hasHadPlan = undefined;
     if (mode === 'replay') {
       s.transcript = [];
@@ -380,6 +382,7 @@ export class SessionStore {
       ) {
         node.currentPlanId = undefined;
         node.currentChecklistId = undefined;
+        node.checklistStart = undefined;
         node.hasHadPlan = undefined;
         this.changed(nodeId, 'plans');
       }
@@ -664,22 +667,33 @@ export class SessionStore {
         else this.changed(id, 'toolCalls');
         return;
       }
-      case 'PlanUpsert':
+      case 'PlanUpsert': {
         if (!node.plans.has(e.plan.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
+        const previous = node.plans.get(e.plan.planId);
         node.plans.set(e.plan.planId, e.plan);
         // A plan sent or changed live replaces the one of its kind the Session Info panel shows (#43): a
         // checklist replaces the checklist, any other plan the plan document. Both are shown (#49).
         if (!this.isReplayingTree(id)) {
-          if (e.plan.type === 'items') node.currentChecklistId = e.plan.planId;
-          else node.currentPlanId = e.plan.planId;
+          if (e.plan.type === 'items') {
+            // A finished checklist followed by new entries in the same plan: show only the new ones (#58).
+            node.checklistStart =
+              node.currentChecklistId === e.plan.planId && 'entries' in e.plan
+                ? nextChecklistStart(
+                    previous && 'entries' in previous ? previous.entries : undefined,
+                    e.plan.entries,
+                    node.checklistStart ?? 0,
+                  )
+                : 0;
+            node.currentChecklistId = e.plan.planId;
+          } else node.currentPlanId = e.plan.planId;
           node.hasHadPlan = true;
         }
-        {
-          this.changed(id, 'plans', 'transcript');
-          return;
-        }
+        this.changed(id, 'plans', 'transcript');
+        return;
+      }
       case 'PlanRemoved':
+        if (node.currentChecklistId === e.planId) node.checklistStart = undefined;
         if (node.plans.delete(e.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.planId, removed: true });
         {

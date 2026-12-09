@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — A new checklist hides the finished one (overview §6.2, spec 04; #58)
+
+- When a checklist's entries are all completed and new entries are added to the same plan, Session Info shows only
+  the new entries.
+
 ### 2026-12-09 — Tool call card look (chat spec; #57)
 
 - Tool call cards use the chat background and the theme's `panel.border` outline. Other cards are unchanged.
@@ -182,6 +187,34 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #58 — Session Info: a new checklist replaces the finished one ✅
+
+Branch: `feature/new-checklist-replaces-old`. Report (user, 2026-12-09): a new checklist does not clear the old one
+in Session Info. Decision (user): option 1 in #58, hide finished earlier checklists.
+
+**Cause (claude-agent-acp 0.115.1 `dist/plans.js`):** the adapter maps Claude Code's checklist tools to one fixed
+plan id and always sends the whole task list. With TaskCreate/TaskUpdate, finished tasks stay in the list and the
+next checklist's tasks are appended. TodoWrite replaces the list, so it was not affected.
+
+**What was built:**
+
+- `nextChecklistStart(previous, next, start)` (`src/model/plans.ts`) decides where the shown checklist starts.
+  - Entries added once every shown entry is completed, also in the same update, start a new checklist.
+  - While the earlier entries are unchanged (same text and order), the start is kept.
+  - A replaced or reordered list shows whole again.
+- `SessionStore` keeps `checklistStart` with `currentChecklistId`, updated on live `PlanUpsert`. It is reset on
+  `/clear`, on any reconnect and on removing the checklist. Replayed plans don't set it.
+- `visiblePlans` shows the current checklist from `checklistStart`, so the rows and "n/m done" cover the new
+  checklist only. `shownPlan` gives the tree items the same view. The chat's plan cards still show the plan as
+  sent.
+- Tests:
+  - a unit test covers growing, finished, new, completed-and-added-in-one-update, replaced and `/clear` cases;
+  - a real-agent case asks for TaskCreate/TaskUpdate, makes a checklist, finishes it and starts another. The agent
+    sent alpha and beta (completed) plus delta and epsilon; Session Info showed only delta and epsilon.
+
+`npm run check:full` passed: 250 unit tests, 66 integration tests, the packaging gate and the VSIX smoke test.
+`npm run test:real-agent` passed (3 tests).
 
 ## #57 — Chat: tool call cards with the chat background and the panel-border outline ✅
 

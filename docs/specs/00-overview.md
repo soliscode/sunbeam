@@ -228,7 +228,8 @@ Shows the selected session — or, after drill-in, a subagent. Sections (collaps
 2. **Plan** — the current plans: the plan document and the checklist the agent sent or changed last, live
    (a new plan replaces only the plan of its kind, so both show together, #49; a `/clear` prompt and any
    reconnect empty the section; replayed or cached plans are not shown, the chat keeps them). `items` plans:
-   one row per entry with status icon (`circle-large-outline` / `loading~spin` / `pass-filled`) and priority
+   one row per entry (entries added after every earlier one was completed start a new checklist, and the
+   earlier ones are hidden, #58) with status icon (`circle-large-outline` / `loading~spin` / `pass-filled`) and priority
    in description; these ACP entries are the only source of steps. `markdown` plans: one document row (steps
    are not parsed from the content); click opens `path` if given, else opens content in a read-only virtual
    document (`soliscode-plan:` URI). Empty plans hidden. `plan_removed` hides it. A plan-mode
