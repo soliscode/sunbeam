@@ -209,6 +209,8 @@ export interface RenderedItem {
   text: string;
   /** Tool calls: whether the card body is open. */
   expanded?: boolean | undefined;
+  /** Tool calls: whether the summary row takes a single line. */
+  oneLine?: boolean | undefined;
 }
 
 /** The transcript's scroll state (integration tests, #30). */

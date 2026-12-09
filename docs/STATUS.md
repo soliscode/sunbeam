@@ -65,6 +65,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Chat: collapsed tool calls take one line (phase 6 §2; #48)
+
+- A collapsed tool call card is one line, with the title cut off by an ellipsis and the full title as its tooltip.
+
 ### 2026-12-08 — Chat: queue prompts while the agent works (overview §6.3; phase 6 §4; #47)
 
 - The input no longer turns off while a turn runs. Enter queues the prompt; queued prompts are sent in order when
@@ -144,6 +148,28 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #48 — Chat: collapsed tool calls take one line ✅
+
+Branch: `feature/one-line-tool-calls`. Request (user, 2026-12-08): a collapsed tool call showed the whole command,
+often several lines; it should take one line and show only what fits.
+
+- **CSS** (`src/chat/webview/chat.css`):
+  - Collapsed tool cards: the summary does not wrap, and `.tool-title` is cut off with an ellipsis (`nowrap`, so
+    line breaks in multi-line commands become spaces).
+  - The fold marker, kind icon and status icon never shrink, so the status stays visible.
+  - Open cards wrap the full title and keep its line breaks (`pre-wrap`).
+  - Plans and thoughts are unchanged.
+- **Tooltip** (`render.ts`): the title span's `title` is the full title. Links in the title keep their own path
+  tooltips.
+- **Test hook:** rendered tool items report `oneLine` (summary less than two font sizes tall).
+- **Test** (`chatScroll.test.ts`):
+  - A collapsed long, multi-line command (new tool call `call-long` in the mock scenario `chat-scroll`) is one line
+    and its text still holds the whole command; a short title is one line too.
+  - Once opened, the card is more than one line.
+  - Without the CSS change the test fails ("collapsed: one line").
+
+`npm run check:full` passes: 232 unit tests, 64 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #47 — Chat: type and queue prompts while the agent is working ✅
 

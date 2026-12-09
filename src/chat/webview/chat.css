@@ -301,6 +301,28 @@ code {
 
 .tool-title {
   font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Collapsed tool calls take one line: the title is cut off with an ellipsis (full title on hover). */
+.tool > .collapsible:not([open]) > summary {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.tool > .collapsible:not([open]) > summary .tool-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool > .collapsible > summary::before,
+.tool > .collapsible > summary > .codicon,
+.tool > .collapsible > summary > .status {
+  flex-shrink: 0;
 }
 
 .status {

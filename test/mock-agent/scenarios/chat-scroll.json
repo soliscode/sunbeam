@@ -44,6 +44,16 @@
       },
       {
         "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-long",
+          "title": "npm run build -- --mode production --sourcemap --outdir dist/production/bundle && npm test -- --reporter spec --grep \"a very long pattern that does not fit\"\necho second line of the command\necho third line of the command",
+          "kind": "execute",
+          "status": "completed",
+          "content": []
+        }
+      },
+      {
+        "update": {
           "sessionUpdate": "agent_message_chunk",
           "content": {
             "type": "text",

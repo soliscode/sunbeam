@@ -112,6 +112,21 @@ suite('Chat view, collapsed tool calls and following new content (integration)',
     assert.equal(tool('Run build')?.expanded, false, 'completed tool call collapsed');
   });
 
+  test('a collapsed tool call takes one line; opened, it shows the whole title', async () => {
+    const long = () => tool('--mode production');
+    const collapsed = long();
+    assert.ok(collapsed, 'long command rendered');
+    assert.equal(collapsed.expanded, false);
+    assert.equal(collapsed.oneLine, true, 'collapsed: one line');
+    assert.match(collapsed.text, /third line of the command/, 'the whole title is still there');
+    // A short title stays on one line too.
+    assert.equal(tool('Run build')?.oneLine, true);
+
+    api.chat.testClick(sessionId, `[data-id=${JSON.stringify(collapsed.id)}] summary`);
+    await waitFor(() => long()?.expanded === true, 5000, 'opened');
+    assert.equal(long()?.oneLine, false, 'opened: the full, multi-line title');
+  });
+
   test('an opened tool call stays open through updates', async () => {
     api.chat.testClick(
       sessionId,
