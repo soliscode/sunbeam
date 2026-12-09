@@ -254,6 +254,19 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #100 — Sessions panel: folder icon visible; detail rows line up across sessions ✅
+
+Branch: `fix/sessions-panel-alignment`. User report (2026-12-09) after #99. Both causes checked in the VS Code 1.150
+custom tree renderer:
+
+- **No folder icon.** With a `resourceUri`, a ThemeIcon whose id is `file` or `folder` is drawn from the file icon
+  theme, so `new ThemeIcon('folder')` behaved exactly like `ThemeIcon.Folder` (#99 did not fix it). Seti has no
+  folder icons. The Working Directory row no longer sets `resourceUri`; nothing used it.
+- **Rows out of line.** `alignIconWithTwisty`: under a parent with an icon, a leaf row's icon moves into the arrow
+  column when a sibling that expands has no icon. Account Limits and Other Settings expand and had none, so a
+  session with them indented differently. Every detail row now has a codicon: Account Limits `dashboard`, Other
+  Settings `settings-gear` (they keep their names as labels).
+
 ## #84 — Chat: mid-turn steering (Steer) and Codex async questions ✅
 
 Branch: `feature/mid-turn-steering`. Request (user, 2026-12-09): steer a running turn without cancelling it; the

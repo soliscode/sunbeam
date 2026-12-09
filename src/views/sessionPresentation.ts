@@ -249,19 +249,20 @@ export function otherSettings(session: SessionLive): ConfigView[] {
 }
 
 /**
- * The row's icon (#98): a codicon id, or `harness` for the agent's own icon (the Model row). Rows without one
- * (Account Limits, Other Settings) keep their name as the label.
+ * The row's codicon (#98, #99). Every row has one: VS Code moves a leaf row's icon into the arrow column when a
+ * sibling that expands has no icon, so an icon-less Account Limits or Other Settings row would indent one
+ * session's rows differently from another's (#100).
  */
-type FieldIcon = 'folder' | 'hubot' | 'play' | 'pie-chart';
+type FieldIcon = 'folder' | 'hubot' | 'play' | 'pie-chart' | 'dashboard' | 'settings-gear';
 
 export interface FieldRow {
   field: FieldKind;
   /** The row's name (tooltip, screen readers; the label of rows without an icon). */
   name: string;
-  /** What the row shows: the value for rows with an icon (#98), else the name. */
+  /** What the row shows: the value (#98), or the name for Account Limits and Other Settings. */
   label: string;
   description?: string | undefined;
-  icon?: FieldIcon | undefined;
+  icon: FieldIcon;
   tooltip: string;
   contextValue: string;
   /** For config fields: the option shown (incl. legacy modes). */
@@ -337,6 +338,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       name: FIELD_LABELS.limits,
       label: FIELD_LABELS.limits,
       description: quotaSummary(limits),
+      icon: 'dashboard',
       tooltip: quotaTooltip(session.quota, limits, locale),
       contextValue: 'sunbeam.field.limits',
     });
@@ -348,6 +350,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       name: FIELD_LABELS.other,
       label: FIELD_LABELS.other,
       description: `${other.length}`,
+      icon: 'settings-gear',
       tooltip: other.map((o) => `${o.option.name}: ${o.currentLabel}`).join('\n'),
       contextValue: 'sunbeam.field.other',
     });
@@ -426,7 +429,7 @@ export function sessionTooltipLines(
       for (const o of otherSettings(session)) lines.push([o.option.name, o.currentLabel]);
     } else {
       // Rows with an icon show their value as the label; the others (Account Limits) a summary.
-      lines.push([row.name, row.icon ? row.label : (row.description ?? '')]);
+      lines.push([row.name, row.label !== row.name ? row.label : (row.description ?? '')]);
     }
   }
   if (session.record.pinned) lines.push(['Pinned', 'yes']);

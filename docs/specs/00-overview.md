@@ -205,7 +205,10 @@ Top-level sessions only. Each session is a collapsible tree item.
   `Mode`, `Context`, `Other settings`. No Session ID row (Copy Session ID is in the
   context menu).
 - #98: the first four show an icon and their value instead of their name: codicons `folder` + path, `hubot` +
-  `Model (Effort)` (the same robot for every agent, #99), `play` + mode, `pie-chart` + context. The name stays in the
+  `Model (Effort)` (the same robot for every agent, #99), `play` + mode, `pie-chart` + context. Account Limits
+  (`dashboard`) and Other Settings (`settings-gear`) keep their name: every row has a codicon so all sessions'
+  rows line up (#100). No `resourceUri` on Working Directory (it would turn the folder into the file icon
+  theme's). The name stays in the
   tooltip and the accessibility label.
 - `Model` and `Mode` — one row each, shown only if the agent exposes that category (or
   legacy modes for Mode). Model shows the model in use: a `default` choice whose description names a
