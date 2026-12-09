@@ -24,6 +24,7 @@ All notable changes to this extension are listed here. The format follows
 ### Changed
 
 - Renamed the extension to Sunbeam.
+- New icons: an outlined sun in the activity bar and on chat tabs, and a gold sun as the Marketplace icon.
 - The transcript cache now also keeps the tool calls, plans and request cards that its items refer to.
 - Terminal output in the chat is capped at 1 MiB per tool call (was 512 KiB), with a "truncated" marker.
 - Deactivation writes pending transcript caches before closing the agent sessions.

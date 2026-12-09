@@ -30,6 +30,7 @@ outbase
 qwen
 reparent
 reparenting
+rsvg
 scriptable
 sess
 soliscode

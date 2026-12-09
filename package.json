@@ -4,6 +4,7 @@
   "description": "Supervise multiple AI coding sessions in VS Code through the Agent Client Protocol.",
   "version": "0.0.1",
   "publisher": "soliscode",
+  "icon": "media/icon.png",
   "license": "MIT",
   "private": true,
   "repository": {

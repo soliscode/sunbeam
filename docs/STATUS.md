@@ -232,6 +232,24 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #93 — Extension icons: sun for the activity bar and a gold sun Marketplace icon ✅
+
+Branch: `feature/sun-icon`. Request (user, 2026-12-09): replace `{AI}` (#45) with a sun that matches the name
+Sunbeam. Decisions: outlined, 8 rays alternating long and short but close in length; add a Marketplace icon, the
+same sun filled yellow/gold with a darker gold outline.
+
+- `media/sessions.svg` (activity bar container, sessions view, default chat tab icon): 24×24,
+  `stroke="currentColor"`, width 1.5, round caps and joins, no fill, like the built-in icons. Circle r 4.5 at the
+  center; rays start at radius 7, the 4 straight ones end at 10.75 (with the caps 0.5 from the edge), the 4 diagonal
+  ones at 10 (length 3 vs 3.75).
+- Marketplace icon: `"icon": "media/icon.png"` (128×128 PNG; `vsce` does not accept SVG), rendered from the
+  committed source `media/icon.svg` with `rsvg-convert -w 128 -h 128 media/icon.svg -o media/icon.png`. Same layout
+  as capsule rays, fill `#FFC83D`, outline `#B07A00` (width 4), transparent background. Both files are under
+  `media/`, which the VSIX allowlist already includes.
+- Checked by rendering the activity bar icon at 24 px and 192 px with the light (`#424242`) and dark (`#C5C5C5`)
+  foregrounds, and the Marketplace icon on white and `#1F1F1F`.
+- `media/info.svg` (Session Info) is unchanged.
+
 ## #62 — Chat & navigation: keyboard shortcuts and composer prompt history ✅
 
 Branch: `feature/keyboard-shortcuts`. Decisions (user, 2026-12-09, recorded in #62): history from the session
