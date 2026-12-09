@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { getConfig, modelLabel, resolvedLabel } from '../model/config';
+import { isClearCommand } from '../model/commands';
 import { type SessionStore } from '../model/SessionStore';
 import {
   type ElicitationSchema,
@@ -424,8 +425,6 @@ function planTitle(type: string): string {
   return type === 'markdown' ? 'Plan document' : 'Plan';
 }
 
-const CLEAR_COMMAND = /^\/clear(?:\s|$)/;
-
 /**
  * Index of the last `/clear` prompt in the transcript, or 0. The chat starts there: the agent dropped the
  * conversation before it, so the panel hides it too (the transcript itself is kept).
@@ -433,7 +432,7 @@ const CLEAR_COMMAND = /^\/clear(?:\s|$)/;
 function clearedFrom(transcript: readonly TranscriptItem[]): number {
   for (let i = transcript.length - 1; i >= 0; i--) {
     const t = transcript[i];
-    if (t?.kind === 'message' && t.role === 'user' && CLEAR_COMMAND.test(t.text.trim())) return i;
+    if (t?.kind === 'message' && t.role === 'user' && isClearCommand(t.text)) return i;
   }
   return 0;
 }

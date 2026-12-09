@@ -106,8 +106,8 @@ suite('info presentation', () => {
     assert.deepEqual(
       rows.map((r) => [r.label, r.description]),
       [
-        ['/elsewhere/x.ts', 'added · 1 edit'],
-        ['src/b.ts', 'modified · 1 edit'],
+        ['/elsewhere/x.ts', '1 edit'],
+        ['src/b.ts', '1 edit'],
       ],
     );
   });
