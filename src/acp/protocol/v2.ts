@@ -14,8 +14,10 @@ import {
   type RawSessionUpdate,
   type SessionRoots,
   type SessionSetupResult,
+  type SteerOutcome,
 } from '../types';
 import {
+  isAsyncElicitation,
   metaField,
   present,
   toQuotaSnapshot,
@@ -142,6 +144,7 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           requestedSchema: p['requestedSchema'] as never,
           url: typeof p['url'] === 'string' ? p['url'] : undefined,
           elicitationId: typeof p['elicitationId'] === 'string' ? p['elicitationId'] : undefined,
+          async: isAsyncElicitation(params),
           raw: params,
         },
         signal,
@@ -287,6 +290,8 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           ),
           // Unstable (#51).
           quota: present((capabilities as Record<string, unknown>)['quota']),
+          // A client may send `session/prompt` in any state; the agent inserts it into the running work (#84).
+          steering: true,
         },
         authMethods,
       };
@@ -355,6 +360,17 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       }
       const end = await idle;
       return { messageId: res.messageId, stopReason: end.stopReason, error: end.error };
+    },
+
+    /**
+     * v2 has no steering method: a prompt sent during active work is inserted by the agent (steering it, as Claude
+     * Agent ACP and Codex ACP do). Unlike `prompt`, this does not wait for the idle state: the running turn's own
+     * prompt waits for that.
+     */
+    async steer(sessionId, prompt: PromptInput): Promise<SteerOutcome> {
+      const params: acp.PromptRequest = { sessionId, prompt: toContentBlocks(prompt) };
+      const res = await agent.request(acp.methods.agent.session.prompt, params);
+      return { outcome: 'injected', messageId: res.messageId };
     },
 
     async cancel(sessionId) {

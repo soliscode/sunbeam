@@ -28,6 +28,12 @@ export interface NormalizedAgentCapabilities {
   sessionOptions: boolean;
   /** Account quota (`quota/status`, `quota/status_update`; unstable, #51). v1 `agentCapabilities.quota`, v2 `capabilities.quota`. */
   quota: boolean;
+  /**
+   * Mid-turn steering (#84): input sent into the running turn instead of after it. v1: the `_session/steering`
+   * extension, advertised in the initialize response's top-level `_meta.steering.supported`. v2: always, since a
+   * client may send `session/prompt` in any state and the agent inserts it into the running work.
+   */
+  steering: boolean;
 }
 
 export interface AuthMethodInfo {
@@ -160,6 +166,15 @@ export type PromptBlock =
 
 export type PromptInput = string | PromptBlock[];
 
+/**
+ * What a steer did (#84). `injected`: the input joined the running turn. `startedNewTurn`: no turn was running and
+ * the agent started one with it. `promptRequired`: no turn was running and nothing was sent (the client sends the
+ * input as a normal prompt). v2 reports `messageId`, the inserted user message.
+ */
+export type SteerOutcome =
+  | { outcome: 'injected' | 'startedNewTurn'; messageId?: string | undefined }
+  | { outcome: 'promptRequired' };
+
 // ---- Agent → client interactions (routed to the InteractionBroker) ----
 
 interface PermissionOptionInfo {
@@ -194,6 +209,11 @@ export interface ElicitationRequest {
   /** URL mode. */
   url?: string | undefined;
   elicitationId?: string | undefined;
+  /**
+   * Non-blocking question (#84): the agent keeps working while it is open, and steers the answer into the turn
+   * itself. Codex ACP marks its async questions with `_meta.codex.delivery: "async"`.
+   */
+  async?: boolean | undefined;
   raw: unknown;
 }
 

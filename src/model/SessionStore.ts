@@ -95,6 +95,8 @@ export class SessionStore {
   private readonly decoders = new Map<string, TextDecoder>();
   /** Echoed v1 prompt text seen so far in the turn in flight, by session. */
   private readonly echoes = new Map<string, string>();
+  /** v2 steered prompts (#84) whose `user_message` has not arrived yet: message IDs per session. */
+  private readonly steeredIds = new Map<string, Set<string>>();
   /** Top-level sessions whose history is being replayed (`session/load`, v2 resume with replay). */
   private readonly replaying = new Set<string>();
   /** Subagent IDs already flagged as colliding with another session's node (#20), so it is noted once. */
@@ -322,6 +324,7 @@ export class SessionStore {
     s.promptInFlight = false;
     s.reportedState = undefined;
     this.echoes.delete(id);
+    this.steeredIds.delete(id);
     // A restarted session starts with no modified files and no current plan, whatever the mode (#41, #43).
     s.modifiedFiles.clear();
     this.trackers.delete(id);
@@ -624,6 +627,7 @@ export class SessionStore {
             ...(e.messageId ? { messageId: e.messageId } : {}),
             text: e.text,
             ...(e.attachments ? { attachments: e.attachments } : {}),
+            ...(this.takeSteered(id, e.role, e.messageId) ? { steered: true } : {}),
           });
         }
         this.changed(id, 'transcript');
@@ -631,9 +635,11 @@ export class SessionStore {
       }
       case 'MessageUpsert': {
         const target = this.findMessage(node, e.role, e.messageId, false);
+        const steered = this.takeSteered(id, e.role, e.messageId) || e.steered === true;
         if (target) {
           target.text = e.text;
           target.attachments = e.attachments;
+          if (steered) target.steered = true;
         } else {
           this.pushTranscript(node, {
             kind: 'message',
@@ -641,6 +647,7 @@ export class SessionStore {
             messageId: e.messageId,
             text: e.text,
             ...(e.attachments ? { attachments: e.attachments } : {}),
+            ...(steered ? { steered: true } : {}),
           });
         }
         this.changed(id, 'transcript');
@@ -869,6 +876,45 @@ export class SessionStore {
    * (`local-<n>`). If one does echo it as `user_message_chunk`, drop the echo instead of showing it twice
    * (#18): chunks are swallowed while they spell out the local prompt of the turn in flight.
    */
+  /**
+   * Tags a user message as steered (#84). On v2 the agent reports the message (`user_message`) itself, and the
+   * prompt response carrying its ID can come before or after that update: a message not seen yet is tagged
+   * when it arrives.
+   */
+  markSteered(id: string, messageId: string): void {
+    const node = this.nodes.get(id);
+    if (!node) return;
+    const target = this.findMessage(node, 'user', messageId, false);
+    if (target) {
+      target.steered = true;
+      this.changed(id, 'transcript');
+      return;
+    }
+    let ids = this.steeredIds.get(id);
+    if (!ids) this.steeredIds.set(id, (ids = new Set()));
+    ids.add(messageId);
+  }
+
+  /** Withdraws a user message shown before it was sent (a v1 steer the agent did not take, #84). */
+  removeMessage(id: string, messageId: string): void {
+    const node = this.nodes.get(id);
+    if (!node) return;
+    const idx = node.transcript.findIndex(
+      (t) => t.kind === 'message' && t.role === 'user' && t.messageId === messageId,
+    );
+    if (idx < 0) return;
+    node.transcript.splice(idx, 1);
+    this.changed(id, 'transcript');
+  }
+
+  private takeSteered(id: string, role: string, messageId: string | undefined): boolean {
+    if (role !== 'user' || !messageId) return false;
+    const ids = this.steeredIds.get(id);
+    if (!ids?.delete(messageId)) return false;
+    if (!ids.size) this.steeredIds.delete(id);
+    return true;
+  }
+
   private isEchoOfLocalPrompt(
     node: SessionNode,
     e: Extract<InternalEvent, { type: 'MessageChunk' }>,
@@ -1055,7 +1101,8 @@ export class SessionStore {
     node.state = deriveState({
       kind: node.kind,
       connected: root?.connected ?? false,
-      pendingRequests: node.pendingRequests.length,
+      pendingRequests: node.pendingRequests.filter((r) => !r.async).length,
+      asyncRequests: node.pendingRequests.filter((r) => r.async).length,
       promptInFlight: node.kind === 'session' ? node.promptInFlight : undefined,
       reportedState: node.reportedState,
     });

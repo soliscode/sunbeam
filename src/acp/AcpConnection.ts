@@ -18,6 +18,7 @@ import {
   type NormalizedAgentCapabilities,
   type PromptInput,
   type PromptResult,
+  type SteerOutcome,
   type ProtocolVersion,
   type QuotaSnapshot,
   type SessionRoots,
@@ -410,6 +411,14 @@ export class AcpConnection {
     this.assertConnected();
     this.assertTopLevel(sessionId, 'session/prompt');
     return this.driver().prompt(sessionId, prompt);
+  }
+
+  /** Input for the running turn (#84): `_session/steering` on v1, `session/prompt` on v2. */
+  async steer(sessionId: string, prompt: PromptInput): Promise<SteerOutcome> {
+    this.assertConnected();
+    this.assertTopLevel(sessionId, 'Steering');
+    if (!this.capabilities.steering) throw new Error('Agent does not support steering');
+    return this.driver().steer(sessionId, prompt);
   }
 
   /** `session/cancel`. Allowed for subagents (the caller checks `capabilities.cancel`). */
