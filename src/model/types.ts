@@ -316,6 +316,12 @@ export interface SessionData {
    * (#49), with the same rules as `currentPlanId`. Its entries carry the step statuses.
    */
   currentChecklistId?: string | undefined;
+  /**
+   * First entry of the current checklist that Session Info shows (#58). Claude Agent keeps one checklist whose
+   * finished tasks stay in it; entries added after every shown one was completed start a new checklist, and the
+   * earlier ones are hidden. Reset with `currentChecklistId`.
+   */
+  checklistStart?: number | undefined;
 }
 
 interface SessionCapabilities {

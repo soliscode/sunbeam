@@ -86,6 +86,48 @@ suite('Real agent: Claude Agent (opt-in)', function () {
     );
   });
 
+  test('a second checklist replaces the finished first one in Session Info (#58)', async () => {
+    const session = await api.sessions.startSession('claude-agent', workspace);
+    const tool =
+      // TaskCreate/TaskUpdate keep finished tasks in the list (the case #58 is about); TodoWrite replaces it.
+      'Use the TaskCreate and TaskUpdate tools, not TodoWrite (load them with ToolSearch if they are ' +
+      'deferred). Use no other tools, then reply "done".';
+    await api.sessions.prompt(
+      session.id,
+      `${tool} Create a checklist with the items "alpha" and "beta", then mark both completed.`,
+    );
+    await api.sessions.prompt(
+      session.id,
+      `${tool} Now start a new checklist with the items "delta" and "epsilon", and mark "delta" in progress.`,
+    );
+    api.store.flush();
+    await api.store.settled();
+    const node = api.store.getSession(session.id)!;
+    const raw = node.currentChecklistId ? node.plans.get(node.currentChecklistId) : undefined;
+    console.log(`Checklist as sent: ${JSON.stringify(raw)}`);
+    assert.ok(
+      raw && 'entries' in raw && raw.entries.some((e) => e.content === 'alpha'),
+      'the agent kept the finished tasks in the list it sent (else this test proves nothing)',
+    );
+    await api.sessionsPanel.select(session.id);
+    await waitFor(() => api.selection.sessionId === session.id, 5000, 'select session');
+
+    const steps = (t: string[]) => t.filter((l) => /^ {2,}\S/.test(l)).map((l) => l.trim());
+    let tree: string[] = [];
+    for (const start = Date.now(); Date.now() - start < 30_000;) {
+      tree = await labelsUnder();
+      if (steps(tree).some((l) => l.endsWith('delta'))) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    console.log(`Session Info:\n${tree.join('\n')}`);
+    const planSteps = steps(tree).filter((l) => /alpha|beta|delta|epsilon/.test(l));
+    assert.ok(
+      planSteps.some((l) => l.endsWith('delta')) && planSteps.some((l) => l.endsWith('epsilon')),
+      'the second checklist shows',
+    );
+    assert.ok(!planSteps.some((l) => /alpha|beta/.test(l)), 'the finished first checklist is gone');
+  });
+
   test('/model during a turn applies at once and the turn finishes (#56)', async () => {
     const session = await api.sessions.startSession('claude-agent', workspace);
     const model = () =>

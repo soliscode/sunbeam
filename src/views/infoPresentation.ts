@@ -37,9 +37,23 @@ function isEmptyPlan(plan: Plan): boolean {
  */
 export function visiblePlans(node: SessionNode): Plan[] {
   const current = (id: string | undefined) => (id === undefined ? undefined : node.plans.get(id));
-  return [proposedPlan(node), current(node.currentPlanId), current(node.currentChecklistId)].filter(
+  return [proposedPlan(node), current(node.currentPlanId), shownChecklist(node)].filter(
     (p): p is Plan => p !== undefined && !isEmptyPlan(p),
   );
+}
+
+/** The current checklist as shown: its entries from `checklistStart` on, hiding finished earlier ones (#58). */
+function shownChecklist(node: SessionNode): Plan | undefined {
+  const plan =
+    node.currentChecklistId === undefined ? undefined : node.plans.get(node.currentChecklistId);
+  const start = node.checklistStart ?? 0;
+  if (!plan || !start || plan.type !== 'items' || !('entries' in plan)) return plan;
+  return { ...plan, entries: plan.entries.slice(start) };
+}
+
+/** A plan as Session Info shows it (a shown checklist starts at `checklistStart`), else as the agent sent it. */
+export function shownPlan(node: SessionNode, planId: string): Plan | undefined {
+  return visiblePlans(node).find((p) => p.planId === planId) ?? node.plans.get(planId);
 }
 
 /** Progress of a checklist from its ACP entries, e.g. "2/5 done"; empty for other plans. */
