@@ -8,8 +8,13 @@ export interface SessionRecord {
   harnessId: string;
   cwd: string;
   additionalDirectories: string[];
-  /** User rename. */
+  /** User rename, or the title set when the session was created or imported (#34). */
   titleOverride?: string | undefined;
+  /**
+   * #34: the title was set at creation / import, so the agent's title is never shown (also not after a rename
+   * to empty: the folder name is). Absent on older records, which keep the agent's title as fallback.
+   */
+  fixedTitle?: boolean | undefined;
   /** Last title reported by the agent (`session_info_update`), so disconnected sessions keep their title. */
   title?: string | undefined;
   baseRef?: string | undefined;

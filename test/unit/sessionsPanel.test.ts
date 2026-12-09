@@ -162,6 +162,12 @@ suite('session presentation', () => {
     assert.equal(sessionTitle(s), 'Agent title');
     store.updateRecord('s', { titleOverride: 'Mine' });
     assert.equal(sessionTitle(s), 'Mine');
+    // #34: a title fixed at creation / import; the agent's title is never used, not even after clearing it.
+    store.updateRecord('s', { fixedTitle: true });
+    store.apply('s', [{ type: 'TitleChanged', title: 'Continue session' }]);
+    assert.equal(sessionTitle(s), 'Mine', 'the agent does not replace it');
+    store.updateRecord('s', { titleOverride: undefined });
+    assert.equal(sessionTitle(s), 's', 'cleared: the folder name, not the agent title');
 
     assert.equal(harnessName(s, 'Codex'), 'Codex', 'definition name without agentInfo');
     s.agentInfo = { name: 'codex-acp', title: 'Codex CLI' };

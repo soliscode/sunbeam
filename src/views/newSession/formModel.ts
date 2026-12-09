@@ -30,6 +30,8 @@ export interface NewSessionPlan {
   worktree?: { repoRoot: string; branch: string; source: string; path: string } | undefined;
   /** Empty = just create the session. */
   prompt: string;
+  /** The session's title (#34): typed, or the default (the working directory's folder name). */
+  title: string;
   /** Start preset (#28); undefined = the harness defaults only. */
   presetId?: string | undefined;
   /** "New session from this one" (#33): the session the new one replaces. */
@@ -97,9 +99,11 @@ export class NewSessionFormModel {
   private source = '';
   private location = '';
   private prompt = '';
-  /** The user typed a branch / location: stop deriving it. */
+  private title = '';
+  /** The user typed a branch / location / title: stop deriving it. */
   private branchEdited = false;
   private locationEdited = false;
+  private titleEdited = false;
   private repo: RepoInfo | undefined;
   /** Which folder `repo` belongs to (a lookup for an older folder is dropped). */
   private repoFolder: string | undefined;
@@ -131,7 +135,13 @@ export class NewSessionFormModel {
       choices(folderItems(this.context.workspaceFolders, this.context.recentFolders))[0]?.value ??
       '';
     this.branch = this.defaultBranch();
+    // #34: a replacement starts with the replaced session's title.
+    if (this.prefill?.replaces.title) {
+      this.title = this.prefill.replaces.title;
+      this.titleEdited = true;
+    }
     await this.folderChanged();
+    this.deriveTitle();
   }
 
   private harnessDef(): FormHarness | undefined {
@@ -162,6 +172,8 @@ export class NewSessionFormModel {
         return this.source;
       case 'location':
         return this.location;
+      case 'title':
+        return this.title;
       case 'prompt':
         return this.prompt;
     }
@@ -180,6 +192,7 @@ export class NewSessionFormModel {
         if (!this.branchEdited) {
           this.branch = this.defaultBranch();
           this.deriveLocation();
+          this.deriveTitle();
         }
         delete this.errors.harness;
         return;
@@ -189,15 +202,18 @@ export class NewSessionFormModel {
       case 'folder':
         this.folder = value;
         await this.folderChanged();
+        this.deriveTitle();
         return;
       case 'isolation':
         this.isolation = value === ISOLATION_WORKTREE ? ISOLATION_WORKTREE : ISOLATION_CURRENT;
+        this.deriveTitle();
         if (this.worktree()) await this.checkWorktree();
         return;
       case 'branch':
         this.branch = value;
         this.branchEdited = true;
         this.deriveLocation();
+        this.deriveTitle();
         await this.checkWorktree();
         return;
       case 'source':
@@ -207,7 +223,14 @@ export class NewSessionFormModel {
         this.location = value;
         this.locationEdited = value !== '';
         if (!this.locationEdited) this.deriveLocation();
+        this.deriveTitle();
         await this.checkLocation();
+        return;
+      case 'title':
+        // Cleared: back to the default.
+        this.title = value;
+        this.titleEdited = value !== '';
+        this.deriveTitle();
         return;
       case 'prompt':
         this.prompt = value;
@@ -244,6 +267,21 @@ export class NewSessionFormModel {
       this.source = repo.branch ?? repo.head ?? '';
     this.deriveLocation();
     if (this.worktree()) await this.checkWorktree();
+  }
+
+  /** The folder the session will work in: the new worktree, else the chosen folder. */
+  private sessionFolder(): string {
+    return this.worktree() ? this.locationPath() : this.folder;
+  }
+
+  /** The default title (#34): the last part of the session's working directory. */
+  private defaultTitle(): string {
+    const folder = this.sessionFolder();
+    return folder ? path.basename(folder) || folder : '';
+  }
+
+  private deriveTitle(): void {
+    if (!this.titleEdited) this.title = this.defaultTitle();
   }
 
   private deriveLocation(): void {
@@ -324,6 +362,7 @@ export class NewSessionFormModel {
             }
           : undefined,
       prompt: this.prompt.trim(),
+      title: this.title.trim() || this.defaultTitle(),
       presetId: this.preset && this.preset !== DEFAULTS_PRESET ? this.preset : undefined,
       replaces: this.prefill?.replaces.sessionId,
     };
@@ -390,6 +429,11 @@ export class NewSessionFormModel {
               hint: 'Setting: soliscodeAiCoder.worktrees.location',
             })
           : hidden(this.location),
+        title: field('title', {
+          visible: true,
+          value: this.title,
+          hint: 'Shown in the Sessions view and on the chat tab. The agent does not change it.',
+        }),
         prompt: field('prompt', {
           visible: true,
           value: this.prompt,

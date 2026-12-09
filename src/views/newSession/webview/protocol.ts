@@ -4,7 +4,15 @@
  */
 
 export type FieldName =
-  'harness' | 'preset' | 'folder' | 'isolation' | 'branch' | 'source' | 'location' | 'prompt';
+  | 'harness'
+  | 'preset'
+  | 'folder'
+  | 'isolation'
+  | 'branch'
+  | 'source'
+  | 'location'
+  | 'title'
+  | 'prompt';
 
 export interface Choice {
   value: string;

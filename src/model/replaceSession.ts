@@ -33,7 +33,7 @@ export function inheritedOrigin(
 
 /**
  * Record patches once the replacement started: the new session takes the old one's place in the list (pin,
- * group, rename); the old one is archived and, when the worktree moved, no longer owns it — so worktree cleanup
+ * group; its title comes from the form, prefilled with the old title, #34); the old one is archived and, when the worktree moved, no longer owns it — so worktree cleanup
  * never offers to remove a worktree that is in use.
  */
 export function replacementPatches(
@@ -47,7 +47,6 @@ export function replacementPatches(
     forNew: {
       pinned: old.pinned,
       group: old.group,
-      titleOverride: old.titleOverride,
     },
     forOld: {
       archived: true,

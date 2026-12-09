@@ -183,6 +183,8 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
     assert.equal(imported.connected, true);
     assert.equal(imported.record.cwd, workspace);
     assert.equal(imported.title, 'Started in a CLI');
+    assert.equal(imported.record.titleOverride, 'Started in a CLI', 'kept as its title (#34)');
+    assert.equal(imported.record.fixedTitle, true);
   });
 
   test('performance: 20 concurrent streaming sessions keep tree refreshes debounced', async () => {

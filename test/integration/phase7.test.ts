@@ -540,6 +540,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     assert.equal(r.fields.folder.value, old.record.cwd, 'its folder');
     assert.equal(r.fields.isolation.value, 'current', 'its checkout as is');
     assert.match(r.replaces, /archives "Fix the plans"/);
+    assert.equal(r.fields.title.value, 'Fix the plans', 'its title (#34)');
     await form.set('prompt', 'carry on');
     const newId = await form.create();
     ids.push(newId);
