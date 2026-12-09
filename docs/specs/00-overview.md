@@ -195,13 +195,17 @@ Top-level sessions only. Each session is a collapsible tree item.
 
 **Expanded children** (same info stays on the parent row):
 
-- `Session ID` (copy on click), `Working directory` (reveal in Explorer / open in new window via menu)
-- `Mode`, `Model`, `Model config`, `Speed`, `Thought level` — one row each, shown only if the
-  agent exposes that category (or legacy modes for Mode). Click → QuickPick to change it
+- In this order (#36): `Working directory` (reveal in Explorer / open in new window via menu), `Model`,
+  `Thought level`, `Mode`, `Context`, `Other settings`. No Session ID row (Copy Session ID is in the
+  context menu).
+- `Model`, `Thought level`, `Mode` — one row each, shown only if the agent exposes that category (or
+  legacy modes for Mode). Model shows the model in use: a `default` choice whose description names a
+  model (Claude Agent) shows that name. Click → QuickPick to change it
   (`session/set_config_option`, or `session/set_mode` for legacy modes). Read-only for subagents.
-- `Usage` row: `53k / 200k (27%)` + cost `$0.045` if reported; tooltip shows raw numbers.
+- `Context` row: `53k / 200k (27%)` + cost `$0.045` if reported; tooltip shows raw numbers.
   Unknown cost shows `—`, never `$0`.
-- Other `other`-category options are shown under an `Other settings` child node.
+- `Model config` and `Speed` options (no row of their own for now) and `other`-category options are shown
+  under an `Other settings` child node.
 
 **Interaction:** single click = select (drives Session Info Panel). Double click = open chat.
 Selecting a session whose chat tab is open reveals that tab (`preserveFocus: true`); never opens a
