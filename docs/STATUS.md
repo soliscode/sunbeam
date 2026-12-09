@@ -66,6 +66,13 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Subagents in the Sessions panel (overview §6.1, §6.2, §6.4; #103)
+
+- A session's children are now a **Config** node (the former field rows) and a **Subagents** node (only with
+  subagents). Subagent rows mirror session rows, with their own read-only Config and nested Subagents.
+- The Session Info Panel has no Subagents section any more; selecting a subagent in the Sessions panel drills it in.
+  `docs/specs/04-session-info-panel.md` still describes the old section (historical phase spec; the overview wins).
+
 ### 2026-12-09 — Answered questions expand to show the answers (chat spec §5; #95)
 
 - Answered elicitation cards are collapsed (question + outcome) and expand to the questions and the submitted
@@ -258,6 +265,40 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #103 — Sessions panel: Config and Subagents nodes; subagents move out of the Session Info Panel ✅
+
+Branch: `feature/sessions-subagents`. Request (user, 2026-12-09); decisions recorded in #103:
+
+- **Session children:** Config (`settings-gear`, collapsed) holds all six former field rows unchanged; Subagents
+  (`type-hierarchy-sub`, expanded, count as description) appears only when the session has subagents.
+- **Subagent rows** mirror session rows: the colored status SVG, title, `worktree · <role>` description. Children:
+  Config (the subagent's own Model / Mode / Context / Other settings, the working directory from `effectiveRoots`, and
+  Account Limits from the root's quota; rows without data hidden) and Subagents (nested, any depth).
+- **Read-only:** subagent field rows use `sunbeam.subagentField.*` context values (no Change… / Change Effort… /
+  Refresh menus) and have no click command.
+- **Click:** a single click opens or reveals the subagent's chat (focus kept) and drills the Info Panel in with the
+  whole ancestor path (`SelectionService.focus`), so Back walks up one level; a double click focuses the chat.
+  Selecting the row (keyboard, `reveal`) drills in too. Selecting a session or one of its rows resets the stack.
+- **Menus** (`viewItem =~ /^sunbeam\.subagent\b/`): Open Chat, Show in Session Info (`sunbeam.showInSessionInfo`;
+  inline for worktree subagents), Cancel Subagent (`sunbeam.cancelSubagent`; inline too, `cancellable` only), Copy
+  Session ID. `sunbeam.openChat` and `sunbeam.copySessionId` now take subagents; without an argument (Enter on a
+  row) they use the row the Info Panel shows.
+- **Info Panel:** the Subagents section, its click / drill-in / Open Chat / Cancel / Copy commands
+  (`sunbeam.info.click`, `.drillIn`, `.openChat`, `.cancelSubagent`, `.copySessionId`) and `DeferredClicks` are
+  gone. Back and the breadcrumb stay. The chat's "show info" action selects the subagent row
+  (`SessionsPanel.select` takes subagent ids).
+- Small decisions:
+  - Show in Session Info is also in every subagent's context menu (inline only for worktree subagents), because a
+    click drills in without revealing the secondary side bar.
+  - The Info Panel's subagent description used `$(git-branch)` and `—`, which tree descriptions show literally; the
+    new rows use the word `worktree`, and the missing state is in the icon and tooltip only.
+  - Drag and drop onto a row inside a session (Config, a subagent) counts as a drop on that session.
+  - Changes to a subagent refresh its own row (and expanded children) instead of being dropped.
+- Tests: unit (`subagentRow`, subagent field rows with inheritance and read-only context values,
+  `SelectionService.focus`); integration (`infoPanel.test.ts`: Config / Subagents nodes and nesting in the Sessions
+  tree, subagent settings, cancel, click → chat + drill-in, Back / re-click, grandchild path, select / reset /
+  removal, an ACP v2 session's subagents; `sessionsPanel.test.ts`: the Config node and its rows).
 
 ## #95 — Chat: answered questions (elicitations) expand to show questions and answers ✅
 

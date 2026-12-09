@@ -183,7 +183,7 @@ interface SubagentNode { id; parentId; title?; description?; cwd?; additionalDir
 ### 6.1 Sessions Panel (primary side bar, TreeView `sunbeam.sessions`)
 
 The view and its activity-bar container are both titled "AI Sessions" (#54).
-Top-level sessions only. Each session is a collapsible tree item.
+Top-level sessions at the root; their subagents below them (#103). Each session is a collapsible tree item.
 
 **Collapsed row** (label + description + icon + tooltip):
 
@@ -199,7 +199,21 @@ Top-level sessions only. Each session is a collapsible tree item.
   does not change the order. Grouped by custom group, a drop in another group moves the session into it; other
   groupings ignore drops across groups. The order is kept in `workspaceState` (`sunbeam.sessionOrder`).
 
-**Expanded children** (same info stays on the parent row):
+**Expanded children** (#103): a **Config** node (codicon `settings-gear`, collapsed) with the field rows below, and
+a **Subagents** node (codicon `type-hierarchy-sub`, expanded, description = count) shown only when the session has
+subagents.
+
+**Subagents** (#103): one row per direct child, built like a session row: status icon (§6.4), title (short id without
+one), description `worktree · <role>` (plain words), tooltip with parent, id, working directory, state, stop reason,
+error and role. Each subagent row has its own Config (the fields it reports: Model, Mode, Context, Other settings; the
+Working directory inherited per §3.5 when not reported; Account Limits from the root session) and, when it has
+children, its own Subagents node, to any depth. Rows without data are hidden. A subagent's Config rows are
+**read-only** (§3.5: no `set_config_option` for a child). Click on a subagent row: open or reveal its read-only chat
+tab and point the Session Info Panel at it (drill-in, §6.2); double click also focuses the chat. Context menu: Open
+Chat, Show in Session Info (inline for worktree subagents), Cancel Subagent (inline too; only if
+`capabilities.cancel`), Copy Session ID.
+
+**Config rows** (same info stays on the parent row):
 
 - In this order (#36): `Working directory` (reveal in Explorer / open in new window via menu), `Model`,
   `Mode`, `Context`, `Other settings`. No Session ID row (Copy Session ID is in the
@@ -223,9 +237,9 @@ Top-level sessions only. Each session is a collapsible tree item.
 - `Model config` and `Speed` options (no row of their own for now) and `other`-category options are shown
   under an `Other settings` child node.
 
-**Interaction:** single click = select (drives Session Info Panel) and open or reveal the chat with the focus kept
-in the panel, without expanding the row (#98; VS Code expands only on the expand arrow for rows with a command). Double
-click = open the chat and focus it.
+**Interaction:** single click on a session = select (drives Session Info Panel) and open or reveal the chat with the
+focus kept in the panel, without expanding the row (#98; VS Code expands only on the expand arrow for rows with a
+command). Double click = open the chat and focus it.
 Selecting a session whose chat tab is open reveals that tab (`preserveFocus: true`); never opens a
 new tab. Context menu: Open Chat, Rename, Pin/Unpin, Archive/Unarchive, Cancel Turn, Close Session,
 Delete Session (if supported), Copy Session ID, Reveal Working Directory, Open Protocol Log.
@@ -233,7 +247,8 @@ View title actions: New Session, Group By ▸, Filter ▸, Show Archived toggle,
 
 ### 6.2 Session Info Panel (secondary side bar, TreeView `sunbeam.info`)
 
-Shows the selected session — or, after drill-in, a subagent. Sections (collapsible root nodes):
+Shows the selected session — or, after drill-in, a subagent. Subagents themselves are listed in the Sessions Panel
+(§6.1, #103); selecting one there drills in. Sections (collapsible root nodes):
 
 1. **Branch** — `⎇ feature/x  (base: main)`. The base is the ref the merge-base is computed against
    (§7: the recorded base, or the default branch once that is gone); `origin/HEAD` is shown as the
@@ -249,21 +264,17 @@ Shows the selected session — or, after drill-in, a subagent. Sections (collaps
    document (`sunbeam-plan:` URI). Empty plans hidden. `plan_removed` hides it. A plan-mode
    plan awaiting approval (an open `switch_mode` tool call with `rawInput.plan`) shows first as a
    "Proposed plan" (#31).
-3. **Subagents** — one row per direct child: state icon, title, description (role) in tooltip.
-   Nested children shown as a tree. Single click on a subagent **with its own worktree** drills in;
-   on one without, it only selects. Double click / context menu "Open Chat" opens its read-only chat
-   tab. Context: Cancel (if `capabilities.cancel`), Copy Session ID.
-4. **Modified Files** — default: files the agent changed in the current session run (emptied by
+3. **Modified Files** — default: files the agent changed in the current session run (emptied by
    `/clear` and by any reconnect), relative to session `cwd`, with the Source Control status letter
    (staged and unstaged changes vs HEAD, untracked = U; none when clean) as decoration
    (`FileDecorationProvider`) and `resourceUri` so file icons/themes apply. Click → diff vs merge-base.
    Context: Open File, Open Changes vs HEAD, Reveal in Explorer, Reveal in Source Control, Copy Path, Copy Relative Path.
    Section title toggle: "Show all branch changes" (git-derived list).
 
-**Drill-in:** the panel re-roots on the subagent (same four sections, using the subagent's cwd/
-branch/plans/files/children). View `description` shows a breadcrumb (`parent › child`). A view
-title **Back** action (`arrow-left`, only when context key `sunbeam.info.drilled` is true) pops
-one level. Selecting a different session in the Sessions Panel resets the drill stack.
+**Drill-in:** selecting a subagent in the Sessions Panel re-roots the panel on it (same three sections, using the
+subagent's cwd/branch/plans/files), with every ancestor on the drill stack. View `description` shows a breadcrumb
+(`parent › child`). A view title **Back** action (`arrow-left`, only when context key `sunbeam.info.drilled` is true)
+pops one level. Selecting a session in the Sessions Panel resets the drill stack.
 
 ### 6.3 Chat view (editor tab per session; WebviewPanel)
 
@@ -316,7 +327,7 @@ always repeated in text in the tooltip for screen readers. Only active states an
 | Idle after cancel | `circle-slash` | `descriptionForeground` | Last `stopReason` = `cancelled` |
 | Reconnecting | `sync~spin` | `charts.blue` | Phase 8 resume/load in progress |
 | Disconnected / unknown | `debug-disconnect` | `disabledForeground` | Connection lost or ACP state `unknown`; never show an earlier running state as confirmed |
-| Subagent, no state reported yet | `ellipsis` | `disabledForeground` | Announced via `subagent_update` without `state`; row description "—" |
+| Subagent, no state reported yet | `ellipsis` | `disabledForeground` | Announced via `subagent_update` without `state`; the tooltip says "No state reported" |
 | Archived | `archive` | `disabledForeground` | Only visible with "Show Archived" on |
 
 Plan entries (Session Info Panel): `pending` → `circle-large-outline`, `in_progress` →
