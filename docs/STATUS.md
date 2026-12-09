@@ -65,6 +65,18 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Requires-action icon (overview §6.4)
+
+- The "Requires action (needs you)" row now uses `question` instead of `bell-dot`; the color stays
+  `charts.yellow`. The tooltip text is unchanged ("Needs your input" / "A subagent needs your input").
+- Code: `statusOf` in `src/views/sessionPresentation.ts` (Sessions panel rows, chat header, Session Info). The icons of
+  the two related commands also changed in `package.json`: Respond to Pending Request… and Show Session Needing
+  Attention. Tests: `test/unit/sessionsPanel.test.ts`, `test/integration/sessionsPanel.test.ts`.
+- `question` is no longer free for "unknown": that state has used `debug-disconnect` since the first §6.4
+  revision. The Session Info "Proposed plan" row (#31) also uses `question`, with the same meaning (waiting
+  for you).
+- Older entries below that mention `bell-dot` describe the code at the time.
+
 ### 2026-12-08 — Status icon table (overview §6.4)
 
 - Added overview §6.4: one status icon table for both panels, the chat header and the status bar. Built-in

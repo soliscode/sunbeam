@@ -106,7 +106,7 @@ suite('session presentation', () => {
       title: 't',
       createdAt: '',
     });
-    assert.equal(icon(), 'bell-dot');
+    assert.equal(icon(), 'question');
     store.removePending('k');
     store.setPromptInFlight('s', false);
     store.recordTurnEnd('s', 'end_turn');
@@ -146,7 +146,7 @@ suite('session presentation', () => {
     assert.equal(statusOf(store, parent).icon, 'loading~spin');
     assert.match(statusOf(store, parent).label, /subagent is running/);
     store.addPending({ key: 'k', sessionId: 'c', kind: 'permission', title: 't', createdAt: '' });
-    assert.equal(statusOf(store, parent).icon, 'bell-dot');
+    assert.equal(statusOf(store, parent).icon, 'question');
     assert.match(statusOf(store, parent).label, /subagent needs your input/);
     const child = store.get('c')!;
     store.removePending('k');

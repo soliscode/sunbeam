@@ -185,12 +185,12 @@ suite('Sessions panel (integration)', () => {
       assert.equal(api.store.get('child-1')?.state, 'requires_action');
       assert.equal(api.store.get(id)?.state, 'running', 'the parent itself is running');
       const item = sessionItem(id);
-      assert.equal(iconId(item), 'bell-dot', 'aggregate state on the parent');
+      assert.equal(iconId(item), 'question', 'aggregate state on the parent');
       assert.match(String(item.contextValue), /\bneedsAction\b/);
       broker.answer();
       await turn;
       api.store.flush();
-      assert.notEqual(iconId(sessionItem(id)), 'bell-dot');
+      assert.notEqual(iconId(sessionItem(id)), 'question');
     } finally {
       api.setInteractionBroker(new ScriptedBroker());
     }

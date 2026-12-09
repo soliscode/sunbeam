@@ -258,7 +258,7 @@ always repeated in text in the tooltip for screen readers. Only active states an
 | State | Codicon | Theme color | Notes |
 | --- | --- | --- | --- |
 | Running | `loading~spin` | `charts.blue` | Foreground work in progress |
-| Requires action (needs you) | `bell-dot` | `charts.yellow` | Pending permission/elicitation; also shown on a parent when any descendant needs action (aggregate state) |
+| Requires action (needs you) | `question` | `charts.yellow` | Pending permission/elicitation; also shown on a parent when any descendant needs action (aggregate state) |
 | Idle, new result unseen | `pass-filled` | `charts.green` | Turn ended (`end_turn`) and the user hasn't opened the chat tab since |
 | Idle, seen | `circle-outline` | `descriptionForeground` | Ready for the next prompt |
 | Idle after error / refusal / max_tokens / max_turn_requests | `error` | `errorForeground` | Chosen from the last `stopReason` / error |
