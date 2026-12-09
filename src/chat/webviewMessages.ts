@@ -1,5 +1,5 @@
 /** Validation of messages from the chat webview (pure; the webview is untrusted input). */
-import { type RenderedItem, type WebviewMessage } from './webview/protocol';
+import { type RenderedItem, type RenderedScroll, type WebviewMessage } from './webview/protocol';
 
 export function isString(v: unknown): v is string {
   return typeof v === 'string';
@@ -77,9 +77,20 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             composerVisible: m['composerVisible'] === true,
             composerEnabled: m['composerEnabled'] === true,
             banner: String(m['banner']),
+            scroll: parseScroll(m['scroll']),
           }
         : undefined;
     default:
       return undefined;
   }
+}
+
+function parseScroll(raw: unknown): RenderedScroll {
+  const s = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  return {
+    pinned: s['pinned'] === true,
+    atBottom: s['atBottom'] === true,
+    overflows: s['overflows'] === true,
+    scrollTop: typeof s['scrollTop'] === 'number' ? s['scrollTop'] : 0,
+  };
 }

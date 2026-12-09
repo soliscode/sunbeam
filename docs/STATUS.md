@@ -86,6 +86,42 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #30 — Chat: tool calls collapsed by default; follow new content at the bottom ✅
+
+Branch: `feature/chat-collapse-autoscroll`. User request (2026-12-08).
+
+- **Tool calls start collapsed** (`toolCard` in `src/chat/webview/render.ts`).
+  - Before, a card opened while pending or in progress, with a running terminal or with a diff. Now every card
+    shows only its kind icon, title and status.
+  - The user's open/closed choice still survives updates.
+  - Diff and terminal blocks inside a card are expanded when the card is opened.
+- **Follow new content** (`src/chat/webview/scrollPin.ts` (pure) + `main.ts`):
+  - **Why the old logic fell short:** it scrolled to the bottom once per `update` if the view was within 80 px of
+    it. Every update replaces the changed item's element, and with `content-visibility: auto` a new element is
+    sized at its placeholder height (60 px) until the next frame. The scroll then stopped short, and later
+    updates no longer counted as "near the bottom".
+  - **Pinning:** a `ScrollPin` tracks whether the view is pinned. Reaching the bottom (within 16 px) pins;
+    scrolling up unpins. Growth below the view never unpins, because it does not change `scrollTop`.
+  - **Following:** a `ResizeObserver` on the list and every item scrolls a pinned view to the bottom whenever
+    anything changes size. That covers items getting their real height, details being opened, and the list
+    shrinking when the composer grows.
+  - A new snapshot pins. Jumping to a request card unpins, unless the card is at the bottom.
+- **Test hooks:**
+  - The `rendered` report has `scroll` (`pinned`, `atBottom`, `overflows`, `scrollTop`) and `expanded` for tool
+    calls. With the `ResizeObserver` it is also sent once the layout has settled.
+  - New `testScroll` message (`api.chat.testScroll(id, 'top' | 'bottom')`).
+- **Tests:**
+  - `test/unit/chat.test.ts`: 5 `ScrollPin` tests.
+  - `test/integration/chatScroll.test.ts` (3 tests): follows a streamed reply that overflows the view; in-progress,
+    diff and completed tool calls are collapsed; an opened card stays open; scrolled up, the view stays put; back
+    at the bottom, it follows again.
+  - Mock scenario `chat-scroll`.
+  - With following turned off, all three integration tests fail.
+- Spec `06-chat-view.md` §2 now says tool cards are collapsed by default and describes following new content.
+
+`npm run check:full` passes: 206 unit tests, 57 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
+
 ## #25 — Chat integration scenario for ACP v2 ✅
 
 Branch: `feature/25-chat-v2-integration`.

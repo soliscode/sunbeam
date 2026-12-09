@@ -13,6 +13,7 @@ import {
   type WebviewMessage,
 } from './protocol';
 import { renderItem, statusPill, type RenderContext } from './render';
+import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -42,9 +43,38 @@ let view: ChatView | undefined;
 const elements = new Map<string, HTMLElement>();
 let order: string[] = [];
 
-function nearBottom(): boolean {
-  return list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+// Follow new content while the view is at the bottom (#30). The observer catches every growth, including
+// growth after an update: `content-visibility: auto` items getting their real height, details being opened,
+// the list getting shorter when the composer grows.
+const pin = new ScrollPin();
+const metrics = () => ({
+  scrollTop: list.scrollTop,
+  scrollHeight: list.scrollHeight,
+  clientHeight: list.clientHeight,
+});
+let reportPending = false;
+function followBottom(): void {
+  if (pin.pinned && distanceFromBottom(metrics()) > 0) list.scrollTop = list.scrollHeight;
 }
+list.addEventListener(
+  'scroll',
+  () => {
+    pin.onScroll(metrics());
+  },
+  { passive: true },
+);
+const resizes = new ResizeObserver(() => {
+  followBottom();
+  // Test mode: report the settled position too, not only the one right after an update.
+  if (view?.testMode && !reportPending) {
+    reportPending = true;
+    requestAnimationFrame(() => {
+      reportPending = false;
+      reportRendered();
+    });
+  }
+});
+resizes.observe(list);
 
 function iconButton(id: string, title: string, onClick: () => void): HTMLButtonElement {
   const b = h('button', { class: 'icon-button', title, 'aria-label': title }, icon(id));
@@ -140,8 +170,12 @@ function upsertItems(items: ChatItem[]): void {
   for (const item of items) {
     const el = renderItem(ctx, item);
     const old = elements.get(item.id);
-    if (old) old.replaceWith(el);
+    if (old) {
+      resizes.unobserve(old);
+      old.replaceWith(el);
+    }
     elements.set(item.id, el);
+    resizes.observe(el);
   }
 }
 
@@ -149,6 +183,7 @@ function applyOrder(ids: string[]): void {
   const keep = new Set(ids);
   for (const [id, el] of elements) {
     if (!keep.has(id)) {
+      resizes.unobserve(el);
       el.remove();
       elements.delete(id);
     }
@@ -351,6 +386,7 @@ function scrollToItem(itemId: string): void {
     elements.get(itemId) ??
     document.querySelector(`[data-key="${CSS.escape(itemId)}"]`)?.closest('.item');
   if (!(el instanceof HTMLElement)) return;
+  pin.unpin(); // the scroll event re-pins if the item is at the bottom
   el.scrollIntoView({ block: 'center' });
   el.classList.add('highlight');
   setTimeout(() => {
@@ -372,6 +408,11 @@ function reportRendered(): void {
               kind: el.dataset['kind'] ?? '',
               status: el.dataset['status'],
               text: el.textContent.slice(0, 2000),
+              expanded:
+                el.dataset['kind'] === 'tool'
+                  ? (el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open ??
+                    false)
+                  : undefined,
             },
           ]
         : [];
@@ -380,12 +421,17 @@ function reportRendered(): void {
     composerVisible: !composer.hidden,
     composerEnabled: !input.disabled,
     banner: banner.hidden ? '' : banner.textContent,
+    scroll: {
+      pinned: pin.pinned,
+      atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,
+      overflows: list.scrollHeight > list.clientHeight,
+      scrollTop: list.scrollTop,
+    },
   });
 }
 
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   const msg = event.data;
-  const stick = nearBottom();
   switch (msg.type) {
     case 'testClick': {
       if (!view?.testMode) return;
@@ -401,15 +447,27 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       input.dispatchEvent(new Event('input'));
       post({ type: 'testAck', seq: msg.seq });
       return;
+    case 'testScroll':
+      if (!view?.testMode) return;
+      // Set directly, so the scroll event comes from a position change like a user's.
+      list.scrollTop = msg.to === 'top' ? 0 : list.scrollHeight;
+      post({ type: 'testAck', seq: msg.seq });
+      // Scroll events are dispatched before animation frame callbacks: report the pin state after it.
+      requestAnimationFrame(reportRendered);
+      return;
     case 'snapshot':
       view = msg.view;
       vscode.setState({ sessionId: msg.view.sessionId });
-      for (const el of elements.values()) el.remove();
+      for (const el of elements.values()) {
+        resizes.unobserve(el);
+        el.remove();
+      }
       elements.clear();
       upsertItems(msg.items);
       applyOrder(msg.items.map((i) => i.id));
       renderHeader(msg.view);
       renderComposer(msg.view);
+      pin.pin();
       list.scrollTop = list.scrollHeight;
       reportRendered();
       return;
@@ -419,7 +477,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       applyOrder(msg.order ?? order);
       renderHeader(msg.view);
       renderComposer(msg.view);
-      if (stick) list.scrollTop = list.scrollHeight;
+      followBottom();
       reportRendered();
       return;
     case 'attachments':

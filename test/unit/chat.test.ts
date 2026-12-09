@@ -6,6 +6,7 @@ import {
   type ChatContext,
 } from '../../src/chat/chatPresentation';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
+import { BOTTOM_SLOP, ScrollPin } from '../../src/chat/webview/scrollPin';
 import { type InteractionBroker } from '../../src/acp/InteractionBroker';
 import { SessionStore } from '../../src/model/SessionStore';
 import { TrackingBroker } from '../../src/model/TrackingBroker';
@@ -334,5 +335,61 @@ suite('interaction broker (chat cards)', () => {
       { action: 'decline' },
       'session-less elicitation',
     );
+  });
+});
+
+suite('transcript follows new content at the bottom (#30)', () => {
+  // A 500 px view over `height` px of content, scrolled to `top`.
+  const at = (top: number, height = 2000) => ({
+    scrollTop: top,
+    scrollHeight: height,
+    clientHeight: 500,
+  });
+
+  test('pinned at first; growth below the view does not unpin', () => {
+    const pin = new ScrollPin();
+    assert.equal(pin.pinned, true);
+    pin.onScroll(at(1500)); // the webview scrolled to the bottom
+    // More content arrived (no scroll event), then the webview scrolled again: still pinned.
+    pin.onScroll(at(3500, 4000));
+    assert.equal(pin.pinned, true);
+  });
+
+  test('scrolling up unpins; scrolling down short of the bottom stays unpinned; the bottom re-pins', () => {
+    const pin = new ScrollPin();
+    pin.onScroll(at(1500));
+    pin.onScroll(at(1200));
+    assert.equal(pin.pinned, false, 'scrolled up');
+    pin.onScroll(at(1300));
+    assert.equal(pin.pinned, false, 'scrolled down, not to the bottom');
+    pin.onScroll(at(1500 - BOTTOM_SLOP));
+    assert.equal(pin.pinned, true, 'back within the slop of the bottom');
+  });
+
+  test('a small move up within the slop keeps following', () => {
+    const pin = new ScrollPin();
+    pin.onScroll(at(1500));
+    pin.onScroll(at(1500 - BOTTOM_SLOP + 1));
+    assert.equal(pin.pinned, true);
+  });
+
+  test('content shrinking clamps the position at the bottom: still pinned', () => {
+    const pin = new ScrollPin();
+    pin.onScroll(at(1500));
+    pin.onScroll(at(1000, 1500)); // a details element above was closed
+    assert.equal(pin.pinned, true);
+  });
+
+  test('jumping to an item unpins unless it lands at the bottom; a snapshot pins', () => {
+    const pin = new ScrollPin();
+    pin.onScroll(at(1500));
+    pin.unpin();
+    pin.onScroll(at(600));
+    assert.equal(pin.pinned, false);
+    pin.pin();
+    assert.equal(pin.pinned, true);
+    pin.unpin();
+    pin.onScroll(at(1500));
+    assert.equal(pin.pinned, true, 'the item was at the bottom');
   });
 });

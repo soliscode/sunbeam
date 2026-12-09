@@ -15,6 +15,7 @@ import {
   type ChatItem,
   type HostMessage,
   type RenderedItem,
+  type RenderedScroll,
   type WebviewMessage,
 } from './webview/protocol';
 
@@ -67,6 +68,7 @@ export interface RenderedChat {
   composerVisible: boolean;
   composerEnabled: boolean;
   banner: string;
+  scroll: RenderedScroll;
 }
 
 /** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */
@@ -169,7 +171,10 @@ class ChatPanel implements vscode.Disposable {
 
   /** Test mode: a click or input, delivered once the webview has the element (re-sent after reloads). */
   sendTest(
-    message: { type: 'testClick'; selector: string } | { type: 'testInput'; text: string },
+    message:
+      | { type: 'testClick'; selector: string }
+      | { type: 'testInput'; text: string }
+      | { type: 'testScroll'; to: 'top' | 'bottom' },
   ): void {
     const seq = ++this.testSeq;
     const full: HostMessage = { ...message, seq };
@@ -592,6 +597,10 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
 
   testInput(sessionId: string, text: string): void {
     this.panels.get(sessionId)?.sendTest({ type: 'testInput', text });
+  }
+
+  testScroll(sessionId: string, to: 'top' | 'bottom'): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testScroll', to });
   }
 
   dispose(): void {

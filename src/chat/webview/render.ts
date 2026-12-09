@@ -244,18 +244,11 @@ function toolCard(ctx: RenderContext, item: Extract<ChatItem, { kind: 'tool' }>)
     body.push(locs);
   }
   for (const block of item.blocks) body.push(toolBlock(ctx, item.id, item.toolCallId, block));
-  const active = item.status === 'pending' || item.status === 'in_progress';
-  const hasLiveTerminal = item.blocks.some((b) => b.type === 'terminal' && b.running);
+  // Collapsed by default (#30): the summary shows kind, title and status; the user opens what they want to see.
   return h(
     'div',
     { class: `card tool tool-${item.status}` },
-    collapsible(
-      ctx,
-      `${item.id}/body`,
-      active || hasLiveTerminal || item.blocks.some((b) => b.type === 'diff'),
-      summary,
-      body,
-    ),
+    collapsible(ctx, `${item.id}/body`, false, summary, body),
   );
 }
 

@@ -33,13 +33,16 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   - User message; agent message (markdown → sanitized HTML, code blocks with copy button);
     thought (collapsed "Thinking…" block).
   - Tool call card: kind icon, title, status (pending/in progress/completed/failed/cancelled),
-    collapsible body with content blocks: text/markdown, **diff** (compact inline unified diff +
-    "Open diff" link), **terminal output** (monospace, ANSI colors, streamed, exit status).
+    collapsible body, **collapsed by default** (#30), with content blocks: text/markdown, **diff**
+    (compact inline unified diff + "Open diff" link), **terminal output** (monospace, ANSI colors,
+    streamed, exit status). The user's open/closed choice survives updates.
   - Plan snapshot cards when plans change (collapsed by default; latest expanded).
   - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
     other session's chat; subagent announcements: "Started subagent \<title>" with link.
   - Notices and compaction status lines; errors and stop reasons (`max_tokens`, `refusal`, …).
 - Virtualize or window the list for long transcripts (>2k items stays smooth).
+- Follow new content (#30): while the list is scrolled to the bottom, anything that makes it taller
+  keeps it at the bottom. Scrolling up stops following; scrolling back to the bottom resumes it.
 - Header: title, state pill, harness · model, usage mini-bar; buttons: Cancel (when running and
   allowed), Open Info (selects session in panels), Open Protocol Log.
 
