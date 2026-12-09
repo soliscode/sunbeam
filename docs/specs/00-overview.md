@@ -182,6 +182,7 @@ interface SubagentNode { id; parentId; title?; description?; cwd?; additionalDir
 
 ### 6.1 Sessions Panel (primary side bar, TreeView `soliscodeAiCoder.sessions`)
 
+The view and its activity-bar container are both titled "AI Sessions" (#54).
 Top-level sessions only. Each session is a collapsible tree item.
 
 **Collapsed row** (label + description + icon + tooltip):
@@ -273,7 +274,10 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
 ### 6.4 Status icon table (used by both panels, chat header and status bar)
 
 All icons are built-in codicons, set as `new vscode.ThemeIcon(id, new vscode.ThemeColor(color))`, so
-they adapt to every theme. Each state has a distinct **shape** (not only a color), and the state is
+they adapt to every theme. Exception (#54): the Sessions Panel's session rows use colored SVGs of the same
+codicons (`media/status/<codicon>.<color>.<light|dark>.svg`, from `scripts/gen-status-icons.mjs`, in VS Code's
+default light/dark value of the color). VS Code ≥ 1.149 draws a selected row's codicon in the text color, and the
+current session is always selected. Each state has a distinct **shape** (not only a color), and the state is
 always repeated in text in the tooltip for screen readers. Only active states animate.
 
 | State | Codicon | Theme color | Notes |

@@ -14,6 +14,7 @@ No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `
 | Prettier 3 | `.prettierrc`, `.prettierignore` | `format`, `format:check` | Width 100, single quotes, trailing commas. Markdown is owned by markdownlint, golden files are generated |
 | dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
 | Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
+| Status icons | `scripts/gen-status-icons.mjs` | — (run by hand) | Writes `media/status/*.svg` (committed): the session status codicons in default-theme colors (#54); the unit tests check every status has both files |
 | Packaging gate | `scripts/package-check.mjs`, `scripts/third-party-notices.mjs`, `scripts/bundles.mjs`, `.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB — `BUDGETS` in the script), warning-free `vsce package` |
 | VSIX smoke test | `scripts/vsix-smoke.mjs`, `test/smoke/` | `package:smoke` | The packaged VSIX installs into a clean VS Code and its panels work against the mock agent (phase 8) |
 | markdownlint-cli2 | `.markdownlint-cli2.jsonc` | `lint:md` | Default rules; prose ≤ 120 columns (tables and code blocks exempt) |
@@ -64,6 +65,11 @@ dependency-cruiser exceptions beyond the documented entry points and the `dot` b
 above are deliberate policy, not suppressions.
 
 ## Spec updates
+
+### 2026-12-09 — Sessions panel title and status icons (overview §6.1, §6.4; #54)
+
+- The Sessions view and its activity-bar container are titled "AI Sessions".
+- Session rows in the Sessions panel use colored SVG status icons instead of colored `ThemeIcon`s.
 
 ### 2026-12-09 — Built-in harness default env (overview §6 Settings; #53)
 
@@ -168,6 +174,36 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #54 — Sessions panel: colored status icon on the selected session; "AI Sessions" title ✅
+
+Branch: `feature/session-icon-color`. Request (user, 2026-12-09): the session status icon is no longer colored, and
+the Sessions tab title should be shorter ("AI Sessions").
+
+**Cause (verified in VS Code 1.149.1's `workbench.desktop.main.css`):**
+`.customview-tree .monaco-list-row.selected … .custom-view-tree-node-item-icon.codicon{color:currentColor!important}`.
+A selected custom-tree row draws its codicon in the text color, which drops the `ThemeIcon` color. The current
+session is always selected in the Sessions panel, so its status color never showed. Extensions can't override that
+CSS. Image icons are drawn as a background image and keep their color.
+
+**What was built:**
+
+- `scripts/gen-status-icons.mjs` writes `media/status/<codicon>.<color>.<light|dark>.svg` for every icon/color pair
+  `statusOf` returns (20 files, committed). They use the same `@vscode/codicons` glyphs, filled with VS Code's
+  default Light/Dark Modern value of the theme color. `~spin` icons rotate with an SVG `animateTransform`.
+- `statusIconFile(status)` (`sessionPresentation.ts`) names the files. `SessionsTreeProvider` sets session rows'
+  `iconPath` to the light/dark pair; it falls back to the `ThemeIcon` when no extension URI is given.
+  `StatusPresentation` is unchanged, so tooltips, the chat header and Session Info are unaffected.
+- `package.json`: the activity-bar container title and the `soliscodeAiCoder.sessions` view name are "AI Sessions".
+  VS Code shows a single view whose name equals its container's title just once.
+- Trade-off: high-contrast and custom themes get the default-theme shades, not their own `charts.*` values.
+- Tests: a unit test checks that every status has both files, the right fill, and spin only for `~spin` icons. The
+  integration test's `iconId` reads the codicon id from the SVG file name and checks the light/dark pair.
+  `test/support/treeIcons.ts` (`codiconOf`) does the same for the phase 7/8 tests.
+- Not checked visually yet (the colors in a real window, and the spin animation).
+
+`npm run check:full` passed: 244 unit tests, 65 integration tests, the packaging gate and the VSIX smoke test. The
+first two runs had chatScroll timeouts under load (#39); they passed alone and in the third full run.
 
 ## #53 — Claude Agent plan steps: enable Claude Code's todo tools, verified against the real agent ✅
 
