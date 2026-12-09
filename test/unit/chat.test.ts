@@ -212,6 +212,33 @@ suite('chat view model', () => {
     assert.match(off.composer.disabledReason ?? '', /Disconnected/);
   });
 
+  test('Steer is offered while a turn runs and the agent can steer; steered prompts are tagged (#84)', () => {
+    const { store, ctx } = setup();
+    const node = store.getSession('s')!;
+    assert.equal(chatView(ctx, node).composer.canSteer, false, 'idle');
+    store.setPromptInFlight('s', true);
+    assert.equal(chatView(ctx, node).composer.canSteer, false, 'the agent cannot steer');
+    node.capabilities = { close: true, delete: true, steering: true };
+    assert.equal(chatView(ctx, node).composer.canSteer, true);
+    store.setConnected('s', false);
+    assert.equal(chatView(ctx, node).composer.canSteer, false, 'disconnected');
+    store.setConnected('s', true);
+    store.setPromptInFlight('s', false);
+    assert.equal(chatView(ctx, node).composer.canSteer, false, 'the turn ended');
+
+    store.apply('s', [
+      { type: 'MessageUpsert', role: 'user', messageId: 'u1', text: 'go' },
+      { type: 'MessageUpsert', role: 'user', messageId: 'u2', text: 'only v2', steered: true },
+    ]);
+    const users = chatItems(ctx, node).flatMap((i) =>
+      i.kind === 'user' ? [[i.text, i.steered === true]] : [],
+    );
+    assert.deepEqual(users, [
+      ['go', false],
+      ['only v2', true],
+    ]);
+  });
+
   test('composer while a turn runs: stays enabled and lists queued prompts; restoreQueue empties it', () => {
     const { store, ctx } = setup();
     store.setPromptInFlight('s', true);
@@ -364,6 +391,16 @@ suite('chat webview messages (untrusted input)', () => {
       attachmentIds: ['a1'],
     });
     assert.equal(parseWebviewMessage({ type: 'send', text: 1, attachmentIds: [] }), undefined);
+    assert.deepEqual(
+      parseWebviewMessage({ type: 'send', text: 'hi', attachmentIds: [], steer: true }),
+      { type: 'send', text: 'hi', attachmentIds: [], steer: true },
+      'Steer (#84)',
+    );
+    assert.deepEqual(
+      parseWebviewMessage({ type: 'send', text: 'hi', attachmentIds: [], steer: 'yes' }),
+      { type: 'send', text: 'hi', attachmentIds: [] },
+      'only a true steer flag counts',
+    );
     assert.deepEqual(parseWebviewMessage({ type: 'editQueued', id: 'q1' }), {
       type: 'editQueued',
       id: 'q1',

@@ -170,6 +170,47 @@ suite('Real agent: Claude Agent (opt-in)', function () {
     assert.equal(node().stopReason, 'end_turn');
   });
 
+  test('steering redirects the running turn without cancelling it (#84)', async () => {
+    const session = await api.sessions.startSession('claude-agent', workspace);
+    const node = () => api.store.getSession(session.id)!;
+    assert.equal(node().capabilities?.steering, true, 'the agent advertises steering');
+    const turn = api.sessions.submit(
+      session.id,
+      'Write a 600-word story about a lighthouse keeper. No tools.',
+    );
+    await waitFor(() => node().state === 'running', 60_000, 'turn running');
+    await waitFor(
+      () => (
+        api.store.flush(),
+        node().transcript.some((t) => t.kind === 'message' && t.role === 'agent')
+      ),
+      60_000,
+      'the story has started',
+    );
+    const t0 = Date.now();
+    await api.sessions.steer(
+      session.id,
+      'Stop the story now. Instead reply with exactly the word STEERED and nothing else.',
+    );
+    console.log(`steer answered after ${Date.now() - t0} ms`);
+    assert.deepEqual(node().queuedPrompts, [], 'not queued');
+    await turn;
+    await waitFor(() => node().state === 'idle', 120_000, 'turn ends');
+    api.store.flush();
+    const messages = node().transcript.flatMap((t) => (t.kind === 'message' ? [t] : []));
+    const steered = messages.findIndex((t) => t.role === 'user' && t.steered === true);
+    assert.ok(steered > 0, 'the steered prompt is in the transcript, tagged');
+    const after = messages
+      .slice(steered + 1)
+      .filter((t) => t.role === 'agent')
+      .map((t) => t.text)
+      .join('');
+    console.log(`after the steer: ${JSON.stringify(after.slice(0, 200))}`);
+    console.log(`stop reason: ${node().stopReason ?? ''}`);
+    assert.match(after, /STEERED/, 'the agent followed the steer');
+    assert.equal(node().stopReason, 'end_turn', 'the turn was not cancelled');
+  });
+
   test('hidden tool calls: a running line during the turn, a count per run after it (#81)', async () => {
     const config = vscode.workspace.getConfiguration('sunbeam');
     await config.update('chat.showToolCalls', false, vscode.ConfigurationTarget.Global);

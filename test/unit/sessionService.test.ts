@@ -26,6 +26,7 @@ interface Rig {
   service: SessionService;
   store: SessionStore;
   inner: ScriptedBroker;
+  broker: TrackingBroker;
   kv: Map<string, unknown>;
   connections: AcpConnection[];
 }
@@ -94,7 +95,7 @@ function rig(
       },
     },
   });
-  return { service, store, inner, kv, connections };
+  return { service, store, inner, broker, kv, connections };
 }
 
 suite('SessionService against the mock agent', function () {
@@ -422,4 +423,180 @@ suite('SessionService against the mock agent', function () {
       await failing.service.dispose();
     }
   });
+  /** Messages of a session's transcript as `role[:steered]:text`. */
+  function messages(store: SessionStore, id: string): string[] {
+    store.flush();
+    return (store.get(id)?.transcript ?? []).flatMap((t) =>
+      t.kind === 'message' ? [`${t.role}${t.steered ? ':steered' : ''}:${t.text}`] : [],
+    );
+  }
+
+  test('steering: capability detection (#84)', async () => {
+    r = rig(dir, 'steer');
+    const v1 = await r.service.startSession('mock', dir);
+    assert.equal(r.connections[0]!.capabilities.steering, true, 'v1: _meta.steering.supported');
+    assert.equal(v1.capabilities?.steering, true);
+    const none = rig(dir, 'steer-none');
+    const v2 = rig(dir, 'basic-v2', true);
+    try {
+      const plain = await none.service.startSession('mock', dir);
+      assert.equal(plain.capabilities?.steering, false, 'v1 without the extension');
+      const s2 = await v2.service.startSession('mock', dir);
+      assert.equal(s2.capabilities?.steering, true, 'v2: prompts in any state');
+    } finally {
+      for (const x of [none, v2]) {
+        for (const c of x.connections) c.dispose();
+        await x.service.dispose();
+      }
+    }
+  });
+
+  for (const v2 of [false, true]) {
+    test(`steering v${v2 ? 2 : 1}: input joins the running turn; the queue is untouched (#84)`, async () => {
+      r = rig(dir, 'steer', v2);
+      const session = await r.service.startSession('mock', dir);
+      const turn = r.service.prompt(session.id, 'update the tests');
+      await waitFor(
+        () => messages(r!.store, session.id).some((m) => m.startsWith('agent:Checking')),
+        5000,
+        'the turn is under way',
+      );
+      await r.service.submit(session.id, 'queued for later');
+      await r.service.steer(session.id, 'only update v2');
+      assert.deepEqual(
+        r.store.getSession(session.id)!.queuedPrompts.map((q) => q.text),
+        ['queued for later'],
+        'steering does not touch the queue',
+      );
+      await waitFor(
+        () => messages(r!.store, session.id).includes('user:steered:only update v2'),
+        5000,
+        'steered message',
+      );
+      await turn;
+      await waitFor(
+        () => messages(r!.store, session.id).some((m) => m.endsWith('queued for later')),
+        5000,
+        'queued prompt sent after the turn',
+      );
+      const all = messages(r.store, session.id);
+      assert.deepEqual(all.slice(0, 2), [
+        'user:update the tests',
+        v2 ? 'agent:Checking the legacy tests.' : 'agent:Checking the legacy tests. ',
+      ]);
+      assert.ok(all.includes('user:steered:only update v2'), all.join('\n'));
+      assert.ok(
+        all.some((m) => m.includes('steered:only update v2') && m.startsWith('agent')),
+        'the agent got it during the turn',
+      );
+      assert.ok(all.indexOf('user:steered:only update v2') < all.indexOf('user:queued for later'));
+      await r.service.cancel(session.id).catch(() => undefined);
+    });
+  }
+
+  test('steering: an idle agent answers promptRequired and the input is sent as a prompt (#84)', async () => {
+    r = rig(dir, 'steer');
+    const session = await r.service.startSession('mock', dir);
+    const outcome = await r.connections[0]!.steer(session.id, 'hello');
+    assert.deepEqual(outcome, { outcome: 'promptRequired' }, 'idle: nothing started');
+    // The client still thinks a turn runs (the race): the agent finds none.
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.steer(session.id, 'too late');
+    assert.deepEqual(
+      r.store.getSession(session.id)!.queuedPrompts.map((q) => q.text),
+      ['too late'],
+      'held until the session is idle',
+    );
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(
+      () => messages(r!.store, session.id).includes('user:too late'),
+      5000,
+      'sent as a normal prompt',
+    );
+    await r.service.cancel(session.id).catch(() => undefined);
+  });
+
+  test('steering: a rejected steer is queued with a notice; agents without steering queue (#84)', async () => {
+    r = rig(dir, 'steer-error');
+    const session = await r.service.startSession('mock', dir);
+    const turn = r.service.prompt(session.id, 'go');
+    await waitFor(() => r!.store.get(session.id)?.state === 'running', 5000, 'running');
+    await r.service.steer(session.id, 'redirect');
+    r.store.flush();
+    const node = r.store.getSession(session.id)!;
+    assert.deepEqual(
+      node.queuedPrompts.map((q) => q.text),
+      ['redirect'],
+    );
+    assert.ok(
+      node.transcript.some((t) => t.kind === 'notice' && t.title.startsWith('Steering failed')),
+    );
+    assert.ok(!messages(r.store, session.id).some((m) => m.includes('redirect')));
+    await r.service.cancel(session.id);
+    await turn;
+
+    const none = rig(dir, 'steer-none');
+    try {
+      const s = await none.service.startSession('mock', dir);
+      const t = none.service.prompt(s.id, 'go');
+      await waitFor(() => none.store.get(s.id)?.state === 'running', 5000, 'running');
+      await none.service.steer(s.id, 'redirect');
+      assert.deepEqual(
+        none.store.getSession(s.id)!.queuedPrompts.map((q) => q.text),
+        ['redirect'],
+        'queued like Enter',
+      );
+      await none.service.cancel(s.id);
+      await t;
+    } finally {
+      for (const c of none.connections) c.dispose();
+      await none.service.dispose();
+    }
+  });
+
+  for (const v2 of [false, true]) {
+    test(`async questions v${v2 ? 2 : 1}: the session keeps running; Stop leaves them open (#84)`, async () => {
+      r = rig(dir, 'async-question', v2);
+      r.broker.setInner(undefined);
+      const session = await r.service.startSession('mock', dir);
+      const turn = r.service.prompt(session.id, 'go');
+      await waitFor(
+        () => (r!.store.get(session.id)?.pendingRequests.length ?? 0) > 0,
+        5000,
+        'question',
+      );
+      await waitFor(
+        () => messages(r!.store, session.id).some((m) => m.includes('Still working')),
+        5000,
+        'the agent goes on',
+      );
+      const node = r.store.getSession(session.id)!;
+      assert.equal(node.pendingRequests[0]?.async, true);
+      assert.equal(node.state, 'running', 'not requires_action while the turn runs');
+
+      await r.service.cancel(session.id);
+      await turn;
+      await waitFor(() => r!.store.get(session.id)?.state === 'requires_action', 5000, 'needs you');
+      assert.equal(r.store.get(session.id)?.pendingRequests.length, 1, 'still open after Stop');
+      // A prompt is not held back by the open question.
+      const next = r.service.submit(session.id, 'next');
+      await waitFor(
+        () => messages(r!.store, session.id).includes('user:next'),
+        5000,
+        'sent, not queued',
+      );
+      const key = r.store.get(session.id)!.pendingRequests[0]!.key;
+      assert.equal(
+        r.broker.answerElicitation(key, { action: 'accept', content: { question_0: 'v2' } }),
+        true,
+      );
+      await waitFor(
+        () => messages(r!.store, session.id).some((m) => m.includes('async-answer:')),
+        5000,
+        'answer delivered',
+      );
+      await r.service.cancel(session.id);
+      await next;
+    });
+  }
 });

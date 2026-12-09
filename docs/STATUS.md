@@ -66,6 +66,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Mid-turn steering and async questions (overview §6, chat spec §4–5; #84)
+
+- Steer sends a prompt into the running turn (button left of Send / Stop, `Cmd/Ctrl+Enter`, prompt editor); Enter
+  still queues. v1 uses the `_session/steering` extension, v2 an immediate `session/prompt`.
+- Codex async questions (`_meta.codex.delivery: "async"`) keep the session running and survive Stop.
+
 ### 2026-12-09 — Prompt editor panel (overview §6.3, chat spec §4, AGENTS.md; #97)
 
 - The prompt editor is now a CodeMirror webview tab right of the chat tab (Plain text / Markdown, toolbar, preview,
@@ -247,6 +253,60 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #84 — Chat: mid-turn steering (Steer) and Codex async questions ✅
+
+Branch: `feature/mid-turn-steering`. Request (user, 2026-12-09): steer a running turn without cancelling it; the
+Steer button sits below the composer, just left of Send / Stop. Requirements and decisions are recorded on #84.
+
+**Live findings (adapter sources, 2026-12-09):**
+
+- `claude-agent-acp` 0.116.0 (v1): `_session/steering` `{sessionId, prompt, _meta?}` →
+  `{outcome: "injected" | "startedNewTurn" | "promptRequired"}`, advertised by `initialize._meta.steering.supported`.
+  A steer aborts the current generation (or moves a foreground tool to the background) and the original
+  `session/prompt` settles only after the steer is answered. The steered message is not echoed. With
+  `_meta.steering.idleBehavior: "promptRequired"` an idle session starts nothing. Its v2 path has no
+  `_session/steering`: a `session/prompt` during a turn is inserted at priority `now`.
+- `codex-acp` 2.13.0: the same extension and fallback, on v1 and v2. On v2 it echoes the steer as a
+  `user_message`. Async questions are form elicitations with `_meta.codex.delivery: "async"`; the adapter steers
+  the answer into the turn (or starts one).
+- `npm run test:real-agent` (new case): Claude Agent answered the steer in 2 ms, replied with exactly the steered
+  text and ended the turn `end_turn`. #56's finding (a steered slash command ends the turn) still applies to
+  commands.
+
+**Decisions (user):** Steer button left of Send / Stop, `Cmd/Ctrl+Enter`, and the prompt editor; no "steer now" on
+queued items. On `promptRequired`, send as a normal prompt. A "Steered" tag on the user message. On v2, Steer is
+always offered (sends `session/prompt` at once). Codex async questions keep the session `running`, notify once the
+turn ended with the question open, and stay open on Stop.
+
+**What was built:**
+
+- ACP: `NormalizedAgentCapabilities.steering` (v1 from `_meta.steering.supported`, v2 always),
+  `ProtocolDriver.steer` / `AcpConnection.steer` returning `SteerOutcome`. v2's `steer` does not wait for the idle
+  state (the running turn's own prompt does). `ElicitationRequest.async`; `ClientHandlers` tracks async questions
+  apart, so a v1 `session/cancel` does not cancel them.
+- Model: `SessionService.steer` falls back to `submit` when idle or unsupported, applies settings commands at once,
+  queues with a warning notice when the agent rejects the steer, and on `promptRequired` sends normally. v1 shows
+  the steered message before sending (v1 agents may answer before the steer response) and withdraws it on fallback;
+  v2 tags the agent's `user_message` by `messageId` (`SessionStore.markSteered`, either order). `PendingRequest.async`;
+  `deriveState` counts async questions only once the node is otherwise idle; new `turnActive` (busy for queueing,
+  composer, prompt editor) ignores `requires_action` caused by async questions alone. Prompt content building moved
+  to `promptContent`.
+- Chat: `composer.canSteer`; Steer button (`compass` icon, "Steer") in a right-hand group with Send / Stop, disabled
+  while nothing is typed; `Cmd/Ctrl+Enter`; placeholder mentions Steer; `send.steer` message; "Steered" tag on user
+  messages. Prompt editor: `status.canSteer`, Steer button left of Send.
+- Mock agent: `steering` / `steeringError` (v1 `_session/steering`), v2 mid-turn prompts are inserted, steps
+  `waitForSteer` and `elicitAsync`; scenarios `steer`, `steer-error`, `steer-none`, `steer-chat`, `async-question`.
+- Tests: unit (capability detection; v1/v2 steering with the queue untouched; `promptRequired`; rejected and
+  unsupported steering; v1/v2 async questions; state table; `markSteered` order; presentation and message parsing),
+  integration (`chatSteer.test.ts`: button position, Cmd/Ctrl+Enter, Enter queues, prompt editor Steer, async
+  question across Stop; the composer row has no Steer without support), real agent (above).
+
+**Small choices:** Steer shows only when it can act (a turn runs, the agent supports it). Without support,
+`Cmd/Ctrl+Enter` behaves like Enter. An unknown v1 steering outcome is logged and treated as `injected`.
+
+`npm run check:full` passed: 296 unit tests, 97 integration tests, the packaging gate and the VSIX smoke test.
+The new real-agent steering case passed against Claude Agent (`npm run test:real-agent`, run with `MOCHA_GREP`).
 
 ## #99 — Sessions panel: robot icon on every Model row; folder icon on Working Directory ✅
 

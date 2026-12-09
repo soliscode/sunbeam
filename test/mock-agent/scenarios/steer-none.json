@@ -1,0 +1,4 @@
+{
+  "protocolVersions": [1],
+  "prompt": { "v1": [{ "waitForCancel": true }] }
+}

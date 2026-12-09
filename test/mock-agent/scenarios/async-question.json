@@ -1,0 +1,46 @@
+{
+  "protocolVersions": [1, 2],
+  "prompt": {
+    "v1": [
+      {
+        "elicitAsync": {
+          "mode": "form",
+          "message": "Codex keeps working while you answer. Your answer continues the conversation.",
+          "requestedSchema": {
+            "type": "object",
+            "properties": { "question_0": { "type": "string", "title": "Which test suite?" } },
+            "required": ["question_0"]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "Still working." }
+        }
+      },
+      { "waitForCancel": true }
+    ],
+    "v2": [
+      {
+        "elicitAsync": {
+          "mode": "form",
+          "message": "Codex keeps working while you answer. Your answer continues the conversation.",
+          "requestedSchema": {
+            "type": "object",
+            "properties": { "question_0": { "type": "string", "title": "Which test suite?" } },
+            "required": ["question_0"]
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message",
+          "messageId": "work-1",
+          "content": [{ "type": "text", "text": "Still working." }]
+        }
+      },
+      { "waitForCancel": true }
+    ]
+  }
+}

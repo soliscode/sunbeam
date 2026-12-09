@@ -96,6 +96,7 @@ suite('Chat composer button row (integration, #91)', function () {
       { icon: row()?.end?.icon, title: row()?.end?.title, disabled: row()?.end?.disabled },
       { icon: 'debug-stop', title: 'Stop the turn', disabled: false },
     );
+    assert.equal(row()?.steer, undefined, 'no Steer: the agent cannot steer (#84)');
     await type('a follow-up');
     await waitFor(() => row()?.end?.action === 'send', 5000, 'Send again once text is typed');
     assert.match(row()?.end?.title ?? '', /^Queue/, 'it queues while the turn runs');

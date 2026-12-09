@@ -1,0 +1,6 @@
+{
+  "protocolVersions": [1],
+  "steering": true,
+  "steeringError": true,
+  "prompt": { "v1": [{ "waitForCancel": true }] }
+}

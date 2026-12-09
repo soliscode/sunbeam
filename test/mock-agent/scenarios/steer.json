@@ -1,0 +1,64 @@
+{
+  "protocolVersions": [1, 2],
+  "steering": true,
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Checking the legacy tests. "
+          }
+        }
+      },
+      {
+        "waitForSteer": true
+      },
+      {
+        "sleep": 300
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": " Only v2 updated."
+          }
+        }
+      }
+    ],
+    "v2": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message",
+          "messageId": "work-1",
+          "content": [
+            {
+              "type": "text",
+              "text": "Checking the legacy tests."
+            }
+          ]
+        }
+      },
+      {
+        "waitForSteer": true
+      },
+      {
+        "sleep": 300
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message",
+          "messageId": "work-2",
+          "content": [
+            {
+              "type": "text",
+              "text": "Only v2 updated."
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
