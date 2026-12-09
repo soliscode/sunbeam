@@ -23,6 +23,7 @@
     "dist/**",
     "out/**",
     ".vscode-test/**",
+    "skills/**",
     "package-lock.json",
     "*.vsix",
     "test/golden/**",
