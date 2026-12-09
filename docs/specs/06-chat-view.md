@@ -49,8 +49,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   same values as the Sessions panel rows (Model shows the model in use). On a connected top-level
   session each is a button that opens the Sessions panel's QuickPick (`soliscodeAiCoder.changeSetting`);
   subagents and disconnected sessions show them as text. When the node has a Model setting, the
-  subtitle shows only the harness. Both views read the store, so a change made in either, or reported
-  by the agent (`config_option_update`, `current_mode_update`), shows in both.
+  subtitle shows only the harness. They sit on the harness row (#40), compact and without a border, with
+  short labels: `Claude Agent · Model: Opus 5.5 ▾ · Thought: High ▾ · Mode: Ask ▾`; the row wraps
+  on narrow tabs. Tooltips and screen-reader labels use the full names. Both views read the store,
+  so a change made in either, or reported by the agent (`config_option_update`,
+  `current_mode_update`), shows in both.
 
 ### 3. Links out (webview → `postMessage` → extension → `LinkService`)
 
