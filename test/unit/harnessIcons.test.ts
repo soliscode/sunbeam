@@ -9,6 +9,7 @@ import {
   themedSvg,
 } from '../../src/harness/harnessIcons';
 import { type FetchLike } from '../../src/harness/registryCache';
+import { LatestRequest } from '../../src/util/latest';
 
 const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M0 0h1v1z"/></svg>';
@@ -109,5 +110,28 @@ suite('harness icons (#24)', () => {
     assert.ok(files);
     assert.equal(files.light, files.dark);
     assert.deepEqual(new Uint8Array(await fs.readFile(files.light)), PNG);
+  });
+});
+
+suite('LatestRequest', () => {
+  test('only the newest request per key applies, whatever order the answers arrive in', async () => {
+    const latest = new LatestRequest<object>();
+    const tab = {};
+    const other = {};
+    let icon = 'none';
+    const answer = (value: string, delayMs: number, current: () => boolean) =>
+      new Promise<void>((resolve) =>
+        setTimeout(() => {
+          if (current()) icon = value;
+          resolve();
+        }, delayMs),
+      );
+    // Before the registry loads: the default icon, answered slowly; after: the harness icon, answered fast.
+    const early = answer('default', 20, latest.begin(tab));
+    const late = answer('claude', 1, latest.begin(tab));
+    const otherTab = latest.begin(other);
+    await Promise.all([early, late]);
+    assert.equal(icon, 'claude');
+    assert.equal(otherTab(), true, 'keys are independent');
   });
 });
