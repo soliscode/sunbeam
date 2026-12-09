@@ -1,0 +1,45 @@
+{
+  "protocolVersions": [1],
+  "configOptions": [
+    {
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "type": "select",
+      "currentValue": "default",
+      "options": [
+        { "value": "default", "name": "Default (recommended)", "description": "Opus 5.5" },
+        { "value": "sonnet", "name": "Sonnet", "description": "Fast everyday model" },
+        { "value": "haiku", "name": "Haiku" }
+      ]
+    }
+  ],
+  "afterNew": {
+    "v1": [
+      {
+        "sessionUpdate": "available_commands_update",
+        "availableCommands": [
+          { "name": "model", "description": "Set the model", "input": { "hint": "<model>" } },
+          {
+            "name": "review",
+            "description": "Review the changes on the current branch",
+            "input": { "hint": "[base branch]" }
+          },
+          { "name": "pr-review", "description": "Review a pull request" },
+          { "name": "preview", "description": "Show a preview" },
+          { "name": "context", "description": "Show context usage" }
+        ]
+      }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "A prompt reached the agent." }
+        }
+      }
+    ]
+  }
+}
