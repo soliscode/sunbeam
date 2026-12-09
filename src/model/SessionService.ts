@@ -22,7 +22,12 @@ import {
 } from './persistence';
 import { type SessionStore } from './SessionStore';
 import { replacementPatches } from './replaceSession';
-import { type SessionLive, type SessionRecord } from './types';
+import {
+  type PromptAttachment,
+  type QueuedPrompt,
+  type SessionLive,
+  type SessionRecord,
+} from './types';
 
 /** JSON-RPC "invalid params": a v2 agent rejecting an unsupported `replayFrom`. */
 const INVALID_PARAMS = -32602;
@@ -51,16 +56,6 @@ interface ConnectionProvider {
  * Records where a session starts (overview §7): the current branch (`baseRef`) and HEAD (`startCommit`) of
  * its cwd. Implemented by `git/`; the model only knows this port.
  */
-/** A file or selection attached to a prompt. */
-export interface PromptAttachment {
-  /** `file:` URI. */
-  uri: string;
-  /** Display name (relative path, or `file.ts:10-20` for a selection). */
-  name: string;
-  /** Selection text (embedded context); omitted for a file reference. */
-  text?: string | undefined;
-}
-
 export interface BaseRefSource {
   capture(cwd: string): Promise<{ baseRef?: string; startCommit?: string }>;
 }
@@ -127,8 +122,48 @@ export class SessionService {
         // A replay in progress must not overwrite the cache: if it fails, the cache is shown again.
         if (c.keys.includes('transcript') && !store.isReplaying(c.sessionId))
           this.scheduleCache(c.sessionId);
+        if (c.keys.some((k) => k === 'state' || k === 'queue' || k === 'connection'))
+          this.drainQueue(c.sessionId);
       }),
     );
+  }
+
+  /** Busy: a turn is running or waits for the user; a prompt sent now is queued instead. */
+  private isBusy(node: SessionLive): boolean {
+    return node.promptInFlight || node.state === 'running' || node.state === 'requires_action';
+  }
+
+  /**
+   * Sends a prompt now when the session is idle, else queues it until the current turn ends (like a CLI
+   * agent's type-ahead). Prompts already queued go first, so the order is kept.
+   */
+  async submit(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
+    const node = this.requireTopLevel(id, 'Prompting');
+    if (this.isBusy(node) || node.queuedPrompts.length > 0) {
+      this.options.store.enqueuePrompt(id, text, attachments);
+      return;
+    }
+    await this.prompt(id, text, attachments);
+  }
+
+  /** Removes a queued prompt and returns it (to edit it, or to drop it). */
+  takeQueuedPrompt(id: string, queuedId: string): QueuedPrompt | undefined {
+    this.requireTopLevel(id, 'Editing the queue');
+    return this.options.store.takeQueuedPrompt(id, queuedId);
+  }
+
+  /** Sends the oldest queued prompt once the session is connected and idle. */
+  private drainQueue(id: string): void {
+    const { store, logger } = this.options;
+    const node = store.getSession(id);
+    if (!node?.connected || !node.queuedPrompts.length || store.isReplaying(id)) return;
+    if (this.isBusy(node) || node.state !== 'idle') return;
+    const next = store.takeQueuedPrompt(id);
+    if (!next) return;
+    // `prompt` marks the turn in flight before its first await, so the next change does not send another.
+    void this.prompt(id, next.text, next.attachments).catch((err: unknown) => {
+      logger.error(`Queued prompt failed for ${id}: ${errorMessage(err)}`);
+    });
   }
 
   private scheduleCache(id: string): void {
@@ -648,6 +683,8 @@ export class SessionService {
   async cancel(id: string): Promise<void> {
     const node = this.options.store.get(id);
     if (!node) throw new Error(`Unknown session ${id}`);
+    // Stopping the turn must not start the queued ones: they go back to the composer to edit or send.
+    if (node.kind === 'session') this.options.store.restoreQueue(id);
     if (node.kind === 'subagent' && !node.canCancel)
       throw new Error(`Subagent ${id} cannot be cancelled`);
     await this.connectionFor(id).cancel(id);
