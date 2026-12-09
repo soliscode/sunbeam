@@ -298,10 +298,6 @@ export function createV2Adapter(logger: Logger): ProtocolAdapter {
             ];
           case 'replay_complete':
             return [{ type: 'ReplayComplete' }];
-          case 'terminal_update':
-          case 'terminal_output_chunk':
-            // Agent-owned terminal display: kept raw for the chat transcript (phase 6).
-            return [{ type: 'Unknown', variant, raw: u }];
           default:
             return adaptShared(u, logger);
         }

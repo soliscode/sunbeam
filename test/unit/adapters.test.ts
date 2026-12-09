@@ -387,7 +387,21 @@ suite('ProtocolAdapterV2', () => {
 
   test('replay_complete, terminal display, plans, subagents, unknown "_" variants', () => {
     assert.deepEqual(one(u('replay_complete')), { type: 'ReplayComplete' });
-    assert.equal(one(u('terminal_output_chunk', { terminalId: 't', data: 'x' })).type, 'Unknown');
+    // Agent terminals reach the model (#25: they were passed through as Unknown).
+    assert.deepEqual(one(u('terminal_output_chunk', { terminalId: 't', data: 'eA==' })), {
+      type: 'TerminalOutputChunk',
+      terminalId: 't',
+      dataBase64: 'eA==',
+    });
+    const term = one(
+      u('terminal_update', { terminalId: 't', command: 'npm test', exitStatus: { exitCode: 0 } }),
+    );
+    assert.ok(term.type === 'TerminalUpsert');
+    assert.equal(term.command, 'npm test');
+    assert.deepEqual(term.exitStatus, {
+      exitCode: 0,
+      signal: null,
+    });
     assert.equal(
       one(u('plan_update', { plan: { type: 'items', planId: 'p', entries: [] } })).type,
       'PlanUpsert',
