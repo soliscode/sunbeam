@@ -4,15 +4,24 @@
  */
 import '@vscode/codicons/dist/codicon.css';
 import './chat.css';
+import {
+  completionContext,
+  highlightParts,
+  type MatchRange,
+  rankMatches,
+  type Ranked,
+} from './completion';
 import { h, icon } from './dom';
 import {
   type AttachmentView,
   type ChatItem,
   type ChatView,
+  type ComposerCommand,
   type HeaderSetting,
   type HostMessage,
   type QueuedPromptView,
   type RenderedItem,
+  type RenderedSuggestions,
   type RenderedTheme,
   type WebviewMessage,
 } from './protocol';
@@ -261,7 +270,13 @@ const input = h('textarea', {
   rows: '1',
   placeholder: IDLE_PLACEHOLDER,
   'aria-label': 'Message',
+  'aria-autocomplete': 'list',
+  'aria-controls': 'suggest-list',
+  'aria-expanded': 'false',
 });
+/** The agent's argument hint, greyed out after `/<name> ` (#80); the typed text is invisible, for alignment. */
+const ghost = h('div', { class: 'input-ghost', 'aria-hidden': 'true', hidden: true });
+const inputWrap = h('div', { class: 'input-wrap' }, input, ghost);
 const sendButton = h(
   'button',
   { class: 'button primary send', title: 'Send (Enter)' },
@@ -279,16 +294,18 @@ const attachButton = iconButton('mention', 'Attach a file (@)', () => {
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
-const suggestions = h('ul', { class: 'suggestions', role: 'listbox', hidden: true });
+// Slash-command completion (#80): names on the left, the selected one's details on the right (below in a
+// narrow tab), like VS Code's suggest widget with "Read More" open.
+const suggestList = h('ul', { class: 'suggest-list', id: 'suggest-list', role: 'listbox' });
+const suggestDetails = h('div', { class: 'suggest-details', id: 'suggest-details' });
+const suggestions = h('div', { class: 'suggest', hidden: true }, suggestList, suggestDetails);
 let attachments: AttachmentView[] = [];
-let suggestionIndex = 0;
-let suggestionItems: { name: string; description: string; hint?: string | undefined }[] = [];
 
 composer.append(
   queue,
   suggestions,
   chips,
-  h('div', { class: 'input-row' }, attachButton, input, sendButton, cancelButton),
+  h('div', { class: 'input-row' }, attachButton, inputWrap, sendButton, cancelButton),
   reason,
 );
 
@@ -347,78 +364,220 @@ function send(): void {
   const text = input.value;
   if (!text.trim() && attachments.length === 0) return;
   post({ type: 'send', text, attachmentIds: attachments.map((a) => a.id) });
+  clearInput();
+}
+
+function clearInput(): void {
   input.value = '';
   autosize();
   hideSuggestions();
+  renderGhost('');
 }
+
+// ---------------- slash-command completion (#80) ----------------
+
+interface Suggestion {
+  /** The row: a command name or an argument value, with the matched characters highlighted. */
+  label: string;
+  prefix: string;
+  ranges: MatchRange[];
+  current: boolean;
+  details: () => (Node | string | null)[];
+  /** Tab inserts; Enter and a click also send settings values, which the host applies at once. */
+  accept: (send: boolean) => void;
+}
+
+let suggestionKind: RenderedSuggestions['kind'] = 'command';
+let suggestionItems: Suggestion[] = [];
+let suggestionIndex = 0;
+/** Escape closed the popup: view updates leave it closed until the text changes. */
+let suggestionsDismissed = false;
 
 function hideSuggestions(): void {
   suggestions.hidden = true;
   suggestionItems = [];
+  suggestList.replaceChildren();
+  suggestDetails.replaceChildren();
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-activedescendant');
+}
+
+function detailLine(label: string, value: string, mono = false): HTMLElement {
+  return h(
+    'div',
+    { class: 'detail-line' },
+    h('span', { class: 'muted' }, `${label}: `),
+    h('span', { class: mono ? 'mono' : '' }, value),
+  );
+}
+
+function commandSuggestion({ item: c, ranges }: Ranked<ComposerCommand>): Suggestion {
+  return {
+    label: c.name,
+    prefix: '/',
+    ranges,
+    current: false,
+    details: () => [
+      h('div', { class: 'detail-title mono' }, `/${c.name}`),
+      c.description
+        ? h('div', { class: 'detail-text' }, c.description)
+        : h('div', { class: 'muted' }, 'No description.'),
+      c.hint ? detailLine('Argument', c.hint, true) : null,
+      c.setting ? detailLine(`Current ${c.setting.optionName}`, c.setting.currentLabel) : null,
+    ],
+    accept: () => {
+      input.value = `/${c.name} `;
+      input.setSelectionRange(input.value.length, input.value.length);
+      suggestionIndex = 0;
+      updateSuggestions();
+      input.focus();
+    },
+  };
+}
+
+type SettingChoice = NonNullable<ComposerCommand['setting']>['choices'][number];
+
+function choiceSuggestion(
+  c: ComposerCommand,
+  { item: v, ranges }: Ranked<SettingChoice>,
+): Suggestion {
+  const text = `/${c.name} ${v.value}`;
+  return {
+    label: v.name,
+    prefix: '',
+    ranges,
+    current: v.current,
+    details: () => [
+      h('div', { class: 'detail-title' }, v.name),
+      v.description ? h('div', { class: 'detail-text' }, v.description) : null,
+      detailLine('Command', text, true),
+      v.current
+        ? h('div', { class: 'muted' }, `The current ${c.setting?.optionName ?? 'value'}.`)
+        : h('div', { class: 'muted' }, 'Enter applies it at once.'),
+    ],
+    accept: (andSend) => {
+      if (andSend) {
+        // A config change, not a prompt (#56); attachments stay for the next prompt.
+        if (!view?.composer.enabled) return;
+        post({ type: 'applySetting', text });
+        clearInput();
+      } else {
+        input.value = text;
+        input.setSelectionRange(text.length, text.length);
+        hideSuggestions();
+        renderGhost('');
+      }
+      input.focus();
+    },
+  };
+}
+
+function renderGhost(hint: string): void {
+  ghost.replaceChildren(
+    ...(hint ? [h('span', { class: 'ghost-typed' }, input.value), h('span', {}, hint)] : []),
+  );
+  ghost.hidden = !hint;
 }
 
 function updateSuggestions(): void {
   const commands = view?.composer.commands ?? [];
-  const match = /^\/(\S*)$/.exec(input.value);
-  if (!match || commands.length === 0) {
+  const context = completionContext(input.value);
+  let items: Suggestion[] = [];
+  let hint = '';
+  if (context.kind === 'command') {
+    items = rankMatches(commands, context.query, (c) => ({
+      label: c.name,
+      description: c.description,
+    })).map(commandSuggestion);
+  } else if (context.kind === 'argument') {
+    const lower = context.command.toLowerCase();
+    const command = commands.find((c) => c.name.toLowerCase() === lower);
+    if (command?.setting)
+      items = rankMatches(command.setting.choices, context.query.trim(), (v) => ({
+        label: v.name,
+        alt: v.value,
+        description: v.description,
+      })).map((r) => choiceSuggestion(command, r));
+    else if (command?.hint && context.query === '') hint = command.hint;
+  }
+  renderGhost(hint);
+  if (items.length === 0) {
     hideSuggestions();
+    reportRendered();
     return;
   }
-  const prefix = (match[1] ?? '').toLowerCase();
-  suggestionItems = commands.filter((c) => c.name.toLowerCase().startsWith(prefix));
-  if (suggestionItems.length === 0) {
-    hideSuggestions();
-    return;
-  }
-  suggestionIndex = Math.min(suggestionIndex, suggestionItems.length - 1);
-  suggestions.replaceChildren(
-    ...suggestionItems.map((c, i) => {
+  suggestionKind = context.kind === 'argument' ? 'argument' : 'command';
+  suggestionItems = items;
+  suggestionIndex = Math.min(suggestionIndex, items.length - 1);
+  suggestList.setAttribute('aria-label', suggestionKind === 'argument' ? 'Values' : 'Commands');
+  suggestList.replaceChildren(
+    ...items.map((item, i) => {
       const li = h(
         'li',
-        {
-          role: 'option',
-          class: i === suggestionIndex ? 'selected' : '',
-          'aria-selected': i === suggestionIndex ? 'true' : 'false',
-        },
-        h('span', { class: 'mono' }, `/${c.name}`),
-        ' ',
-        h('span', { class: 'muted' }, c.description),
-        c.hint ? h('span', { class: 'muted' }, ` — ${c.hint}`) : null,
+        { role: 'option', id: `suggest-${i}`, 'aria-selected': 'false' },
+        h(
+          'span',
+          { class: suggestionKind === 'command' ? 'suggest-label mono' : 'suggest-label' },
+          item.prefix,
+          ...highlightParts(item.label, item.ranges).map((p) =>
+            p.match ? h('span', { class: 'match' }, p.text) : p.text,
+          ),
+        ),
+        item.current
+          ? h('span', { class: 'suggest-current', title: 'Current' }, icon('check'))
+          : null,
       );
       li.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        acceptSuggestion(i);
+        item.accept(true);
+      });
+      // The details follow the mouse too; the list does not scroll under it.
+      li.addEventListener('mouseenter', () => {
+        selectSuggestion(i, false);
       });
       return li;
     }),
   );
   suggestions.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  selectSuggestion(suggestionIndex, true);
 }
 
-function acceptSuggestion(i: number): void {
-  const c = suggestionItems[i];
-  if (!c) return;
-  input.value = `/${c.name} `;
-  hideSuggestions();
-  input.focus();
+/** Marks row `i` as selected, shows its details and (for keyboard moves) scrolls it into view. */
+function selectSuggestion(i: number, scroll: boolean): void {
+  const item = suggestionItems[i];
+  if (!item) return;
+  suggestionIndex = i;
+  suggestList.querySelectorAll('li').forEach((li, n) => {
+    const selected = n === i;
+    li.classList.toggle('selected', selected);
+    li.setAttribute('aria-selected', selected ? 'true' : 'false');
+    if (selected) li.setAttribute('aria-describedby', 'suggest-details');
+    else li.removeAttribute('aria-describedby');
+    if (selected && scroll) li.scrollIntoView({ block: 'nearest' });
+  });
+  input.setAttribute('aria-activedescendant', `suggest-${i}`);
+  suggestDetails.replaceChildren(...item.details().filter((n) => n !== null));
+  reportRendered();
 }
 
-input.addEventListener('keydown', (e) => {
+function onKey(e: KeyboardEvent): void {
   if (!suggestions.hidden) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const n = suggestionItems.length;
-      suggestionIndex = (suggestionIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
-      updateSuggestions();
+      selectSuggestion((suggestionIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n, true);
       return;
     }
-    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
       e.preventDefault();
-      acceptSuggestion(suggestionIndex);
+      suggestionItems[suggestionIndex]?.accept(e.key === 'Enter');
       return;
     }
     if (e.key === 'Escape') {
+      suggestionsDismissed = true;
       hideSuggestions();
+      reportRendered();
       return;
     }
   }
@@ -426,7 +585,8 @@ input.addEventListener('keydown', (e) => {
     e.preventDefault();
     send();
   }
-});
+}
+input.addEventListener('keydown', onKey);
 
 input.addEventListener('input', (e) => {
   autosize();
@@ -442,6 +602,7 @@ input.addEventListener('input', (e) => {
     }
   }
   suggestionIndex = 0;
+  suggestionsDismissed = false;
   updateSuggestions();
 });
 sendButton.addEventListener('click', send);
@@ -460,6 +621,8 @@ function renderComposer(v: ChatView): void {
   sendButton.title = c.running ? 'Queue (Enter): sent when the agent is done' : 'Send (Enter)';
   input.placeholder = c.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
   renderQueue(c.queued);
+  // Commands and current values can change while completing, and may arrive after `/` was typed.
+  if (!suggestionsDismissed && completionContext(input.value).kind !== 'none') updateSuggestions();
   reason.textContent = c.disabledReason ?? '';
   reason.hidden = !c.disabledReason;
 }
@@ -506,6 +669,22 @@ function renderedTheme(): RenderedTheme {
   return { background: getComputedStyle(document.body).backgroundColor, panelBorder };
 }
 
+/** Test mode: the completion popup (#80). */
+function renderedSuggestions(): RenderedSuggestions | undefined {
+  if (suggestions.hidden) return undefined;
+  const rows = [...suggestList.querySelectorAll<HTMLElement>('li')];
+  return {
+    kind: suggestionKind,
+    items: rows.map((li) => li.querySelector('.suggest-label')?.textContent ?? ''),
+    highlighted: rows.map((li) =>
+      [...li.querySelectorAll('.match')].map((m) => m.textContent).join(''),
+    ),
+    selected: rows.findIndex((li) => li.getAttribute('aria-selected') === 'true'),
+    details: suggestDetails.textContent,
+    stacked: getComputedStyle(suggestions).flexDirection === 'column',
+  };
+}
+
 /** Test mode: tell the host what is on screen. */
 function reportRendered(): void {
   if (!view?.testMode) return;
@@ -541,6 +720,9 @@ function reportRendered(): void {
       (el) => `${el.dataset['setting'] ?? ''}: ${el.dataset['value'] ?? ''}`,
     ),
     theme: renderedTheme(),
+    suggestions: renderedSuggestions(),
+    input: input.value,
+    inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,
@@ -573,6 +755,25 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       list.scrollTop = msg.to === 'top' ? 0 : list.scrollHeight;
       post({ type: 'testAck', seq: msg.seq });
       // Scroll events are dispatched before animation frame callbacks: report the pin state after it.
+      requestAnimationFrame(reportRendered);
+      return;
+    case 'testKey':
+      if (!view?.testMode) return;
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: msg.key, cancelable: true }));
+      post({ type: 'testAck', seq: msg.seq });
+      return;
+    case 'testHover': {
+      if (!view?.testMode) return;
+      const target = document.querySelector(msg.selector);
+      if (!(target instanceof HTMLElement)) return;
+      target.dispatchEvent(new MouseEvent('mouseenter'));
+      post({ type: 'testAck', seq: msg.seq });
+      return;
+    }
+    case 'testWidth':
+      if (!view?.testMode) return;
+      composer.style.width = msg.width === undefined ? '' : `${msg.width}px`;
+      post({ type: 'testAck', seq: msg.seq });
       requestAnimationFrame(reportRendered);
       return;
     case 'snapshot':

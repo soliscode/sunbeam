@@ -43,10 +43,24 @@ export interface ConnectionBanner {
   busy: boolean;
 }
 
-interface ComposerCommand {
+export interface ComposerCommand {
   name: string;
   description: string;
+  /** The agent's hint for the command's input, shown after `/<name> ` until something is typed. */
   hint?: string | undefined;
+  /** Settings commands (#56, #80): the values to complete; picking one applies it as a config change. */
+  setting?:
+    | {
+        optionName: string;
+        currentLabel: string;
+        choices: {
+          value: string;
+          name: string;
+          description?: string | undefined;
+          current: boolean;
+        }[];
+      }
+    | undefined;
 }
 
 interface ChatComposer {
@@ -223,6 +237,20 @@ export interface RenderedTheme {
   panelBorder: string;
 }
 
+/** The slash-command completion popup (integration tests, #80); undefined while it is closed. */
+export interface RenderedSuggestions {
+  kind: 'command' | 'argument';
+  /** Row labels, in order. */
+  items: string[];
+  /** The highlighted characters of each row, joined. */
+  highlighted: string[];
+  selected: number;
+  /** Text of the details pane. */
+  details: string;
+  /** The details pane is below the list (narrow tab) rather than beside it. */
+  stacked: boolean;
+}
+
 /** The transcript's scroll state (integration tests, #30). */
 export interface RenderedScroll {
   /** Following new content. */
@@ -249,7 +277,11 @@ export type HostMessage =
   | { type: 'testClick'; seq: number; selector: string }
   | { type: 'testInput'; seq: number; text: string }
   /** Test mode only: scroll the transcript like a user would. */
-  | { type: 'testScroll'; seq: number; to: 'top' | 'bottom' };
+  | { type: 'testScroll'; seq: number; to: 'top' | 'bottom' }
+  /** Test mode only (#80): a key pressed in the composer, the mouse over an element, the composer's width. */
+  | { type: 'testKey'; seq: number; key: string }
+  | { type: 'testHover'; seq: number; selector: string }
+  | { type: 'testWidth'; seq: number; width?: number | undefined };
 
 export interface AttachmentView {
   /** Opaque id (host keeps the URI). */
@@ -262,6 +294,8 @@ export interface AttachmentView {
 export type WebviewMessage =
   | { type: 'ready' }
   | { type: 'send'; text: string; attachmentIds: string[] }
+  /** A settings value picked from the completion list (#80): `/model sonnet`, applied as a config change. */
+  | { type: 'applySetting'; text: string }
   | { type: 'cancel' }
   | { type: 'mentionFile' }
   | { type: 'removeAttachment'; id: string }
@@ -306,4 +340,8 @@ export type WebviewMessage =
       /** Header settings as `Label: value` (#37). */
       settings: string[];
       theme: RenderedTheme;
+      suggestions?: RenderedSuggestions | undefined;
+      /** The composer's text, and the greyed argument hint after `/<name> ` (#80; empty when none). */
+      input: string;
+      inputHint: string;
     };
