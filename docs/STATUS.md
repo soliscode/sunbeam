@@ -69,6 +69,13 @@ above are deliberate policy, not suppressions.
 
 - New `Account Limits` row after `Context` for agents that advertise the unstable ACP `quota` capability.
 
+### 2026-12-08 — Session Info: plan steps and the checklist next to the plan document (overview §6.2; phase 4; #49)
+
+- The Plan section shows the latest plan document and the latest checklist together. A new plan replaces only the
+  plan of its kind (#43 replaced any plan).
+- Steps and their statuses come only from the ACP checklist (`items` plan entries). A Markdown plan shows its document
+  row only; steps are not parsed from it (user decision: parsed steps never update and are unreliable).
+
 ### 2026-12-08 — Chat: collapsed tool calls take one line (phase 6 §2; #48)
 
 - A collapsed tool call card is one line, with the title cut off by an ellipsis and the full title as its tooltip.
@@ -218,6 +225,39 @@ credit balances, spend caps) from the unstable ACP quota API.
 `npm run check:full` passes: 240 unit tests, 65 integration tests, the packaging gate and the VSIX smoke test.
 Still to do by a reviewer: F5 with a harness pointing at the mock scenario `quota`. No real agent advertises `quota`
 yet.
+
+## #49 — Session Info: plan steps and their status, not only the plan document ✅
+
+Branch: `feature/plan-steps-in-info`. User report (2026-12-08): in plan mode, the Plan section showed only a link to
+the plan document, never the steps or their status.
+
+- **Cause (checked against Claude Agent ACP 0.115.1, `dist/exit-plan.js`, `dist/plans.js`):**
+  - An approved plan-mode plan is a Markdown `plan_update` (`planId: "plan-mode"`), without steps or statuses.
+  - Statuses come only in the checklist (`planId: "plan"`, from TodoWrite and the Task tools).
+  - Session Info showed only the plan sent last (#43), and a Markdown plan as one document row.
+- **User decisions:**
+  - Show both plans: the plan document and the checklist with live statuses.
+  - Steps come only from ACP. A first version parsed the numbered items of a Markdown plan as steps; it was removed
+    before merging, because parsed steps never update and are not reliable.
+- **Model:** `SessionLive.currentChecklistId` next to `currentPlanId`. `PlanUpsert` sets the one of the plan's kind
+  (`items` → checklist). `/clear` and reconnects reset both.
+- **Session Info** (`InfoTreeProvider`, `infoPresentation`):
+  - `visiblePlans`: proposed plan, then the plan document, then the checklist.
+  - The checklist lists its ACP entries (status icon, priority, tooltip). A Markdown plan (also the proposed plan)
+    has its document row only.
+  - With several plans: group rows "Proposed plan" / Markdown title / "Checklist" (was the first entry). The
+    checklist's group row shows `planProgress` "n/m done".
+- **Tests:**
+  - `infoPanel.test.ts` (unit): both kinds shown and replaced per kind; `planProgress` counts checklist entries and
+    nothing for a Markdown plan.
+  - `planMode.test.ts`: after approval, the plan document plus the checklist with statuses. The mock scenario
+    `plan-mode` now sends the checklist like the adapter.
+  - `infoPanel.test.ts` (integration): updated for showing both plans; a Markdown plan with list items still shows
+    only its document row.
+
+`npm run check:full` passes (rebased on `main` with #51): 241 unit tests, 65 integration tests, the packaging
+gate and the VSIX smoke test.
+`chatScroll.test.ts` failed intermittently in slow (loaded) full runs, unrelated to this change; tracked in #50.
 
 ## #48 — Chat: collapsed tool calls take one line ✅
 

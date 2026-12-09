@@ -224,12 +224,13 @@ Shows the selected session — or, after drill-in, a subagent. Sections (collaps
    (§7: the recorded base, or the default branch once that is gone); `origin/HEAD` is shown as the
    branch it points to. Click → branch graph (D8). Context: Open All Changes
    (multi-diff vs merge-base), Open in Built-in Graph, Copy Branch Name. Hidden if not a git repo.
-2. **Plan** — the current plan: the one the agent sent or changed last, live (a new plan replaces it;
-   a `/clear` prompt and any reconnect empty the section; replayed or cached plans are not shown, the
-   chat keeps them). `items` plans: one row per entry with status icon
-   (`circle-large-outline` / `loading~spin` / `pass-filled`) and priority in description.
-   `markdown` plans: one row; click opens `path` if given, else opens content in a read-only
-   virtual document (`soliscode-plan:` URI). Empty plans hidden. `plan_removed` hides it. A plan-mode
+2. **Plan** — the current plans: the plan document and the checklist the agent sent or changed last, live
+   (a new plan replaces only the plan of its kind, so both show together, #49; a `/clear` prompt and any
+   reconnect empty the section; replayed or cached plans are not shown, the chat keeps them). `items` plans:
+   one row per entry with status icon (`circle-large-outline` / `loading~spin` / `pass-filled`) and priority
+   in description; these ACP entries are the only source of steps. `markdown` plans: one document row (steps
+   are not parsed from the content); click opens `path` if given, else opens content in a read-only virtual
+   document (`soliscode-plan:` URI). Empty plans hidden. `plan_removed` hides it. A plan-mode
    plan awaiting approval (an open `switch_mode` tool call with `rawInput.plan`) shows first as a
    "Proposed plan" (#31).
 3. **Modified Files** — default: files the agent changed in the current session run (emptied by

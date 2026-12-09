@@ -10,6 +10,7 @@ import {
   planDocLabel,
   planEntryIcon,
   planLabel,
+  planProgress,
   showNoPlan,
   subagentRow,
   truncate,
@@ -49,7 +50,7 @@ suite('info presentation', () => {
     assert.deepEqual(planEntryIcon(undefined), { icon: 'circle-large-outline' });
   });
 
-  test('the latest plan replaces the shown one; empty plans hidden; "No plan" after a removal (#43)', () => {
+  test('the latest plan of each kind is shown: document, then checklist; empty plans hidden; "No plan" after a removal (#43, #49)', () => {
     const store = storeWithSession();
     const node = store.get('s')!;
     assert.equal(showNoPlan(node), false, 'never had a plan: no placeholder');
@@ -64,9 +65,27 @@ suite('info presentation', () => {
     store.apply('s', [md]);
     assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan']);
     store.apply('s', [items('First step')]);
-    assert.deepEqual(visiblePlans(node).map(planLabel), ['First step'], 'a new plan replaces it');
+    assert.deepEqual(
+      visiblePlans(node).map(planLabel),
+      ['Rollout plan', 'Checklist'],
+      'a checklist shows next to the plan document',
+    );
     store.apply('s', [items('Updated step')]);
-    assert.deepEqual(visiblePlans(node).map(planLabel), ['Updated step'], 'an update keeps it');
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan', 'Checklist']);
+    const checklist = visiblePlans(node)[1];
+    assert.equal(
+      checklist && 'entries' in checklist ? checklist.entries[0]?.content : undefined,
+      'Updated step',
+      'an update keeps it',
+    );
+    store.apply('s', [
+      { type: 'PlanUpsert', plan: { planId: 'md2', type: 'markdown', content: '# Second plan' } },
+    ]);
+    assert.deepEqual(
+      visiblePlans(node).map(planLabel),
+      ['Second plan', 'Checklist'],
+      'a new document replaces the document only',
+    );
     assert.ok(node.plans.has('md'), 'the chat keeps every plan');
     store.apply('s', [
       {
@@ -74,13 +93,35 @@ suite('info presentation', () => {
         plan: { planId: '__legacy', type: 'items', entries: [{ content: 'x' }] },
       },
     ]);
-    assert.deepEqual(visiblePlans(node).map(planLabel), ['Plan']);
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Second plan', 'Plan']);
     store.apply('s', [
       { type: 'PlanUpsert', plan: { planId: 'empty', type: 'items', entries: [] } },
+      { type: 'PlanRemoved', planId: 'md2' },
     ]);
-    assert.deepEqual(visiblePlans(node), [], 'an empty plan shows nothing');
+    assert.deepEqual(visiblePlans(node), [], 'an empty or removed plan shows nothing');
     store.apply('s', [items('Again'), { type: 'PlanRemoved', planId: 'items' }]);
     assert.equal(showNoPlan(node), true, 'had a plan, now gone: placeholder');
+  });
+
+  test('planProgress counts the ACP checklist entries; a Markdown plan has no parsed steps (#49)', () => {
+    assert.equal(
+      planProgress({
+        planId: 'c',
+        type: 'items',
+        entries: [
+          { content: 'a', status: 'completed' },
+          { content: 'b', status: 'in_progress' },
+        ],
+      }),
+      '1/2 done',
+    );
+    assert.equal(planProgress({ planId: 'c', type: 'items', entries: [] }), '');
+    assert.equal(
+      planProgress({ planId: 'p', type: 'markdown', content: '1. [x] First\n2. Second' }),
+      '',
+      'steps are not parsed from the plan document',
+    );
+    assert.equal(planProgress({ planId: 'o', type: 'other', raw: {} }), '');
   });
 
   test('a new conversation (/clear) and a reconnect clear the shown plan (#43)', () => {

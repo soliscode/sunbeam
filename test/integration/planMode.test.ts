@@ -108,11 +108,22 @@ suite('Session Info, proposed plan in plan mode (integration)', function () {
     broker.answerWaiting('default');
     await turn;
     await settle();
+    // The approved plan's document, and next to it the ACP checklist with live statuses (#49).
+    const plan = (await rows()).find((r) => r.label === 'Plan')?.children ?? [];
+    const flat = (r: Row) => [r.label, r.description, r.icon];
     assert.deepEqual(
-      await planRows(),
-      [['Plan document', '', 'markdown']],
-      'the approved plan the agent published',
+      plan.map(flat),
+      [
+        ['Refactor plan', '', 'markdown'],
+        ['Checklist', '1/2 done', 'checklist'],
+      ],
+      'the approved plan the agent published, and its checklist',
     );
+    assert.deepEqual(plan[0]?.children.map(flat), [['Plan document', '', 'markdown']]);
+    assert.deepEqual(plan[1]?.children.map(flat), [
+      ['Split the module', 'high', 'pass-filled'],
+      ['Add tests', 'medium', 'loading~spin'],
+    ]);
     assert.match(
       (api.store.get(sessionId)?.plans.get('plan-mode') as { content?: string }).content ?? '',
       /Split the module/,

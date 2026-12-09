@@ -11,6 +11,7 @@ import {
   planDocLabel,
   planEntryIcon,
   planLabel,
+  planProgress,
   showNoPlan,
   subagentRow,
   visiblePlans,
@@ -235,6 +236,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     return rows;
   }
 
+  /** A checklist: one row per ACP plan entry, with its live status. A Markdown plan: its document row. */
   private planChildren(nodeId: string, plan: Plan): InfoElement[] {
     if (plan.type === 'items' && 'entries' in plan) {
       return plan.entries.map((_, index) => ({
@@ -286,6 +288,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         );
         item.id = `${base}/plan/${element.planId}`;
         item.iconPath = new vscode.ThemeIcon(plan?.type === 'markdown' ? 'markdown' : 'checklist');
+        item.description = plan ? planProgress(plan) : '';
         item.contextValue = 'soliscodeAiCoder.info.planGroup';
         return item;
       }
