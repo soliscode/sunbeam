@@ -81,6 +81,12 @@ above are deliberate policy, not suppressions.
   layout uses a container query on the composer. Test mode reports the popup and accepts `testKey`, `testHover` and
   `testWidth`.
 
+### 2026-12-09 — Composer button row (chat spec; #91)
+
+- The composer's buttons moved to one row under the input: Attach (paper clip) and Slash commands ("/") on the left,
+  Send at the right end, turning into Stop while a turn runs and nothing is typed. The "@" button and the composer's
+  Cancel button are gone (the header's Cancel stays).
+
 ### 2026-12-09 — Hidden tool calls (chat spec; #81)
 
 - New setting `soliscodeAiCoder.chat.showToolCalls` and a header button that toggles it. When off, each run of
@@ -208,6 +214,29 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #91 — Chat composer: button row under the input ✅
+
+Branch: `feature/composer-button-row`. Request (user, 2026-12-09): line the composer's buttons up in a row under the
+input; Send (paper plane) and Attach (now a paper clip); remove the "@" button; add a slash-command button. Decisions
+(in #91): tools left and Send at the right end; the slash button shows "/" and replaces the typed text; Send becomes
+Stop while a turn runs and the input is empty; typing `@` still opens the file picker.
+
+- `main.ts`: the input takes the full width; below it a `.button-row` with a `.tools` toolbar (attach, slash) and the
+  Send button. Send has a mode: Stop when the composer is running, the header allows cancel, and nothing is typed or
+  attached (`stopMode()`); it is refreshed on every input change, attachment change and view update. The slash button
+  is disabled while the composer is disabled or there are no commands.
+- Implementation choice: the composer's separate Cancel button is removed; the header's Cancel button stays.
+- Test mode: `rendered.composer` reports the row (buttons in order with action, icon, title, disabled), whether it
+  is under the input, whether Send is at the right end, and any other button beside the input.
+- Tests:
+  - integration (`chatComposer.test.ts`, mock scenario `composer-row`): the row's order, icons and position; the
+    slash button replacing a draft and listing every command; Send → Stop → Send while typing → Stop cancelling the
+    turn (`cancelled`);
+  - real agent: the slash button listed Claude Agent's 60 commands, and Stop cancelled a running turn (`cancelled`).
+
+`npm run check:full` passed in a clean checkout: 264 unit tests, 79 integration tests, the packaging gate and the VSIX
+smoke test. The new real-agent test passed.
 
 ## #81 — Chat: setting and header toggle to hide or show tool calls ✅
 

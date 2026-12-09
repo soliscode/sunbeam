@@ -1,5 +1,6 @@
 /** Validation of messages from the chat webview (pure; the webview is untrusted input). */
 import {
+  type RenderedComposer,
   type RenderedItem,
   type RenderedScroll,
   type RenderedSuggestions,
@@ -102,6 +103,11 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
               ? (m['toolGroups'] as RenderedToolGroup[])
               : [],
             toolToggle: parseToolToggle(m['toolToggle']),
+            // Test mode only, recorded as is (like `items`).
+            composer:
+              typeof m['composer'] === 'object' && m['composer'] !== null
+                ? (m['composer'] as RenderedComposer)
+                : undefined,
             suggestions: parseSuggestions(m['suggestions']),
             input: typeof m['input'] === 'string' ? m['input'] : '',
             inputHint: typeof m['inputHint'] === 'string' ? m['inputHint'] : '',

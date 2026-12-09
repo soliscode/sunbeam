@@ -246,6 +246,29 @@ export interface RenderedToolGroup {
   before: string;
 }
 
+/** One composer button (#91, integration tests), in row order. */
+export interface RenderedComposerButton {
+  /** `data-action`: `attach`, `slash-commands`, `send` / `stop`. */
+  action: string;
+  /** The codicon id, or the drawn text (`/`). */
+  icon: string;
+  title: string;
+  disabled: boolean;
+}
+
+/** The composer's button row (#91, integration tests). */
+export interface RenderedComposer {
+  /** Left group, in order. */
+  tools: RenderedComposerButton[];
+  /** The button at the right end. */
+  end: RenderedComposerButton | undefined;
+  /** The row sits under the input, the end button right of the tools. */
+  rowBelowInput: boolean;
+  endAtRight: boolean;
+  /** Buttons anywhere else in the composer's input area (the old "@" and Cancel are gone). */
+  others: number;
+}
+
 /** The header's tool-call toggle (#81, integration tests). */
 export interface RenderedToolToggle {
   pressed: boolean;
@@ -368,6 +391,7 @@ export type WebviewMessage =
       theme: RenderedTheme;
       toolGroups: RenderedToolGroup[];
       toolToggle?: RenderedToolToggle | undefined;
+      composer?: RenderedComposer | undefined;
       suggestions?: RenderedSuggestions | undefined;
       /** The composer's text, and the greyed argument hint after `/<name> ` (#80; empty when none). */
       input: string;
