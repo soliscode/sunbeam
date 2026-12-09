@@ -2,19 +2,19 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 /** The ACP v2 paths of the chat view (#25): git-patch diffs, agent terminals, turns ending in `state_update`. */
 suite('Chat view, ACP v2 (integration)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   let sessionId: string;
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const rendered = () => api.chat.rendered(sessionId);
   const items = () => rendered()?.items ?? [];
   const text = () =>
@@ -33,7 +33,7 @@ suite('Chat view, ACP v2 (integration)', function () {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -143,7 +143,7 @@ suite('Chat view, ACP v2 (integration)', function () {
     await clickInTool('Edit v2.txt', '[data-action="open-diff"]');
     await waitFor(() => activeTab()?.input instanceof vscode.TabInputTextDiff, 5000, 'diff tab');
     const input = activeTab()?.input as vscode.TabInputTextDiff;
-    assert.equal(input.original.scheme, 'soliscode-edit', 'left side reconstructed');
+    assert.equal(input.original.scheme, 'sunbeam-edit', 'left side reconstructed');
     assert.equal(input.modified.scheme, 'file', 'right side is the file itself');
     assert.equal(input.modified.fsPath, path.join(workspace, 'v2.txt'));
     const left = await vscode.workspace.openTextDocument(input.original);
@@ -160,7 +160,7 @@ suite('Chat view, ACP v2 (integration)', function () {
       'patch document',
     );
     const doc = vscode.window.activeTextEditor!.document;
-    assert.equal(doc.uri.scheme, 'soliscode-edit');
+    assert.equal(doc.uri.scheme, 'sunbeam-edit');
     assert.equal(doc.languageId, 'diff');
     assert.match(doc.getText(), /-before\n\+after/);
   });

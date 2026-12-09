@@ -8,9 +8,9 @@ import { sessionTitle } from '../views/sessionPresentation';
 import { openBranchGraph, type GraphDeps } from './branchGraph';
 import { filePatch, reverseApply } from './patch';
 
-const PLAN_SCHEME = 'soliscode-plan';
+const PLAN_SCHEME = 'sunbeam-plan';
 /** Virtual documents for diffs: empty sides (added/deleted files) and the agent's previous text. */
-const EDIT_SCHEME = 'soliscode-edit';
+const EDIT_SCHEME = 'sunbeam-edit';
 
 /** Opens things the panels and the chat link to (overview §4 `links/`, §7). */
 export interface LinkService {
@@ -69,7 +69,7 @@ class VirtualDocuments implements vscode.TextDocumentContentProvider {
   private readonly emitter = new vscode.EventEmitter<vscode.Uri>();
   readonly onDidChange = this.emitter.event;
 
-  /** Contents of one-off edit documents (`soliscode-edit:/edit/<n>/<name>`), kept while open. */
+  /** Contents of one-off edit documents (`sunbeam-edit:/edit/<n>/<name>`), kept while open. */
   private readonly contents = new Map<string, string>();
   private sequence = 0;
 

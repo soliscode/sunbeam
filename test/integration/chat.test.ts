@@ -4,19 +4,19 @@ import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { chatHtml, CHAT_VIEW_TYPE } from '../../src/chat/ChatPanels';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 suite('Chat view (integration)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   let sessionId: string;
   let iconDir: string;
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const helper = () => `helper-${sessionId}`;
   const rendered = (id = sessionId) => api.chat.rendered(id);
   const items = (id = sessionId) => rendered(id)?.items ?? [];
@@ -33,14 +33,14 @@ suite('Chat view (integration)', function () {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     await fs.writeFile(path.join(workspace, 'chat.txt'), 'alpha\nBETA\ngamma\n');
     // Requests are answered through the chat cards, not a scripted broker.
     api.setInteractionBroker(undefined);
-    iconDir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-icon-'));
+    iconDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-icon-'));
     await fs.writeFile(
       path.join(iconDir, 'mock.svg'),
       '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4" fill="currentColor"/></svg>',
@@ -88,12 +88,12 @@ suite('Chat view (integration)', function () {
   });
 
   test('double click opens the chat tab; a second double click reveals the same tab', async () => {
-    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
-    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
+    await vscode.commands.executeCommand('sunbeam.internal.click', sessionId);
+    await vscode.commands.executeCommand('sunbeam.internal.click', sessionId);
     assert.ok(api.chat.isOpen(sessionId));
     const panel = api.chat.panelFor(sessionId);
-    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
-    await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', sessionId);
+    await vscode.commands.executeCommand('sunbeam.internal.click', sessionId);
+    await vscode.commands.executeCommand('sunbeam.internal.click', sessionId);
     assert.equal(api.chat.panelFor(sessionId), panel, 'same panel');
     const chatTabs = () =>
       vscode.window.tabGroups.all
@@ -196,8 +196,8 @@ suite('Chat view (integration)', function () {
     await click(`[data-kind="tool"] [data-action="open-diff"]`);
     await waitFor(() => activeTab()?.input instanceof vscode.TabInputTextDiff, 5000, 'diff tab');
     const input = activeTab()?.input as vscode.TabInputTextDiff;
-    assert.equal(input.original.scheme, 'soliscode-edit');
-    assert.equal(input.modified.scheme, 'soliscode-edit');
+    assert.equal(input.original.scheme, 'sunbeam-edit');
+    assert.equal(input.modified.scheme, 'sunbeam-edit');
     const [left, right] = await Promise.all([
       vscode.workspace.openTextDocument(input.original),
       vscode.workspace.openTextDocument(input.modified),

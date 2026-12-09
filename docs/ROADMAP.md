@@ -12,4 +12,4 @@ Deferred work (overview D10 and the phase 8 spec). Each item becomes a GitLab wo
 | ACP v2 by default | Make `experimental.protocolV2` the default | Once v2 is stable and the main harnesses negotiate it; v1 stays the fallback |
 
 Open follow-ups from earlier phases are tracked as work items in
-<https://gitlab.com/soliscode/soliscode-ai-coder/-/work_items>.
+<https://gitlab.com/soliscode/sunbeam/-/work_items>.

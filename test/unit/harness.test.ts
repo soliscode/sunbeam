@@ -286,7 +286,7 @@ function fakeFetch(body: string | (() => never), status = 200): FetchLike & { ca
 
 suite('registry cache', () => {
   let dir: string;
-  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-reg-'))));
+  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-reg-'))));
   teardown(() => fs.rm(dir, { recursive: true, force: true }));
 
   test('fetches once, then serves from cache for a day', async () => {
@@ -331,7 +331,7 @@ suite('registry cache', () => {
 
 suite('binary installer', () => {
   let dir: string;
-  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-bin-'))));
+  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-bin-'))));
   teardown(() => fs.rm(dir, { recursive: true, force: true }));
 
   test('refuses commands that escape the install directory', () => {

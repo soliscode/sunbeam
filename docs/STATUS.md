@@ -31,7 +31,7 @@ Decisions and deviations:
   and SDK types use conditional spreads instead.
 - **`noPropertyAccessFromIndexSignature`**: raw protocol payloads, `process.env` and other records use bracket
   access (`u['title']`), which marks every untyped access.
-- **Untrusted input is typed as such**: settings (`soliscodeAiCoder.harnesses`), stored records and transcript
+- **Untrusted input is typed as such**: settings (`sunbeam.harnesses`), stored records and transcript
   cache files are read as `unknown` and validated, which is why their defensive checks stay.
 - **Rule options instead of suppressions**:
   - `restrict-template-expressions` allows numbers.
@@ -44,7 +44,7 @@ Decisions and deviations:
   `dist/webview.js` (browser IIFE) so that the webview tsconfig, `no-unsanitized`, the architecture rules and
   the budget are already in force. The extension does not load it yet.
 - **Build** now empties `dist/` first, so source maps from a dev build never reach the VSIX.
-- **License: MIT** (user decision, 2026-12-08), copyright "the SolisCode AI Coder contributors": the norm for
+- **License: MIT** (user decision, 2026-12-08), copyright "the Sunbeam contributors": the norm for
   VS Code extensions, and compatible with the bundled dependencies.
   - The VSIX ships `LICENSE` and `THIRD_PARTY_NOTICES.md`. The notices are generated from esbuild's metafile
     (`npm run notices`), currently @agentclientprotocol/sdk (Apache-2.0) and zod (MIT), and `package:check` fails
@@ -65,6 +65,15 @@ dependency-cruiser exceptions beyond the documented entry points and the `dot` b
 above are deliberate policy, not suppressions.
 
 ## Spec updates
+
+### 2026-12-09 — Renamed to Sunbeam (overview, all specs; #92)
+
+- The extension is now **Sunbeam** ("Sunbeam by SolisCode"): package name `sunbeam`, extension ID
+  `soliscode.sunbeam` (publisher unchanged), ID prefix `sunbeam` for commands, settings, views, view containers,
+  context keys and persisted state keys (was `soliscodeAiCoder`), document schemes `sunbeam-plan:` and
+  `sunbeam-edit:`. The GitLab project is `soliscode/sunbeam`. The activity bar and Sessions view keep "AI Sessions".
+- No migration: settings, workspace/global state and storage folders from earlier dev builds (old prefix and
+  extension ID) are ignored.
 
 ### 2026-12-09 — Slash-command completion (overview §6.3, chat spec §4; #80)
 
@@ -97,7 +106,7 @@ above are deliberate policy, not suppressions.
 
 ### 2026-12-09 — Hidden tool calls (chat spec; #81)
 
-- New setting `soliscodeAiCoder.chat.showToolCalls` and a header button that toggles it. When off, each run of
+- New setting `sunbeam.chat.showToolCalls` and a header button that toggles it. When off, each run of
   consecutive tool calls is one line: the running tool, then "N tool calls, M failures". Failed calls keep their
   card.
 
@@ -229,7 +238,7 @@ Branch: `feature/keyboard-shortcuts`. Decisions (user, 2026-12-09, recorded in #
 transcript; arrows recall on the first / last line; Shift+Tab only in the composer; the keyboard commands target the
 last active chat tab, then the selected session.
 
-- `package.json`: command `soliscodeAiCoder.toggleChatFocus` ("Toggle Focus Between Editor and Chat") on
+- `package.json`: command `sunbeam.toggleChatFocus` ("Toggle Focus Between Editor and Chat") on
   `cmd+escape` (macOS) / `ctrl+escape`, with no `when` clause so it works from the editor, a chat tab or a panel;
   `alt+k` on `addSelectionToChat` when `editorTextFocus && editorHasSelection`. Users can rebind both.
 - `ChatPanels`: `activeChat()` (the chat tab that is the active editor) and `lastActiveChat()` (tracked from
@@ -298,7 +307,7 @@ hidden, one line with the running tool, replaced by the next, then only the coun
 of consecutive tool calls; failed calls still show and are counted ("5 tool calls, 1 failure"); the line is not
 clickable.
 
-- Setting `soliscodeAiCoder.chat.showToolCalls` (default `true`). `ChatPanels` adds it to the view and re-sends every
+- Setting `sunbeam.chat.showToolCalls` (default `true`). `ChatPanels` adds it to the view and re-sends every
   open chat when it changes. The webview's `toggleToolCalls` message flips it in the scope where it is set (workspace
   folder, workspace, else user), so a workspace value is not hidden by a user-level change.
 - Webview: grouping is pure (`src/chat/webview/toolGroups.ts`). `main.ts` hides the non-failed tool cards (CSS
@@ -375,7 +384,7 @@ run at once, as in Claude Code, not wait in the queue.
 **Real-agent findings (claude-agent-acp 0.115.1, ACP v1):**
 
 - A second `session/prompt` with a Claude Code command (`/model`, `/context`) during a turn is held by the adapter
-  and runs after the turn ends. Skipping SolisCode's queue gains nothing.
+  and runs after the turn ends. Skipping Sunbeam's queue gains nothing.
 - An adapter command (`/remote-control`) during a turn is refused ("can't be changed while Claude is working").
 - `_session/steering` (`_meta.steering.supported: true`) runs `/model`, `/context` and `/compact` within ~0.1 s,
   but ends the running turn: the reply stops mid-text and the turn ends `end_turn` after the command's output.
@@ -424,7 +433,7 @@ CSS. Image icons are drawn as a background image and keep their color.
 - `statusIconFile(status)` (`sessionPresentation.ts`) names the files. `SessionsTreeProvider` sets session rows'
   `iconPath` to the light/dark pair; it falls back to the `ThemeIcon` when no extension URI is given.
   `StatusPresentation` is unchanged, so tooltips, the chat header and Session Info are unaffected.
-- `package.json`: the activity-bar container title and the `soliscodeAiCoder.sessions` view name are "AI Sessions".
+- `package.json`: the activity-bar container title and the `sunbeam.sessions` view name are "AI Sessions".
   VS Code shows a single view whose name equals its container's title just once.
 - Trade-off: high-contrast and custom themes get the default-theme shades, not their own `charts.*` values.
 - Tests: a unit test checks that every status has both files, the right fill, and spin only for `~spin` icons. The
@@ -461,7 +470,7 @@ sessions, although the mock-agent tests pass. Needed: test against a real agent.
 - Opt-in real-agent integration suite: `test/integration/realAgent.test.ts`, run with `npm run test:real-agent`. It
   launches the built-in Claude Agent from the ACP Registry with the developer's own Claude login, asks it to make a
   three-item checklist, and asserts that the steps show under Plan in Session Info. Permission requests are
-  cancelled, never granted. The suite is skipped unless `SOLISCODE_REAL_AGENT=1`, which
+  cancelled, never granted. The suite is skipped unless `SUNBEAM_REAL_AGENT=1`, which
   `scripts/run-integration.mjs` now passes through, so `npm test` and `check:full` never call a real agent.
 - Unit tests: the Claude Agent default env, no default env for Codex, a settings command keeping it, and a settings
   env overriding it.
@@ -527,7 +536,7 @@ credit balances, spend caps) from the unstable ACP quota API.
   - Values: only what was reported (`—` when nothing, never 0). ISO 4217 units are shown as money, other units as
     `<n> <unit>`. Windows such as `PT5H` read `5 hours`; the reset time reads `resets in 2h`, or
     `reset time passed` once it is over.
-  - Command `soliscodeAiCoder.refreshQuota` (Refresh Account Limits), inline on the row.
+  - Command `sunbeam.refreshQuota` (Refresh Account Limits), inline on the row.
 - **Mock agent:** `quota` and `quotaError` scenario fields and a `quotaUpdate` step; scenarios `quota` (v1 and v2)
   and `quota-error`.
 - **Tests:** `quota.test.ts` (parser, severity, formatting, rows, store), `sessionService.test.ts` (v1 and v2
@@ -638,7 +647,7 @@ working; it should accept prompts and slash commands and queue them, like Claude
     assertion.
   - Mock scenario `chat-v2`: `commandReplies` for `/status`.
 - **Note:** run integration tests with `ELECTRON_RUN_AS_NODE` unset. When it is set (as in a VS Code terminal), VS
-  Code starts as plain Node and the run fails with `Cannot find module …/soliscode-it-…`.
+  Code starts as plain Node and the run fails with `Cannot find module …/sunbeam-it-…`.
 
 `npm run check:full` passes: 232 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
 
@@ -806,7 +815,7 @@ Built (user decision: controls in the chat header plus tests):
 | --- | --- |
 | View model | `chatView` → `header.settings` (`HeaderSetting`: option id, label, value from `resolvedLabel`, editable when the root is connected and the node is top-level). The subtitle drops the model when a Model setting is shown; a subagent without its own options still shows its parent's model there. |
 | Webview | `main.ts` `settingChip`: a button per setting (label, value, chevron; `aria-label` "Model: … Change"), plain text when read-only. `chat.css` `.settings` / `.setting`. A new `changeSetting` message, validated in `webviewMessages.ts`. |
-| Host | `ChatPanels` handles `changeSetting` for top-level sessions through a new `changeSetting` dependency. `extension.ts` binds it to `soliscodeAiCoder.changeSetting`, the Sessions panel's QuickPick and `session/set_config_option` / `session/set_mode` path. |
+| Host | `ChatPanels` handles `changeSetting` for top-level sessions through a new `changeSetting` dependency. `extension.ts` binds it to `sunbeam.changeSetting`, the Sessions panel's QuickPick and `session/set_config_option` / `session/set_mode` path. |
 | Tests | Unit: header settings (values, order, the resolved model, subtitle, subagent, disconnected) and the message parser. Integration `chatSettings.test.ts` with the new mock scenario `chat-settings.json`: initial values, a change from the chat header, an agent-reported change during a turn, and read-only while disconnected. Each checks the chat header and the Sessions panel rows. |
 
 `npm run check:full` passes: 220 unit tests, 63 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
@@ -901,7 +910,7 @@ Branch: `feature/new-session-form`. User requests and decisions (2026-12-08):
 | Form model (pure) | `src/views/newSession/formModel.ts`: values, the choices that depend on them, validation and `toPlan()`. Git and file system lookups are injected. Reuses the pure item builders of `newSessionPresentation.ts`. |
 | Host | `src/views/newSession/NewSessionForms.ts`: one form at a time, with the same strict CSP as the chat. Webview messages are checked and handled one at a time, in order. Browse… uses `Prompter.browseFolder`. Create validates again; the form closes only once the session started, else it shows an error. |
 | Webview | `src/views/newSession/webview/` (`main.ts`, `form.css`, `protocol.ts`): bundled to `dist/newSession.js` and `.css`. Uses `dom.ts` from the chat webview. Labelled fields with hints and errors (`aria-describedby`, `aria-invalid`). Text fields report while typing (debounced) and on change. Escape cancels; Cmd/Ctrl+Enter creates. |
-| Replace (#33) | `src/model/replaceSession.ts` (pure): `inheritedOrigin` and `replacementPatches`. `SessionService.replaceSession` applies them after the new session started. Command `soliscodeAiCoder.newSessionFromSession` is in the context menu of disconnected rows. |
+| Replace (#33) | `src/model/replaceSession.ts` (pure): `inheritedOrigin` and `replacementPatches`. `SessionService.replaceSession` applies them after the new session started. Command `sunbeam.newSessionFromSession` is in the context menu of disconnected rows. |
 | Tooling | The second webview has the chat's sandbox rules: its own tsconfig, ESLint `no-unsanitized`, dependency-cruiser (no `vscode`, no Node built-ins, no host modules), a Knip entry, the build, the VSIX allowlist (`dist/newSession.css`) and a size budget (256 KB; 9 KB now). |
 | Removed | `NewSessionFlow.ts` (the step flow), `Prompter.stepPick` / `stepInput` and `BACK`. |
 | Tests | `test/unit/newSessionForm.test.ts` (8). `test/support/newSessionForm.ts` (`FormDriver`) drives the real webview: fields are set in the DOM and buttons clicked; the webview reports what it rendered. The phase 7, Sessions panel and start-options integration tests use the form. New: replace a closed worktree session. |
@@ -1012,7 +1021,7 @@ Branch: `feature/25-chat-v2-integration`.
   - Terminal output shows while the command still runs, decoded as UTF-8 across chunks, with `exit 0` at the end.
   - The composer goes enabled → disabled → enabled and is re-enabled only by the idle `state_update`
     (`stopReason` `end_turn`).
-  - The edit-diff link opens a `soliscode-edit:` left side rebuilt from the patch against the file itself.
+  - The edit-diff link opens a `sunbeam-edit:` left side rebuilt from the patch against the file itself.
   - A stale patch opens the `.diff` patch document instead.
 - **Bug found and fixed:** the v2 adapter (`src/model/adapters/adapters.ts`) caught `terminal_update` and
   `terminal_output_chunk` before the shared mapping and passed them on as `Unknown`. As a result, agent terminals
@@ -1023,7 +1032,7 @@ Branch: `feature/25-chat-v2-integration`.
 - cspell ignores base64 `"data"` values (mock terminal chunks).
 - **Running the gate from an Electron-hosted shell:** if `ELECTRON_RUN_AS_NODE=1` is set (for example, in a shell
   started by an Electron app), `@vscode/test-electron` starts VS Code as plain Node and fails with "Cannot find
-  module …/soliscode-it-…". Unset it first: `env -u ELECTRON_RUN_AS_NODE npm run check:full`.
+  module …/sunbeam-it-…". Unset it first: `env -u ELECTRON_RUN_AS_NODE npm run check:full`.
 
 `npm run check:full` passes: 201 unit tests, 54 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
 smoke test.
@@ -1037,7 +1046,7 @@ picked in New Session; startup commands carry a per-command "re-run on reconnect
 
 | Area | Files |
 | --- | --- |
-| Settings | `soliscodeAiCoder.harnesses[].startOptions` and `.presets` (`package.json` schema). `src/harness/startOptions.ts` (pure): parse and validate (invalid parts are logged as "Invalid setting: …" and left out), merge defaults with a preset (an overridden config option keeps its place, `_meta` is deep-merged, commands are appended), presets by id (settings replace built-ins). Built-in preset for Claude Agent: **Remote Control** (`/remote-control`, re-run on reconnect). |
+| Settings | `sunbeam.harnesses[].startOptions` and `.presets` (`package.json` schema). `src/harness/startOptions.ts` (pure): parse and validate (invalid parts are logged as "Invalid setting: …" and left out), merge defaults with a preset (an overridden config option keeps its place, `_meta` is deep-merged, commands are appended), presets by id (settings replace built-ins). Built-in preset for Claude Agent: **Remote Control** (`/remote-control`, re-run on reconnect). |
 | Protocol | `NormalizedAgentCapabilities.sessionOptions` (v1 `sessionCapabilities.options`, v2 `capabilities.session.options`). `session/new` carries `configOptions` (v1: `type` only for booleans; v2: `type` always) when advertised, and `_meta`. `session/load` and `session/resume` carry `_meta` again (the agent starts a new process; Claude Code reads its options then). |
 | Session | `SessionService.startSession(…, { presetId })` records `startPresetId`. Without the capability, options are set one by one with `set_config_option` (`set_mode` for a `mode` option on agents with legacy modes only); options the agent lacks are skipped and logged. `runStartup(id, { initialPrompt })` sends the startup commands in order, then the initial prompt; a failing command adds a warning notice and the rest still run. A reconnect re-sends `_meta` and re-runs the `rerunOnReconnect` commands in the background. |
 | New Session | Step **Start Options** after the harness, only for harnesses with presets: "Defaults" first, each preset with a one-line summary (`newSessionPresentation.presetItems`). Changing the harness clears the choice. |
@@ -1100,7 +1109,7 @@ Branch: `fix/13-remember-auth-method`.
     falls back to the picker when that fails or the agent no longer offers the method; either way the method is
     forgotten.
   - After a successful pick of an `agent`-type method, it remembers the method ID. Only the ID is stored, in
-    `globalState` under `soliscodeAiCoder.authMethods` (harness ID → method ID); never credentials. `terminal`
+    `globalState` under `sunbeam.authMethods` (harness ID → method ID); never credentials. `terminal`
     methods are not remembered: the agent's own login flow stores its credentials.
   - Requests are queued per harness. When several sessions reconnect at startup, the first shows the picker and the
     others reuse the method it remembered. Cancelling that picker also cancels the requests queued behind it, so
@@ -1108,7 +1117,7 @@ Branch: `fix/13-remember-auth-method`.
   - Stored data is read as `unknown` and validated.
 - `src/acp/authentication.ts`: `createAuthHandler` (replaces `quickPickAuthHandler`) with the existing QuickPick and
   `authenticate` / terminal flows; the remembered method is used without any UI and noted in the extension log.
-- New command **Forget Remembered Sign-in Methods…** (`soliscodeAiCoder.forgetAuthMethods`, user decision
+- New command **Forget Remembered Sign-in Methods…** (`sunbeam.forgetAuthMethods`, user decision
   2026-12-08): multi-select of the harnesses with a remembered method; the next sign-in for them asks again (e.g. to
   switch accounts).
 - Tests: `test/unit/authMemory.test.ts` (7) and one test in `test/unit/acpConnection.test.ts`: three mock agent
@@ -1274,12 +1283,12 @@ Branch: `phase-7-new-session-worktrees` (#7).
 
 | Area | Files |
 | --- | --- |
-| New Session | `src/views/NewSessionFlow.ts`: multi-step QuickPick with a Back button (`createQuickPick` / `createInputBox`): Harness (last used first, remembered in `globalState`, launch errors shown) → Working Directory (workspace folders, recent session cwds, Browse…) → Isolation (git folders only: Current branch / New worktree) → New Branch (default `agent/<harness>-<yyyyMMdd-HHmm>`, validated, must not exist) → Source Branch (default current) → Worktree Location (from `soliscodeAiCoder.worktrees.location`) → Initial Prompt (empty = just create). Then: create the worktree, `session/new` in it, record `baseRef` = source branch, `startCommit`, `createdWorktree`, `createdBranch`, `worktreeRepo`, select the session, open its chat, send the prompt. A failed launch offers to remove the worktree just created. Pure item builders in `src/views/newSessionPresentation.ts`. |
+| New Session | `src/views/NewSessionFlow.ts`: multi-step QuickPick with a Back button (`createQuickPick` / `createInputBox`): Harness (last used first, remembered in `globalState`, launch errors shown) → Working Directory (workspace folders, recent session cwds, Browse…) → Isolation (git folders only: Current branch / New worktree) → New Branch (default `agent/<harness>-<yyyyMMdd-HHmm>`, validated, must not exist) → Source Branch (default current) → Worktree Location (from `sunbeam.worktrees.location`) → Initial Prompt (empty = just create). Then: create the worktree, `session/new` in it, record `baseRef` = source branch, `startCommit`, `createdWorktree`, `createdBranch`, `worktreeRepo`, select the session, open its chat, send the prompt. A failed launch offers to remove the worktree just created. Pure item builders in `src/views/newSessionPresentation.ts`. |
 | Worktrees | `src/git/WorktreeService.ts`: repo info, create, status (exists, registered, uncommitted count, ahead/behind vs base), remove (refuses the main worktree and paths git does not list; prunes when the folder is gone), delete the created branch only if merged into its base. `src/git/cli/gitCli.ts` runs the git executable found by the Git extension (`API.git.path`) without a shell. Pure helpers (branch names, location template, `worktree list --porcelain`) in `src/git/worktrees.ts`. |
-| Cleanup | `src/views/WorktreeCleanup.ts` (`soliscodeAiCoder.cleanupWorktrees`): lists only worktrees recorded in session records, multi-select with default = session closed or archived AND no uncommitted changes, confirm listing what is removed ("Remove Worktrees" / "… and Merged Branches"), a second explicit confirm ("Include Worktrees with Uncommitted Changes" / "Skip Them") before `--force`. Archiving, and deleting, a session that owns a clean worktree asks "Remove its worktree too?". Rules in `src/views/cleanupPresentation.ts`. |
+| Cleanup | `src/views/WorktreeCleanup.ts` (`sunbeam.cleanupWorktrees`): lists only worktrees recorded in session records, multi-select with default = session closed or archived AND no uncommitted changes, confirm listing what is removed ("Remove Worktrees" / "… and Merged Branches"), a second explicit confirm ("Include Worktrees with Uncommitted Changes" / "Skip Them") before `--force`. Archiving, and deleting, a session that owns a clean worktree asks "Remove its worktree too?". Rules in `src/views/cleanupPresentation.ts`. |
 | Management | `src/views/sessionFilters.ts` (pure) + `SessionsTreeProvider` / `SessionsPanel`: Group By submenu (None, Workspace Folder, Harness, State, Custom Group; check marks via `toggled`) with collapsible group rows and counts; Move to Group… (create new, remove); Filter submenu (State multi, Harness multi, Needs Attention Only, Text…, Clear) with the active filter in the view description and a Clear title action. Both persisted in `workspaceState`. Archive confirms when running, closes the connection and hides the row; archived rows say "archived" and use the `archive` icon. Bulk: Archive All Idle Sessions, Close All Sessions (both confirm). |
 | Attention | `src/attention/attentionModel.ts` (pure) + `AttentionService.ts`: badge on the Sessions view (sessions and subagents whose own state is `requires_action`, tooltip lists them, cleared at 0); status bar item `$(hubot) 3 running · 1 needs you` (warning background while anything needs you; click opens the oldest request's chat scrolled to its card, else focuses the Sessions view); notifications on entering `requires_action` and, opt-in, on turn end, by policy, coalesced to one per node per 10 s, with Open / Dismiss. Chat tabs get a "● " title prefix while their node needs action. |
-| Settings | `soliscodeAiCoder.worktrees.location`, `soliscodeAiCoder.notifications`, `soliscodeAiCoder.notifyOnTurnEnd` |
+| Settings | `sunbeam.worktrees.location`, `sunbeam.notifications`, `sunbeam.notifyOnTurnEnd` |
 | Tests | `test/unit/phase7.test.ts` (17), `test/integration/phase7.test.ts` (4, temporary repository), shared `test/support/prompter.ts` |
 
 ### Acceptance criteria
@@ -1312,7 +1321,7 @@ Branch: `phase-7-new-session-worktrees` (#7).
    gone.
 3. **Branch deletion** uses `git branch -D`, but only after `git merge-base --is-ancestor <branch> <baseRef>`
    succeeds. `-d` checks against the main worktree's HEAD, which is not the recorded base.
-4. **`soliscodeAiCoder.notifyOnTurnEnd`, not `notifications.onTurnEnd`**: VS Code's configuration model nests
+4. **`sunbeam.notifyOnTurnEnd`, not `notifications.onTurnEnd`**: VS Code's configuration model nests
    dotted keys, so a string setting `notifications` cannot also have a child `notifications.onTurnEnd`. The test
    showed the child setting was not read. Overview §8 lists the new name.
 5. **Status icon precedence**: archived now comes right after needs-action (before disconnected), unless a
@@ -1326,7 +1335,7 @@ Branch: `phase-7-new-session-worktrees` (#7).
    gets the "● " prefix.
 9. **Harness auth status** in the harness step: we do not know it before launching, so the step shows only launch
    errors (e.g. a missing binary). #13 now remembers the sign-in method, but not whether it still works.
-10. **Back button in tests**: `BACK` is `Symbol.for('soliscodeAiCoder.back')`, so the test bundle and the extension
+10. **Back button in tests**: `BACK` is `Symbol.for('sunbeam.back')`, so the test bundle and the extension
     bundle share it.
 11. **Group rows** are skipped by selection, so the Info Panel stays on the current session. Folder grouping puts a
     worktree created outside the workspace under the folder of its repository.
@@ -1347,10 +1356,10 @@ Branch: `phase-6-chat-view` (#6; also closes #12, #18, #19).
 
 | Area | Files |
 | --- | --- |
-| Chat tabs | `src/chat/ChatPanels.ts` (`ChatPanelManager`): one `WebviewPanel` per session or subagent (`soliscodeAiCoder.chat`), live title. Strict CSP: `default-src 'none'`, script by nonce, styles and font only from `dist/`. `retainContextWhenHidden: false`, with a full snapshot on every (re)load and changed items only after that. `WebviewPanelSerializer` restore. Validated webview → host messages (`src/chat/webviewMessages.ts`). |
+| Chat tabs | `src/chat/ChatPanels.ts` (`ChatPanelManager`): one `WebviewPanel` per session or subagent (`sunbeam.chat`), live title. Strict CSP: `default-src 'none'`, script by nonce, styles and font only from `dist/`. `retainContextWhenHidden: false`, with a full snapshot on every (re)load and changed items only after that. `WebviewPanelSerializer` restore. Validated webview → host messages (`src/chat/webviewMessages.ts`). |
 | View model (pure) | `src/chat/chatPresentation.ts`: transcript → chat items with stable ids (one per transcript item object); header (§6.4 status, harness · model, usage); composer state; v1 old/new text and v2 git-patch diff blocks; terminals; plan snapshots; session messages; subagent announcements; notices, compaction (with summary) and stop reasons; permission and elicitation cards. `src/chat/lineDiff.ts`: compact unified diff (Myers, with an edit budget). |
 | Webview | `src/chat/webview/`: framework-free DOM (`dom.ts`). Markdown via `marked` + DOMPurify returning DOM fragments, never HTML strings (`markdown.ts`). ANSI colors in terminal output (`ansi.ts`). Codicons. Composer with Enter / Shift+Enter, slash-command completion, `@` file attachments and Cancel. Collapsible thoughts, tool calls, plans and diffs, whose open state survives updates. `content-visibility: auto` for long transcripts. |
-| Links | `LinkService.openLocation` (file at line) and `openEditDiff`. v1: old/new text as `soliscode-edit:` documents titled `<file> (edit by <session>)`; a new file gets an empty left side. v2 (#12): the git patch reverse-applied to the current file (`src/links/patch.ts`), else the patch as a read-only diff document. Markdown links open only http(s), through the host. |
+| Links | `LinkService.openLocation` (file at line) and `openEditDiff`. v1: old/new text as `sunbeam-edit:` documents titled `<file> (edit by <session>)`; a new file gets an empty left side. v2 (#12): the git patch reverse-applied to the current file (`src/links/patch.ts`), else the patch as a read-only diff document. Markdown links open only http(s), through the host. |
 | Requests | `TrackingBroker` now owns agent → user requests. Each one becomes a card in the requesting node's transcript and waits for the card, the **Respond to Pending Request…** QuickPick or turn cancellation. URL elicitations need a confirm before `openExternal`. Session-less requests (v2 `requestId`) still use the QuickPick broker. |
 | Prompting | `SessionService.prompt(id, text, attachments)`: `resource_link` blocks (baseline ACP), or embedded `resource` blocks for selections when the agent advertises `embeddedContext`, else fenced text. **Add Selection to Chat** in the editor context menu. |
 | Model (#18) | `SessionData.terminals` (v1 client terminals streamed from `TerminalManager`; v2 `terminal_update` / `terminal_output_chunk` with per-terminal streaming UTF-8 decoding); `SessionData.interactions` plus `interaction` transcript items; `subagent` transcript items; compaction summaries; v1 prompt echoes deduplicated during the turn. |
@@ -1365,7 +1374,7 @@ Branch: `phase-6-chat-view` (#6; also closes #12, #18, #19).
   - a prompt typed in the composer: the user message, streamed chunks in order, tool status `in_progress` →
     `completed`, and streamed terminal output with its exit status;
   - the location link opens the file at the line (active editor and selection);
-  - the edit-diff link opens a diff tab whose two sides are `soliscode-edit:` documents with the old and new text;
+  - the edit-diff link opens a diff tab whose two sides are `sunbeam-edit:` documents with the old and new text;
   - the subagent link opens the child's tab: a read-only banner and no input;
   - the permission card answers with the clicked `optionId`;
   - the elicitation round trip (form defaults → accept);
@@ -1421,7 +1430,7 @@ Branch: `phase-5-git-and-diff-links` (#5, also closes #17).
 | Merge-base (pure) | `src/git/mergeBase.ts`: `resolveMergeBase` in the §7 order (branch == baseRef → start commit; merge-base with baseRef; default branch `origin/HEAD` → `main` → `master`; start commit; HEAD) and `statusLetter` for the Git extension's `Status` enum |
 | GitService | `src/git/GitService.ts` (`VscodeGitService`): waits for the Git extension; one-time message and hidden git sections when it is missing or disabled; opens nested repositories and worktrees with `openRepository`; `isWorktreeRoot` for the store; `capture` records `baseRef`/`startCommit` at session creation; worktree-subagent bases (in memory); merge-base cache per (root, HEAD, base); branch changes = `diffWith(mergeBase)` + untracked; branch and change events on repository state changes |
 | Links | `src/links/LinkService.ts`: file diff vs merge-base (empty side for added/deleted, agent's previous text outside a repository), `vscode.changes` multi-diff, Open File, Changes vs HEAD, Reveal in Explorer / Source Control, Copy Path / Relative Path / Branch Name, Markdown plans in the Markdown preview; `src/links/branchGraph.ts`: GitLens Commit Graph or built-in Source Control Graph, with "Copy Branch Name" when neither exists |
-| Info Panel | Branch row menu (Open All Changes, Open in Built-in Graph, Copy Branch Name); file row menu and inline Open File (`$(go-to-file)`); "all branch changes" view with git status letters (`src/views/FileDecorations.ts`, scoped by a URI query so Explorer and SCM are untouched), "agent" marker, toggle remembered per session, default from the new setting `soliscodeAiCoder.modifiedFiles.defaultView` (`agent` \| `branch`) |
+| Info Panel | Branch row menu (Open All Changes, Open in Built-in Graph, Copy Branch Name); file row menu and inline Open File (`$(go-to-file)`); "all branch changes" view with git status letters (`src/views/FileDecorations.ts`, scoped by a URI query so Explorer and SCM are untouched), "agent" marker, toggle remembered per session, default from the new setting `sunbeam.modifiedFiles.defaultView` (`agent` \| `branch`) |
 | Tests | `test/unit/git.test.ts` (9), `test/integration/git.test.ts` (9, temporary repositories and worktrees), `test/support/gitRepo.ts`; the extension and Info Panel suites now use a real repository and worktree instead of a fake `.git` |
 
 ### Acceptance criteria
@@ -1500,11 +1509,11 @@ Branch: `phase-4-session-info-panel` (#4).
 
 | Area | Files |
 | --- | --- |
-| Placement | `package.json`: `viewsContainers.secondarySidebar` → container `soliscodeAiCoderInfo` (`media/info.svg`) with TreeView `soliscodeAiCoder.info` ("Session Info"); welcome text when nothing is selected; Back / Back to Session title actions (context key `soliscodeAiCoder.info.drilled`); inline "agent ⇄ all branch changes" toggle on Modified Files; subagent context menu |
+| Placement | `package.json`: `viewsContainers.secondarySidebar` → container `sunbeamInfo` (`media/info.svg`) with TreeView `sunbeam.info` ("Session Info"); welcome text when nothing is selected; Back / Back to Session title actions (context key `sunbeam.info.drilled`); inline "agent ⇄ all branch changes" toggle on Modified Files; subagent context menu |
 | Presentation (pure) | `src/views/infoPresentation.ts`: plan entry icons (§6.4), visible plans / labels / "No plan" rule, modified-file rows relative to the focused cwd, subagent rows (worktree badge, "—" without state, `cancellable` token), breadcrumb |
 | Tree | `src/views/InfoTreeProvider.ts`: Branch, Plan, Subagents and Modified Files sections for the focused node (order since #52); ids `<nodeId>/<section>/<key>`; refreshes only for changes in the focused subtree |
 | Panel | `src/views/InfoPanel.ts`: drill-in / Back / Back to Session, breadcrumb in the view description, pruning, subagent commands (Open Chat, Cancel, Copy ID, Focus Info); `DeferredClicks` in `ClickRouter.ts`; drill stack in `SelectionService` |
-| Seams for phase 5 | `src/git/GitService.ts` (`RecordGitService` stub: branch from the store, base/start commit from the record); `src/links/LinkService.ts` (`openPlan` complete with `soliscode-plan:` read-only documents; `openFileDiff` opens the file, `openBranchGraph` shows a notice) |
+| Seams for phase 5 | `src/git/GitService.ts` (`RecordGitService` stub: branch from the store, base/start commit from the record); `src/links/LinkService.ts` (`openPlan` complete with `sunbeam-plan:` read-only documents; `openFileDiff` opens the file, `openBranchGraph` shows a notice) |
 | Model | `SessionData.hasHadPlan`, `SessionStore.setBranch`, `removeSession` for subagents, `SessionsPanel.select()` |
 | Tests | `test/unit/infoPanel.test.ts` (9), `test/integration/infoPanel.test.ts` (7), mock scenario `info-v1` |
 
@@ -1546,7 +1555,7 @@ Branch: `phase-4-session-info-panel` (#4).
    - a session that disconnects or closes pops to the session itself;
    - a deleted session clears the selection.
 7. **`openPlan`** is implemented now (the spec only required a stub): the plan's `path` if given, else a
-   read-only `soliscode-plan:` document that refreshes when the plan changes.
+   read-only `sunbeam-plan:` document that refreshes when the plan changes.
 8. **Selecting a new session reliably**: `SessionsPanel.select()` sets the selection model first, then retries
    the tree reveal briefly. A reveal right after creating a session could fail before VS Code re-fetched the
    tree, and New Session would then have shown a bogus "failed to start" error.
@@ -1565,7 +1574,7 @@ Branch: `phase-3-sessions-panel` (#3).
 
 | Area | Files |
 | --- | --- |
-| Contribution | `package.json`: activity-bar container `soliscodeAiCoder` (`media/sessions.svg`), TreeView `soliscodeAiCoder.sessions`, welcome view with a New Session button, title actions (New Session, Refresh, Show/Hide Archived, built-in Collapse All), session and field context menus, Enter keybinding, setting `soliscodeAiCoder.doubleClickMs` |
+| Contribution | `package.json`: activity-bar container `sunbeam` (`media/sessions.svg`), TreeView `sunbeam.sessions`, welcome view with a New Session button, title actions (New Session, Refresh, Show/Hide Archived, built-in Collapse All), session and field context menus, Enter keybinding, setting `sunbeam.doubleClickMs` |
 | Presentation (pure) | `src/views/sessionPresentation.ts`: §6.4 status icons, title fallback chain, `<harness> · <model>` description with `$(pinned)`, usage/cost formatting (`Intl.NumberFormat`, non-ISO units such as `credits`), field rows, context-value tokens, sorting, QuickPick items |
 | Tree | `src/views/SessionsTreeProvider.ts`: stable element objects and `TreeItem.id`s; coalesced refresh (root only when order or visibility may change, otherwise only the changed session) |
 | Panel | `src/views/SessionsPanel.ts` (tree view, selection, commands), `ClickRouter.ts`, `SelectionService.ts`, `Prompter.ts` |
@@ -1593,7 +1602,7 @@ Branch: `phase-3-sessions-panel` (#3).
 1. **Status icon precedence** (§6.4 does not order the rows): reconnecting → needs action (aggregate) →
    disconnected → no state → running (aggregate) → archived → cancelled → error stop reasons → unseen → idle.
    A parent that is idle while a child runs shows the spinner, with "a subagent is running" in the tooltip.
-2. **Context values** are space-separated tokens (`soliscodeAiCoder.session active pinned connected
+2. **Context values** are space-separated tokens (`sunbeam.session active pinned connected
    deletable needsAction …`), matched with `viewItem =~ /\btoken\b/`. Cancel Turn appears only when active,
    Close Session only when connected, Delete Session only when connected and the agent supports
    `session/delete`.
@@ -1630,7 +1639,7 @@ Options, Session Modes, Session Usage RFD, v2 migration guide.
 | Modified files | `src/model/ModifiedFilesTracker.ts` (v1 + v2 diff evidence, completed edit/delete/move locations, fs writes) |
 | Persistence | `src/model/persistence.ts` — `RecordPersistence` (workspaceState, debounced), `TranscriptCache` (last 500 items per session in `storageUri/transcripts/*.json`, debounced; read by phase 8) |
 | Service | `src/model/SessionService.ts` (connections → store; prompt / cancel / setConfig / rename / pin / archive / close / markViewed), `TrackingBroker.ts` (pending requests → `requires_action`), `worktreeProbe.ts` |
-| Debug | `soliscodeAiCoder.dev.dumpStore` (`src/model/serialize.ts`) writes the store as JSON to an untitled document; dev start/prompt/stop now go through `SessionService` |
+| Debug | `sunbeam.dev.dumpStore` (`src/model/serialize.ts`) writes the store as JSON to an untitled document; dev start/prompt/stop now go through `SessionService` |
 | Tests | `test/unit/adapters.test.ts`, `sessionStore.test.ts`, `modelParts.test.ts`, `sessionService.test.ts`; golden `test/golden/store-v1.json` checked both in plain Node and inside VS Code (`UPDATE_GOLDEN=1` rewrites it) |
 
 ### Acceptance criteria
@@ -1700,11 +1709,11 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 | Area | Files |
 | --- | --- |
 | Scaffold | `package.json` (engine `^1.106.0`, activation on Sessions view + `onStartupFinished`, limited untrusted-workspace support), `tsconfig.json` (strict), `scripts/build.mjs` (esbuild: extension, test bundles, mock agent), `eslint.config.mjs`, `.prettierrc.json`, `.vscode/launch.json` (F5) |
-| Harness registry | `src/harness/` — `types.ts` (`HarnessDefinition` incl. `modelProvider` pass-through), `builtins.ts`, `resolve.ts` (registry → launch spec, settings merge, `${env:…}`/`${userHome}`/`${workspaceFolder}`/`${cwd}` templates), `registryCache.ts` (global-storage cache, ≤ daily refresh, offline), `binaryInstaller.ts` (download + sha256 + extract), `HarnessRegistry.ts`; command `soliscodeAiCoder.showHarnesses` (+ `refreshRegistry`) |
+| Harness registry | `src/harness/` — `types.ts` (`HarnessDefinition` incl. `modelProvider` pass-through), `builtins.ts`, `resolve.ts` (registry → launch spec, settings merge, `${env:…}`/`${userHome}`/`${workspaceFolder}`/`${cwd}` templates), `registryCache.ts` (global-storage cache, ≤ daily refresh, offline), `binaryInstaller.ts` (download + sha256 + extract), `HarnessRegistry.ts`; command `sunbeam.showHarnesses` (+ `refreshRegistry`) |
 | ACP connection | `src/acp/AcpConnection.ts` (spawn without shell, negotiation, auth retry, typed methods, `onSessionUpdate`, `onDisconnected`, close-before-kill), `protocol/driver.ts`, `protocol/v1.ts`, `protocol/v2.ts` (all v1/v2 wire differences), `processTransport.ts`, `streamTap.ts`, `authentication.ts` |
 | Client handlers | `src/acp/ClientHandlers.ts` (fs with root restriction incl. symlinks, `onDidWriteFile`), `VscodeFileAccess.ts` (open buffers win; `WorkspaceEdit` for open docs), `TerminalManager.ts` (child_process terminals, byte-limit truncation, output events), `InteractionBroker.ts` + `QuickPickInteractionBroker.ts` (cancellable, never auto-approves) |
-| Traffic log | `src/acp/TrafficLog.ts`, `trafficFormat.ts`, `redact.ts`; command `soliscodeAiCoder.showProtocolLog`; global `SolisCode AI Coder` log channel |
-| Dev commands | `src/devCommands.ts`: `dev.startSession`, `dev.prompt`, `dev.stopSession` (palette-visible only with context `soliscodeAiCoder.dev`, set when not running in Production mode) |
+| Traffic log | `src/acp/TrafficLog.ts`, `trafficFormat.ts`, `redact.ts`; command `sunbeam.showProtocolLog`; global `Sunbeam` log channel |
+| Dev commands | `src/devCommands.ts`: `dev.startSession`, `dev.prompt`, `dev.stopSession` (palette-visible only with context `sunbeam.dev`, set when not running in Production mode) |
 | Mock agent | `test/mock-agent/mockAgent.ts` + `scenarios/*.json` (v1, v2, v1-only, auth, crash, cancel) |
 | Tests | `test/unit/*` (46 tests incl. full v1/v2 flows against the mock in plain Node), `test/integration/*` (7 tests in VS Code via `@vscode/test-electron`) |
 
@@ -1756,7 +1765,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
    `initialize` (verified with Gemini CLI and Antigravity).
 7. **Unknown update variants on v1**: the v1 SDK rejects unknown `session/update` variants before handlers run.
    The stream tap logs the original message, then renames such notifications to
-   `_soliscode/unknown_session_update`, which the SDK delivers (in order) to our fallback handler. They are emitted
+   `_sunbeam/unknown_session_update`, which the SDK delivers (in order) to our fallback handler. They are emitted
    with `known: false`. The v2 SDK passes unknown variants through natively. A *known* v1 tag with a malformed
    payload is still dropped by the SDK (it logs to the console); it is not passed through.
 8. **Engine `^1.106.0`**: `viewsContainers.secondarySidebar` became stable in 1.106 (behind the proposed API

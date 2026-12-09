@@ -21,7 +21,7 @@ class HarnessLaunchError extends Error {
   }
 }
 
-/** Built-in harnesses from the ACP Registry merged with the `soliscodeAiCoder.harnesses` setting. */
+/** Built-in harnesses from the ACP Registry merged with the `sunbeam.harnesses` setting. */
 export class HarnessRegistry implements vscode.Disposable {
   private readonly cache: RegistryCache;
   private registry?: RegistryResult;
@@ -38,8 +38,8 @@ export class HarnessRegistry implements vscode.Disposable {
     this.rebuild();
     this.disposables.push(
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('soliscodeAiCoder.harnesses')) this.rebuild();
-        if (e.affectsConfiguration('soliscodeAiCoder.registryUrl')) void this.refresh(true);
+        if (e.affectsConfiguration('sunbeam.harnesses')) this.rebuild();
+        if (e.affectsConfiguration('sunbeam.registryUrl')) void this.refresh(true);
       }),
     );
   }
@@ -47,7 +47,7 @@ export class HarnessRegistry implements vscode.Disposable {
   /** Loads the registry (cache first, network at most daily). Never throws. */
   async refresh(force = false): Promise<RegistryResult> {
     const url = vscode.workspace
-      .getConfiguration('soliscodeAiCoder')
+      .getConfiguration('sunbeam')
       .get<string>('registryUrl', DEFAULT_REGISTRY_URL);
     const result = await this.cache.get(url, { force });
     if (result.error) this.logger.warn(result.error + (result.doc ? ' (using cached copy)' : ''));
@@ -65,9 +65,7 @@ export class HarnessRegistry implements vscode.Disposable {
   }
 
   private rebuild(): void {
-    const settings = vscode.workspace
-      .getConfiguration('soliscodeAiCoder')
-      .get<unknown[]>('harnesses', []);
+    const settings = vscode.workspace.getConfiguration('sunbeam').get<unknown[]>('harnesses', []);
     this.definitions = buildHarnessDefinitions(
       this.registry?.doc,
       Array.isArray(settings) ? settings : [],
@@ -144,9 +142,6 @@ export async function showLaunchError(err: unknown): Promise<void> {
   const message = errorMessage(err);
   const choice = await vscode.window.showErrorMessage(message, CONFIGURE_COMMAND_ACTION);
   if (choice === CONFIGURE_COMMAND_ACTION) {
-    await vscode.commands.executeCommand(
-      'workbench.action.openSettings',
-      'soliscodeAiCoder.harnesses',
-    );
+    await vscode.commands.executeCommand('workbench.action.openSettings', 'sunbeam.harnesses');
   }
 }

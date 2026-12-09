@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 
-/** Default of `soliscodeAiCoder.worktrees.location`. */
+/** Default of `sunbeam.worktrees.location`. */
 const DEFAULT_WORKTREE_LOCATION = '${repoParent}/${repoName}.worktrees';
 
 function pad(n: number): string {

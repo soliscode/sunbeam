@@ -19,7 +19,7 @@ import { type PickItem } from '../sessionPresentation';
 import { type Choice, type FieldName, type FieldView, type FormView } from './webview/protocol';
 
 /** Recently used harnesses (globalState key), most recent first. */
-export const RECENT_HARNESSES_KEY = 'soliscodeAiCoder.recentHarnesses';
+export const RECENT_HARNESSES_KEY = 'sunbeam.recentHarnesses';
 
 /** What the New Session form collected; `SessionsPanel.startPlan` runs it. */
 export interface NewSessionPlan {
@@ -68,7 +68,7 @@ export interface FormLookups {
   branchExists(repoRoot: string, name: string): Promise<boolean>;
   isDirectory(p: string): Promise<boolean>;
   exists(p: string): Promise<boolean>;
-  /** The default worktree folder for a branch (setting `soliscodeAiCoder.worktrees.location`). */
+  /** The default worktree folder for a branch (setting `sunbeam.worktrees.location`). */
   worktreeLocation(repoRoot: string, branch: string): string;
   now(): Date;
 }
@@ -426,7 +426,7 @@ export class NewSessionFormModel {
           ? field('location', {
               visible: true,
               value: this.location,
-              hint: 'Setting: soliscodeAiCoder.worktrees.location',
+              hint: 'Setting: sunbeam.worktrees.location',
             })
           : hidden(this.location),
         title: field('title', {

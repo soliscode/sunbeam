@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { type InteractionBroker } from '../../src/acp/InteractionBroker';
 import { type PermissionOutcome } from '../../src/acp/types';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
 import { codiconOf } from '../support/treeIcons';
@@ -10,7 +10,7 @@ import { mockLaunch } from '../support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 /** Holds permission requests until the test releases them. */
 class DeferredBroker implements InteractionBroker {
@@ -34,11 +34,11 @@ class DeferredBroker implements InteractionBroker {
 }
 
 suite('Sessions panel (integration)', () => {
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   const prompter = new ScriptedPrompter();
   const sinks: MemorySink[] = [];
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
 
   const provider = () => api.sessionsPanel.provider;
   const sessionItem = (id: string) => provider().getTreeItem(provider().sessionElement(id));
@@ -59,7 +59,7 @@ suite('Sessions panel (integration)', () => {
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -104,26 +104,23 @@ suite('Sessions panel (integration)', () => {
   });
 
   test('contributes the view, commands and the built-in commands it relies on', async () => {
-    await vscode.commands.executeCommand('workbench.view.extension.soliscodeAiCoder');
+    await vscode.commands.executeCommand('workbench.view.extension.sunbeam');
     const commands = await vscode.commands.getCommands(true);
     for (const id of [
-      'soliscodeAiCoder.newSession',
-      'soliscodeAiCoder.openChat',
-      'soliscodeAiCoder.renameSession',
-      'soliscodeAiCoder.cancelTurn',
-      'soliscodeAiCoder.closeSession',
-      'soliscodeAiCoder.deleteSession',
-      'soliscodeAiCoder.showArchived',
-      'soliscodeAiCoder.refreshQuota',
+      'sunbeam.newSession',
+      'sunbeam.openChat',
+      'sunbeam.renameSession',
+      'sunbeam.cancelTurn',
+      'sunbeam.closeSession',
+      'sunbeam.deleteSession',
+      'sunbeam.showArchived',
+      'sunbeam.refreshQuota',
       'revealInExplorer',
       'vscode.openFolder',
     ]) {
       assert.ok(commands.includes(id), id);
     }
-    assert.ok(
-      !commands.includes('soliscodeAiCoder.dev.startSession'),
-      'phase-1 dev command removed',
-    );
+    assert.ok(!commands.includes('sunbeam.dev.startSession'), 'phase-1 dev command removed');
   });
 
   test('rows reflect title, harness and model live; only exposed categories; unknown cost', async () => {
@@ -205,7 +202,7 @@ suite('Sessions panel (integration)', () => {
       'quota/status_update replaces the snapshot',
     );
     assert.equal(limitsItem()?.description, '5-hour limit exhausted · 100%');
-    await vscode.commands.executeCommand('soliscodeAiCoder.refreshQuota', limitsElement);
+    await vscode.commands.executeCommand('sunbeam.refreshQuota', limitsElement);
     assert.equal(api.store.getSession(id)?.quota?.pools.length, 1);
   });
 
@@ -221,7 +218,7 @@ suite('Sessions panel (integration)', () => {
     );
     assert.equal(api.chat.panelFor(id)?.title, 'Try another model');
     prompter.pickWith = (items) => items.find((i) => i.label === 'Qwen');
-    await vscode.commands.executeCommand('soliscodeAiCoder.changeSetting', id, 'model');
+    await vscode.commands.executeCommand('sunbeam.changeSetting', id, 'model');
 
     const shown = prompter.picks.at(-1)!;
     assert.deepEqual(
@@ -275,7 +272,7 @@ suite('Sessions panel (integration)', () => {
       return original(id, preserveFocus);
     };
     try {
-      await vscode.commands.executeCommand('soliscodeAiCoder.openChat', a);
+      await vscode.commands.executeCommand('sunbeam.openChat', a);
       assert.ok(api.chat.isOpen(a));
       const element = (id: string): SessionsElement => provider().sessionElement(id);
 
@@ -288,9 +285,9 @@ suite('Sessions panel (integration)', () => {
       await waitFor(() => reveals.some(([id]) => id === a), 3000, 'reveal a');
       assert.deepEqual(reveals.at(-1), [a, true], 'revealed with preserveFocus');
 
-      await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', b);
+      await vscode.commands.executeCommand('sunbeam.internal.click', b);
       assert.equal(api.chat.isOpen(b), false, 'single click does not open');
-      await vscode.commands.executeCommand('soliscodeAiCoder.internal.click', b);
+      await vscode.commands.executeCommand('sunbeam.internal.click', b);
       assert.equal(api.chat.isOpen(b), true, 'double click opens the chat');
     } finally {
       api.chat.reveal = original;
@@ -300,19 +297,19 @@ suite('Sessions panel (integration)', () => {
   test('rename, pin and archive update the row; close disconnects', async () => {
     const id = await startViaNewSession('mock-panel');
     prompter.inputValue = 'Renamed';
-    await vscode.commands.executeCommand('soliscodeAiCoder.renameSession', id);
-    await vscode.commands.executeCommand('soliscodeAiCoder.pinSession', id);
+    await vscode.commands.executeCommand('sunbeam.renameSession', id);
+    await vscode.commands.executeCommand('sunbeam.pinSession', id);
     api.store.flush();
     assert.equal(sessionItem(id).label, 'Renamed');
     assert.match(String(sessionItem(id).description), /^\$\(pinned\) /);
     assert.equal(idOf(provider().getChildren()[0]), id, 'pinned sorts first');
 
     prompter.inputValue = '';
-    await vscode.commands.executeCommand('soliscodeAiCoder.renameSession', id);
+    await vscode.commands.executeCommand('sunbeam.renameSession', id);
     api.store.flush();
     assert.notEqual(sessionItem(id).label, 'Renamed', 'empty rename restores the agent title');
 
-    await vscode.commands.executeCommand('soliscodeAiCoder.archiveSession', id);
+    await vscode.commands.executeCommand('sunbeam.archiveSession', id);
     api.store.flush();
     assert.ok(
       !provider()
@@ -320,20 +317,20 @@ suite('Sessions panel (integration)', () => {
         .some((e) => idOf(e) === id),
       'archived rows hidden',
     );
-    await vscode.commands.executeCommand('soliscodeAiCoder.showArchived');
+    await vscode.commands.executeCommand('sunbeam.showArchived');
     assert.ok(
       provider()
         .getChildren()
         .some((e) => idOf(e) === id),
       'shown with Show Archived',
     );
-    await vscode.commands.executeCommand('soliscodeAiCoder.hideArchived');
+    await vscode.commands.executeCommand('sunbeam.hideArchived');
 
     api.store.flush();
     assert.equal(api.store.get(id)?.state, 'unknown', 'archiving closed the session');
     assert.equal(iconId(sessionItem(id)), 'archive');
-    await vscode.commands.executeCommand('soliscodeAiCoder.unarchiveSession', id);
-    await vscode.commands.executeCommand('soliscodeAiCoder.closeSession', id);
+    await vscode.commands.executeCommand('sunbeam.unarchiveSession', id);
+    await vscode.commands.executeCommand('sunbeam.closeSession', id);
     api.store.flush();
     assert.equal(api.store.get(id)?.state, 'unknown');
     assert.equal(iconId(sessionItem(id)), 'debug-disconnect');
@@ -342,10 +339,10 @@ suite('Sessions panel (integration)', () => {
   test('delete asks for confirmation and removes the session', async () => {
     const id = await startViaNewSession('mock-panel');
     prompter.confirmAnswer = false;
-    await vscode.commands.executeCommand('soliscodeAiCoder.deleteSession', id);
+    await vscode.commands.executeCommand('sunbeam.deleteSession', id);
     assert.ok(api.store.get(id), 'declined: kept');
     prompter.confirmAnswer = true;
-    await vscode.commands.executeCommand('soliscodeAiCoder.deleteSession', id);
+    await vscode.commands.executeCommand('sunbeam.deleteSession', id);
     assert.equal(api.store.get(id), undefined, 'deleted');
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Session start options (#28): what a new session of a harness starts with — initial config options (mode, model,
  * …), agent-specific `_meta` for the setup requests, and startup commands such as `/remote-control`. Each harness
- * has defaults and named presets (settings `soliscodeAiCoder.harnesses[].startOptions` / `.presets`, plus built-in
+ * has defaults and named presets (settings `sunbeam.harnesses[].startOptions` / `.presets`, plus built-in
  * presets). Pure: no VS Code API.
  */
 

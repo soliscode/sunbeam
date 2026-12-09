@@ -1,5 +1,5 @@
 /**
- * Developer commands (shown when the `soliscodeAiCoder.dev` context key is set). "Send Prompt" is offered in
+ * Developer commands (shown when the `sunbeam.dev` context key is set). "Send Prompt" is offered in
  * the session context menu only — until the chat view lands in phase 6; "Dump Session Store" is a debug aid.
  */
 import * as vscode from 'vscode';
@@ -17,7 +17,7 @@ export function registerDevCommands(
 
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      'soliscodeAiCoder.dev.prompt',
+      'sunbeam.dev.prompt',
       async (arg?: { sessionId: string } | string) => {
         const id = typeof arg === 'string' ? arg : (arg?.sessionId ?? selectedSession());
         const s = id ? store.getSession(id) : undefined;
@@ -47,7 +47,7 @@ export function registerDevCommands(
       },
     ),
 
-    vscode.commands.registerCommand('soliscodeAiCoder.dev.dumpStore', async () => {
+    vscode.commands.registerCommand('sunbeam.dev.dumpStore', async () => {
       store.flush();
       await store.settled();
       const doc = await vscode.workspace.openTextDocument({

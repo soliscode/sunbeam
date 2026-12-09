@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { type ImportResult } from '../../src/views/ImportSessions';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { ScriptedBroker, waitFor } from '../support/fakes';
@@ -10,14 +10,14 @@ import { codiconOf } from '../support/treeIcons';
 import { mockLaunch } from '../support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 suite('Phase 8: reconnect and hardening (integration)', function () {
   this.timeout(120_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let workspace: string;
   const prompter = new ScriptedPrompter();
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const rendered = (id: string) => api.chat.rendered(id);
   const chatText = (id: string) => (rendered(id)?.items ?? []).map((i) => i.text).join('\n');
   const sessionsProvider = () => api.sessionsPanel.provider;
@@ -26,7 +26,7 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
   const iconOf = codiconOf;
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
@@ -175,7 +175,7 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
     prompter.pickWith = (items) => items.find((i) => i.value === 'mock-resume');
     prompter.pickManyWith = (items) => items.filter((i) => i.value === 'cli-session-1');
     const result = await vscode.commands.executeCommand<ImportResult | undefined>(
-      'soliscodeAiCoder.importSessions',
+      'sunbeam.importSessions',
     );
     assert.deepEqual(result?.imported, [{ sessionId: 'cli-session-1', outcome: 'resumed' }]);
     const imported = api.store.getSession('cli-session-1');

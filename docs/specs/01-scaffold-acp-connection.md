@@ -34,18 +34,18 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
   Registry (cache the JSON in `globalStorageUri`, refresh at most daily, work offline from cache).
   Support the registry's distribution kinds that apply to a desktop (e.g. npx/package-runner,
   binary); if a kind cannot be launched, show a clear error with a "Configure command…" action.
-- Setting `soliscodeAiCoder.harnesses` lets the user override any built-in (command/args/env) or add
+- Setting `sunbeam.harnesses` lets the user override any built-in (command/args/env) or add
   **Custom command** harnesses. Settings win over registry.
 - Design the definition so a future harness can be "ACP agent X configured to use a local model
   provider" (Harbor/MLX/Ollama next wave): allow extra `env` and `args` templates, and an optional
   `modelProvider` descriptor that is passed through untouched. No local-model logic in this phase.
-- Command `soliscodeAiCoder.showHarnesses`: QuickPick listing harnesses with resolved command + source.
+- Command `sunbeam.showHarnesses`: QuickPick listing harnesses with resolved command + source.
 
 ### 3. ACP connection (`acp/AcpConnection`)
 
 - Spawn the harness process (`child_process.spawn`, no shell), stdio JSON-RPC via the official ACP
   TypeScript SDK (client side). Capture stderr into the traffic log.
-- `initialize` sends `protocolVersion` = 2 only if `soliscodeAiCoder.experimental.protocolV2` is true,
+- `initialize` sends `protocolVersion` = 2 only if `sunbeam.experimental.protocolV2` is true,
   else 1; accept whatever the agent negotiates and record it. Store `agentInfo`, `agentCapabilities`,
   `authMethods`.
 - Advertise client capabilities: `fs.readTextFile`, `fs.writeTextFile`, `terminal` (v1), `plan: {}`,
@@ -76,12 +76,12 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
 ### 5. Protocol traffic log (feature 7)
 
 - One `LogOutputChannel` per connection: `ACP: <harness> (<short session id>)`; plus a global
-  `SolisCode AI Coder` channel for extension logs.
+  `Sunbeam` channel for extension logs.
 - Log every JSON-RPC message in/out with direction arrows and timestamps at `trace`; summaries at
-  `info`; respect `soliscodeAiCoder.log.level`. Pretty-print, truncate payloads > 8 KB with a marker.
+  `info`; respect `sunbeam.log.level`. Pretty-print, truncate payloads > 8 KB with a marker.
 - Redact values whose keys look like secrets (`token`, `key`, `secret`, `password`, `authorization`)
   and all `env` values.
-- Command `soliscodeAiCoder.showProtocolLog` (with session picker when invoked from palette).
+- Command `sunbeam.showProtocolLog` (with session picker when invoked from palette).
 
 ### 6. Mock agent for tests (`test/mock-agent/`)
 
@@ -92,9 +92,9 @@ send a prompt, and log all protocol traffic — with no UI beyond commands and a
   v2), issues permission requests and fs/terminal requests, supports list/load/resume/close.
 - It must be able to negotiate v1 or v2 per scenario. This mock is reused by every later phase.
 
-### 7. Temporary commands (dev only, hidden behind `soliscodeAiCoder.dev` context)
+### 7. Temporary commands (dev only, hidden behind `sunbeam.dev` context)
 
-`soliscodeAiCoder.dev.startSession` (pick harness + folder → new session), `soliscodeAiCoder.dev.prompt`
+`sunbeam.dev.startSession` (pick harness + folder → new session), `sunbeam.dev.prompt`
 (input box → prompt, streams text to the global log). Remove or hide in phase 3.
 
 ## Out of scope

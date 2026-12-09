@@ -298,7 +298,7 @@ suite('persistence', () => {
   });
 
   test('transcript cache keeps the last N items per session', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-tc-'));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-tc-'));
     const cache = new TranscriptCache(dir, new MemoryLogger(), 10);
     const node = emptySessionData('s/1');
     node.transcript = Array.from({ length: 5 }, (_, i) => ({

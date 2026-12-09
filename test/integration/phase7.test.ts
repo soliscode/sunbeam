@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { closeRepositories } from '../support/gitClose';
 import { type AttentionNotification } from '../../src/attention/AttentionService';
-import { type SolisCodeApi } from '../../src/extension';
+import { type SunbeamApi } from '../../src/extension';
 import { RECORDS_KEY } from '../../src/model/persistence';
 import { type SessionRecord } from '../../src/model/types';
 import { type PickItem } from '../../src/views/sessionPresentation';
@@ -24,7 +24,7 @@ import { mockLaunch } from '../support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 
-const EXTENSION_ID = 'soliscode.soliscode-ai-coder';
+const EXTENSION_ID = 'soliscode.sunbeam';
 
 function record(id: string, cwd: string, extra: Partial<SessionRecord> = {}): SessionRecord {
   const at = new Date().toISOString();
@@ -43,12 +43,12 @@ function record(id: string, cwd: string, extra: Partial<SessionRecord> = {}): Se
 
 suite('Phase 7: new session, worktrees, management, attention (integration)', function () {
   this.timeout(60_000);
-  let api: SolisCodeApi;
+  let api: SunbeamApi;
   let base: string;
   let repo: string;
   let mainTip: string;
   const prompter = new ScriptedPrompter();
-  const config = () => vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
   const ids: string[] = [];
   /** The session the New Session test created in a new worktree (replaced at the end, #33). */
   let worktreeSessionId: string | undefined;
@@ -64,7 +64,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
   }
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension<SolisCodeApi>(EXTENSION_ID);
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
     assert.ok(ext);
     api = await ext.activate();
     api.setPrompter(prompter);
@@ -258,7 +258,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     prompter.chooseWith = (_m, actions) =>
       actions.includes(REMOVE_AND_BRANCHES) ? REMOVE_AND_BRANCHES : undefined;
     let result = (await vscode.commands.executeCommand<CleanupResult | undefined>(
-      'soliscodeAiCoder.cleanupWorktrees',
+      'sunbeam.cleanupWorktrees',
     ))!;
     const listedIds = listed.map((i) => i.value);
     assert.deepEqual(
@@ -296,23 +296,20 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     prompter.pickManyWith = (items) => items.filter((i) => i.value === dirty);
     prompter.chooseWith = (_m, actions) => (actions.includes(REMOVE) ? REMOVE : SKIP_DIRTY);
     result = (await vscode.commands.executeCommand<CleanupResult | undefined>(
-      'soliscodeAiCoder.cleanupWorktrees',
+      'sunbeam.cleanupWorktrees',
     ))!;
     assert.deepEqual(result.removed, []);
     assert.equal(result.skipped.length, 1);
     assert.equal(prompter.choices[1]?.actions[0], INCLUDE_DIRTY, 'second explicit confirm');
     prompter.chooseWith = (_m, actions) => (actions.includes(REMOVE) ? REMOVE : undefined);
-    assert.equal(
-      await vscode.commands.executeCommand('soliscodeAiCoder.cleanupWorktrees'),
-      undefined,
-    );
+    assert.equal(await vscode.commands.executeCommand('sunbeam.cleanupWorktrees'), undefined);
     assert.ok(existsSync(path.join(dirtyOrigin.cwd, 'scratch.txt')), 'dirty worktree kept');
 
     // 3) Included at the second confirm: removed with --force; its unmerged branch is kept.
     prompter.chooseWith = (_m, actions) =>
       actions.includes(REMOVE_AND_BRANCHES) ? REMOVE_AND_BRANCHES : INCLUDE_DIRTY;
     result = (await vscode.commands.executeCommand<CleanupResult | undefined>(
-      'soliscodeAiCoder.cleanupWorktrees',
+      'sunbeam.cleanupWorktrees',
     ))!;
     assert.equal(result.removed.length, 1);
     assert.ok(!existsSync(dirtyOrigin.cwd));
@@ -322,7 +319,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     // 4) Archiving a session that owns a clean worktree offers to remove it.
     prompter.reset();
     prompter.chooseWith = (_m, actions) => actions[0];
-    await vscode.commands.executeCommand('soliscodeAiCoder.archiveSession', active);
+    await vscode.commands.executeCommand('sunbeam.archiveSession', active);
     assert.match(prompter.choices[0]?.message ?? '', /Remove the worktree/);
     assert.equal(api.store.getSession(active)!.record.archived, true);
     assert.equal(api.store.getSession(active)!.connected, false, 'archive closes the session');
@@ -337,15 +334,15 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     api.store.flush();
     prompter.pickWith = (items) => items.find((i) => i.value === '$new');
     prompter.inputValue = 'Reviews';
-    await vscode.commands.executeCommand('soliscodeAiCoder.moveToGroup', a);
-    await vscode.commands.executeCommand('soliscodeAiCoder.pinSession', b);
-    await vscode.commands.executeCommand('soliscodeAiCoder.groupBy.custom');
+    await vscode.commands.executeCommand('sunbeam.moveToGroup', a);
+    await vscode.commands.executeCommand('sunbeam.pinSession', b);
+    await vscode.commands.executeCommand('sunbeam.groupBy.custom');
     prompter.inputValue = 'task';
-    await vscode.commands.executeCommand('soliscodeAiCoder.filter.text');
+    await vscode.commands.executeCommand('sunbeam.filter.text');
     prompter.pickManyWith = (items) =>
       items.filter((i) => i.value === 'mock-p7' || i.value === 'other');
-    await vscode.commands.executeCommand('soliscodeAiCoder.filter.harness');
-    await vscode.commands.executeCommand('soliscodeAiCoder.archiveSession', b);
+    await vscode.commands.executeCommand('sunbeam.filter.harness');
+    await vscode.commands.executeCommand('sunbeam.archiveSession', b);
     api.store.flush();
 
     const render = () => {
@@ -387,16 +384,16 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     api.sessionsPanel.restoreViewState();
     assert.deepEqual(render(), expected, 'same rendering after reload');
 
-    await vscode.commands.executeCommand('soliscodeAiCoder.showArchived');
+    await vscode.commands.executeCommand('sunbeam.showArchived');
     const withArchived = render();
     assert.deepEqual(withArchived[0], ['Reviews', '1', [a]]);
     assert.deepEqual(withArchived[1]?.[2], [b]);
     const bItem = provider().getTreeItem(provider().sessionElement(b));
     assert.match(String(bItem.description), /^\$\(pinned\) archived · /, 'dimmed: "archived"');
     assert.equal(codiconOf(bItem), 'archive');
-    await vscode.commands.executeCommand('soliscodeAiCoder.hideArchived');
-    await vscode.commands.executeCommand('soliscodeAiCoder.filter.clear');
-    await vscode.commands.executeCommand('soliscodeAiCoder.groupBy.none');
+    await vscode.commands.executeCommand('sunbeam.hideArchived');
+    await vscode.commands.executeCommand('sunbeam.filter.clear');
+    await vscode.commands.executeCommand('sunbeam.groupBy.none');
     assert.equal(api.sessionsPanel.treeView.description, '');
   });
 
@@ -504,7 +501,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
 
     // Status bar click opens the chat of the first session needing input.
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-    await vscode.commands.executeCommand('soliscodeAiCoder.focusAttention');
+    await vscode.commands.executeCommand('sunbeam.focusAttention');
     assert.ok(api.chat.isOpen(api.attention.summary.needsYou[0]!.id));
     api.store.removePending('p7-k5');
     api.store.flush();
@@ -536,7 +533,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     await api.sessions.close(oldId);
 
     const form = new FormDriver(api);
-    const r = await form.open('soliscodeAiCoder.newSessionFromSession', oldId);
+    const r = await form.open('sunbeam.newSessionFromSession', oldId);
     assert.equal(r.fields.harness.value, 'mock-p7', 'harness from the old session');
     assert.equal(r.fields.folder.value, old.record.cwd, 'its folder');
     assert.equal(r.fields.isolation.value, 'current', 'its checkout as is');
@@ -563,7 +560,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     assert.ok(api.chat.isOpen(newId), 'chat opened');
 
     // A connected session is not replaced.
-    await vscode.commands.executeCommand('soliscodeAiCoder.newSessionFromSession', newId);
+    await vscode.commands.executeCommand('sunbeam.newSessionFromSession', newId);
     assert.equal(api.sessionsPanel.newSessionForms.isOpen, false);
   });
 });

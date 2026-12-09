@@ -14,17 +14,17 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
 
 ### 1. Placement
 
-- TreeView `soliscodeAiCoder.info` ("Session Info"). Contribute it to the **secondary side bar** if the
+- TreeView `sunbeam.info` ("Session Info"). Contribute it to the **secondary side bar** if the
   targeted `engines.vscode` supports a secondary-side-bar view container contribution; otherwise
   contribute a second container and on first activation offer (once) to move it with the built-in
-  "Move View" command, plus a command `soliscodeAiCoder.moveInfoToSecondarySideBar`. Verify which works
+  "Move View" command, plus a command `sunbeam.moveInfoToSecondarySideBar`. Verify which works
   on the chosen engine version and record it in `docs/STATUS.md`.
 - Welcome content when nothing is selected: "Select a session".
 
 ### 2. Root sections for the focused node (session or drilled subagent)
 
 1. **Branch** — row `⎇ <branch>` with description `base: <baseRef>`; `contextValue`
-   `soliscodeAiCoder.info.branch`. If detached HEAD: show short SHA. If not a git repo: omit section.
+   `sunbeam.info.branch`. If detached HEAD: show short SHA. If not a git repo: omit section.
    (Branch/base come from `GitService` — stub returns values from the record in this phase.)
 2. **Plan** — the current plans (#43, #49): the plan document (Markdown) and the checklist (`items`, from
    TodoWrite / the Task tools) the agent sent or changed last, live. A new plan replaces only the plan of its
@@ -47,12 +47,12 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
    parent row). Row: state icon per overview §6.4 (no state → `ellipsis` + description "—"), label = title or
    short id, description = role (truncated `description`), tooltip with id/cwd/state/stopReason/error.
    Rows with `isWorktree` show a `$(git-branch)` badge in the description and `contextValue`
-   `soliscodeAiCoder.info.subagent.worktree`; others `soliscodeAiCoder.info.subagent`.
+   `sunbeam.info.subagent.worktree`; others `sunbeam.info.subagent`.
 4. **Modified Files** — the agent's changes in the current session run (emptied by a `/clear` prompt and
    by any reconnect; replayed or cached history adds nothing). Rows with `resourceUri` (theme file icons),
    label = relative path to the focused node's cwd (absolute if outside), description = edit count, status
    letter as Source Control shows it (none when clean), `contextValue`
-   `soliscodeAiCoder.info.file`. Click → `LinkService.openFileDiff(node, path)`. Section title row has an
+   `sunbeam.info.file`. Click → `LinkService.openFileDiff(node, path)`. Section title row has an
    inline toggle "Agent changes ⇄ All branch changes" (git list provided in phase 5).
 
 ### 3. Click behavior in this panel (reuse `ClickRouter`)
@@ -67,7 +67,7 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
 - A drill stack in `SelectionService`: `[rootSessionId, childId, grandchildId…]`.
 - Drill-in pushes; view `description` shows breadcrumb `Parent › Child` (titles, truncated);
   view `title` stays "Session Info".
-- View title action **Back** (`$(arrow-left)`) visible when context key `soliscodeAiCoder.info.drilled`
+- View title action **Back** (`$(arrow-left)`) visible when context key `sunbeam.info.drilled`
   is true; pops one level. Also "Back to Session" (`$(home)`) to pop all.
 - Selecting another session in the Sessions Panel resets the stack. If a drilled subagent disappears
   or the session closes, pop to the nearest existing ancestor.

@@ -14,8 +14,8 @@ per-session commands.
 
 ### 1. Contribution
 
-- View container `soliscodeAiCoder` in the activity bar (icon: codicon-based SVG) containing TreeView
-  `soliscodeAiCoder.sessions` ("Sessions").
+- View container `sunbeam` in the activity bar (icon: codicon-based SVG) containing TreeView
+  `sunbeam.sessions` ("Sessions").
 - Welcome view (`viewsWelcome`) when empty: "No sessions yet" + [New Session] button.
 - Remove/hide the phase-1 dev commands from the palette.
 
@@ -32,7 +32,7 @@ per-session commands.
   Other Settings (only if any). Rows for categories the agent doesn't expose are omitted. There is no
   Session ID row (Copy Session ID stays in the session context menu and the ID in the tooltip). Model
   Config and Speed have no row of their own for now; they are listed under Other Settings. Each child
-  has a distinct `contextValue` (e.g. `soliscodeAiCoder.field.model`).
+  has a distinct `contextValue` (e.g. `sunbeam.field.model`).
 - Context (was "Usage") formatting: `used/size` in k/M with percentage; cost formatted with `Intl.NumberFormat`
   using the reported currency (non-ISO units like `credits` shown as `<amount> credits`).
 - `resourceUri` on the Working Directory row so it gets a folder icon.
@@ -40,13 +40,13 @@ per-session commands.
 
 ### 3. Click routing (`ClickRouter`)
 
-- Every session row's `TreeItem.command` = `soliscodeAiCoder.internal.click(sessionId)`.
+- Every session row's `TreeItem.command` = `sunbeam.internal.click(sessionId)`.
 - Selection (`onDidChangeSelection`) sets the "current session" in a shared `SelectionService`
   (used by the info panel in phase 4) and, if that session's chat tab already exists, reveals it with
   `preserveFocus: true`. Never create a tab on selection.
-- Double click = two clicks on the same id within `soliscodeAiCoder.doubleClickMs` (default 400 ms) →
-  `soliscodeAiCoder.openChat(sessionId)` (phase 6 implements; for now a placeholder that logs).
-- Keyboard: Enter on a focused session = open chat (keybinding with `when: focusedView == soliscodeAiCoder.sessions`).
+- Double click = two clicks on the same id within `sunbeam.doubleClickMs` (default 400 ms) →
+  `sunbeam.openChat(sessionId)` (phase 6 implements; for now a placeholder that logs).
+- Keyboard: Enter on a focused session = open chat (keybinding with `when: focusedView == sunbeam.sessions`).
 
 ### 4. Field interactions
 

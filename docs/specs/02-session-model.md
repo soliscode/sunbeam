@@ -82,7 +82,7 @@ dump command.
 
 ### 7. Debug command
 
-`soliscodeAiCoder.dev.dumpStore` writes the store as JSON to an untitled document.
+`sunbeam.dev.dumpStore` writes the store as JSON to an untitled document.
 
 ## Out of scope
 

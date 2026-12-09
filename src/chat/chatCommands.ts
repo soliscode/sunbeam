@@ -25,7 +25,7 @@ export function registerChatCommands(deps: {
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (editor) lastEditor = editor;
     }),
-    vscode.commands.registerCommand('soliscodeAiCoder.toggleChatFocus', async () => {
+    vscode.commands.registerCommand('sunbeam.toggleChatFocus', async () => {
       if (chat.activeChat() === undefined) {
         const target = chatTarget();
         if (target) chat.open(target);
@@ -42,7 +42,7 @@ export function registerChatCommands(deps: {
         selection: editor.selection,
       });
     }),
-    vscode.commands.registerCommand('soliscodeAiCoder.respondToPendingRequest', async () => {
+    vscode.commands.registerCommand('sunbeam.respondToPendingRequest', async () => {
       const items = broker.pendingKeys.flatMap((key) => {
         const interaction = store.interaction(key);
         const sessionId = broker.sessionOf(key);
@@ -71,7 +71,7 @@ export function registerChatCommands(deps: {
       if (!picked) return;
       await broker.answerWithFallback(picked.key);
     }),
-    vscode.commands.registerCommand('soliscodeAiCoder.addSelectionToChat', async () => {
+    vscode.commands.registerCommand('sunbeam.addSelectionToChat', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor || editor.selection.isEmpty) {
         void vscode.window.showInformationMessage('Select some text first.');

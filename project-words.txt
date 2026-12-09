@@ -33,6 +33,7 @@ reparenting
 scriptable
 sess
 soliscode
+sunbeam
 ultracode
 unarchive
 unarchived

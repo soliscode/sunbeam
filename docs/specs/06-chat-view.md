@@ -15,7 +15,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 
 ### 1. ChatPanelManager
 
-- `open(sessionId)`: create or reveal a `WebviewPanel` (viewType `soliscodeAiCoder.chat`), one per id,
+- `open(sessionId)`: create or reveal a `WebviewPanel` (viewType `sunbeam.chat`), one per id,
   in the active editor group (configurable later). `reveal(sessionId, {preserveFocus})` only if it
   exists (used by "follow selection" in both panels).
 - Tab title = session title (updates live); `iconPath` = harness icon (fallback codicon).
@@ -39,7 +39,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     title is cut off with an ellipsis, and its tooltip shows the full title. An open card shows the full title (#48).
     Tool call cards have the chat's background (`editor.background`) and a 1px outline in the theme's
     `panel.border` color. Other cards (permission, elicitation, plan) keep the widget background (#57).
-  - Hidden tool calls (#81): with `soliscodeAiCoder.chat.showToolCalls` off, each run of consecutive tool calls
+  - Hidden tool calls (#81): with `sunbeam.chat.showToolCalls` off, each run of consecutive tool calls
     (any other item ends a run) is one line before the run instead of its cards. While one of them runs, the line
     shows its title, cut to fit with an ellipsis, and the next one replaces it. When none runs, the line shows the
     count, including failures: "5 tool calls, 1 failure" ("1 tool call", "2 failures"; no suffix when none
@@ -54,11 +54,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   keeps it at the bottom. Scrolling up stops following; scrolling back to the bottom resumes it.
 - Header: title, state pill, harness · model, usage mini-bar; buttons: Cancel (when running and
   allowed), Show/Hide tool calls (#81), Open Info (selects session in panels), Open Protocol Log. The tool-call
-  button toggles `soliscodeAiCoder.chat.showToolCalls` (in the scope where it is set) and shows its state: `eye`
+  button toggles `sunbeam.chat.showToolCalls` (in the scope where it is set) and shows its state: `eye`
   with "Hide tool calls" while shown, `eye-closed` with "Show tool calls" while hidden, and `aria-pressed`.
 - Header settings (#37): Model, Thought Level and Mode, for the categories the node exposes, with the
   same values as the Sessions panel rows (Model shows the model in use). On a connected top-level
-  session each is a button that opens the Sessions panel's QuickPick (`soliscodeAiCoder.changeSetting`);
+  session each is a button that opens the Sessions panel's QuickPick (`sunbeam.changeSetting`);
   subagents and disconnected sessions show them as text. When the node has a Model setting, the
   subtitle shows only the harness. They sit on the harness row (#40), compact and without a border, with
   short labels: `Claude Agent · Model: Opus 5.5 ▾ · Thought: High ▾ · Mode: Ask ▾`; the row wraps
@@ -69,7 +69,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 ### 3. Links out (webview → `postMessage` → extension → `LinkService`)
 
 - Tool-call `locations` (`path`, `line`) → open file at line (`selection` range).
-- Diff content → `openEditDiff`: `vscode.diff` of two read-only virtual docs (`soliscode-edit:` URIs
+- Diff content → `openEditDiff`: `vscode.diff` of two read-only virtual docs (`sunbeam-edit:` URIs
   holding `oldText` / `newText`), titled `<file> (edit by <session title>)`; new file → empty left.
 - File paths in tool titles that resolve to files → open file.
 - Subagent / session links → `ChatPanelManager.open(otherId)`.

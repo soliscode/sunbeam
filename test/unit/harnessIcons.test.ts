@@ -32,7 +32,7 @@ function fakeFetch(body: Uint8Array | string, status = 200): FetchLike & { calls
 
 suite('harness icons (#24)', () => {
   let dir: string;
-  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'soliscode-icons-'))));
+  setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-icons-'))));
   teardown(() => fs.rm(dir, { recursive: true, force: true }));
 
   test('source: settings URL or path first, codicon IDs fall back to the registry iconUrl', () => {

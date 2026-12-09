@@ -1,4 +1,4 @@
-# SolisCode AI Coder: Claude Code instructions
+# Sunbeam: Claude Code instructions
 
 The project instructions live in `AGENTS.md`, shared with other agents:
 

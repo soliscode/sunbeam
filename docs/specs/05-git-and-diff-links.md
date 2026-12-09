@@ -50,7 +50,7 @@ into VS Code's own Git, diff, multi-diff, Explorer and Source Control views.
 | `revealInExplorer(path)` | `revealInExplorer` command. |
 | `revealInScm(path)` | Focus SCM view on the right repo and reveal the resource if supported; else open SCM view. |
 | `copyPath` / `copyRelativePath` | Clipboard (relative to the repo root of that file). |
-| `openPlan(plan)` | Markdown plan with `path` → open file; else virtual read-only doc `soliscode-plan:/<session>/<planId>.md` via `TextDocumentContentProvider`, rendered with the Markdown preview command. |
+| `openPlan(plan)` | Markdown plan with `path` → open file; else virtual read-only doc `sunbeam-plan:/<session>/<planId>.md` via `TextDocumentContentProvider`, rendered with the Markdown preview command. |
 
 ### 4. Context menus (package.json `menus.view/item/context`)
 
@@ -62,7 +62,7 @@ into VS Code's own Git, diff, multi-diff, Explorer and Source Control views.
 
 Implement the git-derived list for the Modified Files section (overview §6.2): `diffNameStatus`
 against the merge-base plus untracked, status letters via `FileDecorationProvider` (A/M/D/R/U with
-git decoration colors). Remember toggle per session; default from `soliscodeAiCoder.modifiedFiles.defaultView`.
+git decoration colors). Remember toggle per session; default from `sunbeam.modifiedFiles.defaultView`.
 Agent-evidenced files that also appear get a small "agent" marker in the description.
 
 ## Out of scope

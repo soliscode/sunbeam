@@ -250,7 +250,7 @@ suite('session presentation', () => {
     assert.equal(row('thought_level')?.description, 'Default', 'nothing says what it resolves to');
     assert.equal(row('usage')?.label, 'Context');
     assert.equal(row('usage')?.description, '1k / 10k (10%) · —');
-    assert.equal(row('model')?.contextValue, 'soliscodeAiCoder.field.model');
+    assert.equal(row('model')?.contextValue, 'sunbeam.field.model');
     assert.deepEqual(
       otherSettings(s).map((o) => o.option.name),
       ['Fast', 'X'],
@@ -322,16 +322,13 @@ suite('session presentation', () => {
   test('context value tokens drive the menus', () => {
     const store = storeWith('s');
     const s = store.getSession('s')!;
-    assert.equal(
-      sessionContextValue(store, s),
-      'soliscodeAiCoder.session unpinned unarchived connected',
-    );
+    assert.equal(sessionContextValue(store, s), 'sunbeam.session unpinned unarchived connected');
     s.capabilities = { close: true, delete: true };
     store.setPromptInFlight('s', true);
     store.updateRecord('s', { pinned: true });
     assert.equal(
       sessionContextValue(store, s),
-      'soliscodeAiCoder.session active pinned unarchived connected deletable',
+      'sunbeam.session active pinned unarchived connected deletable',
     );
     store.setConnected('s', false);
     assert.doesNotMatch(sessionContextValue(store, s), /\b(connected|deletable|active)\b/);

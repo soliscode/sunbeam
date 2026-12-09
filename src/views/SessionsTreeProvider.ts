@@ -43,9 +43,9 @@ const ROOT_KEYS: ReadonlySet<ChangeKey> = new Set([
   'pending',
 ]);
 
-export const INTERNAL_CLICK = 'soliscodeAiCoder.internal.click';
-export const CHANGE_SETTING = 'soliscodeAiCoder.changeSetting';
-export const COPY_SESSION_ID = 'soliscodeAiCoder.copySessionId';
+export const INTERNAL_CLICK = 'sunbeam.internal.click';
+export const CHANGE_SETTING = 'sunbeam.changeSetting';
+export const COPY_SESSION_ID = 'sunbeam.copySessionId';
 
 /**
  * Top-level sessions with their field rows (overview §6.1). Reads only from `SessionStore`. Elements are
@@ -265,9 +265,7 @@ export class SessionsTreeProvider
     item.description = String(count);
     item.tooltip = `${group?.label ?? ''}: ${count} session${count === 1 ? '' : 's'}`;
     item.contextValue =
-      key.startsWith('custom:') && key !== 'custom:'
-        ? 'soliscodeAiCoder.group custom'
-        : 'soliscodeAiCoder.group';
+      key.startsWith('custom:') && key !== 'custom:' ? 'sunbeam.group custom' : 'sunbeam.group';
     item.iconPath = new vscode.ThemeIcon(
       key.startsWith('harness:') ? 'hubot' : key.startsWith('state:') ? 'pulse' : 'folder',
     );
@@ -339,7 +337,7 @@ export class SessionsTreeProvider
     item.id = `option:${session.id}:${optionId}`;
     item.description = view.currentLabel;
     item.tooltip = view.option.description ?? view.option.name;
-    item.contextValue = 'soliscodeAiCoder.field.otherOption';
+    item.contextValue = 'sunbeam.field.otherOption';
     item.command = { command: CHANGE_SETTING, title: 'Change', arguments: [session.id, optionId] };
     return item;
   }
@@ -355,7 +353,7 @@ export class SessionsTreeProvider
       row.icon,
       row.color ? new vscode.ThemeColor(row.color) : undefined,
     );
-    item.contextValue = 'soliscodeAiCoder.field.quotaMeter';
+    item.contextValue = 'sunbeam.field.quotaMeter';
     return item;
   }
 

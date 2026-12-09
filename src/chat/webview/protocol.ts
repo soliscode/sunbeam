@@ -215,7 +215,7 @@ export interface ChatView {
   composer: ChatComposer;
   /** Pending request cards to answer, oldest first (for "scroll to the card"). */
   pendingKeys: string[];
-  /** `soliscodeAiCoder.chat.showToolCalls` (#81): false folds each run of tool calls into one line. */
+  /** `sunbeam.chat.showToolCalls` (#81): false folds each run of tool calls into one line. */
   showToolCalls: boolean;
   /** Integration tests only: report what was rendered and accept `test*` messages. */
   testMode?: boolean | undefined;
@@ -370,7 +370,7 @@ export type WebviewMessage =
   /** A header setting (#37): the host shows the same QuickPick as the Sessions panel. */
   | { type: 'changeSetting'; optionId: string }
   | { type: 'openLog' }
-  /** The header button (#81): flip `soliscodeAiCoder.chat.showToolCalls`. */
+  /** The header button (#81): flip `sunbeam.chat.showToolCalls`. */
   | { type: 'toggleToolCalls' }
   | { type: 'openParent' }
   | { type: 'reconnect' }

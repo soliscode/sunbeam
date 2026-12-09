@@ -51,7 +51,7 @@ const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
  * (never throw, keep ordering), the stream tap renames such notifications to this extension method, which the
  * SDK dispatches in order to our fallback handler.
  */
-const UNKNOWN_UPDATE_METHOD = '_soliscode/unknown_session_update';
+const UNKNOWN_UPDATE_METHOD = '_sunbeam/unknown_session_update';
 
 /** Unstable quota methods (#51), not in the stable v1 method table. */
 const QUOTA_STATUS = 'quota/status';
