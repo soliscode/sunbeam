@@ -49,40 +49,65 @@ suite('info presentation', () => {
     assert.deepEqual(planEntryIcon(undefined), { icon: 'circle-large-outline' });
   });
 
-  test('empty plans are hidden; labels; "No plan" only after a plan was seen', () => {
+  test('the latest plan replaces the shown one; empty plans hidden; "No plan" after a removal (#43)', () => {
     const store = storeWithSession();
     const node = store.get('s')!;
     assert.equal(showNoPlan(node), false, 'never had a plan: no placeholder');
+    const md: InternalEvent = {
+      type: 'PlanUpsert',
+      plan: { planId: 'md', type: 'markdown', content: '\n# Rollout plan\n- a' },
+    };
+    const items = (content: string): InternalEvent => ({
+      type: 'PlanUpsert',
+      plan: { planId: 'items', type: 'items', entries: [{ content, status: 'pending' }] },
+    });
+    store.apply('s', [md]);
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan']);
+    store.apply('s', [items('First step')]);
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['First step'], 'a new plan replaces it');
+    store.apply('s', [items('Updated step')]);
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Updated step'], 'an update keeps it');
+    assert.ok(node.plans.has('md'), 'the chat keeps every plan');
     store.apply('s', [
-      { type: 'PlanUpsert', plan: { planId: 'empty', type: 'items', entries: [] } },
-      {
-        type: 'PlanUpsert',
-        plan: { planId: 'md', type: 'markdown', content: '\n# Rollout plan\n- a' },
-      },
-      {
-        type: 'PlanUpsert',
-        plan: {
-          planId: 'items',
-          type: 'items',
-          entries: [{ content: 'First step', status: 'pending' }],
-        },
-      },
       {
         type: 'PlanUpsert',
         plan: { planId: '__legacy', type: 'items', entries: [{ content: 'x' }] },
       },
     ]);
-    assert.deepEqual(
-      visiblePlans(node).map((p) => p.planId),
-      ['md', 'items', '__legacy'],
-    );
-    assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan', 'First step', 'Plan']);
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Plan']);
     store.apply('s', [
-      { type: 'PlanRemoved', planId: 'md' },
-      { type: 'PlanRemoved', planId: 'items' },
-      { type: 'PlanRemoved', planId: '__legacy' },
+      { type: 'PlanUpsert', plan: { planId: 'empty', type: 'items', entries: [] } },
     ]);
-    assert.equal(showNoPlan(node), true, 'had plans, all gone: placeholder');
+    assert.deepEqual(visiblePlans(node), [], 'an empty plan shows nothing');
+    store.apply('s', [items('Again'), { type: 'PlanRemoved', planId: 'items' }]);
+    assert.equal(showNoPlan(node), true, 'had a plan, now gone: placeholder');
+  });
+
+  test('a new conversation (/clear) and a reconnect clear the shown plan (#43)', () => {
+    const store = storeWithSession();
+    const plan = (planId: string): InternalEvent => ({
+      type: 'PlanUpsert',
+      plan: { planId, type: 'items', entries: [{ content: planId }] },
+    });
+    store.apply('s', [plan('p1')]);
+    store.startNewConversation('s');
+    const node = store.get('s')!;
+    assert.deepEqual(visiblePlans(node), []);
+    assert.equal(showNoPlan(node), false, 'no placeholder after /clear');
+    store.apply('s', [plan('p2')]);
+    store.beginReconnect('s', 'keep');
+    assert.deepEqual(visiblePlans(store.get('s')!), [], 'keep-mode reconnect');
+    store.beginReconnect('s', 'replay');
+    store.apply('s', [plan('p3')]);
+    assert.deepEqual(visiblePlans(store.get('s')!), [], 'replayed plans are not shown');
+    assert.ok(store.get('s')?.plans.has('p3'), 'but kept for the chat');
+    store.endReplay('s', true);
+    store.apply('s', [plan('p4')]);
+    assert.deepEqual(
+      visiblePlans(store.get('s')!).map((p) => p.planId),
+      ['p4'],
+      'live plans show',
+    );
   });
 
   test('file rows are relative to the cwd (absolute outside), with edit counts', () => {

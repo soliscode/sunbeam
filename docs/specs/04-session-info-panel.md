@@ -26,10 +26,13 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
 1. **Branch** — row `⎇ <branch>` with description `base: <baseRef>`; `contextValue`
    `soliscodeAiCoder.info.branch`. If detached HEAD: show short SHA. If not a git repo: omit section.
    (Branch/base come from `GitService` — stub returns values from the record in this phase.)
-2. **Plan** — if one plan, entries directly under "Plan"; if several, one child per plan labeled by
-   planId (or first entry/markdown first line). Items: icon by status, `priority` in description,
-   full content in tooltip. Markdown plan: single row "Plan document" → `LinkService.openPlan`.
-   Hide empty plans; show "No plan" placeholder only when the agent has sent at least one plan before.
+2. **Plan** — the current plan (#43): the plan the agent sent or changed last, live. A new plan replaces
+   it; a `/clear` prompt and any reconnect empty the section; replayed or cached history never sets it (the
+   chat still shows those plans). One plan: entries directly under "Plan"; with a proposed plan too, one
+   child per plan labeled by its first entry/markdown first line (or planId). Items: icon by status,
+   `priority` in description, full content in tooltip. Markdown plan: single row "Plan document" →
+   `LinkService.openPlan`. Hide empty plans; show "No plan" placeholder only when the agent has sent a plan in
+   this conversation.
    **Proposed plan** (#31): while the turn is active and a `switch_mode` tool call whose `rawInput.plan` is
    non-empty text has not finished (Claude Agent's ExitPlanMode "Approve Plan"), show its plan first as a
    markdown plan row "Proposed plan" (`question` icon, "awaiting approval"). It opens like a markdown plan.

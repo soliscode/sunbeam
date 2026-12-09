@@ -296,8 +296,16 @@ export interface SessionData {
   reportedState?: ReportedState | undefined;
   /** Current git branch of the node's cwd (from `GitService`); undefined when detached or unknown. */
   branch?: string | undefined;
-  /** The agent has sent at least one plan for this session (even if all were removed since). */
+  /**
+   * The agent has sent a plan in this conversation (even if it was removed since). Reset with `currentPlanId`.
+   */
   hasHadPlan?: boolean | undefined;
+  /**
+   * The plan the Session Info panel shows (#43): the one the agent sent or changed last, live. A `/clear`
+   * prompt and any reconnect reset it; replayed or cached history never sets it. `plans` keeps every plan
+   * for the chat.
+   */
+  currentPlanId?: string | undefined;
 }
 
 interface SessionCapabilities {

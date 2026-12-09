@@ -110,19 +110,20 @@ suite('Session Info panel (integration)', () => {
     assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files', 'Subagents']);
   });
 
-  test('two plans (items + markdown) render, update live, and removal hides one', async () => {
+  test('the latest plan replaces the shown one; it updates live; removing it leaves "No plan" (#43)', async () => {
+    // The scenario sends a checklist, a markdown plan and a temporary plan, then removes the temporary one.
     let plan = section(await rows(), 'Plan')!;
-    assert.deepEqual(labels(plan.children), ['Design the panel', 'Rollout'], 'one child per plan');
-    const items = plan.children[0]!;
-    assert.deepEqual(
-      items.children.map((r) => [r.label, r.icon, r.description]),
-      [
-        ['Design the panel', 'pass-filled', 'high'],
-        ['Write the tests', 'loading~spin', 'medium'],
-        ['Ship it', 'circle-large-outline', 'low'],
-      ],
-    );
-    assert.deepEqual(labels(plan.children[1]!.children), ['Plan document']);
+    assert.deepEqual(labels(plan.children), ['No plan'], 'the newest plan was removed');
+
+    api.store.apply(sessionId, [
+      {
+        type: 'PlanUpsert',
+        plan: { planId: 'plan-md', type: 'markdown', content: '# Rollout\n\n- staged' },
+      },
+    ]);
+    await settle();
+    plan = section(await rows(), 'Plan')!;
+    assert.deepEqual(labels(plan.children), ['Plan document'], 'a single markdown plan');
 
     // The markdown plan has no path: a read-only virtual document, shown in the Markdown preview.
     await vscode.commands.executeCommand('soliscodeAiCoder.info.openPlan', sessionId, 'plan-md');
@@ -142,21 +143,20 @@ suite('Session Info panel (integration)', () => {
           type: 'items',
           entries: [
             { content: 'Design the panel', priority: 'high', status: 'completed' },
-            { content: 'Write the tests', priority: 'medium', status: 'completed' },
+            { content: 'Write the tests', priority: 'medium', status: 'in_progress' },
           ],
         },
       },
-      { type: 'PlanRemoved', planId: 'plan-md' },
     ]);
     await settle();
     plan = section(await rows(), 'Plan')!;
     assert.deepEqual(
-      plan.children.map((r) => [r.label, r.icon]),
+      plan.children.map((r) => [r.label, r.icon, r.description]),
       [
-        ['Design the panel', 'pass-filled'],
-        ['Write the tests', 'pass-filled'],
+        ['Design the panel', 'pass-filled', 'high'],
+        ['Write the tests', 'loading~spin', 'medium'],
       ],
-      'a single plan shows its entries directly under Plan',
+      'the checklist replaces the markdown plan; its entries show directly under Plan',
     );
   });
 
