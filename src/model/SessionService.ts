@@ -102,6 +102,11 @@ export class SessionService {
   private readonly disposables: Disposable[] = [];
   private readonly now: () => Date;
   private promptSeq = 0;
+  /**
+   * Distinguishes this run's local prompt IDs from those in cached transcripts (#46): the counter restarts
+   * after a reload, and a reused `local-<n>` would update an old prompt instead of adding the new one.
+   */
+  private readonly runId = Date.now().toString(36);
   private readonly reconnects = new Map<string, Promise<ReconnectOutcome>>();
   /** Sessions restored from an earlier window that no reconnect was attempted for yet. */
   private readonly restored = new Set<string>();
@@ -617,7 +622,7 @@ export class SessionService {
         {
           type: 'MessageUpsert',
           role: 'user',
-          messageId: `local-${++this.promptSeq}`,
+          messageId: `local-${this.runId}-${++this.promptSeq}`,
           text: body,
           ...(blocks.length ? { attachments: blocks } : {}),
         },
