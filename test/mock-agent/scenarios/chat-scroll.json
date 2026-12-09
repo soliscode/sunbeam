@@ -1,0 +1,783 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Scroll Agent",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-diff",
+          "title": "Edit scroll.txt",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/scroll.txt",
+              "oldText": "a\n",
+              "newText": "b\n"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-run",
+          "title": "Run build",
+          "kind": "execute",
+          "status": "in_progress",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "building…"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 1.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 2.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 3.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 4.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 5.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 6.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 7.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 8.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 9.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 10.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 11.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 12.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 13.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 14.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 15.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 16.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 17.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 18.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 19.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 20.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 21.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 22.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 23.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 24.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 25.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 26.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 27.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 28.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 29.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 30.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 31.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 32.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 33.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 34.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 35.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 36.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 37.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 38.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 39.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 40.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 41.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 42.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 43.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 44.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 45.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 46.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 47.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 48.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 49.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 50.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 51.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 52.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 53.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 54.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 55.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 56.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 57.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 58.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 59.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Paragraph 60.\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-run",
+          "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "End of the reply."
+          }
+        }
+      }
+    ]
+  }
+}
