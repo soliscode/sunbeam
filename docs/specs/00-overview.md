@@ -272,6 +272,9 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
   selection to that chat; in the composer `ArrowUp`/`ArrowDown` recall the session's earlier prompts, `Shift+Tab`
   switches the mode, and `Escape` cancels the running turn once no popup is open. A history button lists the earlier
   prompts (filtered by the input) to put one back into the input.
+- Prompt editor (#94): the composer's Edit button opens its text in a Markdown text editor beside the chat
+  (`sunbeam-prompt:` document, one per session). Send (status bar item, `Cmd/Ctrl+Enter`) sends it like the
+  composer and closes the editor; on close, VS Code's Save keeps the text in the composer, Don't Save discards it.
 - A `/clear` prompt clears the chat: the view starts at the last `/clear` prompt (#38). The stored transcript keeps
   the full history.
 - Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.

@@ -66,6 +66,14 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Prompt editor (overview §6.3, chat spec §4; #94)
+
+- New Edit button, last in the composer's button row: it opens the composer's text in a Markdown text editor
+  beside the chat (`sunbeam-prompt:` document, one per session). Send (status bar item, `Cmd/Ctrl+Enter`) sends it
+  like the composer and closes the editor. Closing without Send uses VS Code's own save question: Save keeps the text
+  in the composer, Don't Save discards it.
+- New virtual document scheme `sunbeam-prompt:` (AGENTS.md conventions).
+
 ### 2026-12-09 — Renamed to Sunbeam (overview, all specs; #92)
 
 - The extension is now **Sunbeam** ("Sunbeam by SolisCode"): package name `sunbeam`, extension ID
@@ -231,6 +239,50 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #94 — Chat composer: rich prompt editor (Markdown) ✅
+
+Branch: `feature/prompt-editor`. Request (user, 2026-12-09): an Edit button after History opens the prompt in an
+editor panel that supports several formats (Markdown first, using VS Code's Markdown editing), with Send copying the
+prompt to the composer, sending it and closing the editor; the composer's text goes into the editor. Decisions
+(in #94): VS Code's own text editor, no webview (#32); Send as a status bar item plus `Cmd/Ctrl+Enter`; one editor per
+session; it opens beside the chat; closing a changed editor uses VS Code's own Save / Don't Save / Cancel question
+(an extension cannot suppress it or ask first), where Save keeps the text in the composer.
+
+- `src/chat/promptPaths.ts` (pure): the scheme, `PromptFormat` (only `MARKDOWN` for now: more formats are another
+  extension), file names ("Prompt - \<title>.md", unsafe characters replaced, cut at 60) and
+  `/<session id>/<n>/<name>` paths. A new `n` for every opening means VS Code never reuses a stale cached document.
+- `src/chat/promptEditor.ts`: `PromptEditors` registers an in-memory `FileSystemProvider` for `sunbeam-prompt:`, the
+  status bar item, `sunbeam.sendPrompt` and tab tracking.
+  - A save by VS Code (`writeFile`) is the user keeping the text: it replaces the composer's text.
+  - Send writes the text to the provider, reverts the editor (so it is no longer dirty) and closes its tab, so no
+    save question appears.
+  - A tab closed without Send or Save restores the original text only if the composer is empty (a hidden chat tab
+    drops its typed text, since webviews are not retained).
+  - A prompt editor restored after a window reload reads as empty while its session exists. Send and Save still
+    work, from the session id in the path.
+- `ChatPanels`: `sendPrompt()` sends with the composer's attachments through the same `submit()` as the composer
+  and empties the composer; `setInput()` replaces the composer's text (new host message `setInput`, held until the
+  webview is ready, or until the tab opens). New webview message `editPrompt`, top-level sessions only.
+- `composerDisabledReason()` (`chatPresentation.ts`) is shared by the composer and Send, so Send refuses with the
+  same reason (disconnected, reconnecting, read-only) and keeps the editor open.
+- `package.json`: command `sunbeam.sendPrompt` (palette only in a prompt editor), keybinding `cmd+enter` /
+  `ctrl+enter` when `editorTextFocus && resourceScheme == sunbeam-prompt`.
+- Implementation choices: the composer keeps its text while the editor is open; Send needs text (attachments alone
+  are not sent from the editor); the keybinding uses `resourceScheme` instead of a new context key.
+- Tests:
+  - unit (`promptPaths.test.ts`): file names, unsafe characters, long titles, the session id round trip, other paths;
+  - integration (`promptEditor.test.ts`, mock scenario `prompt-editor`): the button; Markdown editor beside the chat
+    with the composer's text and the status bar item; Edit again focuses the same editor; Send sends the edited text,
+    empties the composer and closes the editor; Save keeps the text in the composer; closing unchanged or reverted
+    leaves the composer, and brings back a dropped draft; Send refuses while disconnected and Edit is disabled. The
+    button-row test lists the new button. VS Code's save dialog itself cannot be driven in tests: "Don't Save" is
+    simulated by revert + close.
+
+`npm run check:full` passed: 281 unit tests, 91 integration tests, the packaging gate and the VSIX smoke test. Two
+earlier full runs on a busy machine (about 60 s instead of 35 s) timed out in the chat completion "stacked" test and
+the chat scroll suite, which passed on their own and in the final run (known flakes under load, #39, #50). Not tried
+by hand in the Extension Development Host or against the real agent.
 
 ## #93 — Extension icons: sun for the activity bar and a gold sun Marketplace icon ✅
 
