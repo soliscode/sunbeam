@@ -79,6 +79,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   and can be edited (moved back into the input) or removed. When the session is idle again, the oldest is sent, one
   per turn. For v2, the turn ends with the idle `state_update` (the prompt response only acknowledges insertion).
   Cancel and a disconnect put the queued prompts back into the input instead of sending them (#47).
+- Settings commands are not queued (#56). `/model <value>`, `/effort <value>`, `/mode <value>` and `/fast on|off`
+  typed during a turn are applied at once as a config change, and an info notice says so. This applies only when the
+  agent advertises the command, has a config option of that category (model, thought_level, mode, speed), and the
+  value names one of its choices. The running turn goes on. Every other slash command queues like a prompt. Over ACP,
+  Claude Agent runs other commands only after the turn, or (via `_session/steering`) at once by ending the turn.
 
 ### 5. Permissions & elicitation (replace the phase-1 QuickPick broker)
 
