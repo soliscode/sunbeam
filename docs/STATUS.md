@@ -65,6 +65,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Chat: queue prompts while the agent works (overview §6.3; phase 6 §4; #47)
+
+- The input no longer turns off while a turn runs. Enter queues the prompt; queued prompts are sent in order when
+  the session is idle. Cancel and a disconnect put them back into the input.
+
 ### 2026-12-08 — Branch row shows the base in use (overview §6.2; #44)
 
 - The base next to the branch is the ref the merge-base is computed against, not the base recorded at the start.
@@ -139,6 +144,45 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #47 — Chat: type and queue prompts while the agent is working ✅
+
+Branch: `feature/queue-prompts-while-running`. Request (user, 2026-12-08): the input did nothing while a session was
+working; it should accept prompts and slash commands and queue them, like Claude Code.
+
+- **Model** (`src/model/`):
+  - `SessionLive.queuedPrompts` (in memory, not persisted) and `restoredDraft`; `PromptAttachment` moved to
+    `types.ts`.
+  - `SessionStore`: `enqueuePrompt`, `takeQueuedPrompt`, `restoreQueue`, `takeRestoredDraft`, change key `queue`.
+  - `setConnected(false)` restores the queue, so nothing is sent to a reconnected agent unasked.
+- **Service** (`SessionService`):
+  - `submit()` sends at once when idle. While busy (`promptInFlight`, `running` or `requires_action`), or while
+    prompts are already queued, it queues instead.
+  - `drainQueue` runs on `state` / `queue` / `connection` changes. It sends the oldest queued prompt once the session
+    is connected, not replaying and `idle`. `prompt()` marks the turn in flight before its first `await`, so only
+    one prompt is sent per idle state.
+  - `cancel()` on a top-level session restores the queue first. This covers the chat, Sessions panel and Session
+    Info cancel paths.
+- **Chat** (`ChatPanels`, `chatPresentation`, webview):
+  - The composer stays enabled while connected; `composer.queued` lists the queued prompts.
+  - The webview shows them above the input (clock icon, first line, file count, Edit / Remove).
+  - Send's tooltip and the placeholder say "queue" while a turn runs.
+  - New messages: `editQueued`, `removeQueued` (webview → host) and `restoreInput` (host → webview).
+  - Restored text goes above what is already typed; restored attachments come back as chips.
+  - A restored draft waits in the store until a chat panel for the session is ready.
+- **Tests:**
+  - `sessionService.test.ts`: queued prompts are sent in order after the turn. Cancel (while `requires_action`)
+    restores instead of sending; removing one queued prompt works.
+  - `chat.test.ts`: composer enabled while running and lists the queue; `restoreQueue` merges text and attachments;
+    a disconnect restores; message validation.
+  - `chatV2.test.ts`: the composer stays enabled through a v2 turn. A `/status` typed mid-turn is shown as queued and
+    sent only after the idle `state_update` (`end_turn`). This replaces the old "enabled → disabled → enabled"
+    assertion.
+  - Mock scenario `chat-v2`: `commandReplies` for `/status`.
+- **Note:** run integration tests with `ELECTRON_RUN_AS_NODE` unset. When it is set (as in a VS Code terminal), VS
+  Code starts as plain Node and the run fails with `Cannot find module …/soliscode-it-…`.
+
+`npm run check:full` passes: 232 unit tests, 63 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #46 — Chat: `/clear` after a reload neither shows nor clears ✅
 
