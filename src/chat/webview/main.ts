@@ -11,7 +11,7 @@ import {
   rankMatches,
   type Ranked,
 } from './completion';
-import { h, icon } from './dom';
+import { h, icon, steeringWheelIcon } from './dom';
 import {
   type AttachmentView,
   type ChatItem,
@@ -371,14 +371,14 @@ const sendButton = h('button', { class: 'button primary send', 'data-action': 's
 const steerButton = h(
   'button',
   {
-    class: 'button steer',
+    class: 'icon-button steer',
     'data-action': 'steer',
     title: `Steer (${STEER_KEY}): send into the running turn now, without stopping it`,
     'aria-label': 'Steer',
     hidden: true,
   },
-  icon('compass'),
-  'Steer',
+  // Icon only (#101): a steering wheel, which codicons lack.
+  steeringWheelIcon(),
 );
 const attachButton = iconButton('attach', 'Attach a file (@)', () => {
   post({ type: 'mentionFile' });
@@ -1035,9 +1035,10 @@ function renderedComposer(): RenderedComposer {
     const codicon = [...(b.querySelector('.codicon')?.classList ?? [])].find(
       (c) => c.startsWith('codicon-') && !c.startsWith('codicon-modifier-'),
     );
+    const svgIcon = b.querySelector('svg[data-icon]')?.getAttribute('data-icon');
     return {
       action: b.dataset['mode'] ?? b.dataset['action'] ?? '',
-      icon: codicon ? codicon.slice('codicon-'.length) : b.textContent.trim(),
+      icon: codicon ? codicon.slice('codicon-'.length) : (svgIcon ?? b.textContent.trim()),
       title: b.title,
       disabled: b.disabled,
     };

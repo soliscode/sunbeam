@@ -36,6 +36,42 @@ export function icon(id: string, extra = ''): HTMLElement {
   });
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * A steering wheel (#101), for Steer: codicons have none. Drawn like a codicon: 16 px, `currentColor`, so it
+ * follows the theme (incl. high contrast). Built as SVG elements; no inline styles, so the strict CSP holds.
+ * `data-icon` names it for the test-mode reports.
+ */
+export function steeringWheelIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  const set = (el: Element, attrs: Record<string, string>) => {
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+    return el;
+  };
+  set(svg, {
+    class: 'svg-icon',
+    'data-icon': 'steering-wheel',
+    width: '16',
+    height: '16',
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.3',
+    'stroke-linecap': 'round',
+    'aria-hidden': 'true',
+  });
+  svg.append(
+    // Rim, hub, and three spokes: left, right and down.
+    set(document.createElementNS(SVG_NS, 'circle'), { cx: '8', cy: '8', r: '6.2' }),
+    set(document.createElementNS(SVG_NS, 'circle'), { cx: '8', cy: '8', r: '1.6' }),
+    set(document.createElementNS(SVG_NS, 'path'), {
+      d: 'M1.9 7.2 6.4 7.7M14.1 7.2 9.6 7.7M8 9.6V14.2',
+    }),
+  );
+  return svg;
+}
+
 /** CSS variable for a VS Code theme color id (`charts.blue` → `var(--vscode-charts-blue)`). */
 export function themeColor(id: string): string {
   return `var(--vscode-${id.replace(/\./g, '-')})`;

@@ -29,7 +29,7 @@ import {
   type KeyBinding,
 } from '@codemirror/view';
 import { tagHighlighter, tags } from '@lezer/highlight';
-import { h, icon } from './dom';
+import { h, icon, steeringWheelIcon } from './dom';
 import { type MarkdownAction, markdownEdit } from './markdownEdits';
 import { renderMarkdown } from './markdown';
 import {
@@ -264,9 +264,9 @@ sendButton.addEventListener('click', () => {
 /** Sends the prompt into the running turn (#84); shown while a turn runs and the agent can steer. */
 const steerButton = h(
   'button',
-  { class: 'button secondary steer', 'data-action': 'steer', hidden: true },
-  icon('compass'),
-  ' Steer',
+  { class: 'icon-button steer', 'data-action': 'steer', 'aria-label': 'Steer', hidden: true },
+  // Icon only (#101), like the chat's Steer button.
+  steeringWheelIcon(),
 );
 steerButton.addEventListener('click', () => {
   send(true);
@@ -385,6 +385,7 @@ function report(): void {
       : {
           disabled: steerButton.disabled,
           title: steerButton.title,
+          icon: steerButton.querySelector('svg[data-icon]')?.getAttribute('data-icon') ?? '',
           leftOfSend: steerButton.nextElementSibling === sendButton,
         },
     reason: reason.textContent,
