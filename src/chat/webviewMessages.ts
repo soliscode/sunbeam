@@ -9,6 +9,11 @@ import {
   type RenderedToolToggle,
   type WebviewMessage,
 } from './webview/protocol';
+import {
+  isPromptFormat,
+  type PromptWebviewMessage,
+  type RenderedPromptEditor,
+} from './webview/promptEditorProtocol';
 
 export function isString(v: unknown): v is string {
   return typeof v === 'string';
@@ -162,4 +167,28 @@ function parseScroll(raw: unknown): RenderedScroll {
     overflows: s['overflows'] === true,
     scrollTop: typeof s['scrollTop'] === 'number' ? s['scrollTop'] : 0,
   };
+}
+
+/** Checks a message from the prompt editor panel (#97; untrusted input). */
+export function parsePromptMessage(raw: unknown): PromptWebviewMessage | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const m = raw as Record<string, unknown>;
+  switch (m['type']) {
+    case 'ready':
+    case 'cancel':
+      return { type: m['type'] };
+    case 'send':
+      return isString(m['text']) ? { type: 'send', text: m['text'] } : undefined;
+    case 'setFormat':
+      return isPromptFormat(m['format']) ? { type: 'setFormat', format: m['format'] } : undefined;
+    case 'testAck':
+      return typeof m['seq'] === 'number' ? { type: 'testAck', seq: m['seq'] } : undefined;
+    case 'rendered':
+      // Test mode only; recorded as is.
+      return isString(m['text'])
+        ? { ...(m as unknown as RenderedPromptEditor), type: 'rendered' }
+        : undefined;
+    default:
+      return undefined;
+  }
 }

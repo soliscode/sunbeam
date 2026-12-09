@@ -219,7 +219,13 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     editPrompt: (id, text): Promise<void> => promptEditors.openEditor(id, text),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
-  const promptEditors: PromptEditors = new PromptEditors({ store, target: chat });
+  const promptEditors: PromptEditors = new PromptEditors({
+    store,
+    target: chat,
+    extensionUri: context.extensionUri,
+    log,
+    testMode: context.extensionMode === vscode.ExtensionMode.Test,
+  });
   let prompter: Prompter = new VscodePrompter();
   const worktrees = new WorktreeService(gitService, log);
   const sessionsPanel = new SessionsPanel({

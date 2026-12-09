@@ -43,12 +43,6 @@
         "category": "Sunbeam"
       },
       {
-        "command": "sunbeam.sendPrompt",
-        "title": "Send Prompt",
-        "category": "Sunbeam",
-        "icon": "$(send)"
-      },
-      {
         "command": "sunbeam.showProtocolLog",
         "title": "Show Protocol Log",
         "category": "Sunbeam"
@@ -450,13 +444,18 @@
         "command": "sunbeam.importSessions",
         "title": "Import Sessions from Harness…",
         "category": "Sunbeam"
+      },
+      {
+        "command": "sunbeam.promptEditor.handledInWebview",
+        "title": "Prompt Editor Shortcut (handled in the editor)",
+        "category": "Sunbeam"
       }
     ],
     "menus": {
       "commandPalette": [
         {
-          "command": "sunbeam.sendPrompt",
-          "when": "resourceScheme == sunbeam-prompt"
+          "command": "sunbeam.promptEditor.handledInWebview",
+          "when": "false"
         },
         {
           "command": "sunbeam.internal.click",
@@ -1190,6 +1189,19 @@
           "type": "boolean",
           "default": false,
           "description": "Also notify when a session finishes its turn while its chat is not visible (follows sunbeam.notifications)."
+        },
+        "sunbeam.chat.promptFormat": {
+          "type": "string",
+          "enum": [
+            "markdown",
+            "plaintext"
+          ],
+          "enumDescriptions": [
+            "Markdown: highlighting, formatting buttons and a preview.",
+            "Plain text: no Markdown help."
+          ],
+          "default": "markdown",
+          "markdownDescription": "Format of the prompt editor (the composer's Edit button). Set by the format list in the editor's toolbar; the next editor starts with it."
         }
       }
     },
@@ -1254,10 +1266,39 @@
         "when": "editorTextFocus && editorHasSelection"
       },
       {
-        "command": "sunbeam.sendPrompt",
+        "command": "sunbeam.promptEditor.handledInWebview",
         "key": "ctrl+enter",
         "mac": "cmd+enter",
-        "when": "editorTextFocus && resourceScheme == sunbeam-prompt"
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+      },
+      {
+        "command": "sunbeam.promptEditor.handledInWebview",
+        "key": "ctrl+b",
+        "mac": "cmd+b",
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+      },
+      {
+        "command": "sunbeam.promptEditor.handledInWebview",
+        "key": "ctrl+i",
+        "mac": "cmd+i",
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+      },
+      {
+        "command": "sunbeam.promptEditor.handledInWebview",
+        "key": "ctrl+z",
+        "mac": "cmd+z",
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+      },
+      {
+        "command": "sunbeam.promptEditor.handledInWebview",
+        "key": "ctrl+shift+z",
+        "mac": "cmd+shift+z",
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+      },
+      {
+        "command": "sunbeam.promptEditor.handledInWebview",
+        "key": "ctrl+y",
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
       }
     ],
     "submenus": [
@@ -1300,6 +1341,12 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.13.2",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
     "@vscode/codicons": "0.0.46-24",
     "dompurify": "^3.5.1",
     "marked": "^18.4.1",

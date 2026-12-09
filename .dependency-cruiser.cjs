@@ -112,6 +112,7 @@ module.exports = {
           '^src/extension\\.ts$',
           '^src/chat/webview/main\\.ts$',
           '^src/views/newSession/webview/main\\.ts$',
+          '^src/chat/webview/promptEditor\\.ts$',
         ],
       },
       to: {},

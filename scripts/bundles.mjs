@@ -46,5 +46,18 @@ export function shippedBundles(production) {
       loader: { '.ttf': 'file' },
       assetNames: '[name]',
     },
+    {
+      // Prompt editor panel (#97): a third webview (CodeMirror), same sandbox rules; styles land in
+      // dist/promptEditor.css.
+      ...nodeOptions(production),
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      external: [],
+      entryPoints: ['src/chat/webview/promptEditor.ts'],
+      outfile: 'dist/promptEditor.js',
+      loader: { '.ttf': 'file' },
+      assetNames: '[name]',
+    },
   ];
 }

@@ -724,6 +724,10 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
     });
   }
 
+  chatColumn(sessionId: string): vscode.ViewColumn | undefined {
+    return this.panels.get(sessionId)?.panel.viewColumn;
+  }
+
   setInput(sessionId: string, text: string, options: { onlyIfEmpty?: boolean } = {}): void {
     const onlyIfEmpty = options.onlyIfEmpty === true;
     const chat = this.panels.get(sessionId);

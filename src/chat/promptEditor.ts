@@ -1,7 +1,25 @@
+/**
+ * The prompt editor panel (#97): the composer's Edit button opens the session's prompt in a webview tab right of
+ * the chat tab, in the chat's editor group. Send sends it like the composer and closes the panel; Cancel or
+ * closing the tab discards it, and the composer keeps the text it had.
+ */
+import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { type SessionStore } from '../model/SessionStore';
+import { type Logger } from '../util/logger';
 import { composerDisabledReason, nodeTitle } from './chatPresentation';
-import { PROMPT_SCHEME, promptFileName, promptPath, sessionOfPromptPath } from './promptPaths';
+import { parsePromptMessage } from './webviewMessages';
+import {
+  isPromptFormat,
+  type PromptEditorStatus,
+  type PromptFormatId,
+  type PromptHostMessage,
+  type PromptWebviewMessage,
+  type RenderedPromptEditor,
+} from './webview/promptEditorProtocol';
+
+const PROMPT_EDITOR_VIEW_TYPE = 'sunbeam.promptEditor';
+const FORMAT_SETTING = 'chat.promptFormat';
 
 /** What the prompt editor needs from the chat tabs. */
 export interface PromptTarget {
@@ -9,317 +27,304 @@ export interface PromptTarget {
   sendPrompt(sessionId: string, text: string): void;
   /** Replaces the composer's text; with `onlyIfEmpty`, only when nothing is typed there. */
   setInput(sessionId: string, text: string, options?: { onlyIfEmpty?: boolean }): void;
+  /** The editor group of the session's chat tab, if it is open. */
+  chatColumn(sessionId: string): vscode.ViewColumn | undefined;
+  /** Shows the session's chat tab, if it is open. */
+  reveal(sessionId: string, preserveFocus: boolean): boolean;
 }
 
-interface FileEntry {
-  data: Uint8Array;
-  ctime: number;
-  mtime: number;
+export interface PromptEditorDeps {
+  store: SessionStore;
+  target: PromptTarget;
+  extensionUri: vscode.Uri;
+  log: Logger;
+  /** Integration tests: the webview reports what it shows and accepts `test*` messages. */
+  testMode?: boolean | undefined;
 }
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+/** The format the last panel used (`sunbeam.chat.promptFormat`). */
+function lastFormat(): PromptFormatId {
+  const value = vscode.workspace.getConfiguration('sunbeam').get<string>(FORMAT_SETTING);
+  return isPromptFormat(value) ? value : 'markdown';
+}
 
-/**
- * In-memory documents of the `sunbeam-prompt:` scheme. A save by VS Code (Cmd/Ctrl+S, or "Save" when a changed
- * prompt editor is closed) is the user keeping the text: `onSave` puts it into the composer.
- */
-class PromptFiles implements vscode.FileSystemProvider {
-  private readonly files = new Map<string, FileEntry>();
-  private readonly changes = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
-  readonly onDidChangeFile = this.changes.event;
+function editorHtml(webview: vscode.Webview, dist: vscode.Uri, nonce: string): string {
+  const script = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'promptEditor.js'));
+  const style = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'promptEditor.css'));
+  const csp = [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    // CodeMirror adds its styles as constructable style sheets, or a <style> element with this nonce.
+    `style-src ${webview.cspSource} 'nonce-${nonce}'`,
+    `font-src ${webview.cspSource}`,
+    `img-src ${webview.cspSource} data:`,
+  ].join('; ');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" nonce="${nonce}" href="${style.toString()}">
+<title>Prompt</title>
+</head>
+<body>
+<script nonce="${nonce}" src="${script.toString()}"></script>
+</body>
+</html>`;
+}
+
+/** One open prompt panel. */
+class PromptPanel {
+  ready = false;
+  /** Sent or cancelled: closing must not touch the composer. */
+  done = false;
+  rendered: RenderedPromptEditor | undefined;
+  private readonly testMessages = new Map<number, PromptHostMessage>();
+  private testSeq = 0;
 
   constructor(
-    private readonly sessionExists: (sessionId: string) => boolean,
-    private readonly onSave: (uri: vscode.Uri, text: string) => void,
+    readonly sessionId: string,
+    readonly panel: vscode.WebviewPanel,
+    /** The text to start with: the composer's, or the one saved before a window reload. */
+    private readonly text: string,
+    private readonly format: PromptFormatId,
+    /** The composer's text when Edit was clicked (empty after a reload: unknown). */
+    readonly original: string,
   ) {}
 
-  /** Sets a document's content without counting as a save. */
-  set(uri: vscode.Uri, text: string): void {
-    const now = Date.now();
-    const existing = this.files.get(uri.path);
-    this.files.set(uri.path, {
-      data: encoder.encode(text),
-      ctime: existing?.ctime ?? now,
-      mtime: now,
+  post(message: PromptHostMessage): void {
+    if (!this.ready) return;
+    void this.panel.webview.postMessage(message);
+  }
+
+  init(status: PromptEditorStatus, testMode: boolean): void {
+    this.post({
+      type: 'init',
+      sessionId: this.sessionId,
+      text: this.text,
+      format: this.format,
+      status,
+      testMode,
     });
-    this.changes.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+    for (const pending of this.testMessages.values()) this.post(pending);
   }
 
-  forget(uri: vscode.Uri): void {
-    this.files.delete(uri.path);
+  sendTest(
+    message:
+      | { type: 'testClick'; selector: string }
+      | { type: 'testSetText'; text: string; from: number; to: number }
+      | { type: 'testKey'; key: string; mod: boolean }
+      | { type: 'testFormat'; format: PromptFormatId },
+  ): void {
+    const full: PromptHostMessage = { ...message, seq: ++this.testSeq };
+    this.testMessages.set(full.seq, full);
+    this.post(full);
   }
 
-  /**
-   * The entry for `uri`. A prompt editor restored after a window reload asks for a document this window never
-   * had: it starts empty while its session exists.
-   */
-  private entry(uri: vscode.Uri): FileEntry {
-    const existing = this.files.get(uri.path);
-    if (existing) return existing;
-    const sessionId = sessionOfPromptPath(uri.path);
-    if (!sessionId || !this.sessionExists(sessionId))
-      throw vscode.FileSystemError.FileNotFound(uri);
-    const now = Date.now();
-    const created = { data: new Uint8Array(), ctime: now, mtime: now };
-    this.files.set(uri.path, created);
-    return created;
+  acknowledged(seq: number): void {
+    this.testMessages.delete(seq);
+  }
+}
+
+export class PromptEditors implements vscode.Disposable {
+  private readonly panels = new Map<string, PromptPanel>();
+  private readonly disposables: { dispose(): void }[] = [];
+
+  constructor(private readonly deps: PromptEditorDeps) {
+    this.disposables.push(
+      vscode.window.registerWebviewPanelSerializer(PROMPT_EDITOR_VIEW_TYPE, {
+        deserializeWebviewPanel: (panel, state: unknown) => {
+          this.restore(panel, state);
+          return Promise.resolve();
+        },
+      }),
+      // The editor's own shortcuts (Cmd+B, Cmd+Z, …) also reach the workbench: these keybindings swallow them.
+      vscode.commands.registerCommand('sunbeam.promptEditor.handledInWebview', () => undefined),
+      deps.store.onDidChangeSession((c) => {
+        const panel = this.panels.get(c.sessionId);
+        if (panel) this.updateStatus(panel);
+      }),
+      deps.store.onDidChangeTree(() => {
+        for (const panel of this.panels.values()) this.updateStatus(panel);
+      }),
+    );
   }
 
-  watch(): vscode.Disposable {
-    return new vscode.Disposable(() => undefined);
+  /** Opens the session's prompt panel with `text` right of its chat tab, or reveals the open one. */
+  openEditor(sessionId: string, text: string): Promise<void> {
+    const open = this.panels.get(sessionId);
+    if (open) {
+      open.panel.reveal(undefined, false);
+      return Promise.resolve();
+    }
+    // The chat tab is the active one when Edit is clicked, so the new tab opens just right of it.
+    const column = this.deps.target.chatColumn(sessionId) ?? vscode.ViewColumn.Active;
+    const panel = vscode.window.createWebviewPanel(
+      PROMPT_EDITOR_VIEW_TYPE,
+      this.title(sessionId),
+      { viewColumn: column, preserveFocus: false },
+      this.panelOptions(),
+    );
+    this.adopt(sessionId, panel, text, lastFormat(), text);
+    return Promise.resolve();
   }
 
-  stat(uri: vscode.Uri): vscode.FileStat {
-    if (sessionOfPromptPath(uri.path) === undefined)
-      return { type: vscode.FileType.Directory, ctime: 0, mtime: 0, size: 0 };
-    const entry = this.entry(uri);
+  private panelOptions(): vscode.WebviewPanelOptions & vscode.WebviewOptions {
     return {
-      type: vscode.FileType.File,
-      ctime: entry.ctime,
-      mtime: entry.mtime,
-      size: entry.data.byteLength,
+      enableScripts: true,
+      // Small, and its text must survive switching back to the chat tab.
+      retainContextWhenHidden: true,
+      enableFindWidget: true,
+      localResourceRoots: [vscode.Uri.joinPath(this.deps.extensionUri, 'dist')],
     };
   }
 
-  readDirectory(): [string, vscode.FileType][] {
-    return [];
+  private title(sessionId: string): string {
+    return `Prompt: ${nodeTitle(this.deps.store, sessionId)}`;
   }
 
-  createDirectory(): void {
-    // Directories are implied by the paths.
+  private adopt(
+    sessionId: string,
+    panel: vscode.WebviewPanel,
+    text: string,
+    format: PromptFormatId,
+    original: string,
+  ): PromptPanel {
+    const dist = vscode.Uri.joinPath(this.deps.extensionUri, 'dist');
+    panel.webview.options = this.panelOptions();
+    panel.webview.html = editorHtml(panel.webview, dist, randomBytes(16).toString('base64'));
+    const prompt = new PromptPanel(sessionId, panel, text, format, original);
+    this.panels.set(sessionId, prompt);
+    const subscription = panel.webview.onDidReceiveMessage((raw: unknown) => {
+      const msg = parsePromptMessage(raw);
+      if (!msg) {
+        this.deps.log.warn(`Ignored an invalid prompt editor message for ${sessionId}`);
+        return;
+      }
+      this.handle(prompt, msg);
+    });
+    panel.onDidDispose(() => {
+      subscription.dispose();
+      if (this.panels.get(sessionId) === prompt) this.panels.delete(sessionId);
+      // Closed without Send: the editor's text is dropped; the composer keeps (or gets back) what it had.
+      if (!prompt.done && prompt.original.trim())
+        this.deps.target.setInput(sessionId, prompt.original, { onlyIfEmpty: true });
+    });
+    return prompt;
   }
 
-  readFile(uri: vscode.Uri): Uint8Array {
-    return this.entry(uri).data;
-  }
-
-  writeFile(uri: vscode.Uri, content: Uint8Array): void {
-    const sessionId = sessionOfPromptPath(uri.path);
-    if (!sessionId) throw vscode.FileSystemError.NoPermissions(uri);
-    const now = Date.now();
-    const existing = this.files.get(uri.path);
-    this.files.set(uri.path, { data: content, ctime: existing?.ctime ?? now, mtime: now });
-    this.onSave(uri, decoder.decode(content));
-  }
-
-  delete(uri: vscode.Uri): void {
-    this.files.delete(uri.path);
-  }
-
-  rename(oldUri: vscode.Uri): void {
-    throw vscode.FileSystemError.NoPermissions(oldUri);
-  }
-
-  dispose(): void {
-    this.changes.dispose();
-  }
-}
-
-/** An open prompt editor's document. */
-interface OpenPrompt {
-  sessionId: string;
-  /** The composer's text when the editor opened. */
-  original: string;
-  /** Saved (kept in the composer) or sent: closing it must not touch the composer. */
-  done: boolean;
-}
-
-/**
- * The rich prompt editor (#94): the composer's Edit button opens the prompt in a Markdown text editor beside the
- * chat, one per session. Send (status bar item, Cmd/Ctrl+Enter) sends it like the composer and closes the editor;
- * closing a changed editor asks VS Code's own Save / Don't Save: Save keeps the text in the composer.
- */
-export class PromptEditors implements vscode.Disposable {
-  private readonly files: PromptFiles;
-  private readonly open = new Map<string /* uri */, OpenPrompt>();
-  private readonly statusItem: vscode.StatusBarItem;
-  private statusShown = false;
-  private statusTooltip = '';
-  private seq = 0;
-  private readonly disposables: { dispose(): void }[] = [];
-
-  constructor(
-    private readonly deps: {
-      store: SessionStore;
-      target: PromptTarget;
-    },
-  ) {
-    this.files = new PromptFiles(
-      (id) => deps.store.getSession(id) !== undefined,
-      (uri, text) => {
-        this.saved(uri, text);
-      },
-    );
-    this.statusItem = vscode.window.createStatusBarItem(
-      'sunbeam.sendPrompt',
-      vscode.StatusBarAlignment.Left,
-      1000,
-    );
-    this.statusItem.name = 'Sunbeam: Send Prompt';
-    this.statusItem.text = '$(send) Send Prompt';
-    this.statusItem.command = 'sunbeam.sendPrompt';
-    this.disposables.push(
-      this.files,
-      this.statusItem,
-      vscode.workspace.registerFileSystemProvider(PROMPT_SCHEME, this.files, {
-        isCaseSensitive: true,
-      }),
-      vscode.commands.registerCommand('sunbeam.sendPrompt', () => this.send()),
-      vscode.window.onDidChangeActiveTextEditor(() => {
-        this.updateStatus();
-      }),
-      vscode.window.tabGroups.onDidChangeTabs((e) => {
-        for (const tab of e.closed) this.tabClosed(tab);
-      }),
-      deps.store.onDidChangeSession((c) => {
-        if (c.keys.includes('title')) this.updateStatus();
-      }),
-    );
-    this.updateStatus();
-  }
-
-  /** Opens the session's prompt editor beside the chat with `text`, or focuses the one already open. */
-  async openEditor(sessionId: string, text: string): Promise<void> {
-    const existing = this.tabsOf(sessionId)[0];
-    if (existing && existing.input instanceof vscode.TabInputText) {
-      await vscode.window.showTextDocument(existing.input.uri, {
-        viewColumn: existing.group.viewColumn,
-        preview: false,
-      });
+  /** Restores a panel after a window reload, from the webview state (session id, text, format). */
+  private restore(panel: vscode.WebviewPanel, state: unknown): void {
+    const s = typeof state === 'object' && state !== null ? (state as Record<string, unknown>) : {};
+    const sessionId = typeof s['sessionId'] === 'string' ? s['sessionId'] : undefined;
+    if (!sessionId || !this.deps.store.getSession(sessionId) || this.panels.has(sessionId)) {
+      panel.dispose();
       return;
     }
-    const name = promptFileName(nodeTitle(this.deps.store, sessionId));
-    const uri = vscode.Uri.from({
-      scheme: PROMPT_SCHEME,
-      path: promptPath(sessionId, ++this.seq, name),
-    });
-    this.files.set(uri, text);
-    this.open.set(uri.toString(), { sessionId, original: text, done: false });
-    const doc = await vscode.workspace.openTextDocument(uri);
-    await vscode.window.showTextDocument(doc, {
-      viewColumn: vscode.ViewColumn.Beside,
-      preview: false,
-    });
+    const text = typeof s['text'] === 'string' ? s['text'] : '';
+    const format = isPromptFormat(s['format']) ? s['format'] : lastFormat();
+    panel.title = this.title(sessionId);
+    this.adopt(sessionId, panel, text, format, '');
   }
 
-  /** Test seam: the session's prompt editor tabs. */
-  tabsOf(sessionId: string): vscode.Tab[] {
-    return vscode.window.tabGroups.all
-      .flatMap((g) => g.tabs)
-      .filter(
-        (t) =>
-          t.input instanceof vscode.TabInputText &&
-          t.input.uri.scheme === PROMPT_SCHEME &&
-          sessionOfPromptPath(t.input.uri.path) === sessionId,
-      );
-  }
-
-  /** Test seam: the Send status bar item while it is shown. */
-  get statusBar(): { text: string; tooltip: string } | undefined {
-    return this.statusShown
-      ? { text: this.statusItem.text, tooltip: this.statusTooltip }
-      : undefined;
-  }
-
-  private activePrompt(): { editor: vscode.TextEditor; sessionId: string } | undefined {
-    const editor = vscode.window.activeTextEditor;
-    if (editor?.document.uri.scheme !== PROMPT_SCHEME) return undefined;
-    const sessionId = sessionOfPromptPath(editor.document.uri.path);
-    return sessionId ? { editor, sessionId } : undefined;
-  }
-
-  private updateStatus(): void {
-    const active = this.activePrompt();
-    if (!active) {
-      this.statusItem.hide();
-      this.statusShown = false;
-      return;
-    }
-    const keys = process.platform === 'darwin' ? 'Cmd+Enter' : 'Ctrl+Enter';
-    this.statusTooltip = `Send the prompt to ${nodeTitle(this.deps.store, active.sessionId)} (${keys})`;
-    this.statusItem.tooltip = this.statusTooltip;
-    this.statusItem.show();
-    this.statusShown = true;
-  }
-
-  /** Send: the active prompt editor's text goes to its session like the composer's Send, then it closes. */
-  private async send(): Promise<void> {
-    const active = this.activePrompt();
-    if (!active) return;
-    const { editor, sessionId } = active;
+  private status(sessionId: string): PromptEditorStatus {
     const session = this.deps.store.getSession(sessionId);
-    if (!session) {
-      void vscode.window.showWarningMessage(
-        'This session no longer exists. The prompt stays in the editor.',
-      );
-      return;
-    }
+    if (!session)
+      return { title: sessionId, canSend: false, disabledReason: 'This session no longer exists.' };
     const reason = composerDisabledReason(session);
-    if (reason) {
-      void vscode.window.showWarningMessage(`Can't send the prompt. ${reason}`);
-      return;
-    }
-    const doc = editor.document;
-    const text = doc.getText();
-    if (!text.trim()) {
-      void vscode.window.showInformationMessage('The prompt is empty.');
-      return;
-    }
-    const entry = this.open.get(doc.uri.toString());
-    if (entry) entry.done = true;
-    this.deps.target.sendPrompt(sessionId, text);
-    await this.closeWithoutSaving(doc);
+    return {
+      title: nodeTitle(this.deps.store, sessionId),
+      canSend: reason === undefined,
+      disabledReason: reason,
+    };
   }
 
-  /** Closes the document's tabs without VS Code's save question: the file gets the text, then the editor reverts. */
-  private async closeWithoutSaving(doc: vscode.TextDocument): Promise<void> {
-    if (doc.isDirty) {
-      this.files.set(doc.uri, doc.getText());
-      await vscode.window.showTextDocument(doc, { preview: false });
-      await vscode.commands.executeCommand('workbench.action.files.revert');
+  private updateStatus(prompt: PromptPanel): void {
+    prompt.post({ type: 'status', status: this.status(prompt.sessionId) });
+    if (this.deps.store.get(prompt.sessionId)) prompt.panel.title = this.title(prompt.sessionId);
+  }
+
+  private handle(prompt: PromptPanel, msg: PromptWebviewMessage): void {
+    const { sessionId } = prompt;
+    switch (msg.type) {
+      case 'ready':
+        prompt.ready = true;
+        prompt.init(this.status(sessionId), this.deps.testMode === true);
+        return;
+      case 'send': {
+        // The webview disables Send while it cannot send; check again, the state may have changed since.
+        const status = this.status(sessionId);
+        if (!status.canSend) {
+          void vscode.window.showWarningMessage(
+            `Can't send the prompt. ${status.disabledReason ?? ''}`.trim(),
+          );
+          prompt.post({ type: 'status', status });
+          return;
+        }
+        if (!msg.text.trim()) return;
+        prompt.done = true;
+        this.deps.target.sendPrompt(sessionId, msg.text);
+        prompt.panel.dispose();
+        this.deps.target.reveal(sessionId, false);
+        return;
+      }
+      case 'cancel':
+        prompt.panel.dispose();
+        this.deps.target.reveal(sessionId, false);
+        return;
+      case 'setFormat':
+        void vscode.workspace
+          .getConfiguration('sunbeam')
+          .update(FORMAT_SETTING, msg.format, vscode.ConfigurationTarget.Global);
+        return;
+      case 'testAck':
+        prompt.acknowledged(msg.seq);
+        return;
+      case 'rendered':
+        if (this.deps.testMode) {
+          const { type: _type, ...rendered } = msg;
+          prompt.rendered = rendered;
+        }
+        return;
     }
-    const tabs = vscode.window.tabGroups.all
-      .flatMap((g) => g.tabs)
-      .filter(
-        (t) =>
-          t.input instanceof vscode.TabInputText && t.input.uri.toString() === doc.uri.toString(),
-      );
-    if (tabs.length) await vscode.window.tabGroups.close(tabs);
   }
 
-  /** VS Code saved the prompt (Cmd/Ctrl+S, or Save when closing): the text replaces the composer's. */
-  private saved(uri: vscode.Uri, text: string): void {
-    const sessionId = sessionOfPromptPath(uri.path);
-    if (!sessionId) return;
-    const entry = this.open.get(uri.toString());
-    if (entry) entry.done = true;
-    this.deps.target.setInput(sessionId, text);
+  // ---------------- test seams ----------------
+
+  panelFor(sessionId: string): vscode.WebviewPanel | undefined {
+    return this.panels.get(sessionId)?.panel;
   }
 
-  /**
-   * A prompt editor closed without Send or Save (unchanged, or Don't Save): the composer keeps what it had. Its
-   * text may have been dropped while the chat was hidden, so the original comes back if the composer is empty.
-   */
-  private tabClosed(tab: vscode.Tab): void {
-    if (!(tab.input instanceof vscode.TabInputText) || tab.input.uri.scheme !== PROMPT_SCHEME)
-      return;
-    const uri = tab.input.uri;
-    const stillOpen = vscode.window.tabGroups.all
-      .flatMap((g) => g.tabs)
-      .some(
-        (t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri.toString(),
-      );
-    if (stillOpen) return;
-    const entry = this.open.get(uri.toString());
-    this.open.delete(uri.toString());
-    this.files.forget(uri);
-    if (entry && !entry.done && entry.original.trim())
-      this.deps.target.setInput(entry.sessionId, entry.original, { onlyIfEmpty: true });
+  rendered(sessionId: string): RenderedPromptEditor | undefined {
+    return this.panels.get(sessionId)?.rendered;
+  }
+
+  testClick(sessionId: string, selector: string): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testClick', selector });
+  }
+
+  /** Sets the editor's text and selects `from`–`to` (default: the caret at the end). */
+  testSetText(sessionId: string, text: string, from = text.length, to = from): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testSetText', text, from, to });
+  }
+
+  /** A key pressed in the editor, with Cmd (macOS) or Ctrl when `mod`. */
+  testKey(sessionId: string, key: string, mod: boolean): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testKey', key, mod });
+  }
+
+  /** Picks a format in the toolbar's list. */
+  testFormat(sessionId: string, format: PromptFormatId): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testFormat', format });
   }
 
   dispose(): void {
+    for (const p of [...this.panels.values()]) {
+      p.done = true;
+      p.panel.dispose();
+    }
+    this.panels.clear();
     for (const d of this.disposables) d.dispose();
-    this.disposables.length = 0;
   }
 }
