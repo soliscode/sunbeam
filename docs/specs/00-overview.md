@@ -233,16 +233,16 @@ Shows the selected session — or, after drill-in, a subagent. Sections (collaps
    document (`soliscode-plan:` URI). Empty plans hidden. `plan_removed` hides it. A plan-mode
    plan awaiting approval (an open `switch_mode` tool call with `rawInput.plan`) shows first as a
    "Proposed plan" (#31).
-3. **Modified Files** — default: files the agent changed in the current session run (emptied by
+3. **Subagents** — one row per direct child: state icon, title, description (role) in tooltip.
+   Nested children shown as a tree. Single click on a subagent **with its own worktree** drills in;
+   on one without, it only selects. Double click / context menu "Open Chat" opens its read-only chat
+   tab. Context: Cancel (if `capabilities.cancel`), Copy Session ID.
+4. **Modified Files** — default: files the agent changed in the current session run (emptied by
    `/clear` and by any reconnect), relative to session `cwd`, with the Source Control status letter
    (staged and unstaged changes vs HEAD, untracked = U; none when clean) as decoration
    (`FileDecorationProvider`) and `resourceUri` so file icons/themes apply. Click → diff vs merge-base.
    Context: Open File, Open Changes vs HEAD, Reveal in Explorer, Reveal in Source Control, Copy Path, Copy Relative Path.
    Section title toggle: "Show all branch changes" (git-derived list).
-4. **Subagents** — one row per direct child: state icon, title, description (role) in tooltip.
-   Nested children shown as a tree. Single click on a subagent **with its own worktree** drills in;
-   on one without, it only selects. Double click / context menu "Open Chat" opens its read-only chat
-   tab. Context: Cancel (if `capabilities.cancel`), Copy Session ID.
 
 **Drill-in:** the panel re-roots on the subagent (same four sections, using the subagent's cwd/
 branch/plans/files/children). View `description` shows a breadcrumb (`parent › child`). A view

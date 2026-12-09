@@ -107,7 +107,7 @@ suite('Session Info panel (integration)', () => {
     assert.equal(api.selection.focusedId, sessionId);
     const tree = await rows();
     // The workspace is a git repository on `main`, so the Branch section is there from the start.
-    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files', 'Subagents']);
+    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Subagents', 'Modified Files']);
   });
 
   test('the latest plan of each kind shows; it updates live; removing it leaves "No plan" (#43, #49)', async () => {
@@ -232,7 +232,7 @@ suite('Session Info panel (integration)', () => {
       `${path.basename(workspace)} › Worktree worker`,
     );
     let tree = await rows();
-    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files', 'Subagents']);
+    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Subagents', 'Modified Files']);
     assert.deepEqual(
       section(tree, 'Branch')?.children.map((r) => [r.label, r.description]),
       [['wt1', 'base: main']],

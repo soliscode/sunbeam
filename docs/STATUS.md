@@ -65,6 +65,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Session Info section order (overview §6.2; phase 4; #52)
+
+- Subagents now comes right after Plan, before Modified Files.
+
 ### 2026-12-08 — Sessions panel: Account Limits row (overview §6.1; #51)
 
 - New `Account Limits` row after `Context` for agents that advertise the unstable ACP `quota` capability.
@@ -159,6 +163,18 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #52 — Session Info: Subagents after Plan ✅
+
+Branch: `feature/info-subagents-order`. Request (user, 2026-12-09): the Subagents section should come right after Plan
+and before Modified Files.
+
+- `InfoTreeProvider.sections()` pushes Subagents (still only when the focused node has children) before Modified
+  Files. Order: Branch, Plan, Subagents, Modified Files. Drill-in uses the same order.
+- The two section-order assertions in `test/integration/infoPanel.test.ts` were updated.
+- Not checked visually yet.
+
+`npm run check:full` passed: 241 unit tests, 65 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #51 — Sessions panel: account limits from ACP `quota/status` ✅
 
@@ -1179,7 +1195,7 @@ Branch: `phase-4-session-info-panel` (#4).
 | --- | --- |
 | Placement | `package.json`: `viewsContainers.secondarySidebar` → container `soliscodeAiCoderInfo` (`media/info.svg`) with TreeView `soliscodeAiCoder.info` ("Session Info"); welcome text when nothing is selected; Back / Back to Session title actions (context key `soliscodeAiCoder.info.drilled`); inline "agent ⇄ all branch changes" toggle on Modified Files; subagent context menu |
 | Presentation (pure) | `src/views/infoPresentation.ts`: plan entry icons (§6.4), visible plans / labels / "No plan" rule, modified-file rows relative to the focused cwd, subagent rows (worktree badge, "—" without state, `cancellable` token), breadcrumb |
-| Tree | `src/views/InfoTreeProvider.ts`: Branch, Plan, Modified Files and Subagents sections for the focused node; ids `<nodeId>/<section>/<key>`; refreshes only for changes in the focused subtree |
+| Tree | `src/views/InfoTreeProvider.ts`: Branch, Plan, Subagents and Modified Files sections for the focused node (order since #52); ids `<nodeId>/<section>/<key>`; refreshes only for changes in the focused subtree |
 | Panel | `src/views/InfoPanel.ts`: drill-in / Back / Back to Session, breadcrumb in the view description, pruning, subagent commands (Open Chat, Cancel, Copy ID, Focus Info); `DeferredClicks` in `ClickRouter.ts`; drill stack in `SelectionService` |
 | Seams for phase 5 | `src/git/GitService.ts` (`RecordGitService` stub: branch from the store, base/start commit from the record); `src/links/LinkService.ts` (`openPlan` complete with `soliscode-plan:` read-only documents; `openFileDiff` opens the file, `openBranchGraph` shows a notice) |
 | Model | `SessionData.hasHadPlan`, `SessionStore.setBranch`, `removeSession` for subagents, `SessionsPanel.select()` |

@@ -41,17 +41,17 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
    markdown plan row "Proposed plan" (`question` icon, "awaiting approval"). It opens like a markdown plan.
    It goes away when the tool call finishes: approved, the agent publishes the plan itself; rejected, it
    fails.
-3. **Modified Files** — the agent's changes in the current session run (emptied by a `/clear` prompt and
+3. **Subagents** — direct children of the focused node as a nested tree (grandchildren under their
+   parent row). Row: state icon per overview §6.4 (no state → `ellipsis` + description "—"), label = title or
+   short id, description = role (truncated `description`), tooltip with id/cwd/state/stopReason/error.
+   Rows with `isWorktree` show a `$(git-branch)` badge in the description and `contextValue`
+   `soliscodeAiCoder.info.subagent.worktree`; others `soliscodeAiCoder.info.subagent`.
+4. **Modified Files** — the agent's changes in the current session run (emptied by a `/clear` prompt and
    by any reconnect; replayed or cached history adds nothing). Rows with `resourceUri` (theme file icons),
    label = relative path to the focused node's cwd (absolute if outside), description = edit count, status
    letter as Source Control shows it (none when clean), `contextValue`
    `soliscodeAiCoder.info.file`. Click → `LinkService.openFileDiff(node, path)`. Section title row has an
    inline toggle "Agent changes ⇄ All branch changes" (git list provided in phase 5).
-4. **Subagents** — direct children of the focused node as a nested tree (grandchildren under their
-   parent row). Row: state icon per overview §6.4 (no state → `ellipsis` + description "—"), label = title or
-   short id, description = role (truncated `description`), tooltip with id/cwd/state/stopReason/error.
-   Rows with `isWorktree` show a `$(git-branch)` badge in the description and `contextValue`
-   `soliscodeAiCoder.info.subagent.worktree`; others `soliscodeAiCoder.info.subagent`.
 
 ### 3. Click behavior in this panel (reuse `ClickRouter`)
 
