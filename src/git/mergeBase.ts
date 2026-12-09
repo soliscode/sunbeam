@@ -86,3 +86,20 @@ export function statusLetter(status: number): StatusLetter {
       return 'M';
   }
 }
+
+/**
+ * The letter Source Control shows for a file from its staged (`index`) and unstaged (`workingTree`) statuses
+ * (#41): untracked is U; a deletion on either side wins; a staged add, rename or copy keeps its letter after
+ * later edits; otherwise the unstaged letter, else the staged one. Undefined when the file is clean.
+ */
+export function scmStatus(
+  index: number | undefined,
+  workingTree: number | undefined,
+): StatusLetter | undefined {
+  const staged = index === undefined ? undefined : statusLetter(index);
+  const unstaged = workingTree === undefined ? undefined : statusLetter(workingTree);
+  if (unstaged === 'U') return 'U';
+  if (staged === 'D' || unstaged === 'D') return 'D';
+  if (staged === 'A' || staged === 'R' || staged === 'C') return staged;
+  return unstaged ?? staged;
+}

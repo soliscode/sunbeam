@@ -165,8 +165,8 @@ suite('Session Info panel (integration)', () => {
     assert.deepEqual(
       files.children.map((r) => [r.label, r.description, r.contextValue]),
       [
-        ['a.txt', 'modified · 1 edit', 'soliscodeAiCoder.info.file'],
-        ['src/loc.ts', 'modified · 1 edit', 'soliscodeAiCoder.info.file'],
+        ['a.txt', '1 edit', 'soliscodeAiCoder.info.file'],
+        ['src/loc.ts', '1 edit', 'soliscodeAiCoder.info.file'],
       ],
     );
   });

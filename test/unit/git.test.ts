@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { resolveMergeBase, statusLetter, type MergeBaseOps } from '../../src/git/mergeBase';
+import {
+  resolveMergeBase,
+  scmStatus,
+  statusLetter,
+  type MergeBaseOps,
+} from '../../src/git/mergeBase';
 import {
   BUILTIN_GRAPH_FOCUS,
   GITLENS_ID,
@@ -113,6 +118,18 @@ suite('merge-base resolution (overview §7)', () => {
       'M',
       'M',
     ]);
+  });
+
+  test('Source Control letter from staged and unstaged status (#41)', () => {
+    // Status enum: 0 INDEX_MODIFIED, 1 INDEX_ADDED, 2 INDEX_DELETED, 3 INDEX_RENAMED, 5 MODIFIED, 6 DELETED, 7 UNTRACKED.
+    assert.equal(scmStatus(undefined, undefined), undefined, 'clean');
+    assert.equal(scmStatus(undefined, 5), 'M', 'unstaged edit');
+    assert.equal(scmStatus(0, undefined), 'M', 'staged edit');
+    assert.equal(scmStatus(undefined, 7), 'U', 'untracked');
+    assert.equal(scmStatus(1, 5), 'A', 'staged new file edited again');
+    assert.equal(scmStatus(3, 5), 'R', 'staged rename edited again');
+    assert.equal(scmStatus(0, 6), 'D', 'deleted after a staged edit');
+    assert.equal(scmStatus(2, undefined), 'D', 'staged deletion');
   });
 });
 

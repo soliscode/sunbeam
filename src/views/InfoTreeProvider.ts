@@ -184,19 +184,20 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
   }
 
   /**
-   * Agent view: files evidenced by tool calls, with the git status letter when the file is in the branch diff.
+   * Agent view: files the agent changed in this session run, with the letter Source Control shows (none when
+   * the file is clean there; the tool-call kind only outside git, #41).
    * Branch view: every change vs the merge-base plus untracked files.
    */
   private async files(node: SessionNode): Promise<InfoElement[]> {
     const nodeId = node.id;
     const cwd = this.store.effectiveRoots(nodeId)?.cwd;
-    const changes: ChangedFile[] | undefined =
-      cwd && (await isDirectory(cwd))
-        ? await this.safely('branch changes', () => this.git.branchChanges(nodeId))
-        : undefined;
+    const exists = cwd !== undefined && (await isDirectory(cwd));
     const branchView = this.showsBranchChanges;
     let rows: InfoElement[];
     if (branchView) {
+      const changes: ChangedFile[] | undefined = exists
+        ? await this.safely('branch changes', () => this.git.branchChanges(nodeId))
+        : undefined;
       if (!changes) {
         this.decorations.set(nodeId, []);
         return [{ type: 'branchChangesUnavailable', nodeId }];
@@ -209,15 +210,18 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         branchView,
       }));
     } else {
+      const changes: ChangedFile[] | undefined = exists
+        ? await this.safely('Source Control changes', () => this.git.workingChanges(nodeId))
+        : undefined;
       const status = new Map((changes ?? []).map((c) => [c.path, c.status]));
-      rows = fileRows(node, this.store.effectiveRoots(nodeId)?.cwd).map((r) => {
+      rows = fileRows(node, cwd).map((r) => {
         const kind = node.modifiedFiles.get(r.path)?.kind;
-        const fallback = kind === 'added' ? 'A' : kind === 'deleted' ? 'D' : 'M';
+        const outsideGit = kind === 'added' ? 'A' : kind === 'deleted' ? 'D' : 'M';
         return {
           type: 'file',
           nodeId,
           path: r.path,
-          status: status.get(r.path) ?? fallback,
+          status: changes ? status.get(r.path) : outsideGit,
           branchView,
         };
       });

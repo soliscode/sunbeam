@@ -7,6 +7,7 @@ import { FsWorktreeProbe, type WorktreeProbe } from '../model/worktreeProbe';
 import { errorMessage, type Logger } from '../util/logger';
 import {
   resolveMergeBase,
+  scmStatus,
   statusLetter,
   type MergeBaseResult,
   type StatusLetter,
@@ -37,6 +38,11 @@ export interface GitService extends WorktreeProbe, BaseRefSource {
   mergeBase(nodeId: string): Promise<MergeBaseResult | undefined>;
   /** All changes vs the merge-base, incl. untracked; undefined when git is unavailable. */
   branchChanges(nodeId: string): Promise<ChangedFile[] | undefined>;
+  /**
+   * The node's repository as Source Control shows it: staged, unstaged, conflicted and untracked files, one
+   * letter per file (#41). Undefined when the cwd is not in a git repository.
+   */
+  workingChanges(nodeId: string): Promise<ChangedFile[] | undefined>;
   /** Repository root containing a file or directory, if any. */
   repositoryRoot(fileOrDir: string): Promise<string | undefined>;
   /** Whether `file` exists at `ref` in its repository. */
@@ -465,6 +471,27 @@ export class VscodeGitService implements GitService, vscode.Disposable {
         seen.add(u.uri.fsPath);
         files.push({ path: u.uri.fsPath, status: 'U' });
       }
+    }
+    return files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  async workingChanges(nodeId: string): Promise<ChangedFile[] | undefined> {
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const repo = cwd ? await this.repoFor(cwd) : undefined;
+    if (!repo) return undefined;
+    const index = new Map<string, number>();
+    const tree = new Map<string, number>();
+    for (const c of repo.state.indexChanges) index.set(c.uri.fsPath, c.status);
+    for (const c of [
+      ...repo.state.mergeChanges,
+      ...repo.state.workingTreeChanges,
+      ...repo.state.untrackedChanges,
+    ])
+      tree.set(c.uri.fsPath, c.status);
+    const files: ChangedFile[] = [];
+    for (const p of new Set([...index.keys(), ...tree.keys()])) {
+      const status = scmStatus(index.get(p), tree.get(p));
+      if (status) files.push({ path: p, status });
     }
     return files.sort((a, b) => a.path.localeCompare(b.path));
   }

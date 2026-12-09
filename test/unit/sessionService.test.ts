@@ -193,4 +193,16 @@ suite('SessionService against the mock agent', function () {
     assert.equal(r.store.get('grandchild-1')?.state, 'unknown', 'v2 subagent unknown state');
     assert.deepEqual(node.usage?.cost, { amount: 0.01, currency: 'USD' });
   });
+
+  test('a /clear prompt empties the modified files (#41)', async () => {
+    r = rig(dir, 'basic-v2', true);
+    const session = await r.service.startSession('mock', dir);
+    await r.service.prompt(session.id, 'hello');
+    r.store.flush();
+    assert.ok(r.store.get(session.id)?.modifiedFiles.has(path.join(dir, 'a.txt')));
+    // The mock repeats its turn: the edit it re-reports was already counted, so the list stays empty.
+    await r.service.prompt(session.id, '  /clear');
+    r.store.flush();
+    assert.equal(r.store.get(session.id)?.modifiedFiles.size, 0);
+  });
 });

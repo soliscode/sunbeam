@@ -279,8 +279,8 @@ export class SessionStore {
 
   /**
    * Shows a session's cached transcript (phase 8) while it is disconnected: the items, the tool calls, plans
-   * and request cards they refer to, and the modified files those tool calls evidence. Requests that were still
-   * pending when the cache was written can no longer be answered.
+   * and request cards they refer to. Requests that were still pending when the cache was written can no longer
+   * be answered. Cached tool calls add no modified files: the list holds only this session run's edits (#41).
    */
   hydrate(id: string, cached: CachedHistory): void {
     const s = this.getSession(id);
@@ -289,16 +289,13 @@ export class SessionStore {
       { kind: 'divider', label: 'Earlier history from local cache' },
       ...cached.items.slice(-this.maxTranscript),
     ];
-    for (const tc of cached.toolCalls) {
-      s.toolCalls.set(tc.toolCallId, tc);
-      this.tracker(id)?.onToolCall(tc);
-    }
+    for (const tc of cached.toolCalls) s.toolCalls.set(tc.toolCallId, tc);
     for (const p of cached.plans) s.plans.set(p.planId, p);
     if (cached.plans.length) s.hasHadPlan = true;
     for (const i of cached.interactions)
       s.interactions.set(i.key, { ...i, outcome: i.outcome ?? 'Not answered' });
     s.history = 'cache';
-    this.changed(id, 'transcript', 'toolCalls', 'plans', 'files');
+    this.changed(id, 'transcript', 'toolCalls', 'plans');
   }
 
   /**
@@ -316,15 +313,16 @@ export class SessionStore {
     s.promptInFlight = false;
     s.reportedState = undefined;
     this.echoes.delete(id);
+    // A restarted session starts with no modified files, whatever the mode (#41).
+    s.modifiedFiles.clear();
+    this.trackers.delete(id);
     if (mode === 'replay') {
       s.transcript = [];
       s.toolCalls.clear();
       s.plans.clear();
-      s.modifiedFiles.clear();
       s.terminals.clear();
       s.interactions.clear();
       s.hasHadPlan = undefined;
-      this.trackers.delete(id);
       for (const key of [...this.decoders.keys()])
         if (key.startsWith(`${id}|`)) this.decoders.delete(key);
       this.replaying.add(id);
@@ -350,6 +348,19 @@ export class SessionStore {
 
   isReplaying(id: string): boolean {
     return this.replaying.has(id);
+  }
+
+  /**
+   * Empties the modified files of a node and its subagents (#41): a `/clear` prompt starts a new conversation.
+   * Later updates of tool calls from before the clear are counted again only if they bring new evidence.
+   */
+  clearModifiedFiles(id: string): void {
+    for (const nodeId of this.subtree(id)) {
+      const node = this.nodes.get(nodeId);
+      if (!node?.modifiedFiles.size) continue;
+      node.modifiedFiles.clear();
+      this.changed(nodeId, 'files');
+    }
   }
 
   /** Adds a divider line to a node's transcript (e.g. "Reconnected"). */
@@ -889,9 +900,12 @@ export class SessionStore {
 
   // ---------------- helpers ----------------
 
+  /** The node's file tracker; none while its root replays history, which adds no modified files (#41). */
   private tracker(id: string): ModifiedFilesTracker | undefined {
     const node = this.nodes.get(id);
     if (!node) return undefined;
+    const rootId = this.rootOf(id)?.id;
+    if (rootId !== undefined && this.replaying.has(rootId)) return undefined;
     let t = this.trackers.get(id);
     if (!t) {
       t = new ModifiedFilesTracker(node.modifiedFiles, () => this.effectiveRoots(id)?.cwd);

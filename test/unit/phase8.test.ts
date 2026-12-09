@@ -14,6 +14,7 @@ import {
   RecordPersistence,
   TranscriptCache,
 } from '../../src/model/persistence';
+import { type InternalEvent } from '../../src/model/events';
 import { SessionService } from '../../src/model/SessionService';
 import { SessionStore } from '../../src/model/SessionStore';
 import { TrackingBroker } from '../../src/model/TrackingBroker';
@@ -127,6 +128,31 @@ suite('phase 8: pure parts', () => {
     assert.equal(store.get('c1')?.state, 'running');
   });
 
+  test('modified files: only this session run, not replayed history (#41)', () => {
+    const store = newStore();
+    store.addSession(record('s'), { connected: true, protocolVersion: 1 });
+    const edit = (id: string, file: string): InternalEvent => ({
+      type: 'ToolCallUpsert',
+      toolCallId: id,
+      replace: true,
+      patch: {
+        kind: 'edit',
+        status: 'completed',
+        content: [{ type: 'diff', path: file, oldText: 'a', newText: 'b' }],
+      },
+    });
+    store.apply('s', [edit('t1', '/w/a.txt')]);
+    assert.ok(store.get('s')?.modifiedFiles.has('/w/a.txt'));
+    store.beginReconnect('s', 'keep');
+    assert.equal(store.get('s')?.modifiedFiles.size, 0, 'keep-mode reconnect clears the list');
+    store.beginReconnect('s', 'replay');
+    store.apply('s', [edit('t1', '/w/a.txt')]);
+    assert.equal(store.get('s')?.modifiedFiles.size, 0, 'replayed edits add no files');
+    store.endReplay('s', true);
+    store.apply('s', [edit('t2', '/w/b.txt')]);
+    assert.deepEqual([...store.get('s')!.modifiedFiles.keys()], ['/w/b.txt'], 'live edits count');
+  });
+
   test('beginReconnect(keep) keeps the transcript; an abandoned replay empties it', () => {
     const store = newStore();
     store.addSession(record('s'), { connected: false });
@@ -192,7 +218,8 @@ suite('phase 8: pure parts', () => {
       label: 'Earlier history from local cache',
     });
     assert.equal(s.history, 'cache');
-    assert.ok(s.modifiedFiles.has('/w/a.txt'), 'modified files come back from cached tool calls');
+    assert.ok(s.toolCalls.has('t1'), 'cached tool calls are shown');
+    assert.equal(s.modifiedFiles.size, 0, 'cached tool calls add no modified files (#41)');
     assert.equal(s.interactions.get('permission-1')?.outcome, 'Not answered');
     const items = chatItems(ctx(store), s);
     assert.equal(items[0]?.kind, 'divider');
@@ -523,7 +550,11 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
       '— Reconnected',
     ]);
     assert.ok(store.get(resume.id)?.toolCalls.has('call-edit'), 'cached tool call');
-    assert.ok(store.get(resume.id)?.modifiedFiles.has(path.join(dir, 'a.txt')));
+    assert.equal(
+      store.get(resume.id)?.modifiedFiles.size,
+      0,
+      'a restarted session starts with no modified files (#41)',
+    );
     await waitFor(() => !!store.get(`kept-${resume.id}`), 3000, 're-announced child');
     const kept = store.get(`kept-${resume.id}`) as SubagentNode;
     assert.equal(kept.canCancel, true);

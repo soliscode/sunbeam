@@ -70,7 +70,10 @@ export interface FileRow {
   tooltip: string;
 }
 
-/** Modified files relative to `cwd` (absolute when outside), sorted by label. */
+/**
+ * Modified files relative to `cwd` (absolute when outside), sorted by label. The description is the edit count;
+ * the status letter comes from Source Control (#41), so the agent's own change kind is only in the tooltip.
+ */
 export function fileRows(node: SessionNode, cwd: string | undefined): FileRow[] {
   const rows = [...node.modifiedFiles.values()].map((f: ModifiedFile) => {
     const rel = cwd ? path.relative(cwd, f.path) : '';
@@ -80,10 +83,10 @@ export function fileRows(node: SessionNode, cwd: string | undefined): FileRow[] 
     return {
       path: f.path,
       label: inside ? rel : f.path,
-      description: f.kind ? `${f.kind} · ${edits}` : edits,
+      description: edits,
       tooltip: [
         f.path,
-        f.kind ? `Change: ${f.kind}` : undefined,
+        f.kind ? `Agent change: ${f.kind}` : undefined,
         `Evidence: ${f.sources.join(', ')}`,
       ]
         .filter((l): l is string => l !== undefined)
