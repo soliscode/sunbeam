@@ -30,6 +30,11 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
    planId (or first entry/markdown first line). Items: icon by status, `priority` in description,
    full content in tooltip. Markdown plan: single row "Plan document" → `LinkService.openPlan`.
    Hide empty plans; show "No plan" placeholder only when the agent has sent at least one plan before.
+   **Proposed plan** (#31): while the turn is active and a `switch_mode` tool call whose `rawInput.plan` is
+   non-empty text has not finished (Claude Agent's ExitPlanMode "Approve Plan"), show its plan first as a
+   markdown plan row "Proposed plan" (`question` icon, "awaiting approval"). It opens like a markdown plan.
+   It goes away when the tool call finishes: approved, the agent publishes the plan itself; rejected, it
+   fails.
 3. **Modified Files** — rows with `resourceUri` (theme file icons), label = relative path to the
    focused node's cwd (absolute if outside), description = edit count, `contextValue`
    `soliscodeAiCoder.info.file`. Click → `LinkService.openFileDiff(node, path)`. Section title row has an

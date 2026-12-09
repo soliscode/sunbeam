@@ -1,0 +1,70 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Plan Mode Agent", "version": "1.0.0" },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "current_mode_update",
+          "currentModeId": "plan"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "exit-plan",
+          "title": "Approve Plan",
+          "kind": "switch_mode",
+          "status": "pending",
+          "rawInput": { "plan": "# Refactor plan\n\n1. Split the module\n2. Add tests\n" },
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "# Refactor plan\n\n1. Split the module\n2. Add tests\n"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "permission": {
+          "toolCall": { "toolCallId": "exit-plan", "title": "Ready to code?" },
+          "options": [
+            {
+              "optionId": "default",
+              "name": "Yes, and manually approve edits",
+              "kind": "allow_once"
+            },
+            { "optionId": "plan", "name": "No, keep planning", "kind": "reject_once" }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "exit-plan",
+          "title": "Exited Plan Mode",
+          "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "markdown",
+            "planId": "plan-mode",
+            "content": "# Refactor plan\n\n1. Split the module\n2. Add tests"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "current_mode_update",
+          "currentModeId": "default"
+        }
+      }
+    ]
+  }
+}

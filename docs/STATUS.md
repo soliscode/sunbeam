@@ -86,6 +86,41 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #31 — Session Info: proposed plan while a plan-mode plan awaits approval ✅
+
+Branch: `feature/proposed-plan-info`. User report (2026-12-08): in plan mode, Session Info shows no plan.
+User decision: show the draft as a proposed plan.
+
+- **Cause (checked against Claude Agent ACP 0.115.1):** the agent sends a plan-mode plan only in its
+  ExitPlanMode tool call and in the "Ready to code?" permission request. The tool call is titled
+  "Approve Plan", has kind `switch_mode`, and carries the text in `rawInput.plan` and as text content.
+  - After approval, the agent publishes the plan as `plan_update` (markdown, `planId: "plan-mode"`). It
+    does so only to clients with the `plan` capability, which we advertise. See `dist/sdk-to-acp.js` and
+    `dist/exit-plan.js` of the adapter.
+  - TodoWrite checklists come as `planId: "plan"`.
+  - Our plan pipeline was fine: there was no plan to show until approval.
+- **Fix:** `src/model/plans.ts` (pure).
+  - `proposedPlan(node)` returns the latest unfinished `switch_mode` tool call with non-empty `rawInput.plan`,
+    while the node is `running` or `requires_action`. Its id is `proposed:<toolCallId>`.
+  - `findPlan(node, id)` resolves agent plans and the proposed plan.
+  - No new store state: the plan is derived from tool calls, so the views still read only from `SessionStore`.
+- **Session Info:**
+  - The proposed plan comes first and shows as the row "Proposed plan" (`question` icon, "awaiting approval").
+  - It opens as a read-only Markdown document like other markdown plans.
+  - Open plan documents also refresh on tool-call changes.
+  - Approval completes the tool call and the agent's `plan-mode` plan takes over. Rejection fails the tool
+    call. The end of the turn hides the proposed plan.
+- **Tests:**
+  - `test/unit/infoPanel.test.ts` (+3): derivation, ordering and labels; approval, rejection and the end of
+    the turn; tool calls that don't count.
+  - `test/integration/planMode.test.ts` (1): mock scenario `plan-mode`, which mirrors the adapter's traffic.
+    The test holds the request open, checks the row and the document, approves, and sees the agent's plan.
+  - `ScriptedBroker.answerWaiting` answers a held request.
+- Specs: `04-session-info-panel.md` (Plan section) and overview §6.2.
+
+`npm run check:full` passes: 209 unit tests, 58 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
+
 ## #30 — Chat: tool calls collapsed by default; follow new content at the bottom ✅
 
 Branch: `feature/chat-collapse-autoscroll`. User request (2026-12-08).

@@ -2,11 +2,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type ChangedFile, type GitService } from '../git/GitService';
+import { findPlan, isProposedPlanId } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { type Plan, type SessionNode } from '../model/types';
 import {
   fileRows,
   planEntryDescription,
+  planDocLabel,
   planEntryIcon,
   planLabel,
   showNoPlan,
@@ -129,7 +131,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         }
         return [];
       case 'plan': {
-        const plan = node.plans.get(element.planId);
+        const plan = findPlan(node, element.planId);
         return plan ? this.planChildren(nodeId, plan) : [];
       }
       case 'subagent':
@@ -273,7 +275,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         return item;
       }
       case 'plan': {
-        const plan = node.plans.get(element.planId);
+        const plan = findPlan(node, element.planId);
         const item = new vscode.TreeItem(
           plan ? planLabel(plan) : element.planId,
           vscode.TreeItemCollapsibleState.Expanded,
@@ -284,7 +286,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         return item;
       }
       case 'planEntry': {
-        const plan = node.plans.get(element.planId);
+        const plan = findPlan(node, element.planId);
         const entry = plan && 'entries' in plan ? plan.entries[element.index] : undefined;
         const item = new vscode.TreeItem(entry?.content ?? '');
         const icon = planEntryIcon(entry?.status);
@@ -301,11 +303,17 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         return item;
       }
       case 'planDoc': {
-        const item = new vscode.TreeItem('Plan document');
+        const plan = findPlan(node, element.planId);
+        const proposed = isProposedPlanId(element.planId);
+        const item = new vscode.TreeItem(planDocLabel(plan));
         item.id = `${base}/plan/${element.planId}/doc`;
-        item.iconPath = new vscode.ThemeIcon('markdown');
-        const plan = node.plans.get(element.planId);
-        item.description = plan && 'path' in plan && plan.path ? plan.path : '';
+        item.iconPath = new vscode.ThemeIcon(proposed ? 'question' : 'markdown');
+        item.description = proposed
+          ? 'awaiting approval'
+          : plan && 'path' in plan && plan.path
+            ? plan.path
+            : '';
+        if (proposed) item.tooltip = 'The plan the agent asks you to approve. Open it to read it.';
         item.contextValue = 'soliscodeAiCoder.info.planDocument';
         item.command = {
           command: INFO_OPEN_PLAN,

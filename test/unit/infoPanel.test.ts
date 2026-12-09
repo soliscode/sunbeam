@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { type InternalEvent } from '../../src/model/events';
+import { findPlan, proposedPlan } from '../../src/model/plans';
 import { SessionStore } from '../../src/model/SessionStore';
 import { type SessionRecord, type SubagentNode } from '../../src/model/types';
 import { DeferredClicks } from '../../src/views/ClickRouter';
 import {
   breadcrumb,
   fileRows,
+  planDocLabel,
   planEntryIcon,
   planLabel,
   showNoPlan,
@@ -236,5 +238,95 @@ suite('SessionStore phase 4 additions', () => {
     assert.equal(store.get('g'), undefined);
     store.setBranch('s', 'feature/x');
     assert.equal(store.getSession('s')!.branch, 'feature/x');
+  });
+});
+
+suite('proposed plan while a plan-mode plan awaits approval (#31)', () => {
+  // Claude Agent ACP's ExitPlanMode tool call: "Approve Plan", kind switch_mode, the plan in rawInput.
+  const approvePlan = (id: string, plan: unknown, status = 'pending'): InternalEvent => ({
+    type: 'ToolCallUpsert',
+    toolCallId: id,
+    replace: true,
+    patch: { title: 'Approve Plan', kind: 'switch_mode', status, rawInput: { plan } },
+  });
+
+  test('shown first while the tool call is open and the turn is active, opened as a document', () => {
+    const store = storeWithSession();
+    const node = store.get('s')!;
+    store.apply('s', [
+      {
+        type: 'PlanUpsert',
+        plan: { planId: 'plan', type: 'items', entries: [{ content: 'Old checklist' }] },
+      },
+      approvePlan('exit-1', '  # Refactor\n\n1. Split the module\n'),
+    ]);
+    assert.equal(proposedPlan(node), undefined, 'idle session: nothing awaits approval');
+
+    store.setPromptInFlight('s', true);
+    const proposed = proposedPlan(node);
+    assert.deepEqual(proposed, {
+      planId: 'proposed:exit-1',
+      type: 'markdown',
+      content: '# Refactor\n\n1. Split the module',
+    });
+    assert.deepEqual(
+      visiblePlans(node).map((p) => p.planId),
+      ['proposed:exit-1', 'plan'],
+    );
+    assert.equal(planLabel(proposed), 'Proposed plan');
+    assert.equal(planDocLabel(proposed), 'Proposed plan');
+    assert.equal(planDocLabel(node.plans.get('plan')), 'Plan document');
+    assert.deepEqual(findPlan(node, 'proposed:exit-1'), proposed, 'the document resolves');
+    assert.equal(findPlan(node, 'proposed:other'), undefined);
+  });
+
+  test('approval replaces it with the agent plan; rejection or the end of the turn removes it', () => {
+    const store = storeWithSession();
+    const node = store.get('s')!;
+    store.setPromptInFlight('s', true);
+    store.apply('s', [approvePlan('exit-1', 'Plan A')]);
+    assert.equal(proposedPlan(node)?.content, 'Plan A');
+
+    store.apply('s', [approvePlan('exit-1', 'Plan A', 'failed')]);
+    assert.equal(proposedPlan(node), undefined, 'rejected');
+
+    store.apply('s', [approvePlan('exit-2', 'Plan B')]);
+    assert.equal(proposedPlan(node)?.planId, 'proposed:exit-2', 'a revised plan');
+    store.apply('s', [
+      approvePlan('exit-2', 'Plan B', 'completed'),
+      { type: 'PlanUpsert', plan: { planId: 'plan-mode', type: 'markdown', content: 'Plan B' } },
+    ]);
+    assert.deepEqual(
+      visiblePlans(node).map((p) => p.planId),
+      ['plan-mode'],
+      'approved: the agent publishes it',
+    );
+
+    store.apply('s', [approvePlan('exit-3', 'Plan C')]);
+    store.setPromptInFlight('s', false);
+    assert.equal(proposedPlan(node), undefined, 'the turn ended');
+  });
+
+  test('only switch_mode tool calls with plan text count', () => {
+    const store = storeWithSession();
+    const node = store.get('s')!;
+    store.setPromptInFlight('s', true);
+    store.apply('s', [
+      approvePlan('blank', '   '),
+      approvePlan('not-text', { steps: [] }),
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 'enter',
+        replace: true,
+        patch: { title: 'Enter plan mode', kind: 'switch_mode', status: 'pending', rawInput: {} },
+      },
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 'edit',
+        replace: true,
+        patch: { kind: 'edit', status: 'pending', rawInput: { plan: 'not a plan-mode exit' } },
+      },
+    ]);
+    assert.equal(proposedPlan(node), undefined);
   });
 });
