@@ -65,10 +65,6 @@ export interface SessionsPanelDeps {
   extensionUri: vscode.Uri;
   /** Integration tests: the New Session form reports what it renders. */
   testMode?: boolean | undefined;
-  /** The agent's icon files (the chat tab icon), for the Model row (#98). */
-  harnessIcon?: ((harnessId: string) => Promise<vscode.IconPath | undefined>) | undefined;
-  /** The harness registry changed (icons may be available now). */
-  onDidChangeHarnesses?: vscode.Event<void> | undefined;
 }
 
 /** A command argument: a tree element (menus), a session id (internal calls) or nothing (palette, keys). */
@@ -104,7 +100,6 @@ export class SessionsPanel implements vscode.Disposable {
       (id) => registry.get(id)?.displayName,
       vscode.env.language,
       deps.extensionUri,
-      deps.harnessIcon,
     );
     this.dragAndDrop = {
       dragMimeTypes: [SESSIONS_MIME],
@@ -127,12 +122,6 @@ export class SessionsPanel implements vscode.Disposable {
       canSelectMany: false,
       dragAndDropController: this.dragAndDrop,
     });
-    if (deps.onDidChangeHarnesses)
-      this.disposables.push(
-        deps.onDidChangeHarnesses(() => {
-          this.provider.resetHarnessIcons();
-        }),
-      );
     this.clicks = new ClickRouter(() =>
       vscode.workspace.getConfiguration('sunbeam').get<number>('doubleClickMs', 400),
     );

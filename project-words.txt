@@ -47,3 +47,4 @@ upserts
 vscodeignore
 worktree
 worktrees
+Seti

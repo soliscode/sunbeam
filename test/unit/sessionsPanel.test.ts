@@ -249,7 +249,7 @@ suite('session presentation', () => {
       rows.map((r) => [r.icon, r.label]),
       [
         ['folder', s.record.cwd],
-        ['harness', 'Opus (Default)'],
+        ['hubot', 'Opus (Default)'],
         ['play', 'Plan'],
         ['pie-chart', '1k / 10k (10%) · —'],
         [undefined, 'Other Settings'],

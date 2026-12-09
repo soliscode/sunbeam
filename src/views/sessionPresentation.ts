@@ -252,7 +252,7 @@ export function otherSettings(session: SessionLive): ConfigView[] {
  * The row's icon (#98): a codicon id, or `harness` for the agent's own icon (the Model row). Rows without one
  * (Account Limits, Other Settings) keep their name as the label.
  */
-export type FieldIcon = 'folder' | 'harness' | 'play' | 'pie-chart';
+type FieldIcon = 'folder' | 'hubot' | 'play' | 'pie-chart';
 
 export interface FieldRow {
   field: FieldKind;
@@ -300,7 +300,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       field: 'model',
       name: FIELD_LABELS.model,
       label: modelWithEffort(session) ?? resolvedLabel(model),
-      icon: 'harness',
+      icon: 'hubot',
       tooltip: [configTooltip(model), ...(effort ? [configTooltip(effort)] : [])].join('\n'),
       // `effort`: the row's context menu offers Change Effort… (the effort has no row of its own, #98).
       contextValue: effort ? 'sunbeam.field.model effort' : 'sunbeam.field.model',

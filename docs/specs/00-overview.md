@@ -204,8 +204,8 @@ Top-level sessions only. Each session is a collapsible tree item.
 - In this order (#36): `Working directory` (reveal in Explorer / open in new window via menu), `Model`,
   `Mode`, `Context`, `Other settings`. No Session ID row (Copy Session ID is in the
   context menu).
-- #98: the first four show an icon and their value instead of their name: folder + path, the agent's icon (the
-  chat tab's; `hubot` without one) + `Model (Effort)`, `play` + mode, `pie-chart` + context. The name stays in the
+- #98: the first four show an icon and their value instead of their name: codicons `folder` + path, `hubot` +
+  `Model (Effort)` (the same robot for every agent, #99), `play` + mode, `pie-chart` + context. The name stays in the
   tooltip and the accessibility label.
 - `Model` and `Mode` — one row each, shown only if the agent exposes that category (or
   legacy modes for Mode). Model shows the model in use: a `default` choice whose description names a

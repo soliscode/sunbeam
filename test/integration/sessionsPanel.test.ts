@@ -155,7 +155,12 @@ suite('Sessions panel (integration)', () => {
         f.iconPath instanceof vscode.ThemeIcon ? f.iconPath.id : typeof f.iconPath,
       ),
       ['folder', 'hubot', 'play', 'pie-chart', 'undefined'],
-      'the Model row shows the agent icon; the mock agent has none, so the fallback',
+      'codicons: folder, robot for every agent (#99), play, pie-chart',
+    );
+    assert.notEqual(
+      fields[0]?.iconPath,
+      vscode.ThemeIcon.Folder,
+      '#99: not the file icon theme folder, which Seti does not draw',
     );
     assert.equal(fields[4]?.description, '1', 'Speed is under Other Settings');
     assert.equal(fields[0]?.resourceUri?.fsPath, workspace);
