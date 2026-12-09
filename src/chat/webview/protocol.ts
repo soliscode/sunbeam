@@ -53,10 +53,19 @@ interface ChatComposer {
   /** False for subagents (no input box at all). */
   visible: boolean;
   enabled: boolean;
-  /** Why input is disabled (disconnected, turn running). */
+  /** Why input is disabled (disconnected, read-only). */
   disabledReason?: string | undefined;
   running: boolean;
   commands: ComposerCommand[];
+  /** Prompts typed while the agent was busy, sent in order when the turn ends. */
+  queued: QueuedPromptView[];
+}
+
+export interface QueuedPromptView {
+  id: string;
+  text: string;
+  /** Attachment labels. */
+  attachments: string[];
 }
 
 /** One block inside a tool call card. */
@@ -221,6 +230,8 @@ export type HostMessage =
   | { type: 'update'; view: ChatView; items: ChatItem[]; order?: string[] | undefined }
   | { type: 'attachments'; attachments: AttachmentView[] }
   | { type: 'scrollTo'; itemId: string }
+  /** Queued prompts handed back (edit, cancel, disconnect): put the text into the composer. */
+  | { type: 'restoreInput'; text: string }
   | { type: 'gone'; reason: string }
   /** Test mode only: click the first element matching `selector`, or type into the composer. */
   | { type: 'testClick'; seq: number; selector: string }
@@ -242,6 +253,9 @@ export type WebviewMessage =
   | { type: 'cancel' }
   | { type: 'mentionFile' }
   | { type: 'removeAttachment'; id: string }
+  /** A queued prompt: move it back into the composer, or drop it. */
+  | { type: 'editQueued'; id: string }
+  | { type: 'removeQueued'; id: string }
   | { type: 'openLocation'; toolCallId: string; index: number }
   | { type: 'openDiff'; toolCallId: string; index: number }
   /** Link `index` of a tool call's title; the host re-resolves and re-checks the path. */
@@ -273,6 +287,8 @@ export type WebviewMessage =
       title: string;
       composerVisible: boolean;
       composerEnabled: boolean;
+      /** Text of the queued prompts, oldest first. */
+      queued: string[];
       banner: string;
       scroll: RenderedScroll;
       /** Header settings as `Label: value` (#37). */

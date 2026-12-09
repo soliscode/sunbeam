@@ -677,17 +677,24 @@ export function chatView(ctx: ChatContext, node: SessionNode): ChatView {
     },
     composer: {
       visible: isSession,
-      enabled: isSession && connected && !inFlight,
+      // While a turn runs the composer stays open: prompts sent then are queued (see `SessionService.submit`).
+      enabled: isSession && connected,
       disabledReason: !connected
         ? root?.issue?.kind === 'reconnecting'
           ? 'Reconnecting…'
           : root?.issue?.kind === 'cannotReconnect'
             ? 'Read-only: this agent cannot resume sessions. Start a New Session to chat.'
             : 'Disconnected — reconnect to continue this session.'
-        : inFlight
-          ? 'The agent is working on the current turn.'
-          : undefined,
+        : undefined,
       running: inFlight || running,
+      queued:
+        node.kind === 'session'
+          ? node.queuedPrompts.map((q) => ({
+              id: q.id,
+              text: q.text,
+              attachments: q.attachments.map((a) => a.name),
+            }))
+          : [],
       commands: node.commands.map((c) => ({
         name: c.name,
         description: c.description ?? '',

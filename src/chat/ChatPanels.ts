@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type LinkService } from '../links/LinkService';
-import { type PromptAttachment, type SessionService } from '../model/SessionService';
+import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
-import { type SessionNode } from '../model/types';
+import { type PromptAttachment, type QueuedPrompt, type SessionNode } from '../model/types';
 import { type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
 import { chatItems, chatView, nodeTitle, titleLink, type ChatContext } from './chatPresentation';
@@ -70,6 +70,8 @@ export interface RenderedChat {
   title: string;
   composerVisible: boolean;
   composerEnabled: boolean;
+  /** Text of the queued prompts, oldest first. */
+  queued: string[];
   banner: string;
   scroll: RenderedScroll;
   /** Header settings as `Label: value` (#37). */
@@ -217,6 +219,7 @@ class ChatPanel implements vscode.Disposable {
     this.sentOrder = items.map((i) => i.id);
     this.post({ type: 'snapshot', view: this.view(node), items });
     this.postAttachments();
+    this.takeRestoredDraft();
     if (this.pendingScroll) this.scrollToRequest(this.pendingScroll);
   }
 
@@ -245,6 +248,7 @@ class ChatPanel implements vscode.Disposable {
       items: changed,
       ...(orderChanged ? { order } : {}),
     });
+    this.takeRestoredDraft();
     this.updateTitle();
   }
 
@@ -268,6 +272,19 @@ class ChatPanel implements vscode.Disposable {
   addAttachment(attachment: PromptAttachment): void {
     this.attachments.set(`a${++this.attachmentSeq}`, { label: attachment.name, attachment });
     this.postAttachments();
+  }
+
+  /** Puts a prompt back into the composer: its text above what is typed, its attachments as chips. */
+  private restoreInput(prompt: QueuedPrompt): void {
+    for (const a of prompt.attachments) this.addAttachment(a);
+    this.post({ type: 'restoreInput', text: prompt.text });
+  }
+
+  /** Queued prompts handed back by a cancel or a disconnect, once the webview can show them. */
+  private takeRestoredDraft(): void {
+    if (!this.ready) return;
+    const draft = this.deps.store.takeRestoredDraft(this.sessionId);
+    if (draft) this.restoreInput(draft);
   }
 
   private postAttachments(): void {
@@ -301,9 +318,17 @@ class ChatPanel implements vscode.Disposable {
           .filter((a): a is PromptAttachment => a !== undefined);
         this.attachments.clear();
         this.postAttachments();
-        await deps.sessions.prompt(this.sessionId, msg.text, attachments);
+        await deps.sessions.submit(this.sessionId, msg.text, attachments);
         return;
       }
+      case 'editQueued': {
+        const queued = deps.sessions.takeQueuedPrompt(this.sessionId, msg.id);
+        if (queued) this.restoreInput(queued);
+        return;
+      }
+      case 'removeQueued':
+        deps.sessions.takeQueuedPrompt(this.sessionId, msg.id);
+        return;
       case 'cancel':
         await deps.sessions.cancel(this.sessionId);
         return;

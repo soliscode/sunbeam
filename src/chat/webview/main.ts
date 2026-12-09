@@ -11,6 +11,7 @@ import {
   type ChatView,
   type HeaderSetting,
   type HostMessage,
+  type QueuedPromptView,
   type WebviewMessage,
 } from './protocol';
 import { renderItem, statusPill, type RenderContext } from './render';
@@ -250,11 +251,13 @@ function applyOrder(ids: string[]): void {
 
 // ---------------- composer ----------------
 
+const IDLE_PLACEHOLDER =
+  'Message the agent — Enter to send, Shift+Enter for a new line, / for commands, @ to attach a file';
+const RUNNING_PLACEHOLDER = 'The agent is working. Enter queues a prompt, sent when it is done.';
 const input = h('textarea', {
   class: 'input',
   rows: '1',
-  placeholder:
-    'Message the agent — Enter to send, Shift+Enter for a new line, / for commands, @ to attach a file',
+  placeholder: IDLE_PLACEHOLDER,
   'aria-label': 'Message',
 });
 const sendButton = h(
@@ -272,6 +275,7 @@ const attachButton = iconButton('mention', 'Attach a file (@)', () => {
   post({ type: 'mentionFile' });
 });
 const chips = h('div', { class: 'attachments' });
+const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
 const suggestions = h('ul', { class: 'suggestions', role: 'listbox', hidden: true });
 let attachments: AttachmentView[] = [];
@@ -279,11 +283,46 @@ let suggestionIndex = 0;
 let suggestionItems: { name: string; description: string; hint?: string | undefined }[] = [];
 
 composer.append(
+  queue,
   suggestions,
   chips,
   h('div', { class: 'input-row' }, attachButton, input, sendButton, cancelButton),
   reason,
 );
+
+/** Prompts waiting for the turn to end: oldest first, each can be edited (back into the input) or removed. */
+function renderQueue(items: QueuedPromptView[]): void {
+  queue.hidden = items.length === 0;
+  queue.replaceChildren(
+    ...items.map((q) => {
+      const edit = iconButton('edit', 'Edit (moves it back into the input)', () => {
+        post({ type: 'editQueued', id: q.id });
+      });
+      const remove = iconButton('close', 'Remove from the queue', () => {
+        post({ type: 'removeQueued', id: q.id });
+      });
+      const firstLine = q.text.trim().split('\n')[0] ?? '';
+      const n = q.attachments.length;
+      return h(
+        'li',
+        { class: 'queued', title: [q.text, ...q.attachments].join('\n') },
+        icon('clock'),
+        h('span', { class: 'queued-text' }, firstLine || '(attachments only)'),
+        n ? h('span', { class: 'muted' }, `+${n} file${n > 1 ? 's' : ''}`) : null,
+        edit,
+        remove,
+      );
+    }),
+  );
+}
+
+/** Text handed back from the queue goes above what is already typed. */
+function restoreInput(text: string): void {
+  input.value = [text, input.value].filter((t) => t.trim() !== '').join('\n\n');
+  autosize();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
 
 function renderChips(): void {
   chips.replaceChildren(
@@ -415,7 +454,10 @@ function renderComposer(v: ChatView): void {
   sendButton.disabled = !c.enabled;
   attachButton.disabled = !c.enabled;
   cancelButton.hidden = !(c.running && v.header.canCancel);
-  sendButton.hidden = !cancelButton.hidden;
+  // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
+  sendButton.title = c.running ? 'Queue (Enter): sent when the agent is done' : 'Send (Enter)';
+  input.placeholder = c.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
+  renderQueue(c.queued);
   reason.textContent = c.disabledReason ?? '';
   reason.hidden = !c.disabledReason;
 }
@@ -461,6 +503,7 @@ function reportRendered(): void {
     title: header.querySelector('.title')?.textContent ?? '',
     composerVisible: !composer.hidden,
     composerEnabled: !input.disabled,
+    queued: view.composer.queued.map((q) => q.text),
     banner: banner.hidden ? '' : banner.textContent,
     // Full label and value, as the Sessions panel shows them (the row shows the short label).
     settings: [...header.querySelectorAll<HTMLElement>('.setting')].map(
@@ -529,6 +572,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       attachments = msg.attachments;
       renderChips();
       input.focus();
+      return;
+    case 'restoreInput':
+      restoreInput(msg.text);
       return;
     case 'scrollTo':
       scrollToItem(msg.itemId);
