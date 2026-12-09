@@ -184,6 +184,19 @@ export interface RenderedItem {
   kind: string;
   status?: string | undefined;
   text: string;
+  /** Tool calls: whether the card body is open. */
+  expanded?: boolean | undefined;
+}
+
+/** The transcript's scroll state (integration tests, #30). */
+export interface RenderedScroll {
+  /** Following new content. */
+  pinned: boolean;
+  /** Within a few pixels of the bottom. */
+  atBottom: boolean;
+  /** The content is taller than the view. */
+  overflows: boolean;
+  scrollTop: number;
 }
 
 // ---------------- host → webview ----------------
@@ -197,7 +210,9 @@ export type HostMessage =
   | { type: 'gone'; reason: string }
   /** Test mode only: click the first element matching `selector`, or type into the composer. */
   | { type: 'testClick'; seq: number; selector: string }
-  | { type: 'testInput'; seq: number; text: string };
+  | { type: 'testInput'; seq: number; text: string }
+  /** Test mode only: scroll the transcript like a user would. */
+  | { type: 'testScroll'; seq: number; to: 'top' | 'bottom' };
 
 export interface AttachmentView {
   /** Opaque id (host keeps the URI). */
@@ -243,4 +258,5 @@ export type WebviewMessage =
       composerVisible: boolean;
       composerEnabled: boolean;
       banner: string;
+      scroll: RenderedScroll;
     };
