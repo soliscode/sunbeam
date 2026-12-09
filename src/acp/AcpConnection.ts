@@ -19,6 +19,7 @@ import {
   type PromptInput,
   type PromptResult,
   type ProtocolVersion,
+  type QuotaSnapshot,
   type SessionRoots,
   type SessionSetupResult,
   type SessionUpdateEvent,
@@ -87,7 +88,10 @@ export class AcpConnection {
 
   private readonly updateEmitter = new Emitter<SessionUpdateEvent>();
   private readonly disconnectEmitter = new Emitter<DisconnectEvent>();
+  private readonly quotaEmitter = new Emitter<QuotaSnapshot>();
   readonly onSessionUpdate = this.updateEmitter.event;
+  /** `quota/status_update`: a full, connection-scoped snapshot (#51). */
+  readonly onQuotaStatus = this.quotaEmitter.event;
   readonly onDisconnected = this.disconnectEmitter.event;
   readonly onTerminalOutput = this.terminals.onOutput;
   readonly onTerminalExit = this.terminals.onExit;
@@ -133,6 +137,9 @@ export class AcpConnection {
       clientInfo: this.options.clientInfo,
       onUpdate: (e: SessionUpdateEvent) => {
         this.handleUpdate(e);
+      },
+      onQuota: (q: QuotaSnapshot) => {
+        this.quotaEmitter.fire(q);
       },
       observer: {
         inbound: (m: unknown) => {
@@ -373,6 +380,16 @@ export class AcpConnection {
     return this.withAuth(() => this.driver().listSessions(cwd, cursor));
   }
 
+  /**
+   * `quota/status` (unstable, #51). Not wrapped in `withAuth`: a background refresh must never start a login;
+   * a failure only means the quota is unknown.
+   */
+  async quotaStatus(): Promise<QuotaSnapshot> {
+    this.assertConnected();
+    if (!this.capabilities.quota) throw new Error('Agent does not support quota/status');
+    return this.driver().quotaStatus();
+  }
+
   async closeSession(sessionId: string): Promise<void> {
     this.assertConnected();
     this.assertTopLevel(sessionId, 'session/close');
@@ -473,5 +490,6 @@ export class AcpConnection {
     }
     this.updateEmitter.dispose();
     this.disconnectEmitter.dispose();
+    this.quotaEmitter.dispose();
   }
 }

@@ -16,6 +16,7 @@ import {
 import {
   metaField,
   present,
+  toQuotaSnapshot,
   toAgentInfo,
   toContentBlocks,
   type DriverOptions,
@@ -51,6 +52,10 @@ const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
  * SDK dispatches in order to our fallback handler.
  */
 const UNKNOWN_UPDATE_METHOD = '_soliscode/unknown_session_update';
+
+/** Unstable quota methods (#51), not in the stable v1 method table. */
+const QUOTA_STATUS = 'quota/status';
+const QUOTA_STATUS_UPDATE = 'quota/status_update';
 
 function rewriteUnknownUpdate(message: unknown): unknown {
   const m = message as
@@ -158,6 +163,11 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       });
     })
     .onNotification('*', ({ method, params }) => {
+      // Unstable (#51): the stable v1 client has no typed handler for it, so it arrives here.
+      if (method === QUOTA_STATUS_UPDATE) {
+        o.onQuota(toQuotaSnapshot(params, o.logger));
+        return;
+      }
       if (method === UNKNOWN_UPDATE_METHOD) {
         const p = params as { sessionId?: unknown; update?: RawSessionUpdate } | undefined;
         if (typeof p?.sessionId === 'string' && p.update && typeof p.update === 'object') {
@@ -262,6 +272,8 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           promptEmbeddedContext: !!capabilities.promptCapabilities?.embeddedContext,
           // Not in the stable schema yet (RFD "Session options").
           sessionOptions: present((sc as Record<string, unknown>)['options']),
+          // Unstable (#51): not in the stable v1 schema; the initialize response is not validated, so it survives.
+          quota: present((capabilities as Record<string, unknown>)['quota']),
         },
         authMethods,
       };
@@ -356,6 +368,11 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
         params,
       );
       return res.configOptions;
+    },
+
+    async quotaStatus() {
+      const res: unknown = await agent.request(QUOTA_STATUS, {});
+      return toQuotaSnapshot(res, o.logger);
     },
 
     close() {
