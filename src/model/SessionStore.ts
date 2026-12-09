@@ -325,6 +325,7 @@ export class SessionStore {
     s.modifiedFiles.clear();
     this.trackers.delete(id);
     s.currentPlanId = undefined;
+    s.currentChecklistId = undefined;
     s.hasHadPlan = undefined;
     if (mode === 'replay') {
       s.transcript = [];
@@ -372,8 +373,13 @@ export class SessionStore {
         node.modifiedFiles.clear();
         this.changed(nodeId, 'files');
       }
-      if (node.currentPlanId !== undefined || node.hasHadPlan) {
+      if (
+        node.currentPlanId !== undefined ||
+        node.currentChecklistId !== undefined ||
+        node.hasHadPlan
+      ) {
         node.currentPlanId = undefined;
+        node.currentChecklistId = undefined;
         node.hasHadPlan = undefined;
         this.changed(nodeId, 'plans');
       }
@@ -662,9 +668,11 @@ export class SessionStore {
         if (!node.plans.has(e.plan.planId))
           this.pushTranscript(node, { kind: 'plan', planId: e.plan.planId });
         node.plans.set(e.plan.planId, e.plan);
-        // A plan sent or changed live replaces the one the Session Info panel shows (#43).
+        // A plan sent or changed live replaces the one of its kind the Session Info panel shows (#43): a
+        // checklist replaces the checklist, any other plan the plan document. Both are shown (#49).
         if (!this.isReplayingTree(id)) {
-          node.currentPlanId = e.plan.planId;
+          if (e.plan.type === 'items') node.currentChecklistId = e.plan.planId;
+          else node.currentPlanId = e.plan.planId;
           node.hasHadPlan = true;
         }
         {

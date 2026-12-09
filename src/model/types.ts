@@ -306,11 +306,16 @@ export interface SessionData {
    */
   hasHadPlan?: boolean | undefined;
   /**
-   * The plan the Session Info panel shows (#43): the one the agent sent or changed last, live. A `/clear`
-   * prompt and any reconnect reset it; replayed or cached history never sets it. `plans` keeps every plan
-   * for the chat.
+   * The plan document the Session Info panel shows (#43): the Markdown (or other non-checklist) plan the agent
+   * sent or changed last, live. A `/clear` prompt and any reconnect reset it; replayed or cached history never
+   * sets it. `plans` keeps every plan for the chat.
    */
   currentPlanId?: string | undefined;
+  /**
+   * The checklist (`items` plan: TodoWrite / Task tools) the Session Info panel shows next to the plan document
+   * (#49), with the same rules as `currentPlanId`. Its entries carry the step statuses.
+   */
+  currentChecklistId?: string | undefined;
 }
 
 interface SessionCapabilities {
