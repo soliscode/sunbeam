@@ -255,7 +255,8 @@ the plan document, never the steps or their status.
   - `infoPanel.test.ts` (integration): updated for showing both plans; a Markdown plan with list items still shows
     only its document row.
 
-`npm run check:full` steps all pass: 233 unit tests, 64 integration tests, the packaging gate and the VSIX smoke test.
+`npm run check:full` passes (rebased on `main` with #51): 241 unit tests, 65 integration tests, the packaging
+gate and the VSIX smoke test.
 `chatScroll.test.ts` failed intermittently in slow (loaded) full runs, unrelated to this change; tracked in #50.
 
 ## #48 — Chat: collapsed tool calls take one line ✅
