@@ -3,7 +3,9 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
+import { INTERNAL_CLICK, type SessionsElement } from '../../src/views/SessionsTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
+import { codiconOf } from '../support/treeIcons';
 import { ensureRepo, ensureWorktree } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';
 
@@ -14,6 +16,7 @@ interface Row {
   description: string;
   icon?: string | undefined;
   contextValue?: string | undefined;
+  collapsible?: vscode.TreeItemCollapsibleState | undefined;
   children: Row[];
 }
 
@@ -43,6 +46,22 @@ suite('Session Info panel (integration)', () => {
       });
     }
     return out;
+  }
+  /** Renders the Sessions tree below a row (#103): Config, Subagents and subagent rows. */
+  function sessionRows(element: SessionsElement): Row[] {
+    const tree = api.sessionsPanel.provider;
+    api.store.flush();
+    return tree.getChildren(element).map((child) => {
+      const item = tree.getTreeItem(child);
+      return {
+        label: typeof item.label === 'string' ? item.label : (item.label?.label ?? ''),
+        description: typeof item.description === 'string' ? item.description : '',
+        icon: codiconOf(item),
+        contextValue: item.contextValue,
+        collapsible: item.collapsibleState,
+        children: sessionRows(child),
+      };
+    });
   }
   const section = (tree: Row[], label: string) => tree.find((r) => r.label === label);
   const labels = (list: Row[] | undefined) => (list ?? []).map((r) => r.label);
@@ -106,8 +125,9 @@ suite('Session Info panel (integration)', () => {
     await vscode.commands.executeCommand('workbench.view.extension.sunbeamInfo');
     assert.equal(api.selection.focusedId, sessionId);
     const tree = await rows();
-    // The workspace is a git repository on `main`, so the Branch section is there from the start.
-    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Subagents', 'Modified Files']);
+    // The workspace is a git repository on `main`, so the Branch section is there from the start. Subagents are in
+    // the Sessions panel (#103).
+    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files']);
   });
 
   test('the latest plan of each kind shows; it updates live; removing it leaves "No plan" (#43, #49)', async () => {
@@ -188,26 +208,71 @@ suite('Session Info panel (integration)', () => {
     );
   });
 
-  test('nested subagents render with states, including no state', async () => {
-    const subagents = section(await rows(), 'Subagents')!;
+  test('Sessions panel (#103): Config and Subagents nodes; nested subagents with states and settings', () => {
+    const session = sessionRows(api.sessionsPanel.provider.sessionElement(sessionId));
+    assert.deepEqual(
+      session.map((r) => [r.label, r.icon, r.collapsible]),
+      [
+        ['Config', 'settings-gear', vscode.TreeItemCollapsibleState.Collapsed],
+        ['Subagents', 'type-hierarchy-sub', vscode.TreeItemCollapsibleState.Expanded],
+      ],
+    );
+    const subagents = section(session, 'Subagents')!;
+    assert.equal(subagents.description, '2', 'direct children only');
     const [worker, explorer] = subagents.children;
     assert.equal(worker?.label, 'Worktree worker');
-    assert.equal(worker.icon, 'loading~spin');
-    assert.match(worker.description, /^\$\(git-branch\) /, 'worktree badge');
-    assert.equal(worker.contextValue, 'sunbeam.info.subagent.worktree cancellable');
+    assert.equal(worker.icon, 'loading', 'the colored status SVG, like a session row');
+    assert.match(
+      worker.description,
+      /^worktree · Implements the feature in its own w.*…$/,
+      'role truncated',
+    );
+    assert.equal(worker.contextValue, 'sunbeam.subagent worktree cancellable');
+    assert.equal(worker.collapsible, vscode.TreeItemCollapsibleState.Collapsed);
+    assert.deepEqual(labels(worker.children), ['Config', 'Subagents']);
     assert.deepEqual(
-      worker.children.map((r) => [r.label, r.icon, r.description]),
-      [['Test runner', 'ellipsis', '—']],
+      section(worker.children, 'Config')?.children.map((r) => [r.label, r.contextValue]),
+      [
+        [path.join(workspace, '.worktrees/wt1'), 'sunbeam.subagentField.cwd'],
+        ['Small Model', 'sunbeam.subagentField.model'],
+        ['3k / 100k (3%) · —', 'sunbeam.subagentField.usage'],
+      ],
+      'its own settings, read-only (no sunbeam.field.* menus)',
+    );
+    const grandchild = section(worker.children, 'Subagents')?.children ?? [];
+    assert.deepEqual(
+      grandchild.map((r) => [r.label, r.icon, r.contextValue]),
+      [['Test runner', 'ellipsis', 'sunbeam.subagent']],
       'grandchild without state',
+    );
+    assert.deepEqual(
+      labels(grandchild[0]?.children),
+      ['Config'],
+      'the inherited working directory only; no Subagents node without children',
+    );
+    assert.deepEqual(
+      section(grandchild[0]!.children, 'Config')?.children.map((r) => r.label),
+      [path.join(workspace, '.worktrees/wt1')],
+      'inherited from its parent',
     );
     assert.equal(explorer?.label, 'Explorer');
     assert.equal(explorer.icon, 'pass-filled', 'finished with end_turn, not viewed yet (§6.4)');
-    assert.equal(explorer.contextValue, 'sunbeam.info.subagent', 'no cancel offered');
+    assert.equal(explorer.contextValue, 'sunbeam.subagent', 'no cancel offered');
+
+    // Parents resolve for reveal().
+    const tree = api.sessionsPanel.provider;
+    const wtRow = tree.subagentElement(wt());
+    assert.equal(tree.getParent(wtRow), tree.subagentsElement(sessionId));
+    assert.equal(tree.getParent(tree.subagentsElement(sessionId)), tree.sessionElement(sessionId));
+    assert.equal(tree.getParent(tree.configElement(wt())), wtRow);
   });
 
   test('Cancel is offered only when allowed and sends session/cancel with the child id', async () => {
     const mark = sinks.map((s) => s.lines.length);
-    await vscode.commands.executeCommand('sunbeam.info.cancelSubagent', wt());
+    await vscode.commands.executeCommand(
+      'sunbeam.cancelSubagent',
+      api.sessionsPanel.provider.subagentElement(wt()),
+    );
     await waitFor(
       () =>
         sinks.some((s, i) => s.lines.slice(mark[i] ?? 0).some((l) => l.includes('session/cancel'))),
@@ -222,17 +287,19 @@ suite('Session Info panel (integration)', () => {
     await assert.rejects(api.sessions.cancel(plain()), /cannot be cancelled/);
   });
 
-  test('drill into a worktree subagent, Back, double click, reset and removal', async () => {
-    // Single click on a worktree subagent drills in (after the double-click window).
-    await vscode.commands.executeCommand('sunbeam.info.click', wt());
-    await waitFor(() => api.selection.focusedId === wt(), 3000, 'drill-in');
+  test('clicking a subagent opens its chat and drills the Info Panel in; Back, reset and removal', async () => {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    // A single click: the chat opens, the Info Panel shows the subagent (#103).
+    await vscode.commands.executeCommand(INTERNAL_CLICK, wt());
+    await waitFor(() => api.chat.isOpen(wt()), 3000, 'subagent chat opened');
+    assert.deepEqual(api.selection.path, [sessionId, wt()]);
     // The session keeps its folder name; the agent's title ("Info session") is not used (#34).
     assert.equal(
       api.infoPanel.treeView.description,
       `${path.basename(workspace)} › Worktree worker`,
     );
-    let tree = await rows();
-    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Subagents', 'Modified Files']);
+    const tree = await rows();
+    assert.deepEqual(labels(tree), ['Branch', 'Plan', 'Modified Files']);
     assert.deepEqual(
       section(tree, 'Branch')?.children.map((r) => [r.label, r.description]),
       [['wt1', 'base: main']],
@@ -244,37 +311,104 @@ suite('Session Info panel (integration)', () => {
       ['x.ts'],
       'relative to the worktree',
     );
-    assert.deepEqual(labels(section(tree, 'Subagents')?.children), ['Test runner']);
 
-    // Back restores the parent.
+    // Back restores the parent; clicking the (still selected) row again drills in again.
     await vscode.commands.executeCommand('sunbeam.info.back');
     assert.equal(api.selection.focusedId, sessionId);
     assert.equal(api.infoPanel.treeView.description, '');
-
-    // A non-worktree subagent never drills; a double click opens its chat.
-    await vscode.commands.executeCommand('sunbeam.info.click', plain());
-    await vscode.commands.executeCommand('sunbeam.info.click', plain());
-    assert.ok(api.chat.isOpen(plain()), 'double click opens the subagent chat');
     await new Promise((r) => setTimeout(r, 500));
-    assert.equal(api.selection.focusedId, sessionId, 'no drill-in');
+    await vscode.commands.executeCommand(INTERNAL_CLICK, wt());
+    assert.deepEqual(api.selection.path, [sessionId, wt()]);
+
+    // A grandchild: the whole path, so Back walks up one level at a time.
+    await vscode.commands.executeCommand(INTERNAL_CLICK, `grandchild-${sessionId}`);
+    assert.deepEqual(api.selection.path, [sessionId, wt(), `grandchild-${sessionId}`]);
+    await vscode.commands.executeCommand('sunbeam.info.back');
+    assert.equal(api.selection.focusedId, wt());
+
+    // Selecting the subagent row in the tree also drills in; selecting the session resets.
+    await vscode.commands.executeCommand('workbench.view.extension.sunbeam');
+    await api.sessionsPanel.select(plain());
+    assert.deepEqual(api.selection.path, [sessionId, plain()]);
+    assert.deepEqual(api.sessionsPanel.treeView.selection, [
+      api.sessionsPanel.provider.subagentElement(plain()),
+    ]);
+    await selectSession(sessionId);
+    assert.deepEqual(api.selection.path, [sessionId]);
+
+    // Show in Session Info selects the row and drills in.
+    await vscode.commands.executeCommand(
+      'sunbeam.showInSessionInfo',
+      api.sessionsPanel.provider.subagentElement(wt()),
+    );
+    assert.deepEqual(api.selection.path, [sessionId, wt()]);
 
     // Selecting another session resets the stack.
-    await vscode.commands.executeCommand('sunbeam.info.drillIn', wt());
-    assert.equal(api.selection.drilled, true);
     const other = await api.sessions.startSession('mock-info', workspace);
     await selectSession(other.id);
     assert.deepEqual(api.selection.path, [other.id]);
 
     // A drilled subagent that disappears pops to the nearest existing ancestor.
-    await selectSession(sessionId);
-    await vscode.commands.executeCommand('sunbeam.info.drillIn', wt());
+    await api.sessionsPanel.select(wt());
     assert.deepEqual(api.selection.path, [sessionId, wt()]);
     api.store.removeSession(wt());
     await settle();
     await waitFor(() => api.selection.path.length === 1, 3000, 'pop after removal');
     assert.equal(api.selection.focusedId, sessionId);
-    tree = await rows();
-    assert.deepEqual(labels(section(tree, 'Subagents')?.children), ['Explorer']);
+    const subagents = section(
+      sessionRows(api.sessionsPanel.provider.sessionElement(sessionId)),
+      'Subagents',
+    );
+    assert.deepEqual(labels(subagents?.children), ['Explorer']);
+  });
+
+  test('ACP v2 subagents show in the Sessions panel too (#103)', async () => {
+    await config().update('experimental.protocolV2', true, vscode.ConfigurationTarget.Global);
+    const launch = mockLaunch('basic-v2');
+    const harnesses = config().get<unknown[]>('harnesses') ?? [];
+    await config().update(
+      'harnesses',
+      [
+        ...harnesses,
+        {
+          id: 'mock-info-v2',
+          displayName: 'Mock info v2',
+          command: launch.command,
+          args: launch.args,
+          env: launch.env,
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    try {
+      await waitFor(() => !!api.registry.get('mock-info-v2'), 5000, 'v2 harness');
+      const v2 = await api.sessions.startSession('mock-info-v2', workspace);
+      assert.equal(api.store.getSession(v2.id)?.protocolVersion, 2);
+      await api.sessions.prompt(v2.id, 'go');
+      await settle();
+      const session = sessionRows(api.sessionsPanel.provider.sessionElement(v2.id));
+      assert.deepEqual(labels(session), ['Config', 'Subagents']);
+      const [explorer] = section(session, 'Subagents')?.children ?? [];
+      assert.equal(explorer?.label, 'Explorer');
+      assert.match(String(explorer.contextValue), /^sunbeam\.subagent\b.*\bcancellable\b/);
+      assert.deepEqual(
+        section(explorer.children, 'Subagents')?.children.map((r) => [r.label, r.icon]),
+        [['Nested helper', 'debug-disconnect']],
+        'a nested child with state unknown',
+      );
+      await vscode.commands.executeCommand(INTERNAL_CLICK, 'child-1');
+      await waitFor(() => api.chat.isOpen('child-1'), 3000, 'v2 subagent chat');
+      assert.deepEqual(api.selection.path, [v2.id, 'child-1']);
+      await api.sessions.close(v2.id);
+    } finally {
+      await config().update(
+        'experimental.protocolV2',
+        undefined,
+        vscode.ConfigurationTarget.Global,
+      );
+      await config().update('harnesses', harnesses, vscode.ConfigurationTarget.Global);
+      await selectSession(sessionId);
+    }
   });
 
   test('Branch section shows the git branch and the base captured at session start', async () => {

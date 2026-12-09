@@ -37,6 +37,16 @@ export class SelectionService {
     this.emitter.fire();
   }
 
+  /**
+   * Shows a node chosen in the Sessions panel (#103): `path` runs from the top-level session down to it, so the
+   * Info Panel drills into a subagent with Back to each ancestor. No-op when the stack already equals it.
+   */
+  focus(path: readonly string[]): void {
+    if (path.length === this.stack.length && path.every((id, i) => id === this.stack[i])) return;
+    this.stack = [...path];
+    this.emitter.fire();
+  }
+
   /** Re-roots the Info Panel on a child of the focused node. */
   drill(childId: string): void {
     if (!this.stack.length || this.focusedId === childId) return;

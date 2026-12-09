@@ -3,7 +3,6 @@ import { type InternalEvent } from '../../src/model/events';
 import { findPlan, proposedPlan } from '../../src/model/plans';
 import { SessionStore } from '../../src/model/SessionStore';
 import { type SessionRecord, type SubagentNode } from '../../src/model/types';
-import { DeferredClicks } from '../../src/views/ClickRouter';
 import {
   breadcrumb,
   fileRows,
@@ -12,11 +11,10 @@ import {
   planLabel,
   planProgress,
   showNoPlan,
-  subagentRow,
-  truncate,
   visiblePlans,
 } from '../../src/views/infoPresentation';
 import { SelectionService } from '../../src/views/SelectionService';
+import { subagentRow, truncate } from '../../src/views/sessionPresentation';
 import { MemoryLogger } from '../support/fakes';
 
 const record = (id: string): SessionRecord => ({
@@ -245,7 +243,7 @@ suite('info presentation', () => {
     );
   });
 
-  test('subagent rows: worktree badge, "—" without state, cancel token, tooltip', () => {
+  test('subagent rows (#103): worktree marker, role, cancel token, tooltip', () => {
     const store = storeWithSession();
     store.apply('s', [
       sub('wt', {
@@ -258,17 +256,18 @@ suite('info presentation', () => {
       sub('plain', {}),
     ]);
     (store.get('wt') as SubagentNode).isWorktree = true;
-    const wt = subagentRow(store, store.get('wt')!);
+    const wt = subagentRow(store, store.get('wt') as SubagentNode);
     assert.equal(wt.label, 'Worker');
-    assert.equal(wt.description, '$(git-branch) Builds the thing');
-    assert.equal(wt.contextValue, 'sunbeam.info.subagent.worktree cancellable');
+    assert.equal(wt.description, 'worktree · Builds the thing', 'plain words, no codicon syntax');
+    assert.equal(wt.contextValue, 'sunbeam.subagent worktree cancellable');
     assert.equal(wt.status.icon, 'loading~spin');
+    assert.match(wt.tooltip, /^Subagent of /);
     assert.match(wt.tooltip, /Working directory: \/repo\/\.wt/);
-    const plain = subagentRow(store, store.get('plain')!);
+    const plain = subagentRow(store, store.get('plain') as SubagentNode);
     assert.equal(plain.label, 'plain');
-    assert.equal(plain.description, '—');
+    assert.equal(plain.description, '');
     assert.equal(plain.status.icon, 'ellipsis');
-    assert.equal(plain.contextValue, 'sunbeam.info.subagent');
+    assert.equal(plain.contextValue, 'sunbeam.subagent');
   });
 
   test('breadcrumb and truncation', () => {
@@ -307,6 +306,21 @@ suite('SelectionService drill stack', () => {
     assert.equal(changes, 8);
   });
 
+  test('focus sets the whole path from the Sessions panel (#103); same path is a no-op', () => {
+    const sel = new SelectionService();
+    let changes = 0;
+    sel.onDidChange(() => changes++);
+    sel.focus(['s', 'c', 'g']);
+    assert.deepEqual(sel.path, ['s', 'c', 'g']);
+    assert.equal(sel.focusedId, 'g');
+    assert.equal(sel.drilled, true);
+    sel.focus(['s', 'c', 'g']);
+    assert.equal(changes, 1, 'no event for the same path');
+    sel.focus(['s']);
+    assert.deepEqual(sel.path, ['s']);
+    assert.equal(changes, 2);
+  });
+
   test('prune pops to the nearest existing ancestor; keepDepth caps', () => {
     const sel = new SelectionService();
     sel.set('s');
@@ -317,47 +331,6 @@ suite('SelectionService drill stack', () => {
     sel.drill('c');
     sel.prune(() => true, 1);
     assert.deepEqual(sel.path, ['s'], 'session closed: back to the session');
-  });
-});
-
-suite('DeferredClicks', () => {
-  function fakeScheduler() {
-    const timers: { fn: () => void; cancelled: boolean }[] = [];
-    return {
-      timers,
-      schedule: (fn: () => void) => {
-        const t = { fn, cancelled: false };
-        timers.push(t);
-        return { cancel: () => (t.cancelled = true) };
-      },
-      fire: () => {
-        for (const t of timers.splice(0)) if (!t.cancelled) t.fn();
-      },
-    };
-  }
-
-  test('single click runs after the window; a second click turns it into a double click', () => {
-    const clock = fakeScheduler();
-    const clicks = new DeferredClicks(() => 400, clock.schedule);
-    const log: string[] = [];
-    const push = (entry: string) => () => {
-      log.push(entry);
-    };
-    clicks.click('a', push('single a'), push('double a'));
-    assert.equal(log.length, 0, 'single click waits');
-    clock.fire();
-    assert.deepEqual(log, ['single a']);
-
-    clicks.click('a', push('single a'), push('double a'));
-    clicks.click('a', push('single a'), push('double a'));
-    clock.fire();
-    assert.deepEqual(log, ['single a', 'double a'], 'no single action for a double click');
-
-    clicks.click('a', push('single a'), push('double a'));
-    clicks.click('b', push('single b'), push('double b'));
-    clock.fire();
-    assert.deepEqual(log.at(-1), 'single b', 'clicking another row replaces the pending click');
-    assert.equal(log.filter((l) => l === 'single a').length, 1);
   });
 });
 

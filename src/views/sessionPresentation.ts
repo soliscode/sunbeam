@@ -22,6 +22,7 @@ import {
   type QuotaSnapshot,
   type SessionLive,
   type SessionNode,
+  type SubagentNode,
 } from '../model/types';
 
 export interface StatusPresentation {
@@ -238,7 +239,7 @@ const FIELD_LABELS: Record<FieldKind, string> = {
 };
 
 /** The options under Other Settings: Model Config and Speed (#36), then every `other`-category option. */
-export function otherSettings(session: SessionLive): ConfigView[] {
+export function otherSettings(session: SessionNode): ConfigView[] {
   return [
     ...OTHER_CATEGORIES.flatMap((c) => {
       const view = getConfig(session, c);
@@ -269,6 +270,16 @@ export interface FieldRow {
   config?: ConfigView | undefined;
 }
 
+/**
+ * What a subagent shows from its ancestors (#103): the effective working directories and the root's account
+ * quota (connection-scoped). Ignored for top-level sessions, which carry their own.
+ */
+export interface InheritedFields {
+  cwd: string;
+  additionalDirectories: readonly string[];
+  quota?: QuotaSnapshot | undefined;
+}
+
 /** A config option's value with its tooltip line: `Name: shown (raw)`, then the description. */
 function configTooltip(view: ConfigView): string {
   const shown = resolvedLabel(view);
@@ -282,18 +293,31 @@ function configTooltip(view: ConfigView): string {
  * Model and Mode appear only when the agent exposes them (legacy modes count as Mode); Context and Account
  * Limits only once reported; Other Settings only if it has any option.
  */
-export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
-  const cwd = session.record.cwd;
-  const rows: FieldRow[] = [
-    {
+export function fieldRows(
+  session: SessionNode,
+  locale?: string,
+  inherited?: InheritedFields,
+): FieldRow[] {
+  const sub = session.kind === 'subagent';
+  const cwd = sub ? (inherited?.cwd ?? session.cwd ?? '') : session.record.cwd;
+  const dirs = sub
+    ? (inherited?.additionalDirectories ?? session.additionalDirectories ?? [])
+    : session.record.additionalDirectories;
+  const quota = sub ? inherited?.quota : session.quota;
+  // Subagent rows are read-only (#103): their own context values, so no Change… menus apply.
+  const context = (field: string) =>
+    sub ? `sunbeam.subagentField.${field}` : `sunbeam.field.${field}`;
+  const rows: FieldRow[] = [];
+  if (cwd) {
+    rows.push({
       field: 'cwd',
       name: FIELD_LABELS.cwd,
       label: cwd,
       icon: 'folder',
-      tooltip: [`${FIELD_LABELS.cwd}: ${cwd}`, ...session.record.additionalDirectories].join('\n'),
-      contextValue: 'sunbeam.field.cwd',
-    },
-  ];
+      tooltip: [`${FIELD_LABELS.cwd}: ${cwd}`, ...dirs].join('\n'),
+      contextValue: context('cwd'),
+    });
+  }
   const model = getConfig(session, 'model');
   if (model) {
     const effort = getConfig(session, 'thought_level');
@@ -304,7 +328,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       icon: 'hubot',
       tooltip: [configTooltip(model), ...(effort ? [configTooltip(effort)] : [])].join('\n'),
       // `effort`: the row's context menu offers Change Effort… (the effort has no row of its own, #98).
-      contextValue: effort ? 'sunbeam.field.model effort' : 'sunbeam.field.model',
+      contextValue: effort && !sub ? 'sunbeam.field.model effort' : context('model'),
       config: model,
     });
   }
@@ -316,7 +340,7 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       label: resolvedLabel(mode),
       icon: 'play',
       tooltip: configTooltip(mode),
-      contextValue: 'sunbeam.field.mode',
+      contextValue: context('mode'),
       config: mode,
     });
   }
@@ -328,19 +352,19 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       label: formatUsage(u, locale),
       icon: 'pie-chart',
       tooltip: `Context: ${u.used} of ${u.size} tokens\nCost: ${u.cost ? `${u.cost.amount} ${u.cost.currency}` : 'not reported'}`,
-      contextValue: 'sunbeam.field.usage',
+      contextValue: context('usage'),
     });
   }
-  const limits = session.quota?.pools.length ? quotaRows(session.quota, locale) : [];
-  if (session.quota && limits.length) {
+  const limits = quota?.pools.length ? quotaRows(quota, locale) : [];
+  if (quota && limits.length) {
     rows.push({
       field: 'limits',
       name: FIELD_LABELS.limits,
       label: FIELD_LABELS.limits,
       description: quotaSummary(limits),
       icon: 'dashboard',
-      tooltip: quotaTooltip(session.quota, limits, locale),
-      contextValue: 'sunbeam.field.limits',
+      tooltip: quotaTooltip(quota, limits, locale),
+      contextValue: context('limits'),
     });
   }
   const other = otherSettings(session);
@@ -352,10 +376,61 @@ export function fieldRows(session: SessionLive, locale?: string): FieldRow[] {
       description: `${other.length}`,
       icon: 'settings-gear',
       tooltip: other.map((o) => `${o.option.name}: ${o.currentLabel}`).join('\n'),
-      contextValue: 'sunbeam.field.other',
+      contextValue: context('other'),
     });
   }
   return rows;
+}
+
+export function truncate(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
+}
+
+export interface SubagentRow {
+  label: string;
+  description: string;
+  tooltip: string;
+  status: StatusPresentation;
+  contextValue: string;
+}
+
+/**
+ * A subagent row in the Sessions panel (#103), like a session row: status icon, title (the short id without
+ * one), and `worktree · <role>` as the description (plain words: descriptions do not render codicons).
+ * Context value: `sunbeam.subagent` plus `worktree` and `cancellable` tokens.
+ */
+export function subagentRow(store: SessionStore, child: SubagentNode): SubagentRow {
+  const status = statusOf(store, child);
+  const role = child.description ? truncate(child.description, 40) : '';
+  const cwd = store.effectiveRoots(child.id)?.cwd;
+  const error = child.error === undefined ? undefined : JSON.stringify(child.error);
+  const parent = store.get(child.parentId);
+  const parentTitle =
+    parent?.kind === 'session'
+      ? sessionTitle(parent)
+      : (parent?.title ?? child.parentId.slice(0, 8));
+  return {
+    label: child.title ?? child.id.slice(0, 8),
+    description: [child.isWorktree ? 'worktree' : '', role].filter((p) => p !== '').join(' · '),
+    tooltip: [
+      `Subagent of ${parentTitle}`,
+      `Session ID: ${child.id}`,
+      cwd ? `Working directory: ${cwd}` : undefined,
+      `State: ${status.label}`,
+      child.stopReason ? `Stop reason: ${child.stopReason}` : undefined,
+      error ? `Error: ${error}` : undefined,
+      child.description ? `Role: ${child.description}` : undefined,
+    ]
+      .filter((l): l is string => l !== undefined)
+      .join('\n'),
+    status,
+    contextValue: [
+      'sunbeam.subagent',
+      ...(child.isWorktree ? ['worktree'] : []),
+      ...(child.canCancel ? ['cancellable'] : []),
+    ].join(' '),
+  };
 }
 
 /**

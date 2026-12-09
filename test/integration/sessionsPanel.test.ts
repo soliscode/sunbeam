@@ -42,9 +42,10 @@ suite('Sessions panel (integration)', () => {
 
   const provider = () => api.sessionsPanel.provider;
   const sessionItem = (id: string) => provider().getTreeItem(provider().sessionElement(id));
+  /** The rows under the session's Config node (#103). */
   const fieldItems = (id: string) =>
     provider()
-      .getChildren(provider().sessionElement(id))
+      .getChildren(provider().configElement(id))
       .map((e) => provider().getTreeItem(e));
   const idOf = (e: SessionsElement | undefined) =>
     e && e.type !== 'group' ? e.sessionId : undefined;
@@ -144,7 +145,19 @@ suite('Sessions panel (integration)', () => {
     assert.equal(api.chat.panelFor(id)?.title, folderName, 'chat tab too');
     assert.equal(iconId(item), 'pass-filled', 'finished turn not seen yet');
 
+    const children = provider().getChildren(provider().sessionElement(id));
+    assert.deepEqual(
+      children.map((e) => e.type),
+      ['config'],
+      '#103: a Config node; no Subagents node without subagents',
+    );
+    const config = provider().getTreeItem(children[0]!);
+    assert.equal(config.label, 'Config');
+    assert.equal(config.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
+    assert.deepEqual(config.iconPath, new vscode.ThemeIcon('settings-gear'));
+    assert.equal(provider().getParent(children[0]!), provider().sessionElement(id));
     const fields = fieldItems(id);
+    assert.equal(provider().getParent(provider().getChildren(children[0])[0]!), children[0]);
     assert.deepEqual(
       fields.map((f) => f.label),
       [workspace, 'Opus (High)', 'Default', '54k / 200k (27%) · —', 'Other Settings'],
@@ -185,7 +198,7 @@ suite('Sessions panel (integration)', () => {
       'the pool that cannot be used (unknown state) is the most constrained',
     );
     const limitsElement = provider()
-      .getChildren(provider().sessionElement(id))
+      .getChildren(provider().configElement(id))
       .find((e) => e.type === 'field' && e.field === 'limits');
     assert.ok(limitsElement);
     const meters = () =>

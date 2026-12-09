@@ -1,17 +1,12 @@
 /**
  * Pure presentation logic for the Session Info Panel (overview §6.2, phase 4): plan rows, modified-file
- * rows, subagent rows and the drill-in breadcrumb. No VS Code API, so it is unit-tested in plain Node.
+ * rows and the drill-in breadcrumb. No VS Code API, so it is unit-tested in plain Node.
  */
 import path from 'node:path';
 import { isProposedPlanId, proposedPlan } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { type ModifiedFile, type Plan, type PlanEntry, type SessionNode } from '../model/types';
-import { statusOf, type StatusPresentation } from './sessionPresentation';
-
-export function truncate(text: string, max: number): string {
-  const t = text.replace(/\s+/g, ' ').trim();
-  return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
-}
+import { truncate } from './sessionPresentation';
 
 /** Plan entry icon (§6.4): pending → circle-large-outline, in_progress → spinner, completed → green check. */
 export function planEntryIcon(status: string | undefined): { icon: string; color?: string } {
@@ -116,44 +111,6 @@ export function fileRows(node: SessionNode, cwd: string | undefined): FileRow[] 
     };
   });
   return rows.sort((a, b) => a.label.localeCompare(b.label));
-}
-
-export interface SubagentRow {
-  label: string;
-  description: string;
-  tooltip: string;
-  status: StatusPresentation;
-  contextValue: string;
-}
-
-export function subagentRow(store: SessionStore, child: SessionNode): SubagentRow {
-  const status = statusOf(store, child);
-  const isWorktree = child.kind === 'subagent' && child.isWorktree;
-  const canCancel = child.kind === 'subagent' && child.canCancel;
-  const role =
-    child.kind === 'subagent' && child.description ? truncate(child.description, 40) : '';
-  const parts = [isWorktree ? '$(git-branch)' : '', child.state === undefined ? '—' : '', role];
-  const cwd = store.effectiveRoots(child.id)?.cwd;
-  const error = child.error === undefined ? undefined : JSON.stringify(child.error);
-  return {
-    label: child.title ?? child.id.slice(0, 8),
-    description: parts.filter((p) => p !== '').join(' '),
-    tooltip: [
-      `Session: ${child.id}`,
-      cwd ? `Working directory: ${cwd}` : undefined,
-      `State: ${status.label}`,
-      child.stopReason ? `Stop reason: ${child.stopReason}` : undefined,
-      error ? `Error: ${error}` : undefined,
-      child.kind === 'subagent' && child.description ? `Role: ${child.description}` : undefined,
-    ]
-      .filter((l): l is string => l !== undefined)
-      .join('\n'),
-    status,
-    contextValue: [
-      isWorktree ? 'sunbeam.info.subagent.worktree' : 'sunbeam.info.subagent',
-      ...(canCancel ? ['cancellable'] : []),
-    ].join(' '),
-  };
 }
 
 /** View description while drilled in: `Parent › Child` (titles truncated). */

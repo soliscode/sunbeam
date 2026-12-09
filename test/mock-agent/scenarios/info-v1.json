@@ -149,6 +149,39 @@
       {
         "sessionId": "child-wt-${sessionId}",
         "update": {
+          "sessionUpdate": "config_option_update",
+          "configOptions": [
+            {
+              "id": "model",
+              "name": "Model",
+              "category": "model",
+              "type": "select",
+              "currentValue": "small",
+              "options": [
+                {
+                  "value": "big",
+                  "name": "Big Model"
+                },
+                {
+                  "value": "small",
+                  "name": "Small Model"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "sessionId": "child-wt-${sessionId}",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 3000,
+          "size": 100000
+        }
+      },
+      {
+        "sessionId": "child-wt-${sessionId}",
+        "update": {
           "sessionUpdate": "plan_update",
           "plan": {
             "type": "items",

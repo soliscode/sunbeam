@@ -158,6 +158,18 @@
         "icon": "$(copy)"
       },
       {
+        "command": "sunbeam.cancelSubagent",
+        "title": "Cancel Subagent",
+        "category": "Sunbeam",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "sunbeam.showInSessionInfo",
+        "title": "Show in Session Info",
+        "category": "Sunbeam",
+        "icon": "$(info)"
+      },
+      {
         "command": "sunbeam.revealWorkingDirectory",
         "title": "Reveal Working Directory in Explorer",
         "category": "Sunbeam",
@@ -215,30 +227,6 @@
         "icon": "$(home)"
       },
       {
-        "command": "sunbeam.info.drillIn",
-        "title": "Focus Info",
-        "category": "Sunbeam",
-        "icon": "$(arrow-right)"
-      },
-      {
-        "command": "sunbeam.info.openChat",
-        "title": "Open Chat",
-        "category": "Sunbeam",
-        "icon": "$(comment-discussion)"
-      },
-      {
-        "command": "sunbeam.info.cancelSubagent",
-        "title": "Cancel Subagent",
-        "category": "Sunbeam",
-        "icon": "$(debug-stop)"
-      },
-      {
-        "command": "sunbeam.info.copySessionId",
-        "title": "Copy Session ID",
-        "category": "Sunbeam",
-        "icon": "$(copy)"
-      },
-      {
         "command": "sunbeam.info.showBranchChanges",
         "title": "Show All Branch Changes",
         "category": "Sunbeam",
@@ -249,11 +237,6 @@
         "title": "Show Agent Changes",
         "category": "Sunbeam",
         "icon": "$(hubot)"
-      },
-      {
-        "command": "sunbeam.info.click",
-        "title": "Select Subagent",
-        "category": "Sunbeam"
       },
       {
         "command": "sunbeam.info.openPlan",
@@ -491,7 +474,11 @@
           "when": "sunbeam.showArchived"
         },
         {
-          "command": "sunbeam.info.click",
+          "command": "sunbeam.cancelSubagent",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.showInSessionInfo",
           "when": "false"
         },
         {
@@ -504,22 +491,6 @@
         },
         {
           "command": "sunbeam.info.openBranchGraph",
-          "when": "false"
-        },
-        {
-          "command": "sunbeam.info.drillIn",
-          "when": "false"
-        },
-        {
-          "command": "sunbeam.info.openChat",
-          "when": "false"
-        },
-        {
-          "command": "sunbeam.info.cancelSubagent",
-          "when": "false"
-        },
-        {
-          "command": "sunbeam.info.copySessionId",
           "when": "false"
         },
         {
@@ -759,6 +730,36 @@
           "group": "9_dev@1"
         },
         {
+          "command": "sunbeam.cancelSubagent",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/ && viewItem =~ /\\bcancellable\\b/",
+          "group": "inline"
+        },
+        {
+          "command": "sunbeam.showInSessionInfo",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/ && viewItem =~ /\\bworktree\\b/",
+          "group": "inline"
+        },
+        {
+          "command": "sunbeam.openChat",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "sunbeam.showInSessionInfo",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "sunbeam.cancelSubagent",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/ && viewItem =~ /\\bcancellable\\b/",
+          "group": "2_session@1"
+        },
+        {
+          "command": "sunbeam.copySessionId",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.subagent\\b/",
+          "group": "4_info@1"
+        },
+        {
           "command": "sunbeam.changeEffort",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.field\\.model\\b.*\\beffort\\b/",
           "group": "1_change@1"
@@ -792,31 +793,6 @@
           "command": "sunbeam.info.showAgentChanges",
           "when": "view == sunbeam.info && viewItem == sunbeam.info.section.files && sunbeam.info.branchChanges",
           "group": "inline"
-        },
-        {
-          "command": "sunbeam.info.drillIn",
-          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\.worktree\\b/",
-          "group": "inline"
-        },
-        {
-          "command": "sunbeam.info.openChat",
-          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\b/",
-          "group": "1_open@1"
-        },
-        {
-          "command": "sunbeam.info.drillIn",
-          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\.worktree\\b/",
-          "group": "1_open@2"
-        },
-        {
-          "command": "sunbeam.info.cancelSubagent",
-          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\b/ && viewItem =~ /\\bcancellable\\b/",
-          "group": "2_session@1"
-        },
-        {
-          "command": "sunbeam.info.copySessionId",
-          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.subagent\\b/",
-          "group": "3_info@1"
         },
         {
           "command": "sunbeam.info.openBranchGraph",
@@ -1260,7 +1236,7 @@
       },
       {
         "view": "sunbeam.info",
-        "contents": "Select a session in the Sessions view to see its branch, plan, modified files and subagents."
+        "contents": "Select a session in the Sessions view to see its branch, plan and modified files. Select a subagent there to see its own."
       }
     ],
     "keybindings": [

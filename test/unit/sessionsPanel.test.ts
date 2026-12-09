@@ -268,6 +268,44 @@ suite('session presentation', () => {
     assert.deepEqual(tooltip[1], ['Session ID', 's'], 'the ID stays in the tooltip');
   });
 
+  test('subagent field rows (#103): own settings, inherited cwd and quota, read-only', () => {
+    const store = storeWith('p');
+    store.apply('p', [
+      { type: 'SubagentUpsert', childId: 'c', patch: { title: 'Child' } },
+      { type: 'ConfigOptionsReplaced', options: options([MODEL]) },
+    ]);
+    const child = store.get('c')!;
+    assert.equal(child.kind, 'subagent');
+    store.apply('c', [
+      { type: 'ConfigOptionsReplaced', options: options([MODEL]) },
+      { type: 'UsageChanged', used: 2000, size: 10_000, cost: null },
+    ]);
+    store.setQuota('p', {
+      receivedAt: Date.now(),
+      pools: [
+        { poolId: 'plan', meters: [{ meterId: '5h', label: '5-hour limit', usedPercent: 10 }] },
+      ],
+    });
+    const rows = fieldRows(child, 'en-US', {
+      cwd: '/work/p',
+      additionalDirectories: ['/extra'],
+      quota: store.getSession('p')?.quota,
+    });
+    assert.deepEqual(
+      rows.map((r) => [r.field, r.label, r.contextValue]),
+      [
+        ['cwd', '/work/p', 'sunbeam.subagentField.cwd'],
+        ['model', 'Opus (Anthropic)', 'sunbeam.subagentField.model'],
+        ['usage', '2k / 10k (20%) · —', 'sunbeam.subagentField.usage'],
+        ['limits', 'Account Limits', 'sunbeam.subagentField.limits'],
+      ],
+      'no sunbeam.field.* context values, so no Change… menus',
+    );
+    assert.match(rows[0]?.tooltip ?? '', /\n\/extra$/, 'inherited additional directories');
+    store.apply('p', [{ type: 'SubagentUpsert', childId: 'd', patch: {} }]);
+    assert.deepEqual(fieldRows(store.get('d')!, 'en-US'), [], 'nothing reported or inherited');
+  });
+
   test("model row (#36): a 'default' choice shows the model it runs", () => {
     const store = storeWith('s');
     const s = store.getSession('s')!;

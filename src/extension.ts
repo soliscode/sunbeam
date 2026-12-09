@@ -251,18 +251,15 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   });
   const infoPanel = new InfoPanel({
     store,
-    sessions,
     selection,
-    chat,
     git: gitService,
     links,
     log,
   });
   focusInfo = (id) => {
-    const root = store.rootOf(id);
-    if (!root) return;
-    void sessionsPanel.select(root.id).then(async () => {
-      if (id !== root.id) selection.drill(id);
+    if (!store.get(id)) return;
+    // Selects the session or subagent row (#103), which points the Info Panel at it.
+    void sessionsPanel.select(id).then(async () => {
       await vscode.commands.executeCommand('workbench.view.extension.sunbeamInfo');
     });
   };
