@@ -1101,9 +1101,20 @@
                     }
                   }
                 }
+              },
+              "agentInstructions": {
+                "type": "string",
+                "editPresentation": "multilineText",
+                "markdownDescription": "Overrides `#sunbeam.agentInstructions#` for this harness. An empty string turns the instructions off for this harness."
               }
             }
           }
+        },
+        "sunbeam.agentInstructions": {
+          "type": "string",
+          "default": "IMPORTANT: The user follows your progress through your checklist. Before you start any task that takes 3 or more steps (reading or searching several files counts), your FIRST action must be to create a checklist of the steps with your task/todo tool (if it is deferred, load it first, e.g. with ToolSearch). Keep exactly one item in progress, and mark each item completed as soon as it is done, not in a batch at the end.",
+          "editPresentation": "multilineText",
+          "markdownDescription": "Instructions Sunbeam appends to the system prompt of every session it starts, loads or resumes (ACP `systemPrompt`, `append` mode; the agent keeps its own instructions). The default asks agents to keep a checklist, so plan steps show in Session Info. Sent only to agents that advertise support. Clear the text to turn it off. Override per harness with `agentInstructions` in `#sunbeam.harnesses#`. A resumed Claude Agent session keeps the text recorded with the conversation until its next compaction."
         },
         "sunbeam.registryUrl": {
           "type": "string",

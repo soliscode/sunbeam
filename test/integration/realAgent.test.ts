@@ -88,6 +88,42 @@ suite('Real agent: Claude Agent (opt-in)', function () {
     );
   });
 
+  test('agent instructions: an ordinary multi-step prompt produces plan steps (#55)', async () => {
+    // A read-only coding task on this repository: chat-only tasks (e.g. three poems) never got a checklist in
+    // trials, with any wording.
+    const repo = path.resolve(__dirname, '../../..');
+    const session = await api.sessions.startSession('claude-agent', repo);
+    const node = () => api.store.getSession(session.id)!;
+    assert.equal(node().agentInstructions?.status, 'sent', 'the agent accepts systemPrompt');
+    // No word about checklists or task tools: the default agent instructions must bring them in.
+    await api.sessions.prompt(
+      session.id,
+      'In this repository, trace how a session is reconnected after a window reload: find the entry point, ' +
+        'follow the calls through the model and ACP layers, and explain each step with file references. ' +
+        'Then list three risks in that flow. Read only; do not edit or run anything.',
+    );
+    api.store.flush();
+    await api.store.settled();
+    const raw = node().currentChecklistId
+      ? node().plans.get(node().currentChecklistId!)
+      : undefined;
+    console.log(`Checklist as sent: ${JSON.stringify(raw)}`);
+    assert.ok(
+      raw && 'entries' in raw && raw.entries.length >= 3,
+      'the agent kept a checklist with the steps',
+    );
+    await api.sessionsPanel.select(session.id);
+    await waitFor(() => api.selection.sessionId === session.id, 5000, 'select session');
+    let tree: string[] = [];
+    for (const start = Date.now(); Date.now() - start < 30_000;) {
+      tree = await labelsUnder();
+      if (tree.includes('Plan')) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    console.log(`Session Info:\n${tree.join('\n')}`);
+    assert.ok(tree.includes('Plan'), 'plan steps show in Session Info');
+  });
+
   test('a second checklist replaces the finished first one in Session Info (#58)', async () => {
     const session = await api.sessions.startSession('claude-agent', workspace);
     const tool =

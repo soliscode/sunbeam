@@ -34,6 +34,12 @@ export interface NormalizedAgentCapabilities {
    * client may send `session/prompt` in any state and the agent inserts it into the running work.
    */
   steering: boolean;
+  /**
+   * Client-provided system prompt on `session/new`, `session/load` and `session/resume` (#55). v1
+   * `sessionCapabilities.systemPrompt`, v2 `capabilities.session.systemPrompt`. Advertised means `append` works;
+   * we never use `override`.
+   */
+  systemPrompt: boolean;
 }
 
 export interface AuthMethodInfo {
@@ -126,6 +132,16 @@ export interface NewSessionParams {
   configOptions?: InitialConfigEntry[] | undefined;
   /** Agent-specific `_meta` (passed through unchanged). */
   meta?: Record<string, unknown> | undefined;
+  /** Text appended to the agent's system prompt (#55); sent only when the agent advertises `systemPrompt`. */
+  systemPrompt?: string | undefined;
+}
+
+/** What `session/load` and `session/resume` send again besides the roots (#28, #55). */
+export interface SetupExtras {
+  /** Agent-specific `_meta`. */
+  meta?: Record<string, unknown> | undefined;
+  /** Text appended to the agent's system prompt; sent only when the agent advertises `systemPrompt`. */
+  systemPrompt?: string | undefined;
 }
 
 export interface SessionSetupResult {

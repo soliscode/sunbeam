@@ -66,6 +66,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Agent instructions (overview §3.2, §6.1, §8 Settings; #55)
+
+- New setting `sunbeam.agentInstructions` (+ per-harness `agentInstructions`): text appended to every session's
+  system prompt via ACP `systemPrompt` (`append` only) on new, load and resume. Shown as `Agent Instructions` under
+  Config → Other Settings in the Sessions panel.
+
 ### 2026-12-09 — Remove finished subagents (overview §6.1; #106)
 
 - A finished subagent's inline Cancel is replaced by Remove (`close`), also in its context menu. Remove hides it and
@@ -270,6 +276,42 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #55 — Agent instructions: ask agents to keep a checklist via the system prompt ✅
+
+Branch: `feature/agent-instructions`. Decisions (user, 2026-12-09) recorded in #55: one text setting with a
+per-harness override; Session Info shows it under Other Settings only; the real-agent test is included; the
+default wording was made emphatic after real-agent trials (below).
+
+- **Protocol (verified 2026-12-09).** `@agentclientprotocol/sdk` 2.13.2 has `systemPrompt` in the *stable* v1 schema
+  (no longer unstable) and in v2. Advertising `sessionCapabilities.systemPrompt` (v2 `session.systemPrompt`), even as
+  `{}`, means `append` works; `mode.override` is the extra. So the #55 caveat about `claude-agent-acp` 0.115.1
+  advertising only `override` no longer matters; 0.116.0 is current. No `_meta.systemPrompt` fallback.
+- **Adapters.** `systemPromptField` (`src/acp/protocol/driver.ts`) builds `{ mode: 'append', content: [text] }`
+  only when advertised and the text is non-blank; v1 and v2 use it on `session/new`, `session/load` and
+  `session/resume`. `NormalizedAgentCapabilities.systemPrompt`. `loadSession`/`resumeSession` take `SetupExtras`
+  (`meta`, `systemPrompt`) instead of a bare `meta`. No `session/fork` yet (not implemented in Sunbeam).
+- **Resolution** (`src/harness/agentInstructions.ts`): the harness's `agentInstructions` wins over the global
+  setting, even `""`; blank means off. A non-string per-harness value is warned and ignored. `SessionService` reads
+  it at every setup, so a reconnect sends the current text (ACP: clients SHOULD send the same value on load and
+  resume). Claude Agent keeps the prompt recorded with a resumed conversation until its next compaction.
+- **State.** `SessionLive.agentInstructions` (`sent` / `unsupported` / `off`, plus the text), in memory, set at every
+  setup. An agent without support is logged at info level (`… agent instructions not sent; the agent does not
+  advertise systemPrompt support.`).
+- **UI.** "Session Info → Other settings" from #55 is now the Sessions panel's Config → Other Settings (#103). The
+  row counts toward Other Settings, which now also shows for sessions that only have this row; subagents have none.
+  Clicking it opens the setting.
+- **Wording.** The first choice ("For any task with 3 or more steps, create a checklist …") reached Claude Agent
+  (it quoted it verbatim) but produced no checklist in 4 runs: chat-only poems and a read-only code-tracing task,
+  also with a "load it with ToolSearch if deferred" hint. All its task tools are deferred. The emphatic default
+  ("IMPORTANT: … your FIRST action must be to create a checklist …") worked on the code-tracing task twice.
+  Chat-only writing never got a checklist with any wording.
+- Tests: unit `test/unit/agentInstructions.test.ts` (resolution, package.json default in sync, harness setting
+  validation, the row and Other Settings count; against the mock agent: v1/v2 advertised → appended on new and
+  resume, v1 load, not advertised → not sent + info log + `unsupported`, off). The mock agent advertises
+  `systemPrompt` per scenario, rejects it when not advertised, in non-`append` mode or empty (-32602), and echoes
+  it (`saySystemPrompt` step). Real agent (`npm run test:real-agent`): a read-only code-tracing prompt on this repo
+  that never mentions checklists produces ≥ 3 plan steps and a Plan section in Session Info.
 
 ## #106 — Sessions panel: Remove button for finished subagents ✅
 

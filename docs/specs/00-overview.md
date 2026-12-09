@@ -51,6 +51,9 @@ Verify against <https://agentclientprotocol.com> (index: `/llms.txt`, schema: `/
 ### 3.2 Session lifecycle methods
 
 `session/new` (`cwd`, `mcpServers`, `additionalDirectories`) → `sessionId`, `configOptions`, `modes`;
+`systemPrompt` (`append` mode only, never `override`) on `session/new`, `session/load` and `session/resume`
+when the agent advertises `sessionCapabilities.systemPrompt` (v2 `session.systemPrompt`), carrying the agent
+instructions (#55);
 `session/load`, `session/resume`, `session/list` (returns `SessionInfo`: `sessionId`, `cwd`, `title`,
 `updatedAt`, `additionalDirectories`), `session/close`, `session/delete`, `session/prompt` →
 `stopReason`, `session/cancel`, `session/set_mode`, `session/set_config_option`.
@@ -224,7 +227,8 @@ Context row: Claude Agent sends `usage_update` only for the parent session.
 **Config rows** (same info stays on the parent row):
 
 - In this order (#36): `Working directory` (reveal in Explorer / open in new window via menu), `Model`,
-  `Mode`, `Context`, `Other settings`. No Session ID row (Copy Session ID is in the
+  `Mode`, `Context`, `Other settings` (config options, then an `Agent Instructions` row: On / Not supported by
+  agent / Off, the text in the tooltip, click opens the setting; #55). No Session ID row (Copy Session ID is in the
   context menu).
 - #98: the first four show an icon and their value instead of their name: codicons `folder` + path, `hubot` +
   `Model (Effort)` (the same robot for every agent, #99), `play` + mode, `pie-chart` + context. Account Limits
@@ -379,7 +383,9 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   cache" marker.
 - **Settings** (namespace `sunbeam`): `harnesses` (array of harness overrides/custom commands, each with
   optional `startOptions` and `presets` for session start options, #28; `env` merges over a built-in's default env,
-  e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53),
+  e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53; `agentInstructions` overrides the global one, `""`
+  turns it off), `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
+  for tasks of 3 or more steps; empty = off; #55),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB), `notifications`,
   `notifyOnTurnEnd` (default `false`), `doubleClickMs` (default 400),

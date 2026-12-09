@@ -44,6 +44,8 @@ export type Step =
   | { waitForSteer: true }
   /** Send `quota/status_update` with this snapshot (`{ pools }`); later `quota/status` calls answer it too. */
   | { quotaUpdate: Json }
+  /** Say `system-prompt:<json>` with the `systemPrompt` of the session's last setup request (#55), or `none`. */
+  | { saySystemPrompt: true }
   | { sleep: number }
   | { waitForCancel: true }
   /** Exit the process with `code` after `afterMs` (not awaited: later steps run meanwhile) — a mid-turn crash. */
@@ -111,6 +113,11 @@ export interface Scenario {
   steering?: boolean | undefined;
   /** v1: `_session/steering` fails (the agent rejects the steer). */
   steeringError?: boolean | undefined;
+  /**
+   * Advertise `systemPrompt` (#55; v1 `sessionCapabilities.systemPrompt`, v2 `session.systemPrompt`), append mode
+   * only. Without it, a setup request carrying `systemPrompt` fails with -32602, as do `override` and empty content.
+   */
+  systemPrompt?: boolean | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -129,6 +136,8 @@ const sessions = new Map<
     config?: Json[] | undefined;
     /** Set while a `waitForSteer` step waits; called with the steered text. */
     steered?: ((text: string) => void) | undefined;
+    /** `systemPrompt` of the last setup request (#55). */
+    systemPrompt?: unknown;
   }
 >();
 let nextSession = 1;
@@ -210,6 +219,9 @@ async function runSteps(
         await say(
           `permission:${res.outcome.outcome === 'selected' ? res.outcome.optionId : res.outcome.outcome}`,
         );
+      } else if ('saySystemPrompt' in step) {
+        const sp = sessions.get(sessionId)?.systemPrompt;
+        await say(`system-prompt:${sp === undefined ? 'none' : JSON.stringify(sp)}`);
       } else if ('readFile' in step) {
         const res = (await peer.request('fs/read_text_file', { sessionId, ...step.readFile })) as {
           content: string;
@@ -321,6 +333,7 @@ function v1Capabilities(): Json {
         delete: {},
         additionalDirectories: {},
         ...(scenario.sessionOptions ? { options: {} } : {}),
+        ...(scenario.systemPrompt ? { systemPrompt: {} } : {}),
       },
       ...(scenario.quota ? { quota: {} } : {}),
     }
@@ -335,10 +348,27 @@ function v2Capabilities(): Json {
         delete: {},
         additionalDirectories: {},
         ...(scenario.sessionOptions ? { options: {} } : {}),
+        ...(scenario.systemPrompt ? { systemPrompt: {} } : {}),
       },
       ...(scenario.quota ? { quota: {} } : {}),
     }
   );
+}
+
+/**
+ * Checks a setup request's `systemPrompt` as an agent must (#55): only when advertised, `append` mode only, and
+ * non-empty text content. Returns it to keep with the session, or an invalid-params message.
+ */
+function checkSystemPrompt(params: unknown): { value?: unknown; error?: string } {
+  const sp = (params as { systemPrompt?: unknown } | null)?.systemPrompt;
+  if (sp === undefined || sp === null) return {};
+  if (!scenario.systemPrompt) return { error: 'systemPrompt is not supported' };
+  const { mode, content } = sp as { mode?: unknown; content?: unknown };
+  if (mode !== 'append') return { error: `systemPrompt mode ${String(mode)} is not supported` };
+  if (!Array.isArray(content) || !content.length) return { error: 'systemPrompt content is empty' };
+  if (content.some((b) => (b as { type?: unknown }).type !== 'text'))
+    return { error: 'systemPrompt content must be text' };
+  return { value: sp };
 }
 
 /** Initial `configOptions` of a setup request (unstable; read raw), applied in order to the tracked options. */
@@ -412,12 +442,14 @@ const v1Agent = v1
   })
   .onRequest(v1.methods.agent.session.new, ({ params, client }) => {
     if (!authenticated) throw v1.RequestError.authRequired();
+    const sp = checkSystemPrompt(params);
+    if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
     const sessionId = newSessionId();
     afterSetup(1, client, sessionId, params.cwd, scenario.afterNew);
     const config = scenario.configOptions
       ? (JSON.parse(JSON.stringify(scenario.configOptions)) as Json[])
       : undefined;
-    sessions.set(sessionId, { cwd: params.cwd, config });
+    sessions.set(sessionId, { cwd: params.cwd, config, systemPrompt: sp.value });
     applyInitialOptions(params, config);
     return {
       sessionId,
@@ -433,7 +465,9 @@ const v1Agent = v1
   })
   .onRequest(v1.methods.agent.session.load, async ({ params, client }) => {
     if (!v1Capabilities()['loadSession']) throw v1.RequestError.methodNotFound('session/load');
-    sessions.set(params.sessionId, { cwd: params.cwd });
+    const sp = checkSystemPrompt(params);
+    if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
+    sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });
     afterSetup(1, client, params.sessionId, params.cwd);
     for (const update of expand(scenario.replay?.v1 ?? [], {
       cwd: params.cwd,
@@ -447,7 +481,9 @@ const v1Agent = v1
     return {};
   })
   .onRequest(v1.methods.agent.session.resume, ({ params, client }) => {
-    sessions.set(params.sessionId, { cwd: params.cwd });
+    const sp = checkSystemPrompt(params);
+    if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
+    sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });
     afterSetup(1, client, params.sessionId, params.cwd);
     return {};
   })
@@ -548,13 +584,17 @@ const v2Agent = v2
   })
   .onRequest(v2.methods.agent.session.new, ({ params, client }) => {
     if (!authenticated) throw v2.RequestError.authRequired();
+    const sp = checkSystemPrompt(params);
+    if (sp.error) throw v2.RequestError.invalidParams(undefined, sp.error);
     const sessionId = newSessionId();
     afterSetup(2, client, sessionId, params.cwd, scenario.afterNew);
-    sessions.set(sessionId, { cwd: params.cwd });
+    sessions.set(sessionId, { cwd: params.cwd, systemPrompt: sp.value });
     return { sessionId };
   })
   .onRequest(v2.methods.agent.session.resume, async ({ params, client }) => {
-    sessions.set(params.sessionId, { cwd: params.cwd });
+    const sp = checkSystemPrompt(params);
+    if (sp.error) throw v2.RequestError.invalidParams(undefined, sp.error);
+    sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });
     if (params.replayFrom) {
       for (const update of expand(scenario.replay?.v2 ?? [], {
         cwd: params.cwd,

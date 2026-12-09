@@ -249,6 +249,44 @@ export function otherSettings(session: SessionNode): ConfigView[] {
   ];
 }
 
+/** The Agent Instructions row under Other Settings (#55). */
+export interface AgentInstructionsRow {
+  label: string;
+  description: string;
+  tooltip: string;
+}
+
+const AGENT_INSTRUCTIONS_LABEL = 'Agent Instructions';
+
+/**
+ * What became of the agent instructions (#55), for top-level sessions once connected: On (appended to the
+ * agent's system prompt), Not supported by agent, or Off. The tooltip has the text.
+ */
+export function agentInstructionsRow(session: SessionNode): AgentInstructionsRow | undefined {
+  if (session.kind !== 'session' || !session.agentInstructions) return undefined;
+  const { status, text } = session.agentInstructions;
+  switch (status) {
+    case 'sent':
+      return {
+        label: AGENT_INSTRUCTIONS_LABEL,
+        description: 'On',
+        tooltip: `Appended to the agent's system prompt:\n${text ?? ''}`,
+      };
+    case 'unsupported':
+      return {
+        label: AGENT_INSTRUCTIONS_LABEL,
+        description: 'Not supported by agent',
+        tooltip: `Not sent: the agent does not accept system prompt additions.\n${text ?? ''}`,
+      };
+    case 'off':
+      return {
+        label: AGENT_INSTRUCTIONS_LABEL,
+        description: 'Off',
+        tooltip: 'Turned off in the settings (sunbeam.agentInstructions).',
+      };
+  }
+}
+
 /**
  * The row's codicon (#98, #99). Every row has one: VS Code moves a leaf row's icon into the arrow column when a
  * sibling that expands has no icon, so an icon-less Account Limits or Other Settings row would indent one
@@ -291,7 +329,7 @@ function configTooltip(view: ConfigView): string {
  * Expanded children (#36, #98): Working Directory, Model, Mode, Context, Account Limits (#51), Other Settings.
  * The first four show an icon and their value instead of their name (#98); the effort is part of the Model row.
  * Model and Mode appear only when the agent exposes them (legacy modes count as Mode); Context and Account
- * Limits only once reported; Other Settings only if it has any option.
+ * Limits only once reported; Other Settings only if it has any option or the Agent Instructions row (#55).
  */
 export function fieldRows(
   session: SessionNode,
@@ -368,14 +406,18 @@ export function fieldRows(
     });
   }
   const other = otherSettings(session);
-  if (other.length) {
+  const instructions = agentInstructionsRow(session);
+  if (other.length || instructions) {
     rows.push({
       field: 'other',
       name: FIELD_LABELS.other,
       label: FIELD_LABELS.other,
-      description: `${other.length}`,
+      description: `${other.length + (instructions ? 1 : 0)}`,
       icon: 'settings-gear',
-      tooltip: other.map((o) => `${o.option.name}: ${o.currentLabel}`).join('\n'),
+      tooltip: [
+        ...other.map((o) => `${o.option.name}: ${o.currentLabel}`),
+        ...(instructions ? [`${instructions.label}: ${instructions.description}`] : []),
+      ].join('\n'),
       contextValue: context('other'),
     });
   }

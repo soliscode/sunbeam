@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { type ChangeKey, type SessionStore } from '../model/SessionStore';
 import { type SessionLive, type SessionNode } from '../model/types';
 import {
+  agentInstructionsRow,
   fieldRows,
   subagentFinished,
   subagentRow,
@@ -44,6 +45,8 @@ export type SessionsElement =
   | { type: 'subagent'; sessionId: string }
   | { type: 'field'; sessionId: string; field: FieldKind }
   | { type: 'otherOption'; sessionId: string; optionId: string }
+  /** The Agent Instructions row under Other Settings (#55). */
+  | { type: 'agentInstructions'; sessionId: string }
   /** One quota meter (or meter-less pool) under Account Limits (#51); `key` from `QuotaRow.key`. */
   | { type: 'quota'; sessionId: string; key: string };
 
@@ -251,6 +254,10 @@ export class SessionsTreeProvider
     }));
   }
 
+  private agentInstructionsElement(sessionId: string): SessionsElement {
+    return this.element(`i:${sessionId}`, () => ({ type: 'agentInstructions', sessionId }));
+  }
+
   private quotaElement(sessionId: string, key: string): SessionsElement {
     return this.element(`q:${sessionId}:${key}`, () => ({ type: 'quota', sessionId, key }));
   }
@@ -321,7 +328,10 @@ export class SessionsTreeProvider
         return this.shownChildren(node.id).map((c) => this.subagentElement(c.id));
       case 'field': {
         if (element.field === 'other') {
-          return otherSettings(node).map((o) => this.optionElement(node.id, o.option.id));
+          return [
+            ...otherSettings(node).map((o) => this.optionElement(node.id, o.option.id)),
+            ...(agentInstructionsRow(node) ? [this.agentInstructionsElement(node.id)] : []),
+          ];
         }
         const quota = this.quotaOf(node);
         if (element.field === 'limits' && quota) {
@@ -330,6 +340,7 @@ export class SessionsTreeProvider
         return [];
       }
       case 'otherOption':
+      case 'agentInstructions':
       case 'quota':
         return [];
     }
@@ -389,6 +400,8 @@ export class SessionsTreeProvider
         return this.fieldItem(node, element.field);
       case 'otherOption':
         return this.optionItem(node, element.optionId);
+      case 'agentInstructions':
+        return this.agentInstructionsItem(node);
       case 'quota':
         return this.quotaItem(node, element.key);
     }
@@ -526,6 +539,22 @@ export class SessionsTreeProvider
     } else {
       item.contextValue = 'sunbeam.subagentField.otherOption';
     }
+    return item;
+  }
+
+  private agentInstructionsItem(session: SessionNode): vscode.TreeItem {
+    const row = agentInstructionsRow(session);
+    if (!row) return new vscode.TreeItem('(not available)');
+    const item = new vscode.TreeItem(row.label, vscode.TreeItemCollapsibleState.None);
+    item.id = `instructions:${session.id}`;
+    item.description = row.description;
+    item.tooltip = row.tooltip;
+    item.contextValue = 'sunbeam.field.agentInstructions';
+    item.command = {
+      command: 'workbench.action.openSettings',
+      title: 'Open Setting',
+      arguments: ['sunbeam.agentInstructions'],
+    };
     return item;
   }
 

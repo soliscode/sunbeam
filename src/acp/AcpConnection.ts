@@ -22,6 +22,7 @@ import {
   type ProtocolVersion,
   type QuotaSnapshot,
   type SessionRoots,
+  type SetupExtras,
   type SessionSetupResult,
   type SessionUpdateEvent,
 } from './types';
@@ -349,29 +350,32 @@ export class AcpConnection {
   }
 
   /** `session/load` (v1, replays history). On v2 this is `session/resume` with replay from the start. */
-  /** `meta`: agent-specific `_meta`, sent again on load and resume (#28). */
+  /** `extras`: agent-specific `_meta` (#28) and the system prompt addition (#55), sent again on load and resume. */
   async loadSession(
     sessionId: string,
     roots: SessionRoots,
-    meta?: Record<string, unknown>,
+    extras?: SetupExtras,
   ): Promise<SessionSetupResult> {
     this.assertConnected();
     if (!this.capabilities.loadSession) throw new Error('Agent does not support session/load');
     // Register first: the agent replays history (and may issue fs requests) before responding.
     this.registerSession(sessionId, roots);
-    return this.withAuth(() => this.driver().loadSession(sessionId, roots, meta));
+    return this.withAuth(() => this.driver().loadSession(sessionId, roots, extras));
   }
 
   async resumeSession(
     sessionId: string,
     roots: SessionRoots,
-    options: { replay?: boolean; meta?: Record<string, unknown> | undefined } = {},
+    options: SetupExtras & { replay?: boolean } = {},
   ): Promise<SessionSetupResult> {
     this.assertConnected();
     if (!this.capabilities.resumeSession) throw new Error('Agent does not support session/resume');
     this.registerSession(sessionId, roots);
     return this.withAuth(() =>
-      this.driver().resumeSession(sessionId, roots, !!options.replay, options.meta),
+      this.driver().resumeSession(sessionId, roots, !!options.replay, {
+        meta: options.meta,
+        systemPrompt: options.systemPrompt,
+      }),
     );
   }
 

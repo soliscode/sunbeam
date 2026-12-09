@@ -1,0 +1,11 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-system-prompt-load",
+    "title": "Mock System Prompt (load)",
+    "version": "1.0.0"
+  },
+  "systemPrompt": true,
+  "agentCapabilities": { "loadSession": true, "sessionCapabilities": { "systemPrompt": {} } },
+  "prompt": { "v1": [{ "saySystemPrompt": true }] }
+}

@@ -14,12 +14,14 @@ import {
   type RawSessionUpdate,
   type SessionRoots,
   type SessionSetupResult,
+  type SetupExtras,
   type SteerOutcome,
 } from '../types';
 import {
   isAsyncElicitation,
   metaField,
   present,
+  systemPromptField,
   toQuotaSnapshot,
   ProtocolDowngradeError,
   toAgentInfo,
@@ -209,18 +211,22 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
         }
       : {};
 
+  const systemPrompt = (text: string | undefined) =>
+    systemPromptField(text, present(capabilities.session?.systemPrompt));
+
   const resume = async (
     sessionId: string,
     roots: SessionRoots,
     replay: boolean,
-    meta: Record<string, unknown> | undefined,
+    extras: SetupExtras = {},
   ) => {
     const params: acp.ResumeSessionRequest = {
       sessionId,
       cwd: roots.cwd,
       ...additional(roots.additionalDirectories),
       ...(replay ? { replayFrom: { type: 'start' } } : {}),
-      ...metaField(meta),
+      ...systemPrompt(extras.systemPrompt),
+      ...metaField(extras.meta),
     };
     const res = await agent.request(acp.methods.agent.session.resume, params);
     return setup(sessionId, res);
@@ -292,6 +298,7 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           quota: present((capabilities as Record<string, unknown>)['quota']),
           // A client may send `session/prompt` in any state; the agent inserts it into the running work (#84).
           steering: true,
+          systemPrompt: present(session?.systemPrompt),
         },
         authMethods,
       };
@@ -306,14 +313,15 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
         cwd: p.cwd,
         ...additional(p.additionalDirectories),
         ...initialOptions(p.configOptions),
+        ...systemPrompt(p.systemPrompt),
         ...metaField(p.meta),
       };
       const res = await agent.request(acp.methods.agent.session.new, params);
       return setup(res.sessionId, res);
     },
 
-    loadSession: (sessionId, roots, meta) => resume(sessionId, roots, true, meta),
-    resumeSession: (sessionId, roots, replay, meta) => resume(sessionId, roots, replay, meta),
+    loadSession: (sessionId, roots, extras) => resume(sessionId, roots, true, extras),
+    resumeSession: (sessionId, roots, replay, extras) => resume(sessionId, roots, replay, extras),
 
     async listSessions(cwd, cursor): Promise<ListSessionsResult> {
       const params: acp.ListSessionsRequest = {
