@@ -179,8 +179,9 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
     if (visiblePlans(node).length || showNoPlan(node)) {
       sections.push({ type: 'section', nodeId, section: 'plan' });
     }
-    sections.push({ type: 'section', nodeId, section: 'files' });
+    // Subagents right after the plan, before Modified Files (#52).
     if (node.children.length) sections.push({ type: 'section', nodeId, section: 'subagents' });
+    sections.push({ type: 'section', nodeId, section: 'files' });
     return sections;
   }
 
