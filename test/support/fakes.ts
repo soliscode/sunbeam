@@ -26,10 +26,10 @@ export class NodeFileAccess implements FileAccess {
 export class ScriptedBroker implements InteractionBroker {
   readonly permissions: PermissionRequest[] = [];
   readonly elicitations: ElicitationRequest[] = [];
-  /** Option ID to select, or 'wait' to block until cancelled. */
-  /** Option ID to select, or `'wait'` to block until cancelled. */
+  /** Option ID to select, or `'wait'` to block until answered (`answerWaiting`) or cancelled. */
   permissionAnswer = 'allow';
   elicitationAnswer: ElicitationResult = { action: 'accept', content: { color: 'blue' } };
+  private readonly waiting: ((outcome: PermissionOutcome) => void)[] = [];
 
   requestPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionOutcome> {
     this.permissions.push(request);
@@ -38,6 +38,7 @@ export class ScriptedBroker implements InteractionBroker {
     }
     return new Promise((resolve) => {
       if (signal.aborted) resolve({ outcome: 'cancelled' });
+      this.waiting.push(resolve);
       signal.addEventListener(
         'abort',
         () => {
@@ -46,6 +47,11 @@ export class ScriptedBroker implements InteractionBroker {
         { once: true },
       );
     });
+  }
+
+  /** Answers the permission requests waiting (`permissionAnswer = 'wait'`) with `optionId`. */
+  answerWaiting(optionId: string): void {
+    for (const resolve of this.waiting.splice(0)) resolve({ outcome: 'selected', optionId });
   }
 
   elicit(request: ElicitationRequest, _signal?: AbortSignal): Promise<ElicitationResult> {
