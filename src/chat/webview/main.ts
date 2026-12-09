@@ -28,6 +28,7 @@ import {
   type RenderedToolGroup,
   type WebviewMessage,
 } from './protocol';
+import { onFirstLine, onLastLine, PromptHistory } from './promptHistory';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
 import { groupSummary, staysVisible, toolGroups, type ToolRow } from './toolGroups';
@@ -380,6 +381,8 @@ const suggestList = h('ul', { class: 'suggest-list', id: 'suggest-list', role: '
 const suggestDetails = h('div', { class: 'suggest-details', id: 'suggest-details' });
 const suggestions = h('div', { class: 'suggest', hidden: true }, suggestList, suggestDetails);
 let attachments: AttachmentView[] = [];
+/** ArrowUp / ArrowDown recall (#62). */
+const history = new PromptHistory();
 
 composer.append(
   queue,
@@ -428,6 +431,7 @@ function renderQueue(items: QueuedPromptView[]): void {
 
 /** Text handed back from the queue goes above what is already typed. */
 function restoreInput(text: string): void {
+  history.reset();
   input.value = [text, input.value].filter((t) => t.trim() !== '').join('\n\n');
   renderSendButton();
   autosize();
@@ -461,6 +465,7 @@ function send(): void {
 }
 
 function clearInput(): void {
+  history.reset();
   input.value = '';
   renderSendButton();
   autosize();
@@ -669,6 +674,8 @@ function onKey(e: KeyboardEvent): void {
       return;
     }
     if (e.key === 'Escape') {
+      // Closing the popup is all Escape does: the turn is not cancelled (#62).
+      e.preventDefault();
       suggestionsDismissed = true;
       hideSuggestions();
       reportRendered();
@@ -678,9 +685,54 @@ function onKey(e: KeyboardEvent): void {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     send();
+    return;
   }
+  // Shift+Tab switches the mode (#62); without a mode to switch to it moves the focus back as usual.
+  if (e.key === 'Tab' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (view?.composer.canCycleMode) {
+      e.preventDefault();
+      post({ type: 'cycleMode' });
+    }
+    return;
+  }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') recallPrompt(e);
 }
 input.addEventListener('keydown', onKey);
+
+/** ArrowUp on the first line / ArrowDown on the last line browse the prompts sent before (#62). */
+function recallPrompt(e: KeyboardEvent): void {
+  if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  const caret = input.selectionStart;
+  if (caret !== input.selectionEnd) return;
+  const text =
+    e.key === 'ArrowUp'
+      ? onFirstLine(input.value, caret)
+        ? history.previous(input.value)
+        : undefined
+      : onLastLine(input.value, caret)
+        ? history.next()
+        : undefined;
+  if (text === undefined) return;
+  e.preventDefault();
+  input.value = text;
+  input.setSelectionRange(text.length, text.length);
+  autosize();
+  renderSendButton();
+  // A recalled `/command` must not open the completion list, which would take over the arrow keys.
+  suggestionsDismissed = true;
+  hideSuggestions();
+  renderGhost('');
+  reportRendered();
+}
+
+// Escape anywhere in the chat stops the running turn (#62), unless it closed something first.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  if (view?.composer.running && view.header.canCancel) {
+    e.preventDefault();
+    post({ type: 'cancel' });
+  }
+});
 
 input.addEventListener('input', (e) => {
   autosize();
@@ -753,6 +805,7 @@ function renderComposer(v: ChatView): void {
   renderSendButton();
   input.placeholder = c.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
   renderQueue(c.queued);
+  history.setEntries(c.history);
   // Commands and current values can change while completing, and may arrive after `/` was typed.
   if (!suggestionsDismissed && completionContext(input.value).kind !== 'none') updateSuggestions();
   reason.textContent = c.disabledReason ?? '';
@@ -926,6 +979,7 @@ function reportRendered(): void {
     suggestions: renderedSuggestions(),
     input: input.value,
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
+    attachments: attachments.map((a) => a.label),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,
@@ -962,7 +1016,14 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'testKey':
       if (!view?.testMode) return;
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: msg.key, cancelable: true }));
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: msg.key,
+          shiftKey: msg.shift === true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
       post({ type: 'testAck', seq: msg.seq });
       return;
     case 'testHover': {
@@ -1011,6 +1072,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       attachments = msg.attachments;
       renderChips();
       input.focus();
+      reportRendered();
       return;
     case 'restoreInput':
       restoreInput(msg.text);

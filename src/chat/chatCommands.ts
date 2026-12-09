@@ -6,8 +6,8 @@ import { type ChatPanels } from './ChatPanels';
 import { nodeTitle } from './chatPresentation';
 
 /**
- * "Respond to Pending Request…" (keyboard fallback for permission / elicitation cards) and "Add Selection
- * to Chat" (editor context menu).
+ * "Respond to Pending Request…" (keyboard fallback for permission / elicitation cards), "Add Selection
+ * to Chat" (editor context menu, Alt+K) and "Toggle Focus Between Editor and Chat" (Cmd/Ctrl+Esc, #62).
  */
 export function registerChatCommands(deps: {
   store: SessionStore;
@@ -16,7 +16,32 @@ export function registerChatCommands(deps: {
   selectedSession(): string | undefined;
 }): vscode.Disposable {
   const { store, broker, chat } = deps;
+  /** The chat the keyboard commands go to (#62): the last active chat tab, else the selected session. */
+  const chatTarget = () =>
+    chat.lastActiveChat() ?? [deps.selectedSession()].find((id) => id && store.get(id));
+  /** The text editor to go back to from a chat tab. */
+  let lastEditor = vscode.window.activeTextEditor;
   return vscode.Disposable.from(
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      if (editor) lastEditor = editor;
+    }),
+    vscode.commands.registerCommand('soliscodeAiCoder.toggleChatFocus', async () => {
+      if (chat.activeChat() === undefined) {
+        const target = chatTarget();
+        if (target) chat.open(target);
+        else void vscode.window.showInformationMessage('Select a session to open its chat.');
+        return;
+      }
+      const editor = lastEditor;
+      if (!editor || editor.document.isClosed) {
+        void vscode.window.showInformationMessage('No editor to go back to.');
+        return;
+      }
+      await vscode.window.showTextDocument(editor.document, {
+        ...(editor.viewColumn ? { viewColumn: editor.viewColumn } : {}),
+        selection: editor.selection,
+      });
+    }),
     vscode.commands.registerCommand('soliscodeAiCoder.respondToPendingRequest', async () => {
       const items = broker.pendingKeys.flatMap((key) => {
         const interaction = store.interaction(key);
@@ -57,14 +82,18 @@ export function registerChatCommands(deps: {
         void vscode.window.showInformationMessage('No connected session to send the selection to.');
         return;
       }
-      const selected = deps.selectedSession();
-      const items = sessions
-        .map((s) => ({ label: nodeTitle(store, s.id), description: s.record.cwd, id: s.id }))
-        .sort((a, b) => (a.id === selected ? -1 : b.id === selected ? 1 : 0));
+      // The chat in use (#62), or its parent for a subagent's tab; a picker only without one.
+      const preferred = store.rootOf(chatTarget() ?? '')?.id;
+      const items = sessions.map((s) => ({
+        label: nodeTitle(store, s.id),
+        description: s.record.cwd,
+        id: s.id,
+      }));
       const target =
-        items.length === 1
+        items.find((i) => i.id === preferred) ??
+        (items.length === 1
           ? items[0]
-          : await vscode.window.showQuickPick(items, { title: 'Add Selection to Chat' });
+          : await vscode.window.showQuickPick(items, { title: 'Add Selection to Chat' }));
       if (!target) return;
       const { selection, document } = editor;
       const name = `${path.basename(document.uri.fsPath)}:${selection.start.line + 1}-${selection.end.line + 1}`;

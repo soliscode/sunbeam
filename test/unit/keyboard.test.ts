@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { promptHistory } from '../../src/chat/chatPresentation';
+import { onFirstLine, onLastLine, PromptHistory } from '../../src/chat/webview/promptHistory';
+import { nextMode } from '../../src/model/config';
+import { SessionStore } from '../../src/model/SessionStore';
+import { type InternalEvent as SessionEvent } from '../../src/model/events';
+import { type TranscriptItem } from '../../src/model/types';
+import { MemoryLogger } from '../support/fakes';
+
+function session(events: SessionEvent[]) {
+  const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+  store.addSession(
+    {
+      id: 's',
+      harnessId: 'claude-agent',
+      cwd: '/work/s',
+      additionalDirectories: [],
+      pinned: false,
+      archived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      lastSeenAt: '2026-01-01T00:00:00.000Z',
+    },
+    { connected: true, protocolVersion: 1 },
+  );
+  store.apply('s', events);
+  store.flush();
+  return store.getSession('s')!;
+}
+
+const modeOption = (currentValue: string, values: string[]): SessionEvent => ({
+  type: 'ConfigOptionsReplaced',
+  options: [
+    {
+      id: 'mode',
+      name: 'Mode',
+      category: 'mode',
+      type: 'select',
+      currentValue,
+      choices: values.map((value) => ({ value, name: value.toUpperCase() })),
+      grouped: false,
+    },
+  ],
+});
+
+suite('keyboard shortcuts (#62)', () => {
+  suite('prompt history', () => {
+    test('ArrowUp walks back, ArrowDown forward, past the newest the draft comes back', () => {
+      const h = new PromptHistory();
+      h.setEntries(['one', 'two', 'three']);
+      assert.equal(h.previous('my draft'), 'three');
+      assert.equal(h.previous('three'), 'two');
+      assert.equal(h.previous('two'), 'one');
+      assert.equal(h.previous('one'), undefined, 'no older prompt: the caret moves as usual');
+      assert.equal(h.next(), 'two');
+      assert.equal(h.next(), 'three');
+      assert.equal(h.next(), 'my draft');
+      assert.equal(h.next(), undefined, 'not browsing: ArrowDown moves the caret');
+      assert.equal(h.browsing, false);
+    });
+
+    test('no history: nothing to recall', () => {
+      const h = new PromptHistory();
+      h.setEntries([]);
+      assert.equal(h.previous('x'), undefined);
+      assert.equal(h.next(), undefined);
+    });
+
+    test('reset after sending starts again from the newest prompt, without the old draft', () => {
+      const h = new PromptHistory();
+      h.setEntries(['one', 'two']);
+      h.previous('draft');
+      h.reset();
+      h.setEntries(['one', 'two', 'sent']);
+      assert.equal(h.previous(''), 'sent');
+      assert.equal(h.next(), '');
+    });
+
+    test('a new prompt arriving while browsing keeps the entry shown', () => {
+      const h = new PromptHistory();
+      h.setEntries(['one', 'two']);
+      assert.equal(h.previous(''), 'two');
+      h.setEntries(['one', 'two', 'queued one sent']);
+      assert.equal(h.previous('two'), 'one');
+    });
+
+    test('first and last line of the caret', () => {
+      assert.ok(onFirstLine('abc', 3));
+      assert.ok(onFirstLine('ab\ncd', 2));
+      assert.ok(!onFirstLine('ab\ncd', 3));
+      assert.ok(onLastLine('ab\ncd', 3));
+      assert.ok(!onLastLine('ab\ncd', 2));
+      assert.ok(onFirstLine('', 0) && onLastLine('', 0));
+    });
+
+    test('entries come from the user messages, blank ones and repeats in a row dropped', () => {
+      const msg = (role: 'user' | 'agent', text: string): TranscriptItem => ({
+        kind: 'message',
+        role,
+        text,
+      });
+      const transcript = [
+        msg('user', 'fix the bug'),
+        msg('agent', 'done'),
+        msg('user', 'fix the bug'),
+        msg('user', '  '),
+        msg('user', '/clear'),
+        msg('user', 'next'),
+        msg('user', 'next'),
+        { kind: 'toolCall' as const, toolCallId: 't' },
+      ];
+      assert.deepEqual(promptHistory(transcript, 10), ['fix the bug', '/clear', 'next']);
+      assert.deepEqual(promptHistory(transcript, 2), ['/clear', 'next']);
+    });
+  });
+
+  suite('mode cycling', () => {
+    test('the next choice of the mode option, wrapping around', () => {
+      assert.deepEqual(nextMode(session([modeOption('ask', ['ask', 'plan', 'auto'])])), {
+        optionId: 'mode',
+        value: 'plan',
+      });
+      assert.deepEqual(nextMode(session([modeOption('auto', ['ask', 'plan', 'auto'])])), {
+        optionId: 'mode',
+        value: 'ask',
+      });
+    });
+
+    test('an unknown current value starts at the first choice', () => {
+      assert.equal(nextMode(session([modeOption('gone', ['ask', 'plan'])]))?.value, 'ask');
+    });
+
+    test('legacy modes stand in for a mode option', () => {
+      const s = session([
+        {
+          type: 'ModesReplaced',
+          modes: {
+            current: 'plan',
+            available: [
+              { id: 'default', name: 'Ask' },
+              { id: 'plan', name: 'Plan' },
+            ],
+          },
+        },
+      ]);
+      assert.deepEqual(nextMode(s), { optionId: '__legacy_mode', value: 'default' });
+    });
+
+    test('no mode, or only one choice: nothing to cycle', () => {
+      assert.equal(nextMode(session([])), undefined);
+      assert.equal(nextMode(session([modeOption('ask', ['ask'])])), undefined);
+    });
+  });
+});

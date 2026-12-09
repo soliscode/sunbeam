@@ -21,6 +21,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
   switch (m['type']) {
     case 'ready':
     case 'cancel':
+    case 'cycleMode':
     case 'mentionFile':
     case 'openInfo':
     case 'openLog':
@@ -111,6 +112,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             suggestions: parseSuggestions(m['suggestions']),
             input: typeof m['input'] === 'string' ? m['input'] : '',
             inputHint: typeof m['inputHint'] === 'string' ? m['inputHint'] : '',
+            attachments: Array.isArray(m['attachments']) ? m['attachments'].filter(isString) : [],
           }
         : undefined;
     default:

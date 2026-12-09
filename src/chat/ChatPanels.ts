@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type LinkService } from '../links/LinkService';
+import { nextMode } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
@@ -56,6 +57,10 @@ export interface ChatPanels {
   reveal(sessionId: string, preserveFocus: boolean): boolean;
   /** Adds an attachment to the node's composer (opens the tab). */
   attach(sessionId: string, attachment: PromptAttachment): void;
+  /** The node whose chat tab is the active editor now, if any (#62). */
+  activeChat(): string | undefined;
+  /** The node whose chat tab was active last (it may be closed since), if it still exists (#62). */
+  lastActiveChat(): string | undefined;
 }
 
 export interface ChatPanelDeps {
@@ -109,6 +114,8 @@ export interface RenderedChat {
   suggestions?: RenderedSuggestions | undefined;
   input: string;
   inputHint: string;
+  /** Attachment chip labels (#62). */
+  attachments: string[];
 }
 
 /** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */
@@ -215,7 +222,7 @@ class ChatPanel implements vscode.Disposable {
       | { type: 'testClick'; selector: string }
       | { type: 'testInput'; text: string }
       | { type: 'testScroll'; to: 'top' | 'bottom' }
-      | { type: 'testKey'; key: string }
+      | { type: 'testKey'; key: string; shift?: boolean | undefined }
       | { type: 'testHover'; selector: string }
       | { type: 'testWidth'; width?: number | undefined },
   ): void {
@@ -229,6 +236,15 @@ class ChatPanel implements vscode.Disposable {
   reloading(): void {
     this.ready = false;
     this.rendered = undefined;
+  }
+
+  /** Calls `onActive` whenever this tab becomes the active editor. */
+  trackActive(onActive: () => void): void {
+    this.disposables.push(
+      this.panel.onDidChangeViewState((e) => {
+        if (e.webviewPanel.active) onActive();
+      }),
+    );
   }
 
   markSeen(): void {
@@ -377,6 +393,12 @@ class ChatPanel implements vscode.Disposable {
       case 'cancel':
         await deps.sessions.cancel(this.sessionId);
         return;
+      case 'cycleMode': {
+        const session = deps.store.getSession(this.sessionId);
+        const next = session?.connected ? nextMode(session) : undefined;
+        if (next) await deps.sessions.setConfig(this.sessionId, next.optionId, next.value);
+        return;
+      }
       case 'mentionFile':
         await this.pickFile();
         return;
@@ -537,6 +559,7 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
   private readonly iconRequests = new LatestRequest<ChatPanel>();
   private readonly disposables: { dispose(): void }[] = [];
   private readonly ctx: ChatContext;
+  private lastActive: string | undefined;
 
   constructor(private readonly deps: ChatPanelDeps) {
     const files = new FileExistenceCache(() => {
@@ -609,6 +632,10 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
       if (this.panels.get(sessionId) === chat) this.panels.delete(sessionId);
     });
     this.panels.set(sessionId, chat);
+    if (panel.active) this.lastActive = sessionId;
+    chat.trackActive(() => {
+      this.lastActive = sessionId;
+    });
     panel.iconPath = vscode.Uri.joinPath(this.deps.extensionUri, 'media', 'sessions.svg');
     this.applyIcon(chat);
     return chat;
@@ -656,6 +683,15 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
     this.panels.get(sessionId)?.addAttachment(attachment);
   }
 
+  activeChat(): string | undefined {
+    for (const [id, chat] of this.panels) if (chat.panel.active) return id;
+    return undefined;
+  }
+
+  lastActiveChat(): string | undefined {
+    return this.lastActive && this.deps.store.get(this.lastActive) ? this.lastActive : undefined;
+  }
+
   /**
    * Restores a chat tab after a window reload (`WebviewPanelSerializer`). The webview state holds the session
    * id; tabs of sessions that no longer exist are closed.
@@ -699,8 +735,8 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
   }
 
   /** Test mode (#80): press a key in the composer, move the mouse over an element, narrow the composer. */
-  testKey(sessionId: string, key: string): void {
-    this.panels.get(sessionId)?.sendTest({ type: 'testKey', key });
+  testKey(sessionId: string, key: string, options: { shift?: boolean } = {}): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testKey', key, shift: options.shift });
   }
 
   testHover(sessionId: string, selector: string): void {

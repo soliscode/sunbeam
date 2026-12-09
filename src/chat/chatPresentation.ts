@@ -4,7 +4,7 @@
  * transcript item object), so the host can send only changed items.
  */
 import path from 'node:path';
-import { getConfig, modelLabel, resolvedLabel } from '../model/config';
+import { getConfig, modelLabel, nextMode, resolvedLabel } from '../model/config';
 import { isClearCommand, settingsCommandArgument } from '../model/commands';
 import { type SessionStore } from '../model/SessionStore';
 import {
@@ -34,6 +34,8 @@ import {
 const ERROR_STOP_REASONS = new Set(['error', 'refusal', 'max_tokens', 'max_turn_requests']);
 const MAX_DIFF_LINES = 400;
 const MAX_SUMMARY = 400;
+/** Prompts the composer can recall with ArrowUp (#62). */
+const MAX_HISTORY = 100;
 
 let nextId = 1;
 const ids = new WeakMap<object, string>();
@@ -429,6 +431,20 @@ function planTitle(type: string): string {
  * Index of the last `/clear` prompt in the transcript, or 0. The chat starts there: the agent dropped the
  * conversation before it, so the panel hides it too (the transcript itself is kept).
  */
+/**
+ * The prompts the user sent, oldest first, for the composer's history (#62): from the whole transcript (before a
+ * `/clear` too), blank ones dropped and repeats in a row kept once. Settings commands are notices, not prompts.
+ */
+export function promptHistory(transcript: readonly TranscriptItem[], max: number): string[] {
+  const out: string[] = [];
+  for (const t of transcript) {
+    if (t.kind !== 'message' || t.role !== 'user' || t.text.trim() === '' || out.at(-1) === t.text)
+      continue;
+    out.push(t.text);
+  }
+  return out.slice(-max);
+}
+
 function clearedFrom(transcript: readonly TranscriptItem[]): number {
   for (let i = transcript.length - 1; i >= 0; i--) {
     const t = transcript[i];
@@ -704,6 +720,8 @@ export function chatView(
         hint: c.inputHint,
         setting: node.kind === 'session' ? settingsCommandArgument(node, c.name) : undefined,
       })),
+      history: isSession ? promptHistory(node.transcript, MAX_HISTORY) : [],
+      canCycleMode: isSession && connected && nextMode(node) !== undefined,
     },
     pendingKeys: node.pendingRequests.map((r) => r.key),
   };
