@@ -146,13 +146,14 @@ suite('Chat view (integration)', function () {
 
   test('a location link opens the file at the line', async () => {
     await click(`[data-kind="tool"] [data-action="open-location"]`);
+    // The editor can become active before its selection is applied: wait for both.
     await waitFor(
       () =>
-        vscode.window.activeTextEditor?.document.uri.fsPath === path.join(workspace, 'chat.txt'),
+        vscode.window.activeTextEditor?.document.uri.fsPath === path.join(workspace, 'chat.txt') &&
+        vscode.window.activeTextEditor.selection.active.line === 1,
       5000,
-      'file opened',
+      'file opened at line 2 (1-based)',
     );
-    assert.equal(vscode.window.activeTextEditor?.selection.active.line, 1, 'line 2 (1-based)');
   });
 
   test('a file path in a tool-call title is a link that opens the file (#24)', async () => {
