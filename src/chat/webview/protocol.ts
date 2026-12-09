@@ -211,6 +211,8 @@ export interface ChatView {
   composer: ChatComposer;
   /** Pending request cards to answer, oldest first (for "scroll to the card"). */
   pendingKeys: string[];
+  /** `soliscodeAiCoder.chat.showToolCalls` (#81): false folds each run of tool calls into one line. */
+  showToolCalls: boolean;
   /** Integration tests only: report what was rendered and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -227,6 +229,28 @@ export interface RenderedItem {
   oneLine?: boolean | undefined;
   /** Items drawn as a card: its computed background and border color (#57). */
   cardStyle?: { background: string; borderColor: string } | undefined;
+  /** Tool calls: folded into their group's line (#81). */
+  hidden?: boolean | undefined;
+}
+
+/** A hidden run of tool calls' line (#81, integration tests). */
+export interface RenderedToolGroup {
+  /** The tool running now, or "N tool calls, M failures". */
+  text: string;
+  running: boolean;
+  /** Takes a single line. */
+  oneLine: boolean;
+  /** The text is cut (with an ellipsis) to fit. */
+  truncated: boolean;
+  /** The id of the item right after the line: the run's first tool call. */
+  before: string;
+}
+
+/** The header's tool-call toggle (#81, integration tests). */
+export interface RenderedToolToggle {
+  pressed: boolean;
+  title: string;
+  icon: string;
 }
 
 /** Computed theme colors to compare card styles against (integration tests, #57). */
@@ -311,6 +335,8 @@ export type WebviewMessage =
   /** A header setting (#37): the host shows the same QuickPick as the Sessions panel. */
   | { type: 'changeSetting'; optionId: string }
   | { type: 'openLog' }
+  /** The header button (#81): flip `soliscodeAiCoder.chat.showToolCalls`. */
+  | { type: 'toggleToolCalls' }
   | { type: 'openParent' }
   | { type: 'reconnect' }
   | { type: 'answerPermission'; key: string; optionId: string }
@@ -340,6 +366,8 @@ export type WebviewMessage =
       /** Header settings as `Label: value` (#37). */
       settings: string[];
       theme: RenderedTheme;
+      toolGroups: RenderedToolGroup[];
+      toolToggle?: RenderedToolToggle | undefined;
       suggestions?: RenderedSuggestions | undefined;
       /** The composer's text, and the greyed argument hint after `/<name> ` (#80; empty when none). */
       input: string;

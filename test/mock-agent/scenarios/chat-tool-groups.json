@@ -1,0 +1,120 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Tool Groups Agent",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-a",
+          "title": "Read alpha.txt",
+          "kind": "read",
+          "status": "completed",
+          "content": []
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-b",
+          "title": "npm run build -- --mode production --sourcemap --outdir dist/production/bundle && npm test -- --reporter spec --grep \"a very long pattern that does not fit in the chat window at all\"",
+          "kind": "execute",
+          "status": "in_progress",
+          "content": []
+        }
+      },
+      {
+        "permission": {
+          "toolCall": {
+            "toolCallId": "call-b",
+            "title": "npm run build -- --mode production --sourcemap --outdir dist/production/bundle && npm test -- --reporter spec --grep \"a very long pattern that does not fit in the chat window at all\"",
+            "kind": "execute",
+            "status": "in_progress"
+          },
+          "options": [
+            {
+              "optionId": "allow",
+              "name": "Allow",
+              "kind": "allow_once"
+            },
+            {
+              "optionId": "reject",
+              "name": "Reject",
+              "kind": "reject_once"
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-b",
+          "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-c",
+          "title": "Read beta.txt",
+          "kind": "read",
+          "status": "completed",
+          "content": []
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-d",
+          "title": "Grep gamma",
+          "kind": "search",
+          "status": "failed",
+          "content": []
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-e",
+          "title": "Read delta.txt",
+          "kind": "read",
+          "status": "completed",
+          "content": []
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-f",
+          "title": "Read epsilon.txt",
+          "kind": "read",
+          "status": "completed",
+          "content": []
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Done."
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-g",
+          "title": "Read zeta.txt",
+          "kind": "read",
+          "status": "completed",
+          "content": []
+        }
+      }
+    ]
+  }
+}

@@ -4,6 +4,8 @@ import {
   type RenderedScroll,
   type RenderedSuggestions,
   type RenderedTheme,
+  type RenderedToolGroup,
+  type RenderedToolToggle,
   type WebviewMessage,
 } from './webview/protocol';
 
@@ -21,6 +23,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'mentionFile':
     case 'openInfo':
     case 'openLog':
+    case 'toggleToolCalls':
     case 'openParent':
     case 'reconnect':
       return { type: m['type'] };
@@ -95,6 +98,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             scroll: parseScroll(m['scroll']),
             settings: Array.isArray(m['settings']) ? m['settings'].map(String) : [],
             theme: parseTheme(m['theme']),
+            toolGroups: Array.isArray(m['toolGroups'])
+              ? (m['toolGroups'] as RenderedToolGroup[])
+              : [],
+            toolToggle: parseToolToggle(m['toolToggle']),
             suggestions: parseSuggestions(m['suggestions']),
             input: typeof m['input'] === 'string' ? m['input'] : '',
             inputHint: typeof m['inputHint'] === 'string' ? m['inputHint'] : '',
@@ -103,6 +110,16 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     default:
       return undefined;
   }
+}
+
+function parseToolToggle(raw: unknown): RenderedToolToggle | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const t = raw as Record<string, unknown>;
+  return {
+    pressed: t['pressed'] === true,
+    title: typeof t['title'] === 'string' ? t['title'] : '',
+    icon: typeof t['icon'] === 'string' ? t['icon'] : '',
+  };
 }
 
 function parseTheme(raw: unknown): RenderedTheme {

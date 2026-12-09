@@ -19,10 +19,30 @@ import {
   type RenderedScroll,
   type RenderedSuggestions,
   type RenderedTheme,
+  type RenderedToolGroup,
+  type RenderedToolToggle,
   type WebviewMessage,
 } from './webview/protocol';
 
 export const CHAT_VIEW_TYPE = 'soliscodeAiCoder.chat';
+const SHOW_TOOL_CALLS = 'chat.showToolCalls';
+
+function showToolCalls(): boolean {
+  return vscode.workspace.getConfiguration('soliscodeAiCoder').get<boolean>(SHOW_TOOL_CALLS, true);
+}
+
+/** Flips the setting where it is set: a workspace value would hide a user-level change. */
+async function toggleToolCalls(): Promise<void> {
+  const config = vscode.workspace.getConfiguration('soliscodeAiCoder');
+  const info = config.inspect<boolean>(SHOW_TOOL_CALLS);
+  const target =
+    info?.workspaceFolderValue !== undefined
+      ? vscode.ConfigurationTarget.WorkspaceFolder
+      : info?.workspaceValue !== undefined
+        ? vscode.ConfigurationTarget.Workspace
+        : vscode.ConfigurationTarget.Global;
+  await config.update(SHOW_TOOL_CALLS, !showToolCalls(), target);
+}
 
 /** Chat editor tabs, one per session or subagent (overview D6, §6.3). */
 export interface ChatPanels {
@@ -79,6 +99,9 @@ export interface RenderedChat {
   /** Header settings as `Label: value` (#37). */
   settings: string[];
   theme: RenderedTheme;
+  /** Hidden tool calls' lines and the header toggle (#81). */
+  toolGroups: RenderedToolGroup[];
+  toolToggle?: RenderedToolToggle | undefined;
   /** The slash-command completion popup (#80), and the argument hint shown in the input. */
   suggestions?: RenderedSuggestions | undefined;
   input: string;
@@ -263,7 +286,11 @@ class ChatPanel implements vscode.Disposable {
   }
 
   private view(node: SessionNode) {
-    return { ...chatView(this.ctx, node), testMode: this.deps.testMode === true };
+    return {
+      ...chatView(this.ctx, node),
+      showToolCalls: showToolCalls(),
+      testMode: this.deps.testMode === true,
+    };
   }
 
   scrollToRequest(key: string): void {
@@ -391,6 +418,9 @@ class ChatPanel implements vscode.Disposable {
         return;
       case 'reconnect':
         if (deps.store.getSession(this.sessionId)) await deps.sessions.reconnect(this.sessionId);
+        return;
+      case 'toggleToolCalls':
+        await toggleToolCalls();
         return;
       case 'openLog': {
         const root = deps.store.rootOf(this.sessionId);
@@ -539,6 +569,11 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
         for (const [id, panel] of this.panels) {
           if (!deps.store.get(id)) panel.scheduleUpdate();
         }
+      }),
+      // Every open chat follows the setting at once, including its history (#81).
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration(`soliscodeAiCoder.${SHOW_TOOL_CALLS}`))
+          for (const panel of this.panels.values()) panel.scheduleUpdate();
       }),
     );
     if (deps.onDidChangeHarnesses)

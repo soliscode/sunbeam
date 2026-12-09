@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SolisCodeApi } from '../../src/extension';
 import { type PermissionOutcome, type PermissionRequest } from '../../src/acp/types';
@@ -166,5 +168,58 @@ suite('Real agent: Claude Agent (opt-in)', function () {
       .join('');
     assert.match(reply, /THE END/, 'the story was not cut off');
     assert.equal(node().stopReason, 'end_turn');
+  });
+
+  test('hidden tool calls: a running line during the turn, a count per run after it (#81)', async () => {
+    const config = vscode.workspace.getConfiguration('soliscodeAiCoder');
+    await config.update('chat.showToolCalls', false, vscode.ConfigurationTarget.Global);
+    try {
+      await fs.writeFile(path.join(workspace, 't81-one.txt'), 'one\n');
+      await fs.writeFile(path.join(workspace, 't81-two.txt'), 'two\n');
+      const session = await api.sessions.startSession('claude-agent', workspace);
+      api.chat.open(session.id);
+      const rendered = () => api.chat.rendered(session.id);
+      await waitFor(() => rendered()?.composerEnabled === true, 30_000, 'chat ready');
+      const running = new Set<string>();
+      const watch = setInterval(() => {
+        for (const g of rendered()?.toolGroups ?? []) if (g.running) running.add(g.text);
+      }, 10);
+      try {
+        await api.sessions.prompt(
+          session.id,
+          'Without writing any text in between, use the Read tool on t81-one.txt, then the Read tool on ' +
+            't81-two.txt, then the Glob tool for "t81-*.txt". Use no other tools, then reply "done".',
+        );
+      } finally {
+        clearInterval(watch);
+      }
+      api.store.flush();
+      await waitFor(
+        () =>
+          (rendered()?.toolGroups ?? []).length > 0 &&
+          rendered()!.toolGroups.every((g) => !g.running),
+        10_000,
+        'group lines settled',
+      );
+      const r = rendered()!;
+      const tools = r.items.filter((i) => i.kind === 'tool');
+      console.log(`Tool calls: ${tools.map((t) => `${t.status}`).join(', ')}`);
+      console.log(`Running lines seen: ${[...running].join(' | ')}`);
+      console.log(`Group lines: ${r.toolGroups.map((g) => g.text).join(' | ')}`);
+      assert.ok(tools.length >= 2, 'the agent used several tools');
+      assert.ok(running.size > 0, 'a running tool was shown while the turn ran');
+      for (const t of tools) assert.equal(t.hidden, t.status !== 'failed', `${t.status} hidden`);
+      const counted = r.toolGroups.reduce(
+        (n, g) => n + Number(/^(\d+) tool calls?(, \d+ failures?)?$/.exec(g.text)?.[1] ?? NaN),
+        0,
+      );
+      assert.equal(counted, tools.length, 'every tool call is counted in a group line');
+      assert.ok(
+        r.toolGroups.every((g) => g.oneLine),
+        'one line each',
+      );
+    } finally {
+      await config.update('chat.showToolCalls', undefined, vscode.ConfigurationTarget.Global);
+    }
   });
 });
