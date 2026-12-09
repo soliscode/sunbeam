@@ -205,4 +205,20 @@ suite('SessionService against the mock agent', function () {
     r.store.flush();
     assert.equal(r.store.get(session.id)?.modifiedFiles.size, 0);
   });
+
+  test('v1: a prompt after a reload is added, not merged into a cached prompt with the same counter (#46)', async () => {
+    r = rig(dir, 'basic-v1');
+    const session = await r.service.startSession('mock', dir);
+    // A prompt from an earlier window, restored from the transcript cache: its counter restarted at 1.
+    r.store.apply(session.id, [
+      { type: 'MessageUpsert', role: 'user', messageId: 'local-1', text: 'earlier prompt' },
+    ]);
+    await r.service.prompt(session.id, '/clear');
+    r.store.flush();
+    const users = r.store
+      .get(session.id)!
+      .transcript.filter((t) => t.kind === 'message' && t.role === 'user')
+      .map((t) => (t.kind === 'message' ? t.text : ''));
+    assert.deepEqual(users, ['earlier prompt', '/clear']);
+  });
 });

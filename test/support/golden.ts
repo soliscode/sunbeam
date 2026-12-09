@@ -13,7 +13,7 @@ export function normalizeDump(dump: unknown, replacements: [string, string][]): 
   // Process-wide counters depend on which suites ran first: number them in order of appearance instead.
   for (const prefix of ['local', 'permission', 'elicitation']) {
     const seen = new Map<string, string>();
-    text = text.replace(new RegExp(`"${prefix}-\\d+"`, 'g'), (m) => {
+    text = text.replace(new RegExp(`"${prefix}-(?:[a-z0-9]+-)?\\d+"`, 'g'), (m) => {
       if (!seen.has(m)) seen.set(m, `"${prefix}-<${seen.size + 1}>"`);
       return seen.get(m) ?? m;
     });

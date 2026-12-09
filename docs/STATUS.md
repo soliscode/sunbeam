@@ -140,6 +140,20 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #46 — Chat: `/clear` after a reload neither shows nor clears ✅
+
+Branch: `fix/clear-after-reload`. Report (user, 2026-12-08): `/clear` did not appear in the chat and the chat before
+it stayed visible.
+
+- Cause: v1 prompts are recorded locally as `local-<n>`, and the counter restarted with each activation. The restored
+  transcript still held `local-1`, `local-2`, … from earlier windows, so a new prompt overwrote an old prompt with the
+  same ID instead of being appended. `/clear` then sat at the old position and hid little or nothing. Any v1 prompt
+  after a reload could overwrite an old one.
+- Fix: `SessionService` adds a per-run ID: `local-<runId>-<n>`. The golden normalizer accepts both forms.
+- Test: `v1: a prompt after a reload is added, not merged into a cached prompt…` (`test/unit/sessionService.test.ts`);
+  it fails without the fix.
+- Prompts already overwritten in cached transcripts stay as they are.
+
 ## #45 — Extension icon `{AI}` ✅
 
 Branch: `feature/ai-icon`. Request (user, 2026-12-08): the extension icon should be the letters "AI" in curly braces,
