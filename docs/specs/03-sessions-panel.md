@@ -28,10 +28,12 @@ per-session commands.
   variants (use `aggregateState` so a parent shows a child's
   `requires_action`), label = title fallback chain, description = `<harness> · <model>` (omit parts
   that are unknown), tooltip = `MarkdownString` with all collapsed + expanded fields.
-- **Expanded children** in this order: Session ID, Working Directory, Mode, Model, Model Config,
-  Speed, Thought Level, Usage, Other Settings (only if any). Rows for categories the agent doesn't
-  expose are omitted. Each child has a distinct `contextValue` (e.g. `soliscodeAiCoder.field.model`).
-- Usage formatting: `used/size` in k/M with percentage; cost formatted with `Intl.NumberFormat`
+- **Expanded children** in this order (#36): Working Directory, Model, Thought Level, Mode, Context,
+  Other Settings (only if any). Rows for categories the agent doesn't expose are omitted. There is no
+  Session ID row (Copy Session ID stays in the session context menu and the ID in the tooltip). Model
+  Config and Speed have no row of their own for now; they are listed under Other Settings. Each child
+  has a distinct `contextValue` (e.g. `soliscodeAiCoder.field.model`).
+- Context (was "Usage") formatting: `used/size` in k/M with percentage; cost formatted with `Intl.NumberFormat`
   using the reported currency (non-ISO units like `credits` shown as `<amount> credits`).
 - `resourceUri` on the Working Directory row so it gets a folder icon.
 - Use stable `TreeItem.id`s so expansion state survives refreshes; refresh only changed elements.
@@ -48,12 +50,15 @@ per-session commands.
 
 ### 4. Field interactions
 
-- Session ID row: click copies the ID (status bar message "Copied").
 - Working Directory row: context menu Reveal in Explorer (`revealInExplorer`), Open in New Window
   (`vscode.openFolder` with `forceNewWindow`), Copy Path.
-- Mode/Model/Model Config/Speed/Thought Level rows: click → QuickPick of options (grouped selects
+- Model/Thought Level/Mode rows: click → QuickPick of options (grouped selects
   shown with separators; booleans as On/Off) → `setConfig`. Show progress; on error, toast + log.
-- Other Settings: children per option with the same QuickPick behavior.
+- Model row (#36): when the current value is a `default` choice whose description is a short name (Claude
+  Agent puts the resolved model there, e.g. "Opus 5.5"), the row and the collapsed description show that
+  name; the tooltip adds the choice's own label. Otherwise the choice's label.
+- Other Settings: children per option (Model Config, Speed, then `other` options) with the same QuickPick
+  behavior.
 
 ### 5. Session context menu & commands
 

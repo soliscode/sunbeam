@@ -136,14 +136,14 @@ suite('Sessions panel (integration)', () => {
     const fields = fieldItems(id);
     assert.deepEqual(
       fields.map((f) => f.label),
-      ['Session ID', 'Working Directory', 'Mode', 'Model', 'Speed', 'Thought Level', 'Usage'],
-      'Model Config is not exposed by this agent',
+      ['Working Directory', 'Model', 'Thought Level', 'Mode', 'Context', 'Other Settings'],
+      '#36: no Session ID, Speed or Model Config rows; Speed is under Other Settings',
     );
     const byLabel = new Map(fields.map((f) => [f.label, f]));
     assert.equal(byLabel.get('Mode')?.description, 'Default', 'legacy modes');
-    assert.equal(byLabel.get('Speed')?.description, 'Off');
+    assert.equal(byLabel.get('Other Settings')?.description, '1', 'Speed');
     assert.equal(
-      byLabel.get('Usage')?.description,
+      byLabel.get('Context')?.description,
       '54k / 200k (27%) · —',
       'unknown cost, never $0',
     );

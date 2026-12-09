@@ -65,6 +65,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-08 — Sessions panel expanded rows (overview §6.1; phase 3 §2, §4; #36)
+
+- Order: Working Directory, Model, Thought Level, Mode, Context, Other Settings. "Usage" is now "Context".
+- No Session ID row; Model Config and Speed moved under Other Settings.
+- The Model row shows the resolved model for a `default` choice.
+
 ### 2026-12-08 — Session title set at creation (overview §5, §6.1; phase 7 §1, §1a; #34)
 
 - §5: `SessionRecord.fixedTitle`; `titleOverride` also holds the title set at creation or import.
@@ -104,6 +110,43 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #36 — Sessions panel: simpler expanded rows; the model in use ✅
+
+Branch: `feature/session-rows`. Request (user, 2026-12-08): remove the Session ID row; Model and Thought Level
+show "Default" but should show the values in use; rename Usage to "Context"; remove Model Config and Speed for
+now; order: directory, model, thought level, mode, context.
+
+What was verified (`@agentclientprotocol/claude-agent-acp` 0.115.1, `dist/session-model.js` and
+`session-effort.js`):
+
+- Claude Agent reports `currentValue: "default"` for both options.
+- The `default` model choice's `description` is the resolved model's display name ("Opus 5.5"), when the adapter
+  knows it.
+- The `default` effort choice says nothing about what it resolves to: the CLI resolves it from the Claude
+  settings.
+- Concrete values (no Default rows; `_meta.jetbrains.air.recommendedValue`) are sent only to clients that
+  declare the JetBrains AIR `recommendedValue` capability.
+
+Decisions (user, 2026-12-08):
+
+1. **Resolve on our side; no AIR opt-in.** `resolvedLabel` (`src/model/config.ts`): for a select whose current
+   value is `default`, use that choice's description when it is a short single line (≤ 40 characters), else
+   the choice's label. The Model row, the collapsed row description and the chat header use it. The row
+   tooltip shows both ("Opus 5.5 (Default (recommended))"). Thought Level keeps showing "Default".
+2. **Copy Session ID stays** in the session context menu, and the row tooltip now lists the Session ID. The
+   field row's menu entry is removed.
+
+Implementation choice: Model Config and Speed are not dropped. They are listed under Other Settings
+(`otherSettings` in `sessionPresentation.ts`), so an agent's speed or model config options stay changeable.
+
+Tests:
+
+- Unit: row order and labels, the tooltip ID, Other Settings, and the resolved model (a name, prose, none).
+- Integration: the Sessions panel test expects the new rows.
+
+`npm run check:full` passes: 219 unit tests, 59 integration tests on VS Code 1.149.1, the packaging gate and the VSIX
+smoke test.
 
 ## #34 — Session title set in the New Session form ✅
 

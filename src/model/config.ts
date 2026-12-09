@@ -64,7 +64,23 @@ export function getOtherConfig(node: SessionNode): ConfigView[] {
     .map((option) => ({ option, currentLabel: currentLabel(option), legacyMode: false }));
 }
 
-/** Model display (overview §3.6): current value of the `model`-category option. */
+/**
+ * The value actually in use (#36). Agents may report a "default" choice whose description names what it runs:
+ * Claude Agent's `default` model row describes the resolved model ("Opus 5.5"). Then that name is shown; a
+ * description that is long or spans lines is prose, not a name, and the choice's own label stays.
+ */
+export function resolvedLabel(view: ConfigView): string {
+  const { option } = view;
+  if (option.type !== 'select' || toText(option.currentValue) !== 'default')
+    return view.currentLabel;
+  const description = option.choices.find((c) => c.value === 'default')?.description?.trim();
+  return description && description.length <= 40 && !/[\r\n]/.test(description)
+    ? description
+    : view.currentLabel;
+}
+
+/** Model display (overview §3.6): the model in use, from the `model`-category option. */
 export function modelLabel(node: SessionNode): string | undefined {
-  return getConfig(node, 'model')?.currentLabel;
+  const view = getConfig(node, 'model');
+  return view && resolvedLabel(view);
 }
