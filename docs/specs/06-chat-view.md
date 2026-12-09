@@ -92,12 +92,20 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     an info notice; no prompt is sent. Tab only inserts it. Any other command shows its input hint greyed out in
     the input until something is typed. ACP gives commands only an unstructured hint (v1 `input.hint`, v2
     `{type: "text", hint}`), so there is no list for their arguments.
-- `@file` mention: QuickPick of workspace files → attached as ACP resource link content blocks
+- Button row (#91): one row under the input. Tool buttons sit on the left: Attach a file (paper clip, codicon
+  `attach`) and Slash commands (a "/" drawn as text, since codicons have no slash glyph); later buttons join them.
+  Send (paper plane) is at the right end. There is no button beside the input. The slash button replaces the input
+  with `/` and opens the full command list; it is disabled while the agent has no commands. While a turn runs and
+  nothing is typed or attached, Send becomes Stop (`debug-stop`, "Stop the turn"), which cancels the turn; once
+  something is typed it is Send again and queues the prompt.
+- `@file` mention: typing `@` (or the paper-clip button) opens a QuickPick of workspace files → attached as ACP
+  resource link content blocks
   (only if the agent's prompt capabilities allow embedded context/resource links; otherwise plain
   path text).
 - Optional "Add selection" command from the editor context menu: sends the current selection as an
   embedded resource to the session chosen via QuickPick (defaults to the selected session).
-- While a turn runs (or waits for the user), the input stays enabled and Cancel is shown. Enter queues the
+- While a turn runs (or waits for the user), the input stays enabled and Send becomes Stop while the input is
+  empty (#91). Enter queues the
   prompt with its attachments (only one turn runs at a time). Queued prompts show above the input, oldest first,
   and can be edited (moved back into the input) or removed. When the session is idle again, the oldest is sent, one
   per turn. For v2, the turn ends with the idle `state_update` (the prompt response only acknowledges insertion).
