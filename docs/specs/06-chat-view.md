@@ -45,6 +45,12 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   keeps it at the bottom. Scrolling up stops following; scrolling back to the bottom resumes it.
 - Header: title, state pill, harness · model, usage mini-bar; buttons: Cancel (when running and
   allowed), Open Info (selects session in panels), Open Protocol Log.
+- Header settings (#37): Model, Thought Level and Mode, for the categories the node exposes, with the
+  same values as the Sessions panel rows (Model shows the model in use). On a connected top-level
+  session each is a button that opens the Sessions panel's QuickPick (`soliscodeAiCoder.changeSetting`);
+  subagents and disconnected sessions show them as text. When the node has a Model setting, the
+  subtitle shows only the harness. Both views read the store, so a change made in either, or reported
+  by the agent (`config_option_update`, `current_mode_update`), shows in both.
 
 ### 3. Links out (webview → `postMessage` → extension → `LinkService`)
 

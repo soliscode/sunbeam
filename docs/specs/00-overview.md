@@ -249,6 +249,8 @@ one level. Selecting a different session in the Sessions Panel resets the drill 
 - **Links out:** tool-call `locations` → open file at line; diff content → diff of that single edit
   (`oldText`/`newText` as virtual docs); subagent spawn/message → that subagent's chat tab.
   Links post a message to the extension, which calls `LinkService` (never open URIs from the webview).
+- Header: Model, Thought Level and Mode as buttons that open the same QuickPick as the Sessions panel
+  rows (#37); read-only for subagents and while disconnected.
 - Top-level sessions: prompt box (multi-line, Enter to send, Shift+Enter newline), slash-command
   completion from `available_commands_update`, Cancel button while running, inline permission
   request cards (buttons per option) and elicitation forms.
