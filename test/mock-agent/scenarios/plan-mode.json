@@ -61,6 +61,19 @@
       },
       {
         "update": {
+          "sessionUpdate": "plan_update",
+          "plan": {
+            "type": "items",
+            "planId": "plan",
+            "entries": [
+              { "content": "Split the module", "status": "completed", "priority": "high" },
+              { "content": "Add tests", "status": "in_progress", "priority": "medium" }
+            ]
+          }
+        }
+      },
+      {
+        "update": {
           "sessionUpdate": "current_mode_update",
           "currentModeId": "default"
         }

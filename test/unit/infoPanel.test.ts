@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type InternalEvent } from '../../src/model/events';
-import { findPlan, proposedPlan } from '../../src/model/plans';
+import { findPlan, markdownSteps, planSteps, proposedPlan } from '../../src/model/plans';
 import { SessionStore } from '../../src/model/SessionStore';
 import { type SessionRecord, type SubagentNode } from '../../src/model/types';
 import { DeferredClicks } from '../../src/views/ClickRouter';
@@ -10,6 +10,7 @@ import {
   planDocLabel,
   planEntryIcon,
   planLabel,
+  planProgress,
   showNoPlan,
   subagentRow,
   truncate,
@@ -49,7 +50,7 @@ suite('info presentation', () => {
     assert.deepEqual(planEntryIcon(undefined), { icon: 'circle-large-outline' });
   });
 
-  test('the latest plan replaces the shown one; empty plans hidden; "No plan" after a removal (#43)', () => {
+  test('the latest plan of each kind is shown: document, then checklist; empty plans hidden; "No plan" after a removal (#43, #49)', () => {
     const store = storeWithSession();
     const node = store.get('s')!;
     assert.equal(showNoPlan(node), false, 'never had a plan: no placeholder');
@@ -64,9 +65,26 @@ suite('info presentation', () => {
     store.apply('s', [md]);
     assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan']);
     store.apply('s', [items('First step')]);
-    assert.deepEqual(visiblePlans(node).map(planLabel), ['First step'], 'a new plan replaces it');
+    assert.deepEqual(
+      visiblePlans(node).map(planLabel),
+      ['Rollout plan', 'Checklist'],
+      'a checklist shows next to the plan document',
+    );
     store.apply('s', [items('Updated step')]);
-    assert.deepEqual(visiblePlans(node).map(planLabel), ['Updated step'], 'an update keeps it');
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Rollout plan', 'Checklist']);
+    assert.equal(
+      planSteps(visiblePlans(node)[1])?.[0]?.content,
+      'Updated step',
+      'an update keeps it',
+    );
+    store.apply('s', [
+      { type: 'PlanUpsert', plan: { planId: 'md2', type: 'markdown', content: '# Second plan' } },
+    ]);
+    assert.deepEqual(
+      visiblePlans(node).map(planLabel),
+      ['Second plan', 'Checklist'],
+      'a new document replaces the document only',
+    );
     assert.ok(node.plans.has('md'), 'the chat keeps every plan');
     store.apply('s', [
       {
@@ -74,13 +92,69 @@ suite('info presentation', () => {
         plan: { planId: '__legacy', type: 'items', entries: [{ content: 'x' }] },
       },
     ]);
-    assert.deepEqual(visiblePlans(node).map(planLabel), ['Plan']);
+    assert.deepEqual(visiblePlans(node).map(planLabel), ['Second plan', 'Plan']);
     store.apply('s', [
       { type: 'PlanUpsert', plan: { planId: 'empty', type: 'items', entries: [] } },
+      { type: 'PlanRemoved', planId: 'md2' },
     ]);
-    assert.deepEqual(visiblePlans(node), [], 'an empty plan shows nothing');
+    assert.deepEqual(visiblePlans(node), [], 'an empty or removed plan shows nothing');
     store.apply('s', [items('Again'), { type: 'PlanRemoved', planId: 'items' }]);
     assert.equal(showNoPlan(node), true, 'had a plan, now gone: placeholder');
+  });
+
+  test('Markdown plan steps: numbered items, else top-level bullets; checkboxes; code skipped (#49)', () => {
+    const plan = [
+      '# Refactor plan',
+      '',
+      '## Context',
+      '- not a step: there are numbered items',
+      '',
+      '## Change',
+      '',
+      '1. **Model** (`src/model/`): split the',
+      '   store in two.',
+      '   - nested detail',
+      '   ```ts',
+      '   1. not a step (code)',
+      '   ```',
+      '2) [x] Update the [docs](docs/README.md)',
+      '10. Ship it',
+      '',
+      'Done when tests pass.',
+      '3. Verify',
+    ].join('\n');
+    const steps = markdownSteps(plan);
+    assert.deepEqual(
+      steps.map((s) => [s.content, s.status]),
+      [
+        ['Model (src/model/): split the store in two.', 'pending'],
+        ['Update the docs', 'completed'],
+        ['Ship it', 'pending'],
+        ['Verify', 'pending'],
+      ],
+    );
+    assert.match(steps[0]?.detail ?? '', /nested detail[\s\S]*not a step \(code\)/);
+    assert.deepEqual(
+      markdownSteps('Intro\n\n- [ ] First\n  - sub\n- Second\n\n* Third').map((s) => s.content),
+      ['First', 'Second', 'Third'],
+      'no numbered items: top-level bullets',
+    );
+    assert.deepEqual(markdownSteps('# Just a heading\n\nProse only.'), []);
+    const md = { planId: 'p', type: 'markdown', content: plan } as const;
+    assert.equal(planSteps(md)?.length, 4);
+    assert.equal(planProgress(md), '1/4 done');
+    assert.equal(
+      planProgress({
+        planId: 'c',
+        type: 'items',
+        entries: [
+          { content: 'a', status: 'completed' },
+          { content: 'b', status: 'in_progress' },
+        ],
+      }),
+      '1/2 done',
+    );
+    assert.equal(planSteps({ planId: 'o', type: 'other', raw: {} }), undefined);
   });
 
   test('a new conversation (/clear) and a reconnect clear the shown plan (#43)', () => {
