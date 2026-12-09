@@ -11,6 +11,7 @@ import { type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
 import { chatItems, chatView, nodeTitle, titleLink, type ChatContext } from './chatPresentation';
 import { FileExistenceCache, isFileInRoots } from './fileExistence';
+import { type PromptTarget } from './promptEditor';
 import { isString, parseWebviewMessage } from './webviewMessages';
 import {
   type AttachmentView,
@@ -84,6 +85,8 @@ export interface ChatPanelDeps {
   changeSetting(sessionId: string, optionId: string): Promise<void>;
   /** Reports a failed action (throttled toast, details in the logs). */
   reportError(sessionId: string, err: unknown): void;
+  /** The composer's Edit button (#94): opens the prompt editor with the composer's text. */
+  editPrompt?(sessionId: string, text: string): Promise<void>;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -156,6 +159,8 @@ class ChatPanel implements vscode.Disposable {
   private readonly attachments = new Map<string, { label: string; attachment: PromptAttachment }>();
   private attachmentSeq = 0;
   private pendingScroll: string | undefined;
+  /** Composer text to set once the webview is ready (#94). */
+  private pendingInput: { text: string; onlyIfEmpty: boolean } | undefined;
   /** Test mode: the last `rendered` report (cleared while the webview is not loaded). */
   rendered: RenderedChat | undefined;
   /** Test messages not acknowledged yet, by sequence; re-sent after every `ready` (the page may reload). */
@@ -271,6 +276,10 @@ class ChatPanel implements vscode.Disposable {
     this.sentOrder = items.map((i) => i.id);
     this.post({ type: 'snapshot', view: this.view(node), items });
     this.postAttachments();
+    if (this.pendingInput) {
+      this.post({ type: 'setInput', ...this.pendingInput });
+      this.pendingInput = undefined;
+    }
     this.takeRestoredDraft();
     if (this.pendingScroll) this.scrollToRequest(this.pendingScroll);
   }
@@ -330,6 +339,22 @@ class ChatPanel implements vscode.Disposable {
     this.postAttachments();
   }
 
+  /** Replaces the composer's text (#94), now or once the (re)loaded webview is ready. */
+  setInput(text: string, onlyIfEmpty: boolean): void {
+    if (this.ready) this.post({ type: 'setInput', text, onlyIfEmpty });
+    else this.pendingInput = { text, onlyIfEmpty };
+  }
+
+  /** Sends a prompt with the given (or all) attachments, like the composer's Send. */
+  async submit(text: string, attachmentIds?: string[]): Promise<void> {
+    const attachments = (attachmentIds ?? [...this.attachments.keys()])
+      .map((id) => this.attachments.get(id)?.attachment)
+      .filter((a): a is PromptAttachment => a !== undefined);
+    this.attachments.clear();
+    this.postAttachments();
+    await this.deps.sessions.submit(this.sessionId, text, attachments);
+  }
+
   /** Puts a prompt back into the composer: its text above what is typed, its attachments as chips. */
   private restoreInput(prompt: QueuedPrompt): void {
     for (const a of prompt.attachments) this.addAttachment(a);
@@ -368,15 +393,13 @@ class ChatPanel implements vscode.Disposable {
         this.sendSnapshot();
         for (const pending of this.testMessages.values()) this.post(pending);
         return;
-      case 'send': {
-        const attachments = msg.attachmentIds
-          .map((id) => this.attachments.get(id)?.attachment)
-          .filter((a): a is PromptAttachment => a !== undefined);
-        this.attachments.clear();
-        this.postAttachments();
-        await deps.sessions.submit(this.sessionId, msg.text, attachments);
+      case 'send':
+        await this.submit(msg.text, msg.attachmentIds);
         return;
-      }
+      case 'editPrompt':
+        if (deps.store.getSession(this.sessionId) && deps.editPrompt)
+          await deps.editPrompt(this.sessionId, msg.text);
+        return;
       case 'applySetting':
         // Not a settings command (any more, e.g. the agent dropped it): it goes to the agent as typed.
         if (!(await deps.sessions.applySettingsCommand(this.sessionId, msg.text)))
@@ -553,13 +576,15 @@ async function openHttpLink(href: string): Promise<void> {
  * `ChatPanels` on `WebviewPanel`s (phase 6): one tab per node, restored after reload by a serializer
  * (disconnected sessions show their cached transcript until phase 8 reconnects them).
  */
-export class ChatPanelManager implements ChatPanels, vscode.Disposable {
+export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Disposable {
   private readonly panels = new Map<string, ChatPanel>();
   /** The newest tab icon request per tab (see `applyIcon`). */
   private readonly iconRequests = new LatestRequest<ChatPanel>();
   private readonly disposables: { dispose(): void }[] = [];
   private readonly ctx: ChatContext;
   private lastActive: string | undefined;
+  /** Composer text for sessions whose chat tab is closed (#94), set when the tab opens. */
+  private readonly pendingInputs = new Map<string, { text: string; onlyIfEmpty: boolean }>();
 
   constructor(private readonly deps: ChatPanelDeps) {
     const files = new FileExistenceCache(() => {
@@ -632,6 +657,11 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
       if (this.panels.get(sessionId) === chat) this.panels.delete(sessionId);
     });
     this.panels.set(sessionId, chat);
+    const input = this.pendingInputs.get(sessionId);
+    if (input) {
+      this.pendingInputs.delete(sessionId);
+      chat.setInput(input.text, input.onlyIfEmpty);
+    }
     if (panel.active) this.lastActive = sessionId;
     chat.trackActive(() => {
       this.lastActive = sessionId;
@@ -681,6 +711,25 @@ export class ChatPanelManager implements ChatPanels, vscode.Disposable {
   attach(sessionId: string, attachment: PromptAttachment): void {
     this.open(sessionId);
     this.panels.get(sessionId)?.addAttachment(attachment);
+  }
+
+  /** The prompt editor's Send (#94): the text goes with the composer's attachments, and the composer empties. */
+  sendPrompt(sessionId: string, text: string): void {
+    const chat = this.panels.get(sessionId);
+    chat?.setInput('', false);
+    this.pendingInputs.delete(sessionId);
+    const sent = chat ? chat.submit(text) : this.deps.sessions.submit(sessionId, text, []);
+    sent.catch((err: unknown) => {
+      this.deps.reportError(sessionId, err);
+    });
+  }
+
+  setInput(sessionId: string, text: string, options: { onlyIfEmpty?: boolean } = {}): void {
+    const onlyIfEmpty = options.onlyIfEmpty === true;
+    const chat = this.panels.get(sessionId);
+    if (chat) chat.setInput(text, onlyIfEmpty);
+    else if (this.deps.store.get(sessionId))
+      this.pendingInputs.set(sessionId, { text, onlyIfEmpty });
   }
 
   activeChat(): string | undefined {

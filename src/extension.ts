@@ -14,6 +14,7 @@ import { TrackingBroker } from './model/TrackingBroker';
 import { type InteractionBroker } from './acp/InteractionBroker';
 import { ChatPanelManager } from './chat/ChatPanels';
 import { registerChatCommands } from './chat/chatCommands';
+import { PromptEditors } from './chat/promptEditor';
 import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
 import { SessionsPanel } from './views/SessionsPanel';
@@ -40,6 +41,8 @@ export interface SunbeamApi {
   infoPanel: InfoPanel;
   selection: SelectionService;
   chat: ChatPanelManager;
+  /** The rich prompt editor (#94). */
+  promptEditors: PromptEditors;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
   setPrompter(prompter: Prompter): void;
   worktrees: WorktreeService;
@@ -213,8 +216,10 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     reportError: (id, err) => {
       errors.report(id, err);
     },
+    editPrompt: (id, text): Promise<void> => promptEditors.openEditor(id, text),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
+  const promptEditors: PromptEditors = new PromptEditors({ store, target: chat });
   let prompter: Prompter = new VscodePrompter();
   const worktrees = new WorktreeService(gitService, log);
   const sessionsPanel = new SessionsPanel({
@@ -261,6 +266,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     infoPanel,
     links,
     chat,
+    promptEditors,
     selection,
     registerChatCommands({ store, broker, chat, selectedSession: () => selection.sessionId }),
   );
@@ -318,6 +324,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     links,
     selection,
     chat,
+    promptEditors,
     setPrompter: (p) => {
       prompter = p;
     },

@@ -383,6 +383,12 @@ const historyButton = iconButton('history', 'Previous prompts', () => {
   toggleHistoryList();
 });
 historyButton.dataset['action'] = 'history';
+/** Opens the prompt in a Markdown editor beside the chat (#94); the composer keeps its text. */
+const editButton = iconButton('edit', 'Edit the prompt in an editor', () => {
+  hideSuggestions();
+  post({ type: 'editPrompt', text: input.value });
+});
+editButton.dataset['action'] = 'edit-prompt';
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
@@ -409,6 +415,7 @@ composer.append(
       attachButton,
       slashButton,
       historyButton,
+      editButton,
     ),
     sendButton,
   ),
@@ -449,6 +456,18 @@ function restoreInput(text: string): void {
   autosize();
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
+}
+
+/** The prompt editor (#94) sent the prompt (empty text) or kept it (its text), or closed unchanged. */
+function setInput(text: string, onlyIfEmpty: boolean): void {
+  if (onlyIfEmpty && input.value.trim() !== '') return;
+  history.reset();
+  input.value = text;
+  hideSuggestions();
+  renderGhost('');
+  renderSendButton();
+  autosize();
+  reportRendered();
 }
 
 function renderChips(): void {
@@ -894,6 +913,7 @@ function renderComposer(v: ChatView): void {
   attachButton.disabled = !c.enabled;
   slashButton.disabled = !c.enabled || c.commands.length === 0;
   historyButton.disabled = !c.enabled || c.history.length === 0;
+  editButton.disabled = !c.enabled;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
   renderSendButton();
   input.placeholder = c.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
@@ -1181,6 +1201,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'restoreInput':
       restoreInput(msg.text);
+      return;
+    case 'setInput':
+      setInput(msg.text, msg.onlyIfEmpty);
       return;
     case 'scrollTo':
       scrollToItem(msg.itemId);
