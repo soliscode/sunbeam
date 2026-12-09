@@ -14,7 +14,7 @@ import {
   visiblePlans,
 } from '../../src/views/infoPresentation';
 import { SelectionService } from '../../src/views/SelectionService';
-import { subagentRow, truncate } from '../../src/views/sessionPresentation';
+import { subagentFinished, subagentRow, truncate } from '../../src/views/sessionPresentation';
 import { MemoryLogger } from '../support/fakes';
 
 const record = (id: string): SessionRecord => ({
@@ -267,7 +267,27 @@ suite('info presentation', () => {
     assert.equal(plain.label, 'plain');
     assert.equal(plain.description, '');
     assert.equal(plain.status.icon, 'ellipsis');
-    assert.equal(plain.contextValue, 'sunbeam.subagent');
+    assert.equal(plain.contextValue, 'sunbeam.subagent finished', 'no state reported: finished');
+  });
+
+  test('subagent rows (#106): finished replaces cancellable; a running or waiting subtree is not finished', () => {
+    const store = storeWithSession();
+    store.apply('s', [
+      sub('done', { state: { state: 'idle', stopReason: 'end_turn' }, canCancel: true }),
+      sub('cancelled', { state: { state: 'idle', stopReason: 'cancelled' } }),
+      sub('asking', { state: { state: 'requires_action' }, canCancel: true }),
+      sub('replayed', { state: { state: 'unknown' } }),
+      sub('parent', { state: { state: 'idle', stopReason: 'end_turn' }, canCancel: true }),
+    ]);
+    store.apply('parent', [sub('nested', { state: { state: 'running' } })]);
+    const ctx = (id: string) => subagentRow(store, store.get(id) as SubagentNode).contextValue;
+    assert.equal(ctx('done'), 'sunbeam.subagent finished', 'no Cancel once finished');
+    assert.equal(ctx('cancelled'), 'sunbeam.subagent finished');
+    assert.equal(ctx('replayed'), 'sunbeam.subagent finished', 'unknown state counts as finished');
+    assert.equal(ctx('asking'), 'sunbeam.subagent cancellable', 'waiting for input');
+    assert.equal(ctx('parent'), 'sunbeam.subagent cancellable', 'a nested subagent still runs');
+    assert.equal(subagentFinished(store, 'nested'), false);
+    assert.equal(subagentFinished(store, 'done'), true);
   });
 
   test('breadcrumb and truncation', () => {

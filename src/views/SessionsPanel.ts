@@ -334,6 +334,13 @@ export class SessionsPanel implements vscode.Disposable {
       const id = this.nodeId(arg);
       if (id) await this.run('Cancel', () => sessions.cancel(id));
     });
+    // Hides a finished subagent from the panel (#106); its chat card still opens the transcript.
+    register('sunbeam.removeSubagent', (arg: SessionArg) => {
+      const id = this.nodeId(arg);
+      if (!id || !this.provider.removeSubagent(id)) return;
+      // An Info Panel drilled into the removed subtree pops back to the nearest visible ancestor.
+      this.deps.selection.prune((n) => this.provider.isShown(n));
+    });
     register('sunbeam.showInSessionInfo', async (arg: SessionArg) => {
       const id = this.nodeId(arg);
       if (!id) return;
