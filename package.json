@@ -1254,6 +1254,7 @@
     "test": "npm run build && npm run test:unit && npm run test:integration",
     "test:unit": "mocha --ui tdd \"out/test/unit/**/*.test.js\"",
     "test:integration": "node scripts/run-integration.mjs",
+    "test:real-agent": "npm run build && SOLISCODE_REAL_AGENT=1 MOCHA_GREP=\"Real agent\" node scripts/run-integration.mjs",
     "package": "npm run build -- --production && vsce package --no-dependencies",
     "notices": "node scripts/third-party-notices.mjs",
     "package:check": "node scripts/third-party-notices.mjs --check && node scripts/package-check.mjs",

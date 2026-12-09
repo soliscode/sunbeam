@@ -127,6 +127,12 @@ suite('harness resolution', () => {
       ],
     );
     assert.equal(defs[0]!.launch?.command, 'npx');
+    assert.deepEqual(
+      defs[0]!.launch.env,
+      { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' },
+      'Claude Agent opts into the todo/task tools (#53)',
+    );
+    assert.equal(defs[1]!.launch?.env, undefined, 'no default env for Codex');
     assert.equal(
       defs[2]!.launch,
       undefined,
@@ -170,7 +176,10 @@ suite('harness resolution', () => {
       'npx',
       'partial override keeps the registry command',
     );
-    assert.deepEqual(byId.get('claude-agent')!.launch?.env, { ANTHROPIC_API_KEY: '${env:MY_KEY}' });
+    assert.deepEqual(byId.get('claude-agent')!.launch?.env, {
+      CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
+      ANTHROPIC_API_KEY: '${env:MY_KEY}',
+    });
     assert.deepEqual(
       byId.get('antigravity')!.install?.args,
       ['--verbose'],
@@ -193,7 +202,21 @@ suite('harness resolution', () => {
       undefined,
     );
     assert.equal(defs[0]!.launch?.command, 'claude-agent-acp');
+    assert.deepEqual(
+      defs[0]!.launch.env,
+      { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' },
+      'a settings command keeps the built-in default env',
+    );
     assert.match(defs[1]!.launchError!, /Registry is not available/);
+  });
+
+  test('settings env overrides the built-in default env (#53)', () => {
+    const defs = buildHarnessDefinitions(
+      REGISTRY,
+      [{ id: 'claude-agent', env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: '0' } }],
+      'darwin-aarch64',
+    );
+    assert.deepEqual(defs[0]!.launch?.env, { CLAUDE_CODE_ENABLE_TODO_TOOLS: '0' });
   });
 
   test('templates expand env, home, workspace and cwd', () => {

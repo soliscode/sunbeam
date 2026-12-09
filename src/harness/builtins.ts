@@ -8,6 +8,8 @@ export interface BuiltinHarness {
   registryIds: string[];
   /** Start presets offered in New Session (#28); settings presets with the same id replace them. */
   presets?: readonly StartPreset[];
+  /** Default environment for the agent process: over the registry env, under the settings env. */
+  env?: Readonly<Record<string, string>>;
 }
 
 /** The built-in harnesses (overview D3). Registry IDs verified against the live registry on 2026-12-08. */
@@ -17,6 +19,9 @@ export const BUILTIN_HARNESSES: readonly BuiltinHarness[] = [
     displayName: 'Claude Agent',
     icon: 'sparkle',
     registryIds: ['claude-acp'],
+    // Claude Code ≥ 2.1.337 turns its TodoWrite/Task tools off for models it does not list (the Claude 5
+    // family), so the agent never sends checklist plan updates. This opts back in (#53).
+    env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' },
     presets: [
       {
         // Claude Agent ACP (≥ 0.115) serves `/remote-control [name]` itself and answers with the session URL.
