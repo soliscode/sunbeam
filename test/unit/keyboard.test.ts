@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { promptHistory } from '../../src/chat/chatPresentation';
-import { onFirstLine, onLastLine, PromptHistory } from '../../src/chat/webview/promptHistory';
+import {
+  filterHistory,
+  onFirstLine,
+  onLastLine,
+  PromptHistory,
+} from '../../src/chat/webview/promptHistory';
 import { nextMode } from '../../src/model/config';
 import { SessionStore } from '../../src/model/SessionStore';
 import { type InternalEvent as SessionEvent } from '../../src/model/events';
@@ -110,6 +115,28 @@ suite('keyboard shortcuts (#62)', () => {
       ];
       assert.deepEqual(promptHistory(transcript, 10), ['fix the bug', '/clear', 'next']);
       assert.deepEqual(promptHistory(transcript, 2), ['/clear', 'next']);
+    });
+  });
+
+  suite('history list', () => {
+    const entries = ['Fix the bug', 'add tests', 'fix lint\nand format'];
+
+    test('newest first; an empty filter lists everything', () => {
+      assert.deepEqual(
+        filterHistory(entries, '').map((m) => m.text),
+        ['fix lint\nand format', 'add tests', 'Fix the bug'],
+      );
+    });
+
+    test('the input filters by substring, any case, and the match is highlighted', () => {
+      const matches = filterHistory(entries, 'fix');
+      assert.deepEqual(
+        matches.map((m) => m.text),
+        ['fix lint\nand format', 'Fix the bug'],
+      );
+      assert.deepEqual(matches[1]?.ranges, [[0, 3]]);
+      assert.deepEqual(filterHistory(entries, 'format')[0]?.ranges, [[13, 19]]);
+      assert.deepEqual(filterHistory(entries, 'nothing'), []);
     });
   });
 

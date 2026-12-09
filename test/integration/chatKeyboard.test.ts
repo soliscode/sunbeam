@@ -87,6 +87,51 @@ suite('Chat keyboard shortcuts (integration, #62)', function () {
     await type('');
   });
 
+  test('the history button lists the prompts, filtered by the input; picking one replaces the text', async () => {
+    const popup = () => rendered()?.suggestions;
+    const users = () => rendered()?.items.filter((i) => i.kind === 'user').length ?? 0;
+    // Five lines; the mock answers it like "first".
+    const long = 'first line 1\nline 2\nline 3\nline 4\nline 5';
+    await type(long);
+    api.chat.testKey(sessionId, 'Enter');
+    await waitFor(() => users() === 3 && session()?.state === 'idle', 10_000, 'long prompt sent');
+    await type('');
+    api.chat.testClick(sessionId, '[data-action="history"]');
+    await waitFor(() => popup()?.kind === 'history', 5000, 'history list');
+    const p = popup()!;
+    assert.deepEqual(p.items, [long, 'second', 'first'], 'newest first');
+    assert.equal(p.selected, 0);
+    assert.equal(p.detailsShown, false, 'no details pane');
+    assert.deepEqual(p.lines, [3, 1, 1], 'up to three lines per prompt');
+
+    await type('sec');
+    await waitFor(() => popup()?.items.length === 1, 5000, 'filtered');
+    assert.deepEqual(popup()?.items, ['second']);
+    assert.deepEqual(popup()?.highlighted, ['sec']);
+    await type('zzz');
+    await waitFor(() => popup()?.empty === 'No matching prompts', 5000, 'nothing matches');
+    api.chat.testKey(sessionId, 'Enter');
+    await waitFor(() => popup() === undefined, 5000, 'Enter closes the empty list');
+    assert.equal(rendered()?.input, 'zzz', 'nothing picked or sent');
+
+    await type('');
+    api.chat.testClick(sessionId, '[data-action="history"]');
+    await waitFor(() => popup()?.kind === 'history', 5000, 'history list again');
+    api.chat.testKey(sessionId, 'ArrowDown');
+    await waitFor(() => popup()?.selected === 1, 5000, 'second row');
+    api.chat.testKey(sessionId, 'Enter');
+    await waitFor(() => rendered()?.input === 'second', 5000, 'picked into the input');
+    assert.equal(popup(), undefined, 'list closed');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(users(), 3, 'not sent');
+
+    api.chat.testClick(sessionId, '[data-action="history"]');
+    await waitFor(() => popup()?.kind === 'history', 5000, 'opened by the button');
+    api.chat.testClick(sessionId, '[data-action="history"]');
+    await waitFor(() => popup() === undefined, 5000, 'closed by the button');
+    await type('');
+  });
+
   test('Shift+Tab switches to the next mode, wrapping around', async () => {
     assert.equal(session()?.modes?.current, 'default');
     api.chat.testKey(sessionId, 'Tab', { shift: true });

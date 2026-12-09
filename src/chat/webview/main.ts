@@ -28,7 +28,13 @@ import {
   type RenderedToolGroup,
   type WebviewMessage,
 } from './protocol';
-import { onFirstLine, onLastLine, PromptHistory } from './promptHistory';
+import {
+  filterHistory,
+  type HistoryMatch,
+  onFirstLine,
+  onLastLine,
+  PromptHistory,
+} from './promptHistory';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
 import { groupSummary, staysVisible, toolGroups, type ToolRow } from './toolGroups';
@@ -372,6 +378,11 @@ const slashButton = h(
   },
   h('span', { class: 'slash-glyph', 'aria-hidden': 'true' }, '/'),
 );
+/** Lists the session's previous prompts to pick one (#62). */
+const historyButton = iconButton('history', 'Previous prompts', () => {
+  toggleHistoryList();
+});
+historyButton.dataset['action'] = 'history';
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
@@ -397,6 +408,7 @@ composer.append(
       { class: 'tools', role: 'toolbar', 'aria-label': 'Composer' },
       attachButton,
       slashButton,
+      historyButton,
     ),
     sendButton,
   ),
@@ -487,12 +499,15 @@ interface Suggestion {
 }
 
 let suggestionKind: RenderedSuggestions['kind'] = 'command';
+/** The history list (#62) is open: the input filters it, and slash-command completion waits. */
+let historyOpen = false;
 let suggestionItems: Suggestion[] = [];
 let suggestionIndex = 0;
 /** Escape closed the popup: view updates leave it closed until the text changes. */
 let suggestionsDismissed = false;
 
 function hideSuggestions(): void {
+  historyOpen = false;
   suggestions.hidden = true;
   suggestionItems = [];
   suggestList.replaceChildren();
@@ -571,6 +586,42 @@ function choiceSuggestion(
   };
 }
 
+function historySuggestion({ text, ranges }: HistoryMatch): Suggestion {
+  return {
+    label: text,
+    prefix: '',
+    ranges,
+    current: false,
+    details: () => [],
+    // Replaces what is typed; never sends (#62).
+    accept: () => {
+      hideSuggestions();
+      history.reset();
+      input.value = text;
+      input.setSelectionRange(text.length, text.length);
+      autosize();
+      renderSendButton();
+      renderGhost('');
+      reportRendered();
+      input.focus();
+    },
+  };
+}
+
+/** The history button (#62): opens the list of previous prompts, filtered by the input; a second click closes it. */
+function toggleHistoryList(): void {
+  if (historyOpen) {
+    hideSuggestions();
+    reportRendered();
+  } else {
+    historyOpen = true;
+    suggestionIndex = 0;
+    suggestionsDismissed = false;
+    updateSuggestions();
+  }
+  input.focus();
+}
+
 function renderGhost(hint: string): void {
   ghost.replaceChildren(
     ...(hint ? [h('span', { class: 'ghost-typed' }, input.value), h('span', {}, hint)] : []),
@@ -579,6 +630,14 @@ function renderGhost(hint: string): void {
 }
 
 function updateSuggestions(): void {
+  if (historyOpen) {
+    renderGhost('');
+    showSuggestions(
+      'history',
+      filterHistory(view?.composer.history ?? [], input.value).map(historySuggestion),
+    );
+    return;
+  }
   const commands = view?.composer.commands ?? [];
   const context = completionContext(input.value);
   let items: Suggestion[] = [];
@@ -605,18 +664,40 @@ function updateSuggestions(): void {
     reportRendered();
     return;
   }
-  suggestionKind = context.kind === 'argument' ? 'argument' : 'command';
+  showSuggestions(context.kind === 'argument' ? 'argument' : 'command', items);
+}
+
+const LIST_LABELS: Record<RenderedSuggestions['kind'], string> = {
+  command: 'Commands',
+  argument: 'Values',
+  history: 'Previous prompts',
+};
+
+/** Shows the popup with `items`; the history list (#62) has no details pane and says so when nothing matches. */
+function showSuggestions(kind: RenderedSuggestions['kind'], items: Suggestion[]): void {
+  suggestionKind = kind;
   suggestionItems = items;
-  suggestionIndex = Math.min(suggestionIndex, items.length - 1);
-  suggestList.setAttribute('aria-label', suggestionKind === 'argument' ? 'Values' : 'Commands');
+  suggestionIndex = Math.max(0, Math.min(suggestionIndex, items.length - 1));
+  suggestions.classList.toggle('history', kind === 'history');
+  suggestList.setAttribute('aria-label', LIST_LABELS[kind]);
+  suggestDetails.replaceChildren();
   suggestList.replaceChildren(
+    ...(items.length === 0
+      ? [h('li', { class: 'suggest-empty muted', 'aria-disabled': 'true' }, 'No matching prompts')]
+      : []),
     ...items.map((item, i) => {
       const li = h(
         'li',
-        { role: 'option', id: `suggest-${i}`, 'aria-selected': 'false' },
+        {
+          role: 'option',
+          id: `suggest-${i}`,
+          'aria-selected': 'false',
+          // The full prompt, beyond the three lines shown (#62).
+          ...(kind === 'history' ? { title: item.label } : {}),
+        },
         h(
           'span',
-          { class: suggestionKind === 'command' ? 'suggest-label mono' : 'suggest-label' },
+          { class: kind === 'command' ? 'suggest-label mono' : 'suggest-label' },
           item.prefix,
           ...highlightParts(item.label, item.ranges).map((p) =>
             p.match ? h('span', { class: 'match' }, p.text) : p.text,
@@ -639,7 +720,11 @@ function updateSuggestions(): void {
   );
   suggestions.hidden = false;
   input.setAttribute('aria-expanded', 'true');
-  selectSuggestion(suggestionIndex, true);
+  if (items.length) selectSuggestion(suggestionIndex, true);
+  else {
+    input.removeAttribute('aria-activedescendant');
+    reportRendered();
+  }
 }
 
 /** Marks row `i` as selected, shows its details and (for keyboard moves) scrolls it into view. */
@@ -665,12 +750,18 @@ function onKey(e: KeyboardEvent): void {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const n = suggestionItems.length;
-      selectSuggestion((suggestionIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n, true);
+      if (n) selectSuggestion((suggestionIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n, true);
       return;
     }
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
       e.preventDefault();
-      suggestionItems[suggestionIndex]?.accept(e.key === 'Enter');
+      const item = suggestionItems[suggestionIndex];
+      if (item) item.accept(e.key === 'Enter');
+      else {
+        // The history list with nothing matching (#62): Enter only closes it.
+        hideSuggestions();
+        reportRendered();
+      }
       return;
     }
     if (e.key === 'Escape') {
@@ -759,6 +850,7 @@ sendButton.addEventListener('click', () => {
 });
 slashButton.addEventListener('click', () => {
   // Replaces what is typed and opens the full list (#91, user decision).
+  historyOpen = false;
   input.value = '/';
   input.setSelectionRange(1, 1);
   autosize();
@@ -801,13 +893,16 @@ function renderComposer(v: ChatView): void {
   input.disabled = !c.enabled;
   attachButton.disabled = !c.enabled;
   slashButton.disabled = !c.enabled || c.commands.length === 0;
+  historyButton.disabled = !c.enabled || c.history.length === 0;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
   renderSendButton();
   input.placeholder = c.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
   renderQueue(c.queued);
   history.setEntries(c.history);
   // Commands and current values can change while completing, and may arrive after `/` was typed.
-  if (!suggestionsDismissed && completionContext(input.value).kind !== 'none') updateSuggestions();
+  // The history list follows new prompts too (#62).
+  if (historyOpen || (!suggestionsDismissed && completionContext(input.value).kind !== 'none'))
+    updateSuggestions();
   reason.textContent = c.disabledReason ?? '';
   reason.hidden = !c.disabledReason;
 }
@@ -923,9 +1018,19 @@ function renderedToolToggle(): { pressed: boolean; title: string; icon: string }
 /** Test mode: the completion popup (#80). */
 function renderedSuggestions(): RenderedSuggestions | undefined {
   if (suggestions.hidden) return undefined;
-  const rows = [...suggestList.querySelectorAll<HTMLElement>('li')];
+  const rows = [...suggestList.querySelectorAll<HTMLElement>('li[role="option"]')];
+  const lines = (li: HTMLElement) => {
+    const label = li.querySelector<HTMLElement>('.suggest-label');
+    if (!label) return 0;
+    const style = getComputedStyle(label);
+    const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 13) * 1.4;
+    return Math.round(label.getBoundingClientRect().height / lineHeight);
+  };
   return {
     kind: suggestionKind,
+    empty: suggestList.querySelector('.suggest-empty')?.textContent ?? '',
+    lines: rows.map(lines),
+    detailsShown: getComputedStyle(suggestDetails).display !== 'none',
     items: rows.map((li) => li.querySelector('.suggest-label')?.textContent ?? ''),
     highlighted: rows.map((li) =>
       [...li.querySelectorAll('.match')].map((m) => m.textContent).join(''),

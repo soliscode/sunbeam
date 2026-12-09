@@ -290,7 +290,13 @@ export interface RenderedTheme {
 
 /** The slash-command completion popup (integration tests, #80); undefined while it is closed. */
 export interface RenderedSuggestions {
-  kind: 'command' | 'argument';
+  kind: 'command' | 'argument' | 'history';
+  /** The history list's "nothing matches" row (#62); empty otherwise. */
+  empty: string;
+  /** Lines each row's label takes (the history list shows up to three, #62). */
+  lines: number[];
+  /** The details pane is displayed (not for the history list, #62). */
+  detailsShown: boolean;
   /** Row labels, in order. */
   items: string[];
   /** The highlighted characters of each row, joined. */

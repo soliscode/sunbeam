@@ -64,6 +64,7 @@ suite('Chat composer button row (integration, #91)', function () {
       [
         ['attach', 'attach', 'Attach a file (@)'],
         ['slash-commands', '/', 'Slash commands (/)'],
+        ['history', 'history', 'Previous prompts'],
       ],
     );
     assert.deepEqual(
