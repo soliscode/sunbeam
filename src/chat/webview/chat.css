@@ -531,6 +531,32 @@ code {
   color: var(--vscode-descriptionForeground);
 }
 
+/* Walkthrough (#73): what a turn did, after its last item. */
+.walkthrough-section {
+  margin-top: 4px;
+}
+
+.walkthrough-heading {
+  font-weight: 600;
+  font-size: 0.95em;
+}
+
+.walkthrough-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0;
+}
+
+.walkthrough-list li {
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+}
+
+.walkthrough-usage {
+  margin-top: 4px;
+  font-size: 0.95em;
+}
+
 .status-line {
   color: var(--vscode-descriptionForeground);
   font-size: 0.95em;

@@ -66,6 +66,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Turn walkthrough (overview §6.3, chat spec §2–3; #73)
+
+- Each turn that did work ends with a walkthrough card in the chat: changed files (diff vs merge-base), commands with
+  their exit status, completed plan steps, subagents started, cost difference and context change. The turn-end
+  notification summary and a Session Info "Last turn" row were split out (#113, #114).
+
 ### 2026-12-10 — Rich chat Markdown (chat spec §2; #69)
 
 - Agent Markdown in the chat gains syntax-highlighted code, LaTeX (MathML) and Mermaid diagrams; copying gives the
@@ -296,6 +302,47 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #73 — Chat: per-turn walkthrough card ✅
+
+Branch: `feature/73-turn-walkthrough`. Decisions (user, recorded in #73): derived only, so the agent instructions
+are unchanged; a card for every ended turn (also cancelled or failed) that changed files, ran commands or completed
+steps; cost difference plus context; files open the diff vs merge-base; the parent lists its own work plus links
+to the subagents it started. Out of scope: the notification line (#113) and the Session Info row (#114).
+
+- **Model** (`src/model/turnSummary.ts`, pure): `buildTurnSummary` takes the transcript items after the previous turn
+  end or divider. Changed files reuse `ModifiedFilesTracker`'s evidence rules on a fresh map: diff content, `locations`
+  of completed `edit` / `delete` / `move` calls, and `fs/write_text_file` writes during the turn. Commands are
+  `execute` tool calls: the command comes from the terminal, then `rawInput.command` (string or argv), then the title.
+  The outcome comes from the terminal exit status, then the tool status. Completed steps are checklist entries
+  completed now but not at the turn start (keyed by plan id + content). Subagents are the `subagent` items in the
+  turn. Usage is copied at the start and at the end.
+- **Store**: a turn starts on `setPromptInFlight(true)` (v1), on a running / requires-action `state_update` (v2) or on
+  a subagent's running state. Only the first start counts, so a steer or a v2 prompt + state update does not reset
+  it. When the turn ends, the summary goes on the `turnEnd` item if the turn did work. Since the item is JSON, the
+  transcript cache keeps it. Replayed history gets no snapshot and no summary.
+  - Change: a subagent seen running now gets a `turnEnd` item when its `subagent_update` reports idle. Before, only
+    `lastTurnEndedAt` was set, so its chat had no turn boundary. Cancelled or failed subagent turns now show the
+    usual "Turn ended: …" line in their chat.
+- **Chat** (`chatPresentation.ts`, `render.ts`): a `walkthrough` item (id `<turnEnd id>w`) before the turn-end status
+  line. The tool card of each command is revealed through the webview's `scrollToItem`, which also finds hidden tool
+  calls (#81) through their group line. File links post `openTurnFile` (item id + index, validated). The host
+  resolves the path from the transcript and calls `LinkService.openFileDiff`.
+- **Decisions**: the cost difference needs a cost at both ends in one currency. A session's first turn usually has no
+  usage before it, so its cost shows `—`: the rule is never to show a guessed `$0`. The context difference is signed
+  (`−70k` after compaction) and `±0` when unchanged. Commands show their first line, cut at 120 characters, with the
+  full command (up to 2000 characters) as the tooltip. A walkthrough with more than 8 rows starts collapsed.
+  Subagents alone don't make a turn "did work", since their own chats have their walkthroughs.
+- **Found**: v1 client terminals never pass their command to the store (`TerminalState.command` stays empty), so
+  their cards show the terminal ID and the walkthrough falls back to the tool title → #115.
+- **Tests**: unit `test/unit/turnSummary.test.ts` (turn range, command text and outcome, builder, v1 / v2 / subagent
+  / replay store flows, steer, cost and context formatting, chat item, file resolution, message validation); the
+  chat view-model test and the v1 golden store dump now include the walkthrough. Integration
+  `test/integration/chatWalkthrough.test.ts` with scenario `walkthrough` (card content and order, diff link, reveal of
+  the tool card).
+
+`npm run check:full` passed: 374 unit tests, 128 integration tests, the packaging gate (VSIX 38 files) and the VSIX
+smoke test.
 
 ## #69 — Chat: highlighted code, LaTeX and Mermaid ✅
 

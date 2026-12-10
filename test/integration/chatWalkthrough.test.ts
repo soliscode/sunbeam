@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { type SunbeamApi } from '../../src/extension';
+import { waitFor } from '../support/fakes';
+import { mockLaunch } from '../support/mockAgent';
+
+const EXTENSION_ID = 'soliscode.sunbeam';
+const CARD = '[data-kind="walkthrough"]';
+
+suite('Chat view, turn walkthrough (integration, #73)', function () {
+  this.timeout(60_000);
+  let api: SunbeamApi;
+  let workspace: string;
+  let sessionId: string;
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
+  const rendered = () => api.chat.rendered(sessionId);
+  const items = () => rendered()?.items ?? [];
+  const walkthrough = () => items().find((i) => i.kind === 'walkthrough');
+  const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+
+  async function click(selector: string): Promise<void> {
+    await waitFor(() => rendered() !== undefined, 10_000, 'chat rendered');
+    api.chat.testClick(sessionId, selector);
+  }
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    // The file as the scripted edit left it.
+    await fs.writeFile(path.join(workspace, 'walk.txt'), 'two\n');
+    api.setInteractionBroker(undefined);
+    const launch = mockLaunch('walkthrough');
+    await config().update(
+      'harnesses',
+      [
+        {
+          id: 'mock-walkthrough',
+          displayName: 'Mock walkthrough',
+          command: launch.command,
+          args: launch.args,
+          env: launch.env,
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    await waitFor(() => !!api.registry.get('mock-walkthrough'), 5000, 'walkthrough harness');
+    sessionId = (await api.sessions.startSession('mock-walkthrough', workspace)).id;
+    api.chat.open(sessionId);
+    await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'composer ready');
+    // Usage and the plan arrive right after session/new: the turn starts from them.
+    await waitFor(() => api.store.get(sessionId)?.usage?.used === 40_000, 5000, 'usage');
+  });
+
+  suiteTeardown(async () => {
+    for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await fs.rm(path.join(workspace, 'walk.txt'), { force: true });
+  });
+
+  test('the turn ends with a walkthrough: files, commands, steps, cost and context', async () => {
+    api.chat.testInput(sessionId, 'edit and check');
+    await click('.send');
+    await waitFor(() => !!walkthrough(), 10_000, 'walkthrough card');
+    const card = walkthrough()!;
+    assert.equal(card.expanded, true, 'short walkthroughs start open');
+    assert.match(
+      card.text,
+      /Walkthrough · 1 file changed · 1 command \(1 failed\) · 1 step done · \+\$0\.12/,
+    );
+    assert.match(card.text, /Files changed\s*walk\.txt M/);
+    assert.match(card.text, /Commands\s*Run node exit 2/);
+    assert.match(card.text, /Steps completed\s*Edit walk\.txt/);
+    assert.doesNotMatch(card.text, /Run the checks/, 'only steps completed in this turn');
+    assert.match(card.text, /Cost \+\$0\.12 · Context 54k \/ 200k \(\+14k\)/);
+    // Right after the turn's last item.
+    const kinds = items().map((i) => i.kind);
+    assert.equal(kinds.at(-1), 'walkthrough');
+  });
+
+  test('a changed file opens its diff; a command reveals its tool card', async () => {
+    await click(`${CARD} [data-action="open-turn-file"]`);
+    await waitFor(() => activeTab()?.input instanceof vscode.TabInputTextDiff, 5000, 'diff tab');
+    // Merge-base when the workspace is a repository, else the agent's previous text.
+    assert.match(
+      activeTab()?.label ?? '',
+      /^walk\.txt \((merge-base|agent's previous text) ↔ working tree\)$/,
+    );
+    const input = activeTab()?.input as vscode.TabInputTextDiff;
+    assert.equal(input.modified.fsPath, path.join(workspace, 'walk.txt'));
+
+    api.chat.open(sessionId);
+    const tool = items().find((i) => i.kind === 'tool' && i.text.includes('node'));
+    assert.ok(tool, 'the command tool card');
+    await click(`${CARD} [data-action="reveal-tool"]`);
+    await waitFor(
+      () => rendered()?.scroll.highlighted?.id === tool.id,
+      5000,
+      'the tool card is highlighted',
+    );
+  });
+});

@@ -13,6 +13,8 @@ export interface RenderContext {
   post(message: WebviewMessage): void;
   /** Open/closed state of collapsible sections, by `<itemId>/<section>`; survives re-rendering. */
   open: Map<string, boolean>;
+  /** Scrolls to a chat item and highlights it (a walkthrough's command reveals its tool card, #73). */
+  reveal(itemId: string): void;
 }
 
 const TOOL_ICONS: Record<string, string> = {
@@ -278,6 +280,127 @@ function planCard(ctx: RenderContext, item: Extract<ChatItem, { kind: 'plan' }>)
     'div',
     { class: 'card plan' },
     collapsible(ctx, `${item.id}/plan`, item.latest, [icon('checklist'), ' ', item.title], body),
+  );
+}
+
+const CHANGE_LETTERS: Record<string, string> = { added: 'A', modified: 'M', deleted: 'D' };
+
+function walkthroughSection(title: string, rows: HTMLElement[]): HTMLElement {
+  return h(
+    'div',
+    { class: 'walkthrough-section' },
+    h('div', { class: 'walkthrough-heading' }, title),
+    h('ul', { class: 'walkthrough-list' }, ...rows),
+  );
+}
+
+/** What the turn did (#73): changed files (diff vs merge-base), commands, completed steps, subagents, cost. */
+function walkthroughCard(
+  ctx: RenderContext,
+  item: Extract<ChatItem, { kind: 'walkthrough' }>,
+): HTMLElement {
+  const body: HTMLElement[] = [];
+  if (item.files.length)
+    body.push(
+      walkthroughSection(
+        'Files changed',
+        item.files.map((f, index) => {
+          const a = link(
+            f.label,
+            () => {
+              ctx.post({ type: 'openTurnFile', itemId: item.id, index });
+            },
+            `${f.path}: open changes vs merge-base`,
+          );
+          a.setAttribute('data-action', 'open-turn-file');
+          const letter = f.change ? CHANGE_LETTERS[f.change] : undefined;
+          return h(
+            'li',
+            {},
+            icon('diff'),
+            ' ',
+            a,
+            letter ? h('span', { class: 'muted', title: f.change }, ` ${letter}`) : null,
+          );
+        }),
+      ),
+    );
+  if (item.commands.length)
+    body.push(
+      walkthroughSection(
+        'Commands',
+        item.commands.map((c) => {
+          const text = h('span', { class: 'mono', title: c.full }, c.command);
+          const shown = c.toolItemId
+            ? link(
+                c.command,
+                () => {
+                  ctx.reveal(c.toolItemId ?? '');
+                },
+                c.full,
+              )
+            : text;
+          if (c.toolItemId) {
+            shown.classList.add('mono');
+            shown.setAttribute('data-action', 'reveal-tool');
+          }
+          return h(
+            'li',
+            {},
+            icon('terminal'),
+            ' ',
+            shown,
+            ' ',
+            h('span', { class: c.ok ? 'ok' : 'bad' }, c.status),
+          );
+        }),
+      ),
+    );
+  if (item.steps.length)
+    body.push(
+      walkthroughSection(
+        'Steps completed',
+        item.steps.map((step) =>
+          h('li', { class: 'plan-completed' }, icon('pass-filled'), ' ', step),
+        ),
+      ),
+    );
+  if (item.subagents.length)
+    body.push(
+      walkthroughSection(
+        'Subagents',
+        item.subagents.map((sa) => {
+          const a = link(sa.title, () => {
+            ctx.post({ type: 'openChat', sessionId: sa.childId });
+          });
+          a.setAttribute('data-action', 'open-subagent');
+          return h('li', {}, icon('hubot'), ' ', a);
+        }),
+      ),
+    );
+  body.push(
+    h(
+      'div',
+      { class: 'walkthrough-usage muted' },
+      `Cost ${item.cost}`,
+      item.context ? ` · Context ${item.context}` : '',
+    ),
+  );
+  const cost = item.cost === '—' ? '' : ` · ${item.cost}`;
+  return h(
+    'div',
+    { class: 'card walkthrough' },
+    collapsible(
+      ctx,
+      `${item.id}/walkthrough`,
+      item.open,
+      [
+        icon('tasklist'),
+        ' Walkthrough',
+        h('span', { class: 'muted walkthrough-headline' }, ` · ${item.headline}${cost}`),
+      ],
+      body,
+    ),
   );
 }
 
@@ -674,6 +797,9 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
             icon('fold'),
             ` Compacting context: ${item.status}${item.error ? ` — ${item.error}` : ''}`,
           );
+      break;
+    case 'walkthrough':
+      el = walkthroughCard(ctx, item);
       break;
     case 'turnEnd':
       el = h(

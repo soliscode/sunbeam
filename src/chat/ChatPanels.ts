@@ -16,6 +16,7 @@ import {
   chatView,
   nodeTitle,
   reviewFinding,
+  walkthroughFile,
   titleLink,
   type ChatContext,
 } from './chatPresentation';
@@ -534,6 +535,12 @@ class ChatPanel implements vscode.Disposable {
         // Re-check the path: the rendered link may be stale, and the webview is untrusted.
         if (found?.path && (await isFileInRoots(found.path, found.roots)))
           await deps.links.openLocation(found.path, found.finding.line);
+        return;
+      }
+      case 'openTurnFile': {
+        const node = this.node();
+        const file = node && walkthroughFile(node, msg.itemId, msg.index);
+        if (node && file) await deps.links.openFileDiff(node.id, file);
         return;
       }
       case 'fixFinding': {
