@@ -398,22 +398,25 @@ function applyToolVisibility(): void {
     if (stored !== undefined) for (const id of g.ids) ctx.open.set(groupKey(id), stored);
     const text = g.running ?? groupSummary(g);
     const state = g.running ? 'running' : 'done';
-    // Rebuilt only when it changes, so the spinner keeps turning.
-    if (
-      line.dataset['text'] !== text ||
-      line.dataset['state'] !== state ||
-      line.getAttribute('aria-expanded') !== String(expanded)
-    ) {
+    // Rebuilt only when its text or state changes, so the spinner keeps turning; a toggle swaps only the chevron.
+    if (line.dataset['text'] !== text || line.dataset['state'] !== state) {
       line.dataset['text'] = text;
       line.dataset['state'] = state;
-      line.setAttribute('aria-expanded', String(expanded));
-      line.title = `${text} (${expanded ? 'hide' : 'show'} the tool calls)`;
+      line.dataset['builds'] = String(Number(line.dataset['builds'] ?? 0) + 1);
       line.replaceChildren(
-        icon(expanded ? 'chevron-down' : 'chevron-right', 'chevron'),
+        icon('chevron-right', 'chevron'),
         icon(g.running ? 'loading~spin' : 'tools'),
         h('span', { class: 'tool-group-text' }, text),
       );
+      line.removeAttribute('aria-expanded'); // set below, with the chevron of the new content
     }
+    if (line.getAttribute('aria-expanded') !== String(expanded)) {
+      line.setAttribute('aria-expanded', String(expanded));
+      const chevron = line.querySelector('.chevron');
+      chevron?.classList.toggle('codicon-chevron-down', expanded);
+      chevron?.classList.toggle('codicon-chevron-right', !expanded);
+    }
+    line.title = `${text} (${expanded ? 'hide' : 'show'} the tool calls)`;
     if (first.previousElementSibling !== line) first.before(line);
   }
   for (const [id, line] of groupLines) {
@@ -1198,6 +1201,10 @@ function renderedToolGroups(): RenderedToolGroup[] {
       text: line.dataset['text'] ?? '',
       running: line.dataset['state'] === 'running',
       expanded: line.getAttribute('aria-expanded') === 'true',
+      chevron: line.querySelector('.chevron')?.classList.contains('codicon-chevron-down')
+        ? 'down'
+        : 'right',
+      builds: Number(line.dataset['builds'] ?? 0),
       // One line, cut with an ellipsis rather than wrapped.
       oneLine:
         line.getBoundingClientRect().height <

@@ -95,9 +95,17 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
   });
 
   test('a running line expands too (#118): its cards show, compact', async () => {
+    const builds = groups()[0]?.builds;
+    assert.equal(groups()[0]?.chevron, 'right');
     await click(`.tool-group[data-group="${tool('Read alpha.txt')?.id ?? ''}"]`);
     await waitFor(() => groups()[0]?.expanded === true, 5000, 'expanded');
     assert.equal(groups()[0]?.running, true);
+    assert.equal(groups()[0]?.chevron, 'down');
+    assert.equal(
+      groups()[0]?.builds,
+      builds,
+      'only the chevron changed: the spinner keeps turning',
+    );
     for (const title of ['Read alpha.txt', '--mode production']) {
       assert.equal(tool(title)?.hidden, false, title);
       assert.equal(tool(title)?.expanded, false, `${title} stays compact`);
