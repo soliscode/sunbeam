@@ -1,6 +1,11 @@
 import path from 'node:path';
 import { isRecord, str } from './adapters/common';
-import { type FileChangeKind, type ModifiedFile, type ToolCall } from './types';
+import {
+  type FileChangeKind,
+  type ModifiedFile,
+  type ShellChangedFile,
+  type ToolCall,
+} from './types';
 
 const LOCATION_KINDS: ReadonlySet<string> = new Set(['edit', 'delete', 'move']);
 
@@ -9,7 +14,8 @@ const LOCATION_KINDS: ReadonlySet<string> = new Set(['edit', 'delete', 'move']);
  * update. Evidence:
  * - tool-call `diff` content: v1 `{path, oldText, newText}`; v2 `{changes: [{operation, path, oldPath}], patch}` (#11);
  * - `locations[].path` of `edit` / `delete` / `move` tool calls once `completed`;
- * - `fs/write_text_file` requests served by the client (v1 only — v2 has no client fs methods).
+ * - `fs/write_text_file` requests served by the client (v1 only — v2 has no client fs methods);
+ * - files an `execute` tool call changed, measured by the client around the command (#112).
  * Repeated updates of the same tool call never count the same evidence twice.
  */
 export class ModifiedFilesTracker {
@@ -127,6 +133,21 @@ export class ModifiedFilesTracker {
             keepKind: true,
           }) || changed;
       }
+    }
+    return changed;
+  }
+
+  /** Files an `execute` tool call changed, measured around the command (#112). */
+  onShellChanges(toolCallId: string, files: readonly ShellChangedFile[]): boolean {
+    let changed = false;
+    for (const f of files) {
+      changed =
+        this.record(f.path, {
+          key: `${toolCallId}|shell`,
+          source: 'shell',
+          toolCallId,
+          kind: f.kind,
+        }) || changed;
     }
     return changed;
   }

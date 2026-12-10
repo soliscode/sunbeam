@@ -608,3 +608,74 @@ suite('transcript follows new content at the bottom (#30)', () => {
     assert.equal(pin.pinned, true, 'the item was at the bottom');
   });
 });
+
+suite('shell tool calls (#112)', () => {
+  const call = (status: string) => ({
+    type: 'ToolCallUpsert' as const,
+    toolCallId: 'sh',
+    replace: false,
+    patch: {
+      title: "python3 - <<'EOF'",
+      kind: 'execute',
+      status,
+      rawInput: { command: "python3 - <<'EOF'\nprint(1)\nEOF", description: 'Patch the config' },
+      content: [{ type: 'content', content: { type: 'text', text: 'Patch the config' } }],
+    },
+  });
+
+  test('titled with the description; the command is highlighted code; the description echo is dropped', () => {
+    const { store, ctx } = setup();
+    const seen: string[] = [];
+    store.onDidUpdateToolCall((c) => seen.push(`${c.sessionId}:${c.toolCall.status ?? ''}`));
+    store.apply('s', [call('pending')]);
+    const tool = chatItems(ctx, store.get('s')!)[0];
+    assert.ok(tool?.kind === 'tool');
+    assert.equal(tool.title, 'Patch the config');
+    assert.deepEqual(tool.blocks, [
+      {
+        type: 'command',
+        segments: [
+          { lang: 'bash', text: "python3 - <<'EOF'\n" },
+          { lang: 'python', text: 'print(1)\n' },
+          { lang: 'bash', text: 'EOF' },
+        ],
+      },
+    ]);
+    assert.deepEqual(seen, ['s:pending']);
+  });
+
+  test('measured changes: a card block, Modified Files and the ended turn walkthrough', () => {
+    const { store, ctx } = setup();
+    store.apply('s', [call('pending'), call('completed')]);
+    store.recordTurnEnd('s', 'end_turn');
+    store.recordShellChanges('s', 'sh', {
+      files: [
+        { path: '/repo/a.py', kind: 'modified', repo: '/repo', before: 't1', after: 't2' },
+        { path: '/repo/b.txt', kind: 'added' },
+      ],
+      overlap: true,
+    });
+    const node = store.get('s')!;
+    assert.deepEqual(node.modifiedFiles.get('/repo/a.py')?.sources, ['shell']);
+    const end = node.transcript.at(-1);
+    assert.ok(end?.kind === 'turnEnd');
+    assert.deepEqual(
+      end.summary?.files.map((f) => f.path),
+      ['/repo/a.py', '/repo/b.txt'],
+    );
+    assert.equal(node.modifiedFiles.get('/repo/b.txt')?.kind, 'added');
+    const tool = chatItems(ctx, node).find((i) => i.kind === 'tool');
+    assert.ok(tool?.kind === 'tool');
+    assert.deepEqual(
+      tool.blocks.find((b) => b.type === 'changes'),
+      {
+        type: 'changes',
+        files: [
+          { label: 'a.py', kind: 'modified', diff: true },
+          { label: 'b.txt', kind: 'added', diff: false },
+        ],
+        overlap: true,
+      },
+    );
+  });
+});

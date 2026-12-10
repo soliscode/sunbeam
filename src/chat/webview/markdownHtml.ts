@@ -13,6 +13,7 @@ import javascript from 'highlight.js/lib/languages/javascript';
 import json from 'highlight.js/lib/languages/json';
 import kotlin from 'highlight.js/lib/languages/kotlin';
 import markdown from 'highlight.js/lib/languages/markdown';
+import perl from 'highlight.js/lib/languages/perl';
 import php from 'highlight.js/lib/languages/php';
 import plaintext from 'highlight.js/lib/languages/plaintext';
 import python from 'highlight.js/lib/languages/python';
@@ -46,6 +47,7 @@ const LANGUAGES = {
   json,
   kotlin,
   markdown,
+  perl,
   php,
   plaintext,
   python,
@@ -174,6 +176,21 @@ const marked = new Marked({
     },
   },
 });
+
+/**
+ * Code in pieces of different languages → unsanitized HTML of one `<pre>` (callers must sanitize): a shell
+ * command with heredoc bodies in their interpreter's language (#112). Unknown languages stay plain.
+ */
+export function highlightedCodeHtml(segments: readonly { lang: string; text: string }[]): string {
+  const body = segments
+    .map(({ lang, text }) =>
+      hljs.getLanguage(lang)
+        ? `<span class="language-${escapeHtml(lang)}">${hljs.highlight(text, { language: lang, ignoreIllegals: true }).value}</span>`
+        : escapeHtml(text),
+    )
+    .join('');
+  return `<pre><code class="hljs">${body}</code></pre>`;
+}
 
 /** Agent Markdown → unsanitized HTML (callers must sanitize). */
 export function markdownToHtml(text: string): string {

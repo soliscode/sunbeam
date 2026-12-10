@@ -23,6 +23,7 @@ import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
 import { SessionsPanel } from './views/SessionsPanel';
 import { InfoPanel } from './views/InfoPanel';
+import { ShellChangeTracker } from './git/ShellChangeTracker';
 import { VscodeGitService, type GitService } from './git/GitService';
 import { DefaultLinkService, type LinkService } from './links/LinkService';
 import { WorktreeService } from './git/WorktreeService';
@@ -95,6 +96,15 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   });
   const gitService: VscodeGitService = new VscodeGitService(store, log);
   context.subscriptions.push(gitService);
+  // Files changed by shell commands (#112): snapshots around each `execute` tool call.
+  context.subscriptions.push(
+    new ShellChangeTracker({
+      store,
+      cli: () => gitService.cli(),
+      enabled: () => settings().get<boolean>('chat.trackShellChanges', true),
+      logger: log,
+    }),
+  );
   context.subscriptions.push({
     dispose: () => {
       store.dispose();

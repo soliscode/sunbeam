@@ -505,6 +505,30 @@ code {
   color: var(--vscode-gitDecoration-deletedResourceForeground);
 }
 
+/* Files a shell command changed (#112). */
+.shell-change {
+  padding: 1px 0;
+}
+
+.change-kind {
+  display: inline-block;
+  width: 1.2em;
+  font-weight: 600;
+  text-align: center;
+}
+
+.change-added {
+  color: var(--vscode-gitDecoration-addedResourceForeground);
+}
+
+.change-modified {
+  color: var(--vscode-gitDecoration-modifiedResourceForeground);
+}
+
+.change-deleted {
+  color: var(--vscode-gitDecoration-deletedResourceForeground);
+}
+
 .terminal-output {
   margin: 0;
   padding: 6px 8px;

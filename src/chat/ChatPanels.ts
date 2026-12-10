@@ -590,6 +590,11 @@ class ChatPanel implements vscode.Disposable {
         if (node) await deps.links.openEditDiff(node.id, msg.toolCallId, msg.index);
         return;
       }
+      case 'openShellChange': {
+        const node = this.ownsToolCall(msg.toolCallId);
+        if (node) await deps.links.openShellChange(node.id, msg.toolCallId, msg.index);
+        return;
+      }
       case 'openTitlePath': {
         const node = this.ownsToolCall(msg.toolCallId);
         const target = node && titleLink(this.ctx, node, msg.toolCallId, msg.index);

@@ -56,3 +56,8 @@ mathml
 pandoc
 mfrac
 cytoscape
+nohup
+pipenv
+bunx
+duckdb
+heredocs

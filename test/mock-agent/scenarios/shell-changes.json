@@ -1,0 +1,37 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Shell Agent", "version": "1.0.0" },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-sh",
+          "title": "python3 - <<'EOF'",
+          "kind": "execute",
+          "status": "pending",
+          "rawInput": {
+            "command": "python3 - <<'EOF'\nopen('made.py', 'w').write('x = 1\\n')\nEOF",
+            "description": "Write made.py"
+          },
+          "content": [{ "type": "content", "content": { "type": "text", "text": "Write made.py" } }]
+        }
+      },
+      { "sleep": 1500 },
+      {
+        "terminal": {
+          "command": "node",
+          "args": ["-e", "require('fs').writeFileSync('made.py', 'x = 1\\n')"],
+          "cwd": "${cwd}"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-sh",
+          "status": "completed"
+        }
+      }
+    ]
+  }
+}

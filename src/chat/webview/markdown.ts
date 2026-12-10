@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import { h, icon } from './dom';
-import { markdownToHtml } from './markdownHtml';
+import { highlightedCodeHtml, markdownToHtml } from './markdownHtml';
 import { mermaidDiagram } from './mermaidLoader';
 
 /** Dispatched on `document` when rendered Markdown changed after the fact (a Mermaid diagram arrived). */
@@ -40,6 +40,25 @@ export function renderMarkdown(text: string, onCopy: (code: string) => void): HT
   }
   for (const math of root.querySelectorAll<HTMLElement>('.math-display')) {
     math.prepend(copyButton('Copy LaTeX', mathSource(math), onCopy));
+  }
+  return root;
+}
+
+/** Highlighted code in pieces of different languages (a shell command, #112), with a Copy button. */
+export function renderCode(
+  segments: readonly { lang: string; text: string }[],
+  onCopy: (code: string) => void,
+): HTMLElement {
+  const fragment = DOMPurify.sanitize(highlightedCodeHtml(segments), {
+    RETURN_DOM_FRAGMENT: true,
+    FORBID_ATTR: ['style'],
+  });
+  const root = h('div', { class: 'markdown command' });
+  if (fragment) root.append(fragment);
+  const pre = root.querySelector('pre');
+  if (pre) {
+    pre.classList.add('code-block');
+    pre.prepend(copyButton('Copy command', segments.map((s) => s.text).join(''), onCopy));
   }
   return root;
 }
