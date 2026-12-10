@@ -39,7 +39,7 @@ import {
 } from './promptHistory';
 import { copyText, MARKDOWN_CHANGED } from './markdown';
 import { renderItem, statusPill, type RenderContext } from './render';
-import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
+import { BOTTOM_SLOP, distanceFromBottom, followingHides, ScrollPin } from './scrollPin';
 import { foldedIds, groupSummary, toolGroups, type ToolRow } from './toolGroups';
 
 interface VsCodeApi {
@@ -328,8 +328,19 @@ const groupKey = (firstId: string) => `toolGroup/${firstId}`;
 
 function toggleGroup(line: HTMLElement): void {
   const key = groupKey(line.dataset['group'] ?? '');
-  ctx.open.set(key, !(ctx.open.get(key) ?? false));
+  const open = !(ctx.open.get(key) ?? false);
+  ctx.open.set(key, open);
+  const before = line.getBoundingClientRect().top;
+  // Its offset in the content: the cards are added below it, so it does not change.
+  const top = before - list.getBoundingClientRect().top + list.scrollTop;
   applyToolVisibility();
+  // Opening adds the run's cards below the line. Following the bottom would then jump past a long run and scroll
+  // the line the user just clicked out of view: stop following and keep the line where it was. A run that fits
+  // keeps following.
+  if (open && pin.pinned && followingHides(top, metrics())) {
+    pin.unpin();
+    list.scrollTop += line.getBoundingClientRect().top - before;
+  }
   reportRendered();
 }
 

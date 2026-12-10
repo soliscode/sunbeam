@@ -503,6 +503,10 @@ and keyboard.
 - `src/chat/webview/main.ts`: the line is a `role="button"` toggle (`tabindex`, Enter/Space, `aria-expanded`,
   chevron); its state lives in `ctx.open` under `toolGroup/<first tool call id>`, beside the cards' states. A run only
   grows at its end, so its first id is a stable key.
+- **Review fix (scroll):** opening a group while the chat follows the bottom kept following, so a long run pushed
+  the clicked line above the view. Now, when following the bottom would hide the line (`followingHides`), the chat
+  stops following and keeps the line where it was; a run that fits keeps following (an unconditional unpin would stop
+  a short chat from following new output, as no scroll event re-pins it).
 - **Implementation choice:** revealing a tool card of a collapsed group (walkthrough command, search) still scrolls to
   the line; it does not expand the group.
 - **Tests:** unit (`foldedIds`); integration (`chatToolCalls.test.ts`: expanding a running line, one line at a time,

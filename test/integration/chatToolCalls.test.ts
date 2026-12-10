@@ -145,6 +145,18 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     assert.equal(tool('Grep gamma')?.hidden, false, 'the failed card stays');
   });
 
+  test('opening the last line at the bottom keeps following when its run fits (#118)', async () => {
+    api.chat.testScroll(sessionId, 'bottom');
+    await waitFor(() => rendered()?.scroll.pinned === true, 5000, 'following the bottom');
+    const last = `.tool-group[data-group="${tool('Read zeta.txt')?.id ?? ''}"]`;
+    await click(last);
+    await waitFor(() => groups()[2]?.expanded === true, 5000, 'last expanded');
+    assert.equal(tool('Read zeta.txt')?.hidden, false);
+    assert.equal(rendered()?.scroll.pinned, true, 'a short run does not stop following');
+    await click(last);
+    await waitFor(() => groups()[2]?.expanded === false, 5000, 'last collapsed');
+  });
+
   test('turned on in Settings: every card is back and the toggle follows', async () => {
     await config().update('chat.showToolCalls', true, vscode.ConfigurationTarget.Global);
     await waitFor(() => groups().length === 0, 5000, 'group lines gone');

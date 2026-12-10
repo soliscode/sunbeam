@@ -6,7 +6,7 @@ import {
   type ChatContext,
 } from '../../src/chat/chatPresentation';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
-import { BOTTOM_SLOP, ScrollPin } from '../../src/chat/webview/scrollPin';
+import { BOTTOM_SLOP, followingHides, ScrollPin } from '../../src/chat/webview/scrollPin';
 import { type InteractionBroker } from '../../src/acp/InteractionBroker';
 import { normalizeConfigOptions } from '../../src/model/adapters/common';
 import { SessionStore } from '../../src/model/SessionStore';
@@ -677,5 +677,16 @@ suite('shell tool calls (#112)', () => {
         overlap: true,
       },
     );
+  });
+});
+
+suite('expanding a group at the bottom keeps its line in view (#118)', () => {
+  test('following hides the line only when the content below it is taller than the view', () => {
+    // View 500px; the line at 1000px. Content to 1400px: the bottom view starts at 900, the line shows.
+    assert.equal(followingHides(1000, { scrollHeight: 1400, clientHeight: 500 }), false);
+    // Content to 2000px: the bottom view starts at 1500, above it the line is gone.
+    assert.equal(followingHides(1000, { scrollHeight: 2000, clientHeight: 500 }), true);
+    // Content shorter than the view: nothing scrolls.
+    assert.equal(followingHides(0, { scrollHeight: 300, clientHeight: 500 }), false);
   });
 });
