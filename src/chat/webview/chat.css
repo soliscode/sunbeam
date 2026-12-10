@@ -1004,3 +1004,140 @@ summary:focus-visible {
   display: block;
   flex: none;
 }
+
+/* Syntax highlighting (#69): highlight.js classes. Webviews cannot read the editor's token colors, so the
+   colors come from theme variables that follow the same palette (symbol icons, debug token colors). */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-doctag,
+.hljs-meta .hljs-keyword {
+  color: var(--vscode-symbolIcon-keywordForeground, var(--vscode-debugTokenExpression-name));
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-char.escape_,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-selector-attr,
+.hljs-addition {
+  color: var(--vscode-debugTokenExpression-string, var(--vscode-charts-orange));
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--vscode-debugTokenExpression-number, var(--vscode-charts-green));
+}
+
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: var(--vscode-symbolIcon-functionForeground, var(--vscode-charts-yellow));
+}
+
+.hljs-title.class_,
+.hljs-type,
+.hljs-class .hljs-title {
+  color: var(--vscode-symbolIcon-classForeground, var(--vscode-charts-green));
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-params,
+.hljs-property,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-name,
+.hljs-tag {
+  color: var(--vscode-symbolIcon-variableForeground, var(--vscode-debugTokenExpression-name));
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.hljs-deletion {
+  color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-errorForeground));
+}
+
+.hljs-addition {
+  color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-charts-green));
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: bold;
+}
+
+/* Math (#69): native MathML. */
+.markdown math {
+  font-size: 1.1em;
+}
+
+.markdown .math-display {
+  position: relative;
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+.markdown .math-error {
+  color: var(--vscode-errorForeground);
+}
+
+/* Mermaid diagrams (#69): the SVG lives in a shadow root; only the frame is styled here. */
+.markdown .mermaid-diagram {
+  position: relative;
+  margin: 8px 0;
+  padding: 8px;
+  background: var(--vscode-textCodeBlock-background);
+  border-radius: 4px;
+  overflow-x: auto;
+}
+
+.markdown .math-display .copy,
+.markdown .mermaid-diagram .copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+}
+
+.markdown .math-display:hover .copy,
+.markdown .mermaid-diagram:hover .copy,
+.markdown .math-display .copy:focus,
+.markdown .mermaid-diagram .copy:focus {
+  opacity: 1;
+}
+
+.markdown span.math-display {
+  display: block;
+}
+
+/* Copying a selection with math (#69): its contents are laid out here, off-screen, to read `innerText`. */
+.copy-scratch {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 800px;
+  white-space: normal;
+}
+
+/* Copied items are laid out in full, whatever their visibility in the list. */
+.copy-scratch,
+.copy-scratch * {
+  content-visibility: visible;
+}
+
+.copy-scratch .copy-source {
+  white-space: pre;
+}

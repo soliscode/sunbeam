@@ -50,3 +50,9 @@ worktrees
 Seti
 unpushed
 backgrounding
+katex
+elkjs
+mathml
+pandoc
+mfrac
+cytoscape

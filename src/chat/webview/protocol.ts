@@ -272,6 +272,24 @@ export interface RenderedItem {
   hidden?: boolean | undefined;
 }
 
+/** Rich Markdown in the transcript (#69, integration tests). */
+export interface RenderedMarkdown {
+  /** Highlighted code blocks, and whether a keyword is colored unlike the plain code around it. */
+  highlightedBlocks: number;
+  keywordColored: boolean;
+  /** Rendered formulas (MathML), and how many of them the browser laid out with a size. */
+  formulas: number;
+  formulasLaidOut: number;
+  /** Mermaid diagrams drawn (SVG with a size), those whose CSS applied, and fences still shown as code. */
+  diagrams: number;
+  diagramsStyled: number;
+  mermaidSources: number;
+  /** What copying a selection of the whole first message with math would put on the clipboard. */
+  selectionCopy: string;
+  /** CSP violations the page reported, as `directive blocked-uri`. */
+  cspViolations: string[];
+}
+
 /** A hidden run of tool calls' line (#81, integration tests). */
 export interface RenderedToolGroup {
   /** The tool running now, or "N tool calls, M failures". */
@@ -475,4 +493,5 @@ export type WebviewMessage =
       attachments: string[];
       /** Buttons without a hover tooltip (#108); should be empty. */
       untitledButtons: string[];
+      markdown?: RenderedMarkdown | undefined;
     };
