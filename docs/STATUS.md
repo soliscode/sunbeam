@@ -287,6 +287,26 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #50 — Flaky chat scroll tests: a covered test window stops rendering ✅
+
+Branch: `fix/flaky-chat-scroll`. Root cause, not a timeout: the chat webview sends its test reports (`rendered`)
+from `requestAnimationFrame`, and its sizes settle through `ResizeObserver` and `content-visibility`. Chromium stops
+all of these in a window that macOS reports as occluded. When another window covers the test VS Code (another test
+run, for instance one started by a second agent session in this checkout, or any app on top), the reports stop. Every
+wait on them then times out. The same layout-dependent waits failed in the captured run of 2026-12-09:
+chatScroll `turn 1 settled`, `opened` ×2, `scrolled to the top`, and chatCompletion `stacked`.
+
+- **Reproduced:** with a second test instance started alongside and brought to the front by PID (System Events),
+  chatScroll failed 2 of 3 runs with exactly #50's errors (`turn 1 settled`, `opened`, `scrolled to the top`,
+  `scrolling up stops following`). Hiding the test app outright failed every run.
+- **Fix:** `scripts/run-integration.mjs` starts the test instance with Chromium's `--disable-renderer-backgrounding`,
+  `--disable-backgrounding-occluded-windows` and `--disable-background-timer-throttling`. With them, the same
+  covered-window setup passed 5 of 5.
+- **Limit:** a test window that is hidden (`Cmd+H`) or minimized still gets no frames at all, so those suites fail.
+  Leave the test window alone while the integration tests run.
+- **Acceptance:** 10 consecutive full integration runs passed (116 tests each). Runs 6–10 ran with four busy CPU
+  loops and a second test instance kept in front of the one under test.
+
 ## #107 — All Branch Changes on the base branch: compare against the upstream ✅
 
 Branch: `fix/base-branch-upstream`. Bug (user, 2026-12-10): a session on `main` with everything committed, pushed
