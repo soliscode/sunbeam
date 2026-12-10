@@ -110,10 +110,12 @@ resizes.observe(list);
 // Test mode (#69): CSP violations, and diagrams that render after the update that brought them.
 const cspViolations: string[] = [];
 document.addEventListener('securitypolicyviolation', (e) => {
+  // Recorded only for tests: nothing else reads them, and each Mermaid render reports ~30.
+  if (!view?.testMode) return;
   cspViolations.push(
     `${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile.split('/').pop() ?? ''}:${e.lineNumber}:${e.columnNumber}`,
   );
-  if (view?.testMode) reportRendered();
+  reportRendered();
 });
 document.addEventListener(MARKDOWN_CHANGED, () => {
   if (view?.testMode) reportRendered();
