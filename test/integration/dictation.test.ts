@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { type EditorDictation } from '../../src/chat/dictation';
+import { type DictationFailure } from '../../src/chat/osDictation';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 
-suite('Dictation (integration, #89)', function () {
+suite('Dictation (integration, #89, #128)', function () {
   this.timeout(60_000);
   let api: SunbeamApi;
   let sessionId: string;
@@ -45,100 +45,62 @@ suite('Dictation (integration, #89)', function () {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   });
 
-  /** The test VS Code has no microphone: a fake Editor Dictation records the calls. */
-  const calls: string[] = [];
-  const fake: EditorDictation = {
-    start: () => {
-      calls.push('start');
-      return Promise.resolve();
-    },
-    stop: () => {
-      calls.push('stop');
-      return Promise.resolve();
-    },
-  };
+  /** The test VS Code has no microphone and no OS dictation: a fake starter records the calls. */
+  let calls = 0;
+  let result: DictationFailure | undefined;
   const rendered = () => api.chat.rendered(sessionId);
   const mic = () => rendered()?.composer?.tools.find((b) => b.action === 'dictate');
-  const scratch = () =>
-    vscode.window.tabGroups.all
-      .flatMap((g) => g.tabs)
-      .find(
-        (t) => t.input instanceof vscode.TabInputText && t.input.uri.path === 'Sunbeam Dictation',
-      );
-  const scratchDocument = () =>
-    vscode.workspace.textDocuments.find(
-      (d) => d.uri.scheme === 'untitled' && d.uri.path === 'Sunbeam Dictation',
-    );
-  /** What Editor Dictation would type. */
-  async function speak(text: string): Promise<void> {
-    await waitFor(() => !!scratchDocument(), 5000, 'scratch document');
-    const edit = new vscode.WorkspaceEdit();
-    edit.insert(scratchDocument()!.uri, new vscode.Position(0, 0), text);
-    assert.ok(await vscode.workspace.applyEdit(edit));
-  }
+  const tabCount = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
   async function type(text: string): Promise<void> {
     api.chat.testInput(sessionId, text);
     await waitFor(() => rendered()?.input === text, 10_000, `typed "${text}"`);
   }
 
   setup(() => {
-    calls.length = 0;
-    api.dictation.editorDictation = fake;
+    calls = 0;
+    result = undefined;
+    api.dictation.starter = () => {
+      calls++;
+      return Promise.resolve(result);
+    };
   });
 
   teardown(async () => {
-    if (api.dictation.active) await vscode.commands.executeCommand('sunbeam.dictation.cancel');
     api.chat.open(sessionId);
     await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'chat shown again');
   });
 
-  test('the mic button sits after Edit and says where the audio goes', () => {
+  test("the mic button sits after Edit and says it uses the system's dictation", () => {
     const tools = rendered()?.composer?.tools.map((b) => b.action) ?? [];
     assert.equal(tools[tools.indexOf('edit-prompt') + 1], 'dictate');
     assert.equal(mic()?.icon, 'mic');
-    assert.match(mic()?.title ?? '', /Editor Dictation.*wherever VS Code's dictation sends it/);
+    assert.match(mic()?.title ?? '', /system's dictation/);
   });
 
-  test('mic → scratch editor in the chat group → Insert into Chat puts the text at the cursor', async () => {
+  test('the mic focuses the input and starts the OS dictation; no editor opens, the draft stays (#128)', async () => {
     await type('Please');
+    const tabs = tabCount();
     api.chat.testClick(sessionId, '[data-action="dictate"]');
-    await waitFor(() => !!scratch(), 5000, 'scratch editor');
-    assert.equal(scratch()?.group.viewColumn, api.chat.chatColumn(sessionId), "the chat's group");
-    await waitFor(() => calls.length > 0, 5000, 'Editor Dictation started');
-    assert.deepEqual(calls, ['start']);
-    // The scratch editor covers the chat (hidden chats are destroyed); the pressed mic shows in the prompt
-    // editor test, which keeps its webview.
-
-    await speak('fix the failing test ');
-    await vscode.commands.executeCommand('sunbeam.dictation.insert');
-    await waitFor(() => rendered()?.input === 'Please fix the failing test', 5000, 'inserted');
-    assert.deepEqual(calls, ['start', 'stop']);
-    assert.equal(scratch(), undefined, 'scratch editor closed without a save prompt');
-    assert.equal(api.dictation.active, undefined);
-    await waitFor(() => mic()?.icon === 'mic', 5000, 'mic released');
+    await waitFor(() => calls === 1, 5000, 'OS dictation started');
+    await waitFor(() => rendered()?.inputFocused === true, 5000, 'the input has the focus');
+    assert.equal(tabCount(), tabs, 'no scratch editor');
+    assert.equal(rendered()?.input, 'Please', 'nothing inserted or sent');
+    assert.equal(api.dictation.lastFailure, undefined);
+    assert.equal(
+      api.store.getSession(sessionId)?.state,
+      'idle',
+      'the draft is not sent by the mic',
+    );
   });
 
-  test('the mic again inserts; Cancel and closing the scratch editor discard', async () => {
-    await type('');
+  test('a failed start is reported, and the mic works again', async () => {
+    result = 'permission';
     api.chat.testClick(sessionId, '[data-action="dictate"]');
-    await speak('first');
-    // The mic again (the chat itself is covered by the scratch editor, so through the same entry point).
-    await api.dictation.toggle({ kind: 'chat', sessionId });
-    await waitFor(() => rendered()?.input === 'first', 5000, 'the mic inserted');
-
+    await waitFor(() => api.dictation.lastFailure === 'permission', 5000, 'failure noted');
+    result = undefined;
     api.chat.testClick(sessionId, '[data-action="dictate"]');
-    await speak('discarded');
-    await vscode.commands.executeCommand('sunbeam.dictation.cancel');
-    await waitFor(() => !scratch() && api.dictation.active === undefined, 5000, 'cancelled');
-    await waitFor(() => rendered()?.input === 'first', 10_000, 'Cancel left the draft alone');
-
-    api.chat.testClick(sessionId, '[data-action="dictate"]');
-    await waitFor(() => !!scratch(), 5000, 'scratch editor');
-    // Empty, so closing it needs no save prompt.
-    await vscode.window.tabGroups.close(scratch()!);
-    await waitFor(() => api.dictation.active === undefined, 5000, 'closing cancels');
-    await waitFor(() => mic()?.icon === 'mic', 5000, 'mic released');
-    await waitFor(() => rendered()?.input === 'first', 10_000, 'closing left the draft alone');
+    await waitFor(() => calls === 2, 5000, 'started again');
+    await waitFor(() => api.dictation.lastFailure === undefined, 5000, 'no failure this time');
   });
 
   test('a typed draft and its cursor survive the chat tab being hidden', async () => {
@@ -155,30 +117,20 @@ suite('Dictation (integration, #89)', function () {
     await waitFor(() => rendered()?.input === 'keep this draft', 10_000, 'draft restored');
   });
 
-  test('a failed start closes the scratch editor', async () => {
-    api.dictation.editorDictation = {
-      start: () => Promise.reject(new Error('no speech provider')),
-      stop: () => Promise.resolve(),
-    };
-    await api.dictation.toggle({ kind: 'chat', sessionId });
-    await waitFor(() => api.dictation.active === undefined && !scratch(), 5000, 'cleaned up');
-  });
-
-  test('the prompt editor has a mic too and gets the text at its cursor', async () => {
+  test('the prompt editor has a mic too: it focuses the editor and starts the OS dictation', async () => {
     await type('Draft');
     api.chat.testClick(sessionId, '[data-action="edit-prompt"]');
     const editor = () => api.promptEditors.rendered(sessionId);
     await waitFor(() => editor()?.text === 'Draft', 10_000, 'prompt editor');
-    assert.ok(editor()?.toolbar.some((b) => b.action === 'dictate' && !b.hidden));
+    const button = editor()?.toolbar.find((b) => b.action === 'dictate');
+    assert.ok(button && !button.hidden);
+    assert.match(button.title, /system's dictation/);
+    const tabs = tabCount();
     api.promptEditors.testClick(sessionId, '[data-action="dictate"]');
-    await speak('with more detail');
-    await waitFor(
-      () => editor()?.toolbar.find((b) => b.action === 'dictate')?.pressed === true,
-      5000,
-      'pressed',
-    );
-    await vscode.commands.executeCommand('sunbeam.dictation.insert');
-    await waitFor(() => editor()?.text === 'Draft with more detail', 5000, 'inserted');
+    await waitFor(() => calls === 1, 5000, 'OS dictation started');
+    await waitFor(() => editor()?.focused === true, 5000, 'the editor has the focus');
+    assert.equal(tabCount(), tabs, 'no scratch editor');
+    assert.equal(editor()?.text, 'Draft');
     api.promptEditors.testClick(sessionId, '[data-action="cancel"]');
     await waitFor(() => !api.promptEditors.panelFor(sessionId), 5000, 'closed');
     await waitFor(() => rendered()?.input === 'Draft', 10_000, 'the composer is untouched');

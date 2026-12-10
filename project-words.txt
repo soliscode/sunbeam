@@ -61,3 +61,7 @@ pipenv
 bunx
 duckdb
 heredocs
+frontmost
+keybd
+osascript
+systempreferences

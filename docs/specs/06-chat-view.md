@@ -193,19 +193,21 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     around) when connected and the mode has two or more choices. Otherwise it moves the focus back as usual.
   - `Escape` anywhere in the chat closes the completion list if it is open. Otherwise it cancels the running turn,
     like Stop, so queued prompts go back into the input.
-- Dictation (#89): a mic button (codicon `mic`) after Edit in the composer's button row and in the prompt editor's
-  toolbar (also in plain-text mode). It opens a scratch untitled editor "Sunbeam Dictation" in the same editor group
-  and starts VS Code's Editor Dictation (`workbench.action.editorDictation.start`) there; Sunbeam never records
-  audio itself (webviews get no microphone access). The mic shows pressed (`mic-filled`) while dictating.
-  - Finish: **Insert into Chat** (`sunbeam.dictation.insert`, ✓) in the scratch editor's title bar, or the mic
-    again, inserts the trimmed text into the draft at the cursor (with a space if needed) and never sends it.
-    **Cancel** (`sunbeam.dictation.cancel`) or closing the scratch editor discards it. Either way the scratch editor
-    closes without a save question and the chat or prompt editor is shown again.
-  - One dictation at a time: the mic of another session reveals the running one with a notice.
-  - Without the VS Code Speech extension and with `dictation.enabled` off, or when the start command fails, a notice
-    offers "Install VS Code Speech" and "Dictation Settings".
-  - The composer's draft and cursor survive hiding the chat tab (webview state), so text inserted while the chat
-    is hidden lands in the draft.
+- Dictation (#89, #128): a mic button (codicon `mic`) after Edit in the composer's button row and in the prompt
+  editor's toolbar (also in plain-text mode). It uses the operating system's dictation, which types into the focused
+  text field: the button focuses the draft's input (the cursor where it was) and asks the host to start it. No editor
+  or window opens, and Sunbeam never handles audio (webviews get no microphone; VS Code's speech engine is not
+  exposed to extensions). The text lands in the draft as the user speaks and is never sent by the mic.
+  - macOS: the host clicks the frontmost app's **Start Dictation** menu item (AppKit adds it to the Edit menu) via
+    System Events (`osascript`), whatever dictation shortcut is set. This needs VS Code to be allowed under Privacy &
+    Security → Accessibility (macOS asks for Automation of System Events the first time). Only the English item name
+    is matched.
+  - Windows: the host presses Win+H (voice typing) through a windowless PowerShell call.
+  - Linux and others: no built-in dictation.
+  - When the start fails, a notice says how to start dictation by hand (shortcut, Edit → Start Dictation, Win+H):
+    without permission it offers "Open Accessibility Settings", without the menu item "Open Keyboard Settings"
+    (Dictation off). Nothing else changes.
+  - The composer's draft and cursor survive hiding the chat tab (webview state).
 - IDE actions (#61): entry points elsewhere in VS Code that attach context to a session's composer and draft a
   prompt there; nothing is sent (`src/chat/ideActions.ts`, formatting in `ideContext.ts`). The draft is set only
   when the composer is empty, so text being written is kept; the chips are added either way.

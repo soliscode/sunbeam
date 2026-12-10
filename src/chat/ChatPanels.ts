@@ -132,8 +132,8 @@ export interface ChatPanelDeps {
   reportError(sessionId: string, err: unknown): void;
   /** The composer's Edit button (#94): opens the prompt editor with the composer's text. */
   editPrompt?(sessionId: string, text: string): Promise<void>;
-  /** The composer's mic button (#89): starts or finishes dictation into this chat's draft. */
-  dictate?(sessionId: string): Promise<void>;
+  /** The composer's mic button (#89, #128): starts the OS dictation; the webview has focused the input. */
+  dictate?(): Promise<void>;
   /** The composer's Review button (#82): asks which review to run on this session. */
   review?(sessionId: string): Promise<void>;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
@@ -173,6 +173,8 @@ export interface RenderedChat {
   /** The slash-command completion popup (#80), and the argument hint shown in the input. */
   suggestions?: RenderedSuggestions | undefined;
   input: string;
+  /** The composer's input has the focus (#128). */
+  inputFocused: boolean;
   inputHint: string;
   /** Attachment chip labels (#62). */
   attachments: string[];
@@ -225,13 +227,6 @@ class ChatPanel implements vscode.Disposable {
   private pendingScroll: ScrollTarget | undefined;
   /** Composer text to set once the webview is ready (#94). */
   private pendingInput: { text: string; onlyIfEmpty: boolean } | undefined;
-  /** Dictation into this composer is running (#89); re-sent when the webview reloads. */
-  private dictating = false;
-  /**
-   * Dictated text that arrived while the webview was hidden (#89): the scratch editor covers the chat in its
-   * group, and hidden chats are destroyed. Inserted once it is shown again and has restored its draft.
-   */
-  private pendingInserts: string[] = [];
   /** Test mode: the last `rendered` report (cleared while the webview is not loaded). */
   rendered: RenderedChat | undefined;
   /** Test messages not acknowledged yet, by sequence; re-sent after every `ready` (the page may reload). */
@@ -356,9 +351,6 @@ class ChatPanel implements vscode.Disposable {
       this.post({ type: 'setInput', ...this.pendingInput });
       this.pendingInput = undefined;
     }
-    if (this.dictating) this.post({ type: 'dictation', active: true });
-    for (const text of this.pendingInserts) this.post({ type: 'insertText', text });
-    this.pendingInserts = [];
     this.takeRestoredDraft();
     // A new snapshot renders the chat afresh: scroll to the target again.
     if (this.pendingScroll?.kind === 'item') this.pendingScroll.scrolledTo = undefined;
@@ -463,17 +455,6 @@ class ChatPanel implements vscode.Disposable {
     this.postAttachments();
   }
 
-  /** Inserts dictated text at the composer's cursor (#89), now or once the webview is shown again. */
-  insertText(text: string): void {
-    if (this.ready) this.post({ type: 'insertText', text });
-    else this.pendingInserts.push(text);
-  }
-
-  setDictating(active: boolean): void {
-    this.dictating = active;
-    if (this.ready) this.post({ type: 'dictation', active });
-  }
-
   /** Replaces the composer's text (#94), now or once the (re)loaded webview is ready. */
   setInput(text: string, onlyIfEmpty: boolean): void {
     if (this.ready) this.post({ type: 'setInput', text, onlyIfEmpty });
@@ -540,7 +521,7 @@ class ChatPanel implements vscode.Disposable {
           await deps.editPrompt(this.sessionId, msg.text);
         return;
       case 'dictate':
-        if (deps.dictate) await deps.dictate(this.sessionId);
+        if (deps.dictate) await deps.dictate();
         return;
       case 'review':
         if (deps.store.getSession(this.sessionId) && deps.review) await deps.review(this.sessionId);
@@ -908,16 +889,6 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
     sent.catch((err: unknown) => {
       this.deps.reportError(sessionId, err);
     });
-  }
-
-  /** Dictation (#89): inserts text at the composer's cursor (the tab must be open). */
-  insertText(sessionId: string, text: string): void {
-    this.panels.get(sessionId)?.insertText(text);
-  }
-
-  /** Dictation (#89): the composer's mic button state. */
-  setDictating(sessionId: string, active: boolean): void {
-    this.panels.get(sessionId)?.setDictating(active);
   }
 
   chatColumn(sessionId: string): vscode.ViewColumn | undefined {

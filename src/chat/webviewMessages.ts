@@ -141,6 +141,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
                 : undefined,
             suggestions: parseSuggestions(m['suggestions']),
             input: typeof m['input'] === 'string' ? m['input'] : '',
+            inputFocused: m['inputFocused'] === true,
             inputHint: typeof m['inputHint'] === 'string' ? m['inputHint'] : '',
             attachments: Array.isArray(m['attachments']) ? m['attachments'].filter(isString) : [],
             untitledButtons: Array.isArray(m['untitledButtons'])
