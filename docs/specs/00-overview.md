@@ -31,7 +31,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 | D6 | Chat view = **one editor-area webview tab per session** showing a **rendered transcript**. |
 | D7 | Modified-file diffs compare against the **merge-base** of the session branch and a **base branch recorded at session start**. |
 | D8 | Branch link opens **GitLens Commit Graph** when GitLens is installed, otherwise the **built-in Source Control Graph**. |
-| D9 | Included extras: attention signals (badge/status bar/notifications), reconnect after window reload, "new worktree" on session start + worktree cleanup, pin/archive/group/filter, ACP protocol traffic log. |
+| D9 | Included extras: attention signals (badge/status bar/notifications), reconnect after window reload, "new worktree" on session start + worktree cleanup, archive/group/filter (Pin removed, #102), ACP protocol traffic log. |
 | D10 | Deferred (not in these phases): permission approvals inside the diff editor, aggregate cost header, fork session, out-of-process agent host that survives VS Code exit. |
 
 ## 3. ACP facts this design depends on
@@ -405,7 +405,7 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
 | 4 | `04-session-info-panel.md` | Info TreeView (branch, plans, files, subagents), drill-in & back |
 | 5 | `05-git-and-diff-links.md` | GitService, base-ref recording, merge-base, all link actions & context menus, GitLens/built-in graph |
 | 6 | `06-chat-view.md` | Chat webview per session, transcript rendering, prompt input, permissions/elicitation, links out |
-| 7 | `07-new-session-worktrees-management.md` | New Session flow incl. new worktree, worktree cleanup, pin/archive/group/filter, attention signals |
+| 7 | `07-new-session-worktrees-management.md` | New Session flow incl. new worktree, worktree cleanup, archive/group/filter (Pin removed, #102), attention signals |
 | 8 | `08-reconnect-and-hardening.md` | Reconnect after reload, transcript cache, error handling, packaging, docs |
 
 Each phase must leave the extension buildable, lint-clean, with passing tests, and must update

@@ -6,8 +6,8 @@ Read `docs/specs/00-overview.md` (§2 D9, §6.1, §7, §8) and `docs/STATUS.md`.
 
 ## Goal
 
-A complete New Session flow with an optional new git worktree, worktree cleanup, pin/archive/
-group/filter in the Sessions Panel, and attention signals (badge, status bar, notifications).
+A complete New Session flow with an optional new git worktree, worktree cleanup, archive/group/
+filter in the Sessions Panel (Pin removed, #102), and attention signals (badge, status bar, notifications).
 
 ## Requirements
 
