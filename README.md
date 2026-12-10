@@ -24,8 +24,13 @@ graph, diff and multi-diff editors, Explorer, Source Control) instead of copying
 - **Chat tab per session**: a rendered transcript with tool calls, diffs, terminal output, plans and
   messages between subagents. It has a prompt box with slash commands and `@` file attachments, and
   permission and question cards. Subagent tabs are read-only. **Review** asks the agent to review the
-  uncommitted changes, the branch against its base or one commit (with the agent's own review command when it
-  has one), and shows the findings as cards with file links and **Ask agent to fix**.
+  uncommitted changes, the branch against its base, one commit or a file, and shows the findings as cards with
+  file links and **Ask agent to fix**.
+- **Prompt Library**: type `//` at the start of the prompt box to pick a saved prompt; Enter sends it, Tab puts it
+  in the box. Prompts can differ per agent (Claude, Codex, Antigravity …) and use variables such as `{{branch}}`,
+  `{{commit}}` and `{{file}}`. Sunbeam ships review prompts (used by the Review actions) that you can edit. Manage
+  them in the **Prompt Library** view; your prompts sync with Settings Sync, and a repository can share its own in
+  `.sunbeam/prompts/`.
 - **From anywhere in VS Code**: **Fix with Sunbeam** on errors and warnings (the lightbulb), **Add to Chat** on
   changed files in Source Control (their diff), **Resolve Merge Conflicts with Sunbeam** and **Fix Test with
   Sunbeam** attach the context to a session's chat and draft the prompt; you press Send.

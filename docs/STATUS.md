@@ -66,6 +66,15 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Prompt Library (overview §4, §6.3; chat spec §4, §4a; AGENTS.md; #131)
+
+- New Prompt Library: `//` in the composer (and a Prompt library button), a Prompt Library view under AI Sessions, a
+  form editor, built-in review prompts, the user library (synced) and repository prompts in `.sunbeam/prompts/`.
+- **#82 changed (user decision, #131):** the Review actions always send their Prompt Library prompt; the agent's own
+  review commands are only sent when a harness override says so. A Review File action is new.
+- **AGENTS.md amended (user decision, #131):** the Prompt Library editor is an allowed webview; new folder
+  `src/prompts/`.
+
 ### 2026-12-10 — Dictation through the operating system (chat spec §2; #128)
 
 - The mic button starts the OS dictation (macOS Dictation, Windows voice typing) into the focused draft instead of
@@ -336,6 +345,64 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #131 — Prompt Library ✅
+
+Branch: `feature/131-prompt-library`. Requirements and decisions (user, recorded in #131): `//` as the first non-space
+characters plus a composer button; the slash-command popup's layout; Enter sends, Tab inserts; prompts with a
+name, description, default body and per-harness overrides; built-in variables; `{{findings}}` marks a review turn,
+and so does a native review command; the Review actions always send the library prompt; required Review prompts
+(uncommitted, branch, commit, file) and an optional Review project; edits to built-ins always win, Reset to Default
+only in the editor; the user library in synced extension state plus a repository folder that may replace a
+required prompt only in a trusted workspace; a TreeView and a form webview editor; Review File from the Explorer
+and editor tab menus.
+
+- **Model (`src/prompts/`, pure except `PromptLibrary.ts`):** `builtins.ts` (the five shipped prompts),
+  `variables.ts` (`{{…}}` parsing, `FINDINGS_BLOCK`, moved here from `reviewCommands.ts`), `promptFile.ts` (the
+  repository file format), `libraryModel.ts` (merging the three sources, name rules, edits of the user library) and
+  `presentation.ts` (composer list entries, view rows). `PromptLibrary` keeps the user library in `globalState`
+  (`sunbeam.promptLibrary`, `setKeysForSync`), reads and watches `.sunbeam/prompts/*.md` in every workspace folder
+  and fires `onDidChange`.
+- **Using a prompt (`src/chat/promptRunner.ts`):** picks the harness override or the default, fills the variables
+  (git through `GitService`, the commit QuickPick and "Enter a SHA…" moved from `ReviewActions`, the file, the
+  selection) and returns the text. `ReviewActions` now looks up its required prompt and sends that.
+  `reviewCommands.ts` keeps only `isReviewPrompt`.
+- **Composer:** `completionContext` has a `prompt` kind for `^\s*//`; the popup lists `composer.prompts`
+  (`ChatContext.prompts`). Picking posts `usePrompt`; the host resolves the text, then empties the input and submits
+  it with the attachments (Enter) or puts the text into the input (Tab). The typed text stays until then, so a
+  cancelled question leaves it.
+- **View and editor (`src/views/PromptLibraryPanel.ts`, `PromptLibraryEditors.ts`, webview
+  `src/chat/webview/promptLibraryEditor.ts`, fourth webview bundle `dist/promptLibrary.js` + `.css`):** one editor
+  tab per prompt (one for a new prompt); one CodeMirror state per tab, so each body keeps its own undo history.
+  `Cmd/Ctrl+Z`, `Shift+Z`, `Y` and `S` are swallowed for this panel like the prompt editor's keys (#97).
+- **Small decisions (Claude):**
+  - `{{mergeBase}}` (short SHA) was added to the variables: the branch prompt needs the commit as well as the base
+    branch. `{{base}}` falls back to the merge-base SHA when the merge-base was not computed against a branch.
+  - `{{file}}` without a clicked or active file opens the native file dialog in the session's folder (not a
+    QuickPick); the active editor is the last used text editor, because the chat tab is active while the composer
+    is used. `{{selection}}` with nothing selected stops with a notice.
+  - Repository files keep only `name` and `description` in the front matter; each override follows the default
+    body after a `<!-- sunbeam:override <harness id> -->` line (no YAML parser needed; previews hide the lines).
+  - New repository prompts go to the first workspace folder. Delete moves a repository prompt's file to the trash
+    after a modal confirmation. Note: AGENTS.md says not to delete files the extension did not create; this is an
+    explicit, confirmed delete of the file the user picked, and it is recoverable. Flagged for review in the PR.
+  - A deleted optional built-in (Review project) stays deleted; there is no "restore built-ins" action.
+  - Settings Sync updates the stored library without an event: the library is re-read when the window gets the
+    focus.
+  - The editor has no `WebviewPanelSerializer`: an open editor tab closes on a window reload and unsaved edits are
+    lost.
+  - The editor's buttons use native `title` tooltips like the prompt editor's (drawn tooltips there are #126).
+  - The commit QuickPick is titled "Commit" (it serves any prompt now, not only Review Commit…).
+- **Not verified by eye:** the editor's layout and the composer's book button in the Extension Development Host,
+  and the swallowed `Cmd/Ctrl+S` / `Cmd/Ctrl+Z` in the editor (tests send synthetic keys, as for #97).
+- **Tests:** unit `promptLibrary.test.ts` (variables, `{{findings}}` detection, built-ins, edits surviving a new
+  default, reset, delete rules, stored-state validation, name rules, overrides, repository clashes and trust,
+  ignored files, the file format) and `completion.test.ts` (`//` context); `review.test.ts` trimmed to detection.
+  Integration `promptLibrary.test.ts` (the list and filtering, the button, Enter and Tab, a commit asked for and a
+  cancel, the editor with an override, a name clash, edit and reset a built-in, the view's delete rules,
+  repository prompts replacing a built-in and an ignored file) and `review.test.ts` (library prompts to Codex, a
+  Codex override sending `/review-branch main` with cards, Review File from the Explorer, the QuickPick's four
+  entries). The composer row test lists the new button.
 
 ## #73 — Chat: per-turn walkthrough card ✅
 

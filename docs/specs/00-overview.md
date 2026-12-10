@@ -123,6 +123,7 @@ extension.ts
  ├─ views/         SessionsTreeProvider, SessionInfoTreeProvider, ClickRouter (double-click),
  │                 decorations, context keys; newSession/: New Session form (webview tab, #32)
  ├─ chat/          ChatPanelManager (WebviewPanel per session), serializer, webview app; prompt editor tab (#97)
+ ├─ prompts/       Prompt Library (#131): built-ins, user library (synced), repository prompts, variables
  ├─ links/         LinkService: openBranchGraph, openFileDiff, openAllChanges, openFile, reveal…
  └─ attention/     badge, status bar item, notifications
 ```
@@ -315,6 +316,12 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   selection to that chat; in the composer `ArrowUp`/`ArrowDown` recall the session's earlier prompts, `Shift+Tab`
   switches the mode, and `Escape` cancels the running turn once no popup is open. A history button lists the earlier
   prompts (filtered by the input) to put one back into the input.
+- Prompt Library (#131; chat spec §4a): `//` as the first non-space characters (or the composer's Prompt library
+  button) lists named prompts; Enter sends one, Tab inserts it. Prompts have a default body and per-harness
+  overrides, and variables (`{{branch}}`, `{{base}}`, `{{commit}}`, `{{file}}`, `{{findings}}` …). Sunbeam ships
+  required Review prompts that the Review actions send; users edit them and add their own (synced with Settings
+  Sync) or share them in the repository (`.sunbeam/prompts/`). A Prompt Library view under AI Sessions and a form
+  editor (webview) manage them.
 - Prompt editor (#97): the composer's Edit button opens its text in a CodeMirror editor tab right of the chat tab
   (webview `sunbeam.promptEditor`, one per session), in Plain text or Markdown (toolbar list, remembered), with
   Markdown buttons and a preview. Send sends it like the composer and closes the tab; Cancel or closing discards it.
