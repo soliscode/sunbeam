@@ -17,6 +17,16 @@ const KINDS: Record<SearchHitKind, { icon: string; label: string }> = {
   compaction: { icon: 'fold', label: 'compaction' },
 };
 
+/**
+ * VS Code draws `$(name)` in QuickPick labels, descriptions and details as an icon (e.g. a shell `$(date)` in a tool
+ * title). A backslash before it shows the text instead. Only icon-shaped `$(…)` is escaped: VS Code's pattern
+ * (`iconNameExpression` and `iconModifierExpression`, the same in 1.106 and 1.150), so `$(npm bin)` keeps no stray
+ * backslash. An already escaped `\$(x)` gets one more, so its backslash shows too.
+ */
+export function escapeIcons(text: string): string {
+  return text.replace(/\$\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\)/g, '\\$&');
+}
+
 /** Breadcrumb of a node: `session › subagent › …`. */
 export function nodePath(
   store: SessionStore,
@@ -47,12 +57,13 @@ export function searchPickItems(ctx: SearchPickContext, hits: readonly SearchHit
     const kind = KINDS[hit.kind];
     const root = ctx.store.rootOf(hit.nodeId);
     const detail = [
-      root ? ctx.harnessName(root.record.harnessId) : undefined,
+      root ? escapeIcons(ctx.harnessName(root.record.harnessId)) : undefined,
       root?.record.archived ? 'archived' : undefined,
     ].filter((p): p is string => !!p);
     return {
-      label: `$(${kind.icon}) ${hit.snippet}`,
-      description: `${nodePath(ctx.store, hit.nodeId, ctx.titleOf)} · ${kind.label}`,
+      // Only the kind's icon is drawn as one: transcript text and titles are escaped.
+      label: `$(${kind.icon}) ${escapeIcons(hit.snippet)}`,
+      description: `${escapeIcons(nodePath(ctx.store, hit.nodeId, ctx.titleOf))} · ${kind.label}`,
       ...(detail.length ? { detail: detail.join(' · ') } : {}),
       value: String(index),
     };
@@ -63,5 +74,5 @@ export function searchPickItems(ctx: SearchPickContext, hits: readonly SearchHit
 export function searchEmptyItem(query: string, minLength: number): PickItem {
   return query.trim().length < minLength
     ? { label: `Type at least ${minLength} characters to search titles and chats` }
-    : { label: `No session or chat matches "${query.trim()}"` };
+    : { label: `No session or chat matches "${escapeIcons(query.trim())}"` };
 }

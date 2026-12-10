@@ -15,7 +15,12 @@ import {
 } from '../../src/model/transcriptSearch';
 import { type SessionRecord, type TranscriptItem } from '../../src/model/types';
 import { recentCwds } from '../../src/views/newSessionPresentation';
-import { nodePath, searchEmptyItem, searchPickItems } from '../../src/views/sessionSearch';
+import {
+  escapeIcons,
+  nodePath,
+  searchEmptyItem,
+  searchPickItems,
+} from '../../src/views/sessionSearch';
 import { MemoryLogger } from '../support/fakes';
 
 const logger = new MemoryLogger();
@@ -311,5 +316,51 @@ suite('Session search (#77): stored records without lastSeenAt', () => {
       ['new', 'old', 'bare'],
     );
     assert.deepEqual(recentCwds(records), ['/work/new', '/work/old', '/work/bare']);
+  });
+});
+
+suite('Session search (#77): icon syntax in rows', () => {
+  /** VS Code's label renderer (1.106 and 1.150): `$(name)` → an icon, `\$(name)` → the text `$(name)`. */
+  const rendered = (label: string) =>
+    label.replace(
+      /(\\)?\$\(([A-Za-z0-9-]+(?:~[A-Za-z]+)?)\)/g,
+      (_m, escaped: string | undefined, name: string) =>
+        escaped ? `$(${name})` : `<icon:${name}>`,
+    );
+
+  test('escapeIcons: only icon-shaped $(…) is escaped', () => {
+    assert.equal(escapeIcons('echo $(date) now'), 'echo \\$(date) now');
+    assert.equal(escapeIcons('$(sync~spin) and $(a-b)'), '\\$(sync~spin) and \\$(a-b)');
+    assert.equal(escapeIcons('$(npm bin) $() $ (x) plain'), '$(npm bin) $() $ (x) plain');
+    assert.equal(rendered(escapeIcons('echo $(date)')), 'echo $(date)');
+    assert.equal(rendered(escapeIcons('an escaped \\$(x)')), 'an escaped \\$(x)');
+  });
+
+  test('rows show transcript text, titles and harness names as text; only the kind icon is an icon', () => {
+    const store = newStore();
+    store.addSession(record('s', { titleOverride: 'Fix $(home) paths' }), {
+      connected: true,
+      protocolVersion: 1,
+    });
+    store.apply('s', [
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 't1',
+        patch: { title: 'Run echo $(date) for auth', locations: [] },
+        replace: true,
+      },
+    ]);
+    const hits = searchSessions(store, 'auth', { titleOf: titleOf(store) });
+    const [row] = searchPickItems(
+      { store, titleOf: titleOf(store), harnessName: () => 'Mock $(beaker)' },
+      hits,
+    );
+    assert.equal(rendered(row!.label), '<icon:tools> Run echo $(date) for auth');
+    assert.equal(rendered(row!.description!), 'Fix $(home) paths · tool call');
+    assert.equal(rendered(row!.detail!), 'Mock $(beaker)');
+    assert.equal(
+      rendered(searchEmptyItem('$(x) nothing', 2).label),
+      'No session or chat matches "$(x) nothing"',
+    );
   });
 });

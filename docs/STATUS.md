@@ -307,6 +307,10 @@ skipped, since the chat cannot show them.
   item; from 2 characters; at most 200 results. Sessions with the latest activity (`lastSeenAt`) first; per session its
   title match, then its own transcript and then each subagent's, newest first. `clearedFrom` moved here from
   `chatPresentation.ts` (shared by both).
+- **Icon syntax** (review finding, fixed): VS Code draws `$(name)` in QuickPick labels, descriptions and details as an
+  icon, so a shell `$(date)` in a tool title showed as a glyph. `escapeIcons` puts a backslash before icon-shaped
+  `$(…)` in snippets, titles, harness names and the echoed query (VS Code's `iconNameExpression` /
+  `iconModifierExpression`, checked in the 1.106 and 1.150 builds); `$(npm bin)` is not icon-shaped and stays as is.
 - **QuickPick** (`Prompter.search`, `src/views/sessionSearch.ts`): results update as you type. Row: kind icon and a
   one-line snippet around the match, `session › subagent · <kind>` beside it, harness and `archived` below. Items are
   `alwaysShow`, so our matching (all words, anywhere), not VS Code's fuzzy label filter, decides what is listed.
