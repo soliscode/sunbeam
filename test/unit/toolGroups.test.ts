@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {
+  foldedIds,
+  groupKeyAction,
+  groupState,
   groupSummary,
-  staysVisible,
   toolGroups,
   type ToolRow,
 } from '../../src/chat/webview/toolGroups';
@@ -62,8 +64,52 @@ suite('hidden tool calls (#81)', () => {
   });
 
   test('only failed tool calls keep their card', () => {
-    assert.equal(staysVisible('failed'), true);
-    for (const s of ['completed', 'in_progress', 'pending', 'cancelled', undefined])
-      assert.equal(staysVisible(s), false, String(s));
+    const rows = [
+      ...['completed', 'in_progress', 'pending', 'cancelled'].map((st) => t(st, st)),
+      t('failed', 'failed'),
+    ];
+    const folded = foldedIds(toolGroups(rows), new Map(rows.map((r) => [r.id, r])), () => false);
+    assert.deepEqual([...folded], ['completed', 'in_progress', 'pending', 'cancelled']);
+  });
+
+  test('an expanded group (#118) shows all of its cards; other groups stay folded', () => {
+    const rows: ToolRow[] = [
+      t('a', 'completed'),
+      t('b', 'failed'),
+      { id: 'm', kind: 'agent' },
+      t('c', 'in_progress'),
+      t('d', 'completed'),
+    ];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const groups = toolGroups(rows);
+    assert.deepEqual([...foldedIds(groups, byId, (first) => first === 'a')], ['c', 'd']);
+    assert.deepEqual([...foldedIds(groups, byId, (first) => first === 'c')], ['a']);
+  });
+
+  test("a group's open state: the first tool call's, else any other's, open winning (#118)", () => {
+    const states = new Map<string, boolean>();
+    const of = (id: string) => states.get(id);
+    assert.equal(groupState(['a', 'b'], of), undefined, 'never toggled');
+    states.set('a', true).set('b', true);
+    assert.equal(groupState(['a', 'b'], of), true);
+    // The oldest items were trimmed: the run starts at b, which kept the state.
+    assert.equal(groupState(['b', 'c'], of), true);
+    // A new toggle (stored on the first tool call) wins over the copies.
+    states.set('b', false);
+    assert.equal(groupState(['b', 'c'], of), false);
+    // Runs merged: an open one keeps the merged run open.
+    states.set('c', false).set('d', true);
+    assert.equal(groupState(['x', 'c', 'd'], of), true);
+    assert.equal(groupState(['x', 'c'], of), false);
+  });
+
+  test('keys on a group line toggle once, like a native button (#118)', () => {
+    assert.equal(groupKeyAction('keydown', 'Enter', false), 'toggle');
+    assert.equal(groupKeyAction('keydown', 'Enter', true), 'consume', 'held Enter: no repeats');
+    assert.equal(groupKeyAction('keyup', 'Enter', false), 'consume');
+    assert.equal(groupKeyAction('keydown', ' ', false), 'consume', 'Space waits for keyup');
+    assert.equal(groupKeyAction('keydown', ' ', true), 'consume', 'held Space: no repeats');
+    assert.equal(groupKeyAction('keyup', ' ', false), 'toggle');
+    assert.equal(groupKeyAction('keydown', 'a', false), 'ignore');
   });
 });

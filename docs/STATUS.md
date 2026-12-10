@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Expandable hidden tool call groups (chat spec §2; #118)
+
+- With tool calls hidden, each group line expands to show its run's cards (compact, individually openable); the line
+  is no longer "not clickable".
+
 ### 2026-12-10 — Shell tool calls (chat spec §2; #112)
 
 - Shell commands are titled with the agent's description and shown as highlighted code (heredoc bodies in their
@@ -486,6 +491,35 @@ button gets one, text buttons too; tree views: buttons only, row tooltips unchan
   more words.
 
 `npm run check:full` passed: 331 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
+
+## #118 — Chat: hidden tool call groups expand to show their cards ✅
+
+Branch: `feature/118-expandable-tool-groups`. Decisions (user, recorded in #118): full cards, compact and individually
+openable; state like a card's open state; failed cards move inside an expanded run; expandable while running; chevron
+and keyboard.
+
+- `src/chat/webview/toolGroups.ts`: `foldedIds` (pure) decides which cards a group's line hides: all but failed ones,
+  none in an expanded group. `staysVisible` became internal to it.
+- `src/chat/webview/main.ts`: the line is a `role="button"` toggle (`tabindex`, Enter/Space, `aria-expanded`,
+  chevron); its state lives in `ctx.open` under `toolGroup/<tool call id>`, beside the cards' states.
+- **Review fix (spinner):** a toggle rebuilt the whole line, restarting a running group's spinner. Now only a
+  text or state change rebuilds it; a toggle swaps the chevron's class and `aria-expanded`. The test report gained
+  the chevron's direction and a rebuild count, which a toggle must leave unchanged.
+- **Review fix (keys):** holding Enter or Space toggled the group on every auto-repeat. Now as on a native button
+  (`groupKeyAction`, pure): Enter toggles on keydown, Space on keyup, repeats are ignored; Space never scrolls.
+- **Review fix (state key):** keyed by the run's first tool call only, an open group closed when that changed (the
+  store trims the oldest transcript items; runs can merge). A toggle now stores the state for the first tool call
+  (which wins) and each render copies it to all of the run's tool calls (`groupState`); in a merge, open wins.
+- **Review fix (scroll):** opening a group while the chat follows the bottom kept following, so a long run pushed
+  the clicked line above the view. Now, when following the bottom would hide the line (`followingHides`), the chat
+  stops following and keeps the line where it was; a run that fits keeps following (an unconditional unpin would stop
+  a short chat from following new output, as no scroll event re-pins it).
+- **Review fix (reveal):** revealing a tool card of a collapsed group (walkthrough command, search) only scrolled to
+  the group's line, leaving the card hidden (first recorded as a deliberate choice). It now opens the group and
+  scrolls to the card.
+- **Tests:** unit (`foldedIds`); integration (`chatToolCalls.test.ts`: expanding a running line, one line at a time,
+  a card opened inside, the failed card's placement). The `chat-tool-groups` scenario's "Read delta.txt" gained text
+  content: opening a card without a body changes no size, so the chat sent no new render report to observe.
 
 ## #112 — Chat: shell tool calls show their changed files, description and highlighted command ✅
 

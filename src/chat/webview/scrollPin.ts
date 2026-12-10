@@ -13,6 +13,15 @@ export function distanceFromBottom(m: ScrollMetrics): number {
 }
 
 /**
+ * Whether following the bottom would scroll an element at `top` (its offset in the content) above the view: the
+ * bottom of the content is then more than a view's height below it. A group line that was just expanded (#118) must
+ * not jump out of view.
+ */
+export function followingHides(top: number, m: Omit<ScrollMetrics, 'scrollTop'>): boolean {
+  return m.scrollHeight - m.clientHeight > top;
+}
+
+/**
  * Whether the transcript follows new content (#30). Pure: the webview feeds it scroll positions.
  *
  * Reaching the bottom pins; scrolling up unpins. Content growing below the view does not change

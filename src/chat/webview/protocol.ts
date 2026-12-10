@@ -342,6 +342,12 @@ export interface RenderedToolGroup {
   /** The tool running now, or "N tool calls, M failures". */
   text: string;
   running: boolean;
+  /** Expanded (#118): its run's cards are shown. */
+  expanded: boolean;
+  /** The chevron's direction (#118). */
+  chevron: 'down' | 'right';
+  /** How often the line's content was rebuilt; a toggle must not rebuild it (the spinner would restart). */
+  builds: number;
   /** Takes a single line. */
   oneLine: boolean;
   /** The text is cut (with an ellipsis) to fit. */

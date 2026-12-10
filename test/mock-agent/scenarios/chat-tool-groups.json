@@ -83,7 +83,15 @@
           "title": "Read delta.txt",
           "kind": "read",
           "status": "completed",
-          "content": []
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "delta: first line\ndelta: second line"
+              }
+            }
+          ]
         }
       },
       {

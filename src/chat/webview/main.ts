@@ -39,8 +39,15 @@ import {
 } from './promptHistory';
 import { copyText, MARKDOWN_CHANGED } from './markdown';
 import { renderItem, statusPill, type RenderContext } from './render';
-import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
-import { groupSummary, staysVisible, toolGroups, type ToolRow } from './toolGroups';
+import { BOTTOM_SLOP, distanceFromBottom, followingHides, ScrollPin } from './scrollPin';
+import {
+  foldedIds,
+  groupKeyAction,
+  groupState,
+  groupSummary,
+  toolGroups,
+  type ToolRow,
+} from './toolGroups';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -324,9 +331,33 @@ function nextItem(el: Element | null): Element | null {
 }
 
 /**
+ * Open state of a hidden tool call group (#118), kept with the cards' (`ctx.open`), by tool call: the toggle sets it
+ * for the run's first one, which wins; each render copies it to the others (`groupState`).
+ */
+const groupKey = (firstId: string) => `toolGroup/${firstId}`;
+
+function toggleGroup(line: HTMLElement): void {
+  const key = groupKey(line.dataset['group'] ?? '');
+  const open = !(ctx.open.get(key) ?? false);
+  ctx.open.set(key, open);
+  const before = line.getBoundingClientRect().top;
+  // Its offset in the content: the cards are added below it, so it does not change.
+  const top = before - list.getBoundingClientRect().top + list.scrollTop;
+  applyToolVisibility();
+  // Opening adds the run's cards below the line. Following the bottom would then jump past a long run and scroll
+  // the line the user just clicked out of view: stop following and keep the line where it was. A run that fits
+  // keeps following.
+  if (open && pin.pinned && followingHides(top, metrics())) {
+    pin.unpin();
+    list.scrollTop += line.getBoundingClientRect().top - before;
+  }
+  reportRendered();
+}
+
+/**
  * Shown or hidden tool calls (#81), over the whole history. Hidden: each run of consecutive tool calls is one
  * line before the run, the tool running now (cut to fit) or, when none runs, "N tool calls, M failures";
- * failed tool calls keep their card.
+ * failed tool calls keep their card. A line expands (#118) to show all of its run's cards, failed ones included.
  */
 function applyToolVisibility(): void {
   const hide = view?.showToolCalls === false;
@@ -335,25 +366,57 @@ function applyToolVisibility(): void {
   for (const g of groups) {
     const first = elements.get(g.ids[0] ?? '');
     if (!first) continue;
-    keep.add(first.dataset['id'] ?? '');
-    let line = groupLines.get(first.dataset['id'] ?? '');
+    const firstId = first.dataset['id'] ?? '';
+    keep.add(firstId);
+    let line = groupLines.get(firstId);
     if (!line) {
-      line = h('div', { class: 'item tool-group', 'data-kind': 'toolGroup' });
-      groupLines.set(first.dataset['id'] ?? '', line);
+      line = h('div', {
+        class: 'item tool-group',
+        'data-kind': 'toolGroup',
+        'data-group': firstId,
+        role: 'button',
+        tabindex: '0',
+      });
+      const target = line;
+      line.addEventListener('click', () => {
+        toggleGroup(target);
+      });
+      const onKey = (e: KeyboardEvent) => {
+        const action = groupKeyAction(e.type, e.key, e.repeat);
+        if (action === 'ignore') return;
+        e.preventDefault(); // Space would scroll the list
+        if (action === 'toggle') toggleGroup(target);
+      };
+      line.addEventListener('keydown', onKey);
+      line.addEventListener('keyup', onKey);
+      groupLines.set(firstId, line);
       resizes.observe(line);
     }
+    const stored = groupState(g.ids, (id) => ctx.open.get(groupKey(id)));
+    const expanded = stored ?? false;
+    // Kept under each of the run's tool calls, so it survives the run starting at another one (trimmed history).
+    if (stored !== undefined) for (const id of g.ids) ctx.open.set(groupKey(id), stored);
     const text = g.running ?? groupSummary(g);
     const state = g.running ? 'running' : 'done';
-    // Rebuilt only when it changes, so the spinner keeps turning.
+    // Rebuilt only when its text or state changes, so the spinner keeps turning; a toggle swaps only the chevron.
     if (line.dataset['text'] !== text || line.dataset['state'] !== state) {
       line.dataset['text'] = text;
       line.dataset['state'] = state;
-      line.title = text;
+      line.dataset['builds'] = String(Number(line.dataset['builds'] ?? 0) + 1);
       line.replaceChildren(
+        icon('chevron-right', 'chevron'),
         icon(g.running ? 'loading~spin' : 'tools'),
         h('span', { class: 'tool-group-text' }, text),
       );
+      line.removeAttribute('aria-expanded'); // set below, with the chevron of the new content
     }
+    if (line.getAttribute('aria-expanded') !== String(expanded)) {
+      line.setAttribute('aria-expanded', String(expanded));
+      const chevron = line.querySelector('.chevron');
+      chevron?.classList.toggle('codicon-chevron-down', expanded);
+      chevron?.classList.toggle('codicon-chevron-right', !expanded);
+    }
+    line.title = `${text} (${expanded ? 'hide' : 'show'} the tool calls)`;
     if (first.previousElementSibling !== line) first.before(line);
   }
   for (const [id, line] of groupLines) {
@@ -362,10 +425,8 @@ function applyToolVisibility(): void {
     line.remove();
     groupLines.delete(id);
   }
-  for (const [id, el] of elements) {
-    const row = rows.get(id);
-    el.classList.toggle('tool-hidden', hide && row?.kind === 'tool' && !staysVisible(row.status));
-  }
+  const folded = foldedIds(groups, rows, (firstId) => ctx.open.get(groupKey(firstId)) ?? false);
+  for (const [id, el] of elements) el.classList.toggle('tool-hidden', folded.has(id));
 }
 
 // ---------------- composer ----------------
@@ -1084,12 +1145,12 @@ function scrollToItem(itemId: string): void {
     document.querySelector(`[data-key="${CSS.escape(itemId)}"]`)?.closest('.item');
   if (!(el instanceof HTMLElement)) return;
   if (el.classList.contains('tool-hidden')) {
-    // Hidden tool calls (#81): the run's line stands for the card.
+    // Hidden tool calls (#81): open the run's group (#118) so the card itself shows.
     let line = el.previousElementSibling;
     while (line && !line.classList.contains('tool-group')) line = line.previousElementSibling;
     if (line instanceof HTMLElement) {
-      scrollToElement(line);
-      return;
+      ctx.open.set(groupKey(line.dataset['group'] ?? ''), true);
+      applyToolVisibility();
     }
   }
   scrollToElement(el);
@@ -1139,6 +1200,11 @@ function renderedToolGroups(): RenderedToolGroup[] {
     return {
       text: line.dataset['text'] ?? '',
       running: line.dataset['state'] === 'running',
+      expanded: line.getAttribute('aria-expanded') === 'true',
+      chevron: line.querySelector('.chevron')?.classList.contains('codicon-chevron-down')
+        ? 'down'
+        : 'right',
+      builds: Number(line.dataset['builds'] ?? 0),
       // One line, cut with an ellipsis rather than wrapped.
       oneLine:
         line.getBoundingClientRect().height <
