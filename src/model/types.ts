@@ -93,7 +93,7 @@ export interface Cost {
   currency: string;
 }
 
-interface Usage {
+export interface Usage {
   used: number;
   size: number;
   /** Undefined = unknown (never display as 0). */
@@ -257,6 +257,48 @@ export interface TerminalState {
 
 export type MessageRole = 'user' | 'agent' | 'thought';
 
+// ---- Per-turn walkthrough (#73); built by `turnSummary.ts` ----
+
+/** How a command ended: exit 0 / completed, non-zero exit / signal / failed, cancelled, or not known. */
+export type CommandOutcome = 'ok' | 'failed' | 'cancelled' | 'unknown';
+
+export interface TurnCommand {
+  toolCallId: string;
+  command: string;
+  outcome: CommandOutcome;
+  exitCode?: number | null | undefined;
+  signal?: string | null | undefined;
+}
+
+interface TurnFile {
+  /** Absolute path. */
+  path: string;
+  kind?: FileChangeKind | undefined;
+}
+
+/** Stored on the turn's `turnEnd` transcript item (JSON-safe, so the transcript cache keeps it). */
+export interface TurnSummary {
+  files: TurnFile[];
+  commands: TurnCommand[];
+  /** Plan entries completed during the turn (content). */
+  completedSteps: string[];
+  /** Subagents started during the turn (ids). */
+  subagents: string[];
+  /** Usage when the turn started; undefined when unknown. */
+  usageBefore?: Usage | undefined;
+  /** Usage when the turn ended; undefined when unknown. */
+  usageAfter?: Usage | undefined;
+}
+
+/** What a node remembers when a turn starts (in memory only). */
+export interface TurnStart {
+  usage?: Usage | undefined;
+  /** Keys (`completedStepKeys`) of the plan entries already completed at the start. */
+  completed: string[];
+  /** Paths written through `fs/write_text_file` during the turn. */
+  fsWrites: string[];
+}
+
 export type TranscriptItem =
   | {
       kind: 'message';
@@ -289,7 +331,8 @@ export type TranscriptItem =
   | { kind: 'subagent'; childId: string }
   /** A permission / elicitation card (`SessionData.interactions`). */
   | { kind: 'interaction'; key: string }
-  | { kind: 'turnEnd'; stopReason?: string | undefined }
+  /** `summary`: the turn's walkthrough (#73), only when the turn did work. */
+  | { kind: 'turnEnd'; stopReason?: string | undefined; summary?: TurnSummary | undefined }
   /** A marker line in the chat: where cached history ends, where a reconnect happened (phase 8). */
   | { kind: 'divider'; label: string }
   | { kind: 'unknown'; variant: string; raw: unknown };
@@ -351,6 +394,8 @@ export interface SessionData {
    * earlier ones are hidden. Reset with `currentChecklistId`.
    */
   checklistStart?: number | undefined;
+  /** Snapshot taken when the running turn started (#73), for its walkthrough; cleared when it ends. */
+  turnStart?: TurnStart | undefined;
 }
 
 interface SessionCapabilities {

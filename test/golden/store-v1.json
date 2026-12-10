@@ -307,7 +307,35 @@
         },
         {
           "kind": "turnEnd",
-          "stopReason": "end_turn"
+          "stopReason": "end_turn",
+          "summary": {
+            "files": [
+              {
+                "path": "<cwd>/src/new.ts",
+                "kind": "added"
+              },
+              {
+                "path": "<cwd>/a.txt",
+                "kind": "modified"
+              },
+              {
+                "path": "<cwd>/notes.txt",
+                "kind": "modified"
+              }
+            ],
+            "commands": [],
+            "completedSteps": [
+              "Write the model"
+            ],
+            "subagents": [
+              "child-wt",
+              "child-plain"
+            ],
+            "usageAfter": {
+              "used": 54000,
+              "size": 200000
+            }
+          }
         }
       ],
       "record": {

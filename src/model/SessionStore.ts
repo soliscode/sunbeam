@@ -5,6 +5,7 @@ import { type InternalEvent, type Patch, type SubagentPatch, type ToolCallPatch 
 import { ModifiedFilesTracker } from './ModifiedFilesTracker';
 import { nextChecklistStart } from './plans';
 import { deriveState, mostUrgent } from './stateDeriver';
+import { buildTurnSummary, turnDidWork, turnStart } from './turnSummary';
 import {
   emptySessionData,
   type ConnectionIssue,
@@ -327,6 +328,7 @@ export class SessionStore {
     s.pendingRequests = [];
     s.promptInFlight = false;
     s.reportedState = undefined;
+    s.turnStart = undefined;
     this.echoes.delete(id);
     this.steeredIds.delete(id);
     // A restarted session starts with no modified files and no current plan, whatever the mode (#41, #43).
@@ -481,6 +483,7 @@ export class SessionStore {
   setPromptInFlight(id: string, inFlight: boolean): void {
     const s = this.getSession(id);
     if (!s) return;
+    if (inFlight && !s.promptInFlight) this.beginTurn(s);
     s.promptInFlight = inFlight;
     this.echoes.delete(id);
     this.recompute(id);
@@ -494,7 +497,7 @@ export class SessionStore {
     node.stopReason = stopReason;
     node.error = error;
     node.lastTurnEndedAt = this.now().toISOString();
-    this.pushTranscript(node, { kind: 'turnEnd', stopReason });
+    this.pushTurnEnd(node, stopReason);
     this.recompute(id);
     this.changed(id, 'state', 'transcript');
   }
@@ -596,6 +599,7 @@ export class SessionStore {
   /** `fs/write_text_file` evidence (v1). */
   recordFileWrite(sessionId: string, filePath: string): void {
     const tracker = this.tracker(sessionId);
+    this.nodes.get(sessionId)?.turnStart?.fsWrites.push(filePath);
     if (tracker?.onFsWrite(filePath, ++this.fsWriteSeq)) this.changed(sessionId, 'files');
   }
 
@@ -787,9 +791,13 @@ export class SessionStore {
           node.error = e.state.error;
           if (wasActive || e.state.stopReason) {
             node.lastTurnEndedAt = this.now().toISOString();
-            this.pushTranscript(node, { kind: 'turnEnd', stopReason: e.state.stopReason });
+            this.pushTurnEnd(node, e.state.stopReason);
           }
-        }
+        } else if (
+          !wasActive &&
+          (e.state.state === 'running' || e.state.state === 'requires_action')
+        )
+          this.beginTurn(node);
         this.recompute(id);
         this.changedWithAncestors(id, 'state', 'transcript');
         return;
@@ -1003,10 +1011,17 @@ export class SessionStore {
     if (patch.state !== undefined) {
       const wasActive = child.state === 'running' || child.state === 'requires_action';
       child.reportedState = patch.state ?? undefined;
+      const next = patch.state?.state;
+      if (!wasActive && (next === 'running' || next === 'requires_action')) this.beginTurn(child);
       if (patch.state?.state === 'idle') {
         child.stopReason = patch.state.stopReason;
         child.error = patch.state.error;
         if (wasActive || patch.state.stopReason) child.lastTurnEndedAt = this.now().toISOString();
+        // The end of a turn the subagent was seen running: its walkthrough (#73) in its own chat.
+        if (wasActive && !this.isReplayingTree(childId)) {
+          this.pushTurnEnd(child, patch.state.stopReason);
+          this.changed(childId, 'transcript');
+        }
       }
     }
     this.recompute(childId);
@@ -1096,6 +1111,37 @@ export class SessionStore {
     return chunk && last?.kind === 'message' && last.role === role && !last.messageId
       ? last
       : undefined;
+  }
+
+  /**
+   * A turn starts (#73): remember the usage and completed plan steps, for the turn's walkthrough. Not while
+   * history replays, and only once per turn (v2 sessions report both a prompt and a state change).
+   */
+  private beginTurn(node: SessionNode): void {
+    if (node.turnStart || this.isReplayingTree(node.id)) return;
+    node.turnStart = turnStart(node.plans, node.usage);
+  }
+
+  /** The turn-end item, with the turn's walkthrough (#73) when the turn did work. Replayed turns get none. */
+  private pushTurnEnd(node: SessionNode, stopReason: string | undefined): void {
+    const start = node.turnStart;
+    node.turnStart = undefined;
+    const summary = this.isReplayingTree(node.id)
+      ? undefined
+      : buildTurnSummary({
+          transcript: node.transcript,
+          toolCalls: node.toolCalls,
+          terminals: node.terminals,
+          plans: node.plans,
+          start,
+          usage: node.usage,
+          cwd: this.effectiveRoots(node.id)?.cwd,
+        });
+    this.pushTranscript(node, {
+      kind: 'turnEnd',
+      stopReason,
+      ...(summary && turnDidWork(summary) ? { summary } : {}),
+    });
   }
 
   private pushTranscript(node: SessionNode, item: TranscriptItem): void {
