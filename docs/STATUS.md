@@ -536,15 +536,18 @@ Accessibility), else says how; remove the old bridge completely; both the compos
 - **Webviews:** the mic focuses the input (the composer's textarea, the prompt editor's CodeMirror content) before
   posting `dictate`, so the OS dictation types at the cursor; one shared tooltip (`DICTATE_TITLE` in `dom.ts`).
   Reports gain `inputFocused` (chat) and `focused` (prompt editor).
+- **Review fix:** the composer's mic is disabled with the composer (`!composer.enabled`), like Attach and Edit; it
+  used to stay enabled, and the OS dictation would have started with no input to type into.
 - **Limits, not verified by eye:** only the English macOS item name is matched (other languages get the notice);
   Windows is untested (no Windows machine); whether macOS Dictation types into CodeMirror's content-editable as into
   the textarea is to be checked by hand.
 - **Tests:** unit (`osDictation.test.ts`: error mapping, notices); integration (`dictation.test.ts`, fake starter):
   the mic focuses the input and starts once, no tab opens, the draft is not changed or sent; a failure is noted and
-  the mic works again; the prompt editor's mic does the same; the hidden-chat draft test stays. The composer row test
+  the mic works again; the prompt editor's mic does the same; the hidden-chat draft test stays; last, a closed
+  session disables the mic and a click starts nothing. The composer row test
   has the new tooltip.
 
-`npm run check:full` passed: 397 unit tests, 139 integration tests, the packaging gate and the VSIX smoke test.
+`npm run check:full` passed: 397 unit tests, 140 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #125 — Chat: drawn button tooltips ✅
 

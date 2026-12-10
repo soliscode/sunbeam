@@ -207,6 +207,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   - When the start fails, a notice says how to start dictation by hand (shortcut, Edit → Start Dictation, Win+H):
     without permission it offers "Open Accessibility Settings", without the menu item "Open Keyboard Settings"
     (Dictation off). Nothing else changes.
+  - The composer's mic is disabled with the composer (e.g. disconnected): with the input disabled the dictation
+    would have nowhere to type.
   - The composer's draft and cursor survive hiding the chat tab (webview state).
 - IDE actions (#61): entry points elsewhere in VS Code that attach context to a session's composer and draft a
   prompt there; nothing is sent (`src/chat/ideActions.ts`, formatting in `ideContext.ts`). The draft is set only

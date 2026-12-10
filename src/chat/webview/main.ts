@@ -1222,6 +1222,8 @@ function renderComposer(v: ChatView): void {
   slashButton.disabled = !c.enabled || c.commands.length === 0;
   historyButton.disabled = !c.enabled || c.history.length === 0;
   editButton.disabled = !c.enabled;
+  // The OS dictation types into the focused input (#128): with the input disabled it would have nowhere to go.
+  dictateButton.disabled = !c.enabled;
   reviewButton.disabled = !c.enabled;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
   renderSendButton();

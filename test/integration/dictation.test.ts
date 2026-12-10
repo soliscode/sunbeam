@@ -67,7 +67,8 @@ suite('Dictation (integration, #89, #128)', function () {
 
   teardown(async () => {
     api.chat.open(sessionId);
-    await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'chat shown again');
+    const connected = api.store.topLevel().some((s) => s.id === sessionId && s.connected);
+    await waitFor(() => rendered()?.composerEnabled === connected, 10_000, 'chat shown again');
   });
 
   test("the mic button sits after Edit and says it uses the system's dictation", () => {
@@ -134,5 +135,16 @@ suite('Dictation (integration, #89, #128)', function () {
     api.promptEditors.testClick(sessionId, '[data-action="cancel"]');
     await waitFor(() => !api.promptEditors.panelFor(sessionId), 5000, 'closed');
     await waitFor(() => rendered()?.input === 'Draft', 10_000, 'the composer is untouched');
+  });
+
+  // Last: it disconnects the session.
+  test('the mic is disabled with the composer: dictation would have no input to type into', async () => {
+    assert.equal(mic()?.disabled, false, 'enabled while connected');
+    await api.sessions.close(sessionId);
+    await waitFor(() => rendered()?.composerEnabled === false, 10_000, 'disconnected');
+    await waitFor(() => mic()?.disabled === true, 5000, 'mic disabled');
+    api.chat.testClick(sessionId, '[data-action="dictate"]');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(calls, 0, 'no OS dictation started');
   });
 });
