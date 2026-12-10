@@ -464,6 +464,12 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "sunbeam.searchSessions",
+        "title": "Search Sessions…",
+        "category": "Sunbeam",
+        "icon": "$(search)"
+      },
+      {
         "command": "sunbeam.reconnectSession",
         "title": "Reconnect Session",
         "category": "Sunbeam",
@@ -684,6 +690,11 @@
           "submenu": "sunbeam.groupByMenu",
           "when": "view == sunbeam.sessions",
           "group": "navigation@1.2"
+        },
+        {
+          "command": "sunbeam.searchSessions",
+          "when": "view == sunbeam.sessions",
+          "group": "navigation@1.25"
         },
         {
           "submenu": "sunbeam.filterMenu",

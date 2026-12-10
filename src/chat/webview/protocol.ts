@@ -356,6 +356,8 @@ export interface RenderedScroll {
   /** The content is taller than the view. */
   overflows: boolean;
   scrollTop: number;
+  /** The item highlighted after a `scrollTo` (#77), and whether it is within the view. */
+  highlighted?: { id: string; inView: boolean } | undefined;
 }
 
 // ---------------- host → webview ----------------

@@ -23,6 +23,15 @@ export interface Prompter {
   ): Promise<PickItem[] | undefined>;
   /** Folder dialog. */
   browseFolder(title: string): Promise<string | undefined>;
+  /**
+   * A QuickPick whose items `results` computes from the typed text, as the user types (#77). Undefined when
+   * cancelled.
+   */
+  search(options: {
+    title: string;
+    placeholder: string;
+    results: (query: string) => PickItem[];
+  }): Promise<PickItem | undefined>;
 }
 
 function quickPickItems(items: PickItem[]): (vscode.QuickPickItem & { item: PickItem })[] {
@@ -88,5 +97,35 @@ export class VscodePrompter implements Prompter {
       openLabel: 'Use as Working Directory',
     });
     return uris?.[0]?.fsPath;
+  }
+
+  search(options: {
+    title: string;
+    placeholder: string;
+    results: (query: string) => PickItem[];
+  }): Promise<PickItem | undefined> {
+    const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { item: PickItem }>();
+    qp.title = options.title;
+    qp.placeholder = options.placeholder;
+    qp.matchOnDescription = true;
+    qp.matchOnDetail = true;
+    // Our own matching decides what is listed (all words, anywhere): VS Code's filter must not hide results.
+    const update = () => {
+      qp.items = quickPickItems(options.results(qp.value)).map((i) => ({ ...i, alwaysShow: true }));
+    };
+    return new Promise((resolve) => {
+      let picked: PickItem | undefined;
+      qp.onDidChangeValue(update);
+      qp.onDidAccept(() => {
+        picked = qp.selectedItems[0]?.item;
+        qp.hide();
+      });
+      qp.onDidHide(() => {
+        qp.dispose();
+        resolve(picked);
+      });
+      update();
+      qp.show();
+    });
   }
 }

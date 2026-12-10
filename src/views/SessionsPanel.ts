@@ -1,6 +1,9 @@
 import * as vscode from 'vscode';
 import { importSessions } from './ImportSessions';
 import { type ChatPanels } from '../chat/ChatPanels';
+import { nodeTitle } from '../chat/chatPresentation';
+import { MIN_QUERY_LENGTH, searchSessions, type SearchHit } from '../model/transcriptSearch';
+import { searchEmptyItem, searchPickItems } from './sessionSearch';
 import { type WorktreeService } from '../git/WorktreeService';
 import { type HarnessRegistry, showLaunchError } from '../harness/HarnessRegistry';
 import { type KeyValueStore } from '../model/persistence';
@@ -441,6 +444,7 @@ export class SessionsPanel implements vscode.Disposable {
       return outcome;
     });
     register('sunbeam.reconnectAll', () => sessions.reconnectAll());
+    register('sunbeam.searchSessions', () => this.searchSessions());
     register('sunbeam.importSessions', () =>
       importSessions({
         sessions,
@@ -804,6 +808,32 @@ export class SessionsPanel implements vscode.Disposable {
     // Moving to a group only shows when grouping by custom group: switch to it.
     if (group && this.provider.state.groupBy !== 'custom')
       this.updateViewState((s) => ({ ...s, groupBy: 'custom' }));
+  }
+
+  /**
+   * Search Sessions (#77): titles and chats of every session, archived ones and subagents too; the picked match
+   * opens its chat scrolled to it.
+   */
+  private async searchSessions(): Promise<void> {
+    const { store, registry, chat } = this.deps;
+    const titleOf = (id: string) => nodeTitle(store, id);
+    let hits: SearchHit[] = [];
+    const picked = await this.deps.prompter().search({
+      title: 'Search Sessions',
+      placeholder: 'Search session titles and chats, including archived sessions',
+      results: (query) => {
+        hits = searchSessions(store, query, { titleOf });
+        return hits.length
+          ? searchPickItems(
+              { store, titleOf, harnessName: (id) => registry.get(id)?.displayName ?? id },
+              hits,
+            )
+          : [searchEmptyItem(query, MIN_QUERY_LENGTH)];
+      },
+    });
+    const hit = typeof picked?.value === 'string' ? hits[Number(picked.value)] : undefined;
+    if (!hit || !store.get(hit.nodeId)) return;
+    chat.open(hit.nodeId, hit.item ? { scrollToItem: hit.item } : {});
   }
 
   private async filterByState(): Promise<void> {

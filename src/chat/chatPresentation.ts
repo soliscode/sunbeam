@@ -6,7 +6,8 @@
 import path from 'node:path';
 import { getConfig, modelLabel, nextMode, resolvedLabel } from '../model/config';
 import { turnActive } from '../model/stateDeriver';
-import { isClearCommand, settingsCommandArgument } from '../model/commands';
+import { settingsCommandArgument } from '../model/commands';
+import { clearedFrom } from '../model/transcriptSearch';
 import { type SessionStore } from '../model/SessionStore';
 import {
   type ElicitationAnswer,
@@ -529,10 +530,6 @@ function planTitle(type: string): string {
 }
 
 /**
- * Index of the last `/clear` prompt in the transcript, or 0. The chat starts there: the agent dropped the
- * conversation before it, so the panel hides it too (the transcript itself is kept).
- */
-/**
  * The prompts the user sent, oldest first, for the composer's history (#62): from the whole transcript (before a
  * `/clear` too), blank ones dropped and repeats in a row kept once. Settings commands are notices, not prompts.
  */
@@ -546,12 +543,46 @@ export function promptHistory(transcript: readonly TranscriptItem[], max: number
   return out.slice(-max);
 }
 
-function clearedFrom(transcript: readonly TranscriptItem[]): number {
-  for (let i = transcript.length - 1; i >= 0; i--) {
-    const t = transcript[i];
-    if (t?.kind === 'message' && t.role === 'user' && isClearCommand(t.text)) return i;
+/** Whether two transcript items are the same entry, also across a history replay (new objects, same IDs). */
+function sameEntry(a: TranscriptItem, b: TranscriptItem): boolean {
+  if (a === b) return true;
+  switch (a.kind) {
+    case 'message':
+      return (
+        b.kind === 'message' &&
+        a.role === b.role &&
+        (a.messageId && b.messageId ? a.messageId === b.messageId : a.text === b.text)
+      );
+    case 'toolCall':
+      return b.kind === 'toolCall' && a.toolCallId === b.toolCallId;
+    case 'sessionMessage':
+      return b.kind === 'sessionMessage' && a.messageId === b.messageId;
+    case 'compaction':
+      return b.kind === 'compaction' && a.compactionId === b.compactionId;
+    case 'notice':
+      return b.kind === 'notice' && a.title === b.title && a.description === b.description;
+    case 'plan':
+    case 'subagent':
+    case 'interaction':
+    case 'turnEnd':
+    case 'divider':
+    case 'unknown':
+      return false;
   }
-  return 0;
+}
+
+/**
+ * The chat item ID of a transcript entry the chat shows (#77: a search result), or undefined while it is not
+ * there (yet: a history replay may still be on its way). The same object first, else the latest equal entry.
+ */
+export function chatItemIdOf(node: SessionNode, target: TranscriptItem): string | undefined {
+  const transcript = node.transcript.slice(clearedFrom(node.transcript));
+  const found = transcript.includes(target)
+    ? target
+    : transcript.findLast((t) => sameEntry(target, t));
+  if (!found || (found.kind === 'toolCall' && !node.toolCalls.has(found.toolCallId)))
+    return undefined;
+  return idOf(found);
 }
 
 /**

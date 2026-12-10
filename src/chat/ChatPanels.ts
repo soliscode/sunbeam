@@ -6,10 +6,16 @@ import { nextMode } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
-import { type PromptAttachment, type QueuedPrompt, type SessionNode } from '../model/types';
+import {
+  type PromptAttachment,
+  type QueuedPrompt,
+  type SessionNode,
+  type TranscriptItem,
+} from '../model/types';
 import { type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
 import {
+  chatItemIdOf,
   chatItems,
   chatView,
   nodeTitle,
@@ -64,10 +70,7 @@ export interface ChatPanels {
    * Opens the node's chat tab, or reveals it if it is already open; with `preserveFocus` the focus stays where it
    * is (a single click in the Sessions panel, #98).
    */
-  open(
-    sessionId: string,
-    options?: { scrollToRequest?: string | undefined; preserveFocus?: boolean | undefined },
-  ): void;
+  open(sessionId: string, options?: OpenChatOptions): void;
   /** Reveals an existing tab; never creates one. Returns false when the node has no tab. */
   reveal(sessionId: string, preserveFocus: boolean): boolean;
   /** Adds an attachment to the node's composer (opens the tab). */
@@ -77,6 +80,20 @@ export interface ChatPanels {
   /** The node whose chat tab was active last (it may be closed since), if it still exists (#62). */
   lastActiveChat(): string | undefined;
 }
+
+export interface OpenChatOptions {
+  /** Scroll to the card of this permission / elicitation request. */
+  scrollToRequest?: string | undefined;
+  /** Scroll to this transcript entry (#77: a search result), also once a history replay brings it back. */
+  scrollToItem?: TranscriptItem | undefined;
+  preserveFocus?: boolean | undefined;
+}
+
+/** How long a scroll target waits for its item to appear in the chat (e.g. during a history replay). */
+const PENDING_SCROLL_MS = 30_000;
+
+type ScrollTarget =
+  { kind: 'request'; key: string } | { kind: 'item'; item: TranscriptItem; until: number };
 
 export interface ChatPanelDeps {
   store: SessionStore;
@@ -178,7 +195,7 @@ class ChatPanel implements vscode.Disposable {
   private sentOrder: string[] = [];
   private readonly attachments = new Map<string, { label: string; attachment: PromptAttachment }>();
   private attachmentSeq = 0;
-  private pendingScroll: string | undefined;
+  private pendingScroll: ScrollTarget | undefined;
   /** Composer text to set once the webview is ready (#94). */
   private pendingInput: { text: string; onlyIfEmpty: boolean } | undefined;
   /** Dictation into this composer is running (#89); re-sent when the webview reloads. */
@@ -316,7 +333,7 @@ class ChatPanel implements vscode.Disposable {
     for (const text of this.pendingInserts) this.post({ type: 'insertText', text });
     this.pendingInserts = [];
     this.takeRestoredDraft();
-    if (this.pendingScroll) this.scrollToRequest(this.pendingScroll);
+    this.scrollToPending();
   }
 
   private sendUpdate(): void {
@@ -346,6 +363,7 @@ class ChatPanel implements vscode.Disposable {
     });
     this.takeRestoredDraft();
     this.updateTitle();
+    this.scrollToPending();
   }
 
   private view(node: SessionNode) {
@@ -357,16 +375,31 @@ class ChatPanel implements vscode.Disposable {
   }
 
   scrollToRequest(key: string): void {
+    this.pendingScroll = { kind: 'request', key };
+    this.scrollToPending();
+  }
+
+  scrollToItem(item: TranscriptItem): void {
+    this.pendingScroll = { kind: 'item', item, until: Date.now() + PENDING_SCROLL_MS };
+    this.scrollToPending();
+  }
+
+  /** Scrolls to the pending target once the webview is ready and shows it; else it stays pending. */
+  private scrollToPending(): void {
+    const target = this.pendingScroll;
     const node = this.node();
-    const item = node
-      ? chatItems(this.ctx, node).find((i) => 'key' in i && i.key === key)
-      : undefined;
-    if (!this.ready || !item) {
-      this.pendingScroll = key;
+    if (!target || !node || !this.ready) return;
+    if (target.kind === 'item' && Date.now() > target.until) {
+      this.pendingScroll = undefined;
       return;
     }
+    const itemId =
+      target.kind === 'request'
+        ? chatItems(this.ctx, node).find((i) => 'key' in i && i.key === target.key)?.id
+        : chatItemIdOf(node, target.item);
+    if (!itemId) return;
     this.pendingScroll = undefined;
-    this.post({ type: 'scrollTo', itemId: item.id });
+    this.post({ type: 'scrollTo', itemId });
   }
 
   addAttachment(attachment: PromptAttachment): void {
@@ -751,10 +784,7 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
     return this.panels.get(sessionId)?.panel.visible ?? false;
   }
 
-  open(
-    sessionId: string,
-    options: { scrollToRequest?: string | undefined; preserveFocus?: boolean | undefined } = {},
-  ): void {
+  open(sessionId: string, options: OpenChatOptions = {}): void {
     void this.deps.sessions.reconnectIfRestored(sessionId);
     const preserveFocus = options.preserveFocus === true;
     if (!this.reveal(sessionId, preserveFocus)) {
@@ -773,6 +803,7 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
     }
     if (options.scrollToRequest)
       this.panels.get(sessionId)?.scrollToRequest(options.scrollToRequest);
+    if (options.scrollToItem) this.panels.get(sessionId)?.scrollToItem(options.scrollToItem);
   }
 
   reveal(sessionId: string, preserveFocus: boolean): boolean {

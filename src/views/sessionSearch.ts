@@ -1,0 +1,67 @@
+/**
+ * Search Sessions (#77): QuickPick rows for search hits. Pure: no VS Code API, unit-tested in plain Node.
+ */
+import { type SessionStore } from '../model/SessionStore';
+import { type SearchHit, type SearchHitKind } from '../model/transcriptSearch';
+import { type PickItem } from './sessionPresentation';
+
+/** Codicon and what the hit is, per kind. */
+const KINDS: Record<SearchHitKind, { icon: string; label: string }> = {
+  title: { icon: 'comment-discussion', label: 'title' },
+  user: { icon: 'account', label: 'prompt' },
+  agent: { icon: 'hubot', label: 'reply' },
+  thought: { icon: 'lightbulb', label: 'thought' },
+  tool: { icon: 'tools', label: 'tool call' },
+  sessionMessage: { icon: 'mail', label: 'subagent message' },
+  notice: { icon: 'info', label: 'notice' },
+  compaction: { icon: 'fold', label: 'compaction' },
+};
+
+/** Breadcrumb of a node: `session › subagent › …`. */
+export function nodePath(
+  store: SessionStore,
+  nodeId: string,
+  titleOf: (id: string) => string,
+): string {
+  const parts: string[] = [];
+  let node = store.get(nodeId);
+  for (let i = 0; node && i < 100; i++) {
+    parts.unshift(titleOf(node.id));
+    node = node.kind === 'subagent' ? store.get(node.parentId) : undefined;
+  }
+  return parts.join(' › ');
+}
+
+export interface SearchPickContext {
+  store: SessionStore;
+  titleOf: (id: string) => string;
+  harnessName: (harnessId: string) => string;
+}
+
+/**
+ * One row per hit: the snippet as label (with the kind's icon), the session (or `session › subagent`) and what
+ * matched beside it, and the harness and `archived` below. `value` is the hit's index.
+ */
+export function searchPickItems(ctx: SearchPickContext, hits: readonly SearchHit[]): PickItem[] {
+  return hits.map((hit, index) => {
+    const kind = KINDS[hit.kind];
+    const root = ctx.store.rootOf(hit.nodeId);
+    const detail = [
+      root ? ctx.harnessName(root.record.harnessId) : undefined,
+      root?.record.archived ? 'archived' : undefined,
+    ].filter((p): p is string => !!p);
+    return {
+      label: `$(${kind.icon}) ${hit.snippet}`,
+      description: `${nodePath(ctx.store, hit.nodeId, ctx.titleOf)} · ${kind.label}`,
+      ...(detail.length ? { detail: detail.join(' · ') } : {}),
+      value: String(index),
+    };
+  });
+}
+
+/** The QuickPick's placeholder row when there is nothing to list. */
+export function searchEmptyItem(query: string, minLength: number): PickItem {
+  return query.trim().length < minLength
+    ? { label: `Type at least ${minLength} characters to search titles and chats` }
+    : { label: `No session or chat matches "${query.trim()}"` };
+}

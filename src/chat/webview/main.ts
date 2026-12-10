@@ -23,6 +23,7 @@ import {
   type RenderedComposer,
   type RenderedComposerButton,
   type RenderedItem,
+  type RenderedScroll,
   type RenderedSuggestions,
   type RenderedTheme,
   type RenderedToolGroup,
@@ -1060,9 +1061,23 @@ function scrollToItem(itemId: string): void {
     elements.get(itemId) ??
     document.querySelector(`[data-key="${CSS.escape(itemId)}"]`)?.closest('.item');
   if (!(el instanceof HTMLElement)) return;
+  if (el.classList.contains('tool-hidden')) {
+    // Hidden tool calls (#81): the run's line stands for the card.
+    let line = el.previousElementSibling;
+    while (line && !line.classList.contains('tool-group')) line = line.previousElementSibling;
+    if (line instanceof HTMLElement) {
+      scrollToElement(line);
+      return;
+    }
+  }
+  scrollToElement(el);
+}
+
+function scrollToElement(el: HTMLElement): void {
   pin.unpin(); // the scroll event re-pins if the item is at the bottom
   el.scrollIntoView({ block: 'center' });
   el.classList.add('highlight');
+  reportRendered();
   setTimeout(() => {
     el.classList.remove('highlight');
   }, 1500);
@@ -1248,8 +1263,18 @@ function reportRendered(): void {
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,
       overflows: list.scrollHeight > list.clientHeight,
       scrollTop: list.scrollTop,
+      highlighted: highlighted(),
     },
   });
+}
+
+/** Test mode: the item `scrollTo` highlighted, if any, and whether it is within the view. */
+function highlighted(): RenderedScroll['highlighted'] {
+  const el = list.querySelector<HTMLElement>('.item.highlight');
+  if (!el) return undefined;
+  const box = el.getBoundingClientRect();
+  const view = list.getBoundingClientRect();
+  return { id: el.dataset['id'] ?? '', inView: box.bottom > view.top && box.top < view.bottom };
 }
 
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
