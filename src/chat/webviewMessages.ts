@@ -7,7 +7,8 @@ import {
   type RenderedSuggestions,
   type RenderedTheme,
   type RenderedToolGroup,
-  type RenderedToolToggle,
+  type RenderedButton,
+  type RenderedHeaderToggle,
   type WebviewMessage,
 } from './webview/protocol';
 import {
@@ -34,6 +35,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'openInfo':
     case 'openLog':
     case 'toggleToolCalls':
+    case 'toggleWalkthroughs':
     case 'openParent':
     case 'reconnect':
       return { type: m['type'] };
@@ -124,7 +126,10 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             toolGroups: Array.isArray(m['toolGroups'])
               ? (m['toolGroups'] as RenderedToolGroup[])
               : [],
-            toolToggle: parseToolToggle(m['toolToggle']),
+            toolToggle: parseHeaderToggle(m['toolToggle']),
+            walkthroughToggle: parseHeaderToggle(m['walkthroughToggle']),
+            // Test mode only, recorded as is (like `items`).
+            buttons: Array.isArray(m['buttons']) ? (m['buttons'] as RenderedButton[]) : [],
             // Test mode only, recorded as is (like `items`).
             composer:
               typeof m['composer'] === 'object' && m['composer'] !== null
@@ -149,7 +154,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
   }
 }
 
-function parseToolToggle(raw: unknown): RenderedToolToggle | undefined {
+function parseHeaderToggle(raw: unknown): RenderedHeaderToggle | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const t = raw as Record<string, unknown>;
   return {

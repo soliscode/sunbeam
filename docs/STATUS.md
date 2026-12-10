@@ -66,6 +66,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Walkthrough toggle; stable chat buttons (overview §6.3, chat spec §2; #120)
+
+- A header toggle and the setting `sunbeam.chat.showWalkthroughs` hide the walkthrough cards (no placeholder).
+- The header and composer update their elements in place so that native button tooltips can show while a turn
+  streams.
+
 ### 2026-12-10 — Expandable hidden tool call groups (chat spec §2; #118)
 
 - With tool calls hidden, each group line expands to show its run's cards (compact, individually openable); the line
@@ -491,6 +497,35 @@ button gets one, text buttons too; tree views: buttons only, row tooltips unchan
   more words.
 
 `npm run check:full` passed: 331 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
+
+## #120 — Chat: walkthrough toggle; button tooltips that show ✅
+
+Branch: `feature/120-walkthrough-toggle-tooltips`. Decisions (user, recorded in #120): a setting and header toggle
+like the tool-calls one; icon `checklist`; no placeholder when hidden; fix native tooltips before drawing custom
+ones. The open question (where tooltips were missing) was skipped twice; scope taken from the acceptance: every
+chat button, idle and while a turn streams (comment on #120).
+
+- **Tooltips, cause:** the host sends an `update` every 30 ms while a turn streams (and on any change), and
+  `renderHeader` rebuilt every header button each time; `renderSendButton` replaced the Send/Stop icon and
+  `renderQueue` the queued prompts' buttons. A native tooltip needs the pointer to rest about a second on the same
+  element, so it never appeared while anything changed. No CSS (`pointer-events`, overlays) was in the way.
+- **Tooltips, fix (`src/chat/webview/main.ts`):** the header's rows and buttons are built once; `setIconButton`
+  changes a button's codicon, title and `aria-label` in place; `renderKeyed` rebuilds a part (state pill, settings
+  chips, usage, banner, queue) only when its content changes. Cards were already re-rendered only when their item
+  changed; a running tool card's own buttons are still rebuilt with it (out of scope: cards have no buttons that need
+  hovering while they stream).
+- **Walkthroughs:** `ChatView.showWalkthroughs` from `sunbeam.chat.showWalkthroughs`; webview message
+  `toggleWalkthroughs`; `ChatPanels` shares one flip-where-set helper (`toggleChatFlag`) for both settings. Hidden
+  walkthroughs get the `hidden` attribute. Both header toggles now also get the `.pressed` highlight (the tool-call
+  toggle had only `aria-pressed`).
+- **Not verified by eye:** integration tests cannot see native tooltips; they check that every button keeps its
+  element (a serial per element in the test report) and has a title across a whole turn. A hover in the Extension
+  Development Host is left to review.
+- **Tests:** unit (`toggleWalkthroughs` parsing, the report's new fields, the setting declared on by default);
+  integration (`chatWalkthrough.test.ts`: toggle position, state and tooltip, hiding without a placeholder, Settings
+  bringing them back, button serials and titles unchanged across a streamed turn).
+
+`npm run check:full` passed: 395 unit tests, 137 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #118 — Chat: hidden tool call groups expand to show their cards ✅
 

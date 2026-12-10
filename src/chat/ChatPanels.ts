@@ -35,28 +35,32 @@ import {
   type RenderedSuggestions,
   type RenderedTheme,
   type RenderedToolGroup,
-  type RenderedToolToggle,
+  type RenderedButton,
+  type RenderedHeaderToggle,
   type WebviewMessage,
 } from './webview/protocol';
 
 export const CHAT_VIEW_TYPE = 'sunbeam.chat';
 const SHOW_TOOL_CALLS = 'chat.showToolCalls';
+const SHOW_WALKTHROUGHS = 'chat.showWalkthroughs';
+/** The chat settings the header toggles (#81, #120); every open chat follows them at once. */
+const CHAT_TOGGLES = [SHOW_TOOL_CALLS, SHOW_WALKTHROUGHS];
 
-function showToolCalls(): boolean {
-  return vscode.workspace.getConfiguration('sunbeam').get<boolean>(SHOW_TOOL_CALLS, true);
+function chatFlag(key: string): boolean {
+  return vscode.workspace.getConfiguration('sunbeam').get<boolean>(key, true);
 }
 
 /** Flips the setting where it is set: a workspace value would hide a user-level change. */
-async function toggleToolCalls(): Promise<void> {
+async function toggleChatFlag(key: string): Promise<void> {
   const config = vscode.workspace.getConfiguration('sunbeam');
-  const info = config.inspect<boolean>(SHOW_TOOL_CALLS);
+  const info = config.inspect<boolean>(key);
   const target =
     info?.workspaceFolderValue !== undefined
       ? vscode.ConfigurationTarget.WorkspaceFolder
       : info?.workspaceValue !== undefined
         ? vscode.ConfigurationTarget.Workspace
         : vscode.ConfigurationTarget.Global;
-  await config.update(SHOW_TOOL_CALLS, !showToolCalls(), target);
+  await config.update(key, !chatFlag(key), target);
 }
 
 /** Chat editor tabs, one per session or subagent (overview D6, §6.3). */
@@ -153,7 +157,11 @@ export interface RenderedChat {
   theme: RenderedTheme;
   /** Hidden tool calls' lines and the header toggle (#81). */
   toolGroups: RenderedToolGroup[];
-  toolToggle?: RenderedToolToggle | undefined;
+  toolToggle?: RenderedHeaderToggle | undefined;
+  /** The header's walkthrough toggle (#120). */
+  walkthroughToggle?: RenderedHeaderToggle | undefined;
+  /** Header and composer buttons with the serial of their element (#120): kept across updates. */
+  buttons: RenderedButton[];
   /** The composer's button row (#91). */
   composer?: RenderedComposer | undefined;
   /** The slash-command completion popup (#80), and the argument hint shown in the input. */
@@ -384,7 +392,8 @@ class ChatPanel implements vscode.Disposable {
   private view(node: SessionNode) {
     return {
       ...chatView(this.ctx, node),
-      showToolCalls: showToolCalls(),
+      showToolCalls: chatFlag(SHOW_TOOL_CALLS),
+      showWalkthroughs: chatFlag(SHOW_WALKTHROUGHS),
       testMode: this.deps.testMode === true,
     };
   }
@@ -623,7 +632,10 @@ class ChatPanel implements vscode.Disposable {
         if (deps.store.getSession(this.sessionId)) await deps.sessions.reconnect(this.sessionId);
         return;
       case 'toggleToolCalls':
-        await toggleToolCalls();
+        await toggleChatFlag(SHOW_TOOL_CALLS);
+        return;
+      case 'toggleWalkthroughs':
+        await toggleChatFlag(SHOW_WALKTHROUGHS);
         return;
       case 'openLog': {
         const root = deps.store.rootOf(this.sessionId);
@@ -776,9 +788,9 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
           if (!deps.store.get(id)) panel.scheduleUpdate();
         }
       }),
-      // Every open chat follows the setting at once, including its history (#81).
+      // Every open chat follows the settings at once, including its history (#81, #120).
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration(`sunbeam.${SHOW_TOOL_CALLS}`))
+        if (CHAT_TOGGLES.some((key) => e.affectsConfiguration(`sunbeam.${key}`)))
           for (const panel of this.panels.values()) panel.scheduleUpdate();
       }),
     );

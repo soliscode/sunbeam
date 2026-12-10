@@ -20,7 +20,9 @@ import {
   type HeaderSetting,
   type HostMessage,
   type QueuedPromptView,
+  type RenderedButton,
   type RenderedComposer,
+  type RenderedHeaderToggle,
   type RenderedComposerButton,
   type RenderedItem,
   type RenderedMarkdown,
@@ -136,8 +138,32 @@ document.addEventListener(MARKDOWN_CHANGED, () => {
 
 function iconButton(id: string, title: string, onClick: () => void): HTMLButtonElement {
   const b = h('button', { class: 'icon-button', title, 'aria-label': title }, icon(id));
+  b.dataset['codicon'] = id;
   b.addEventListener('click', onClick);
   return b;
+}
+
+/**
+ * Updates a button in place (#120): a native tooltip shows only after the pointer rests on the same element, so a
+ * button replaced by an update (every 30 ms while a turn streams) never shows one.
+ */
+function setIconButton(b: HTMLButtonElement, id: string, title: string, label = title): void {
+  if (b.dataset['codicon'] !== id) {
+    b.dataset['codicon'] = id;
+    b.replaceChildren(icon(id));
+  }
+  if (b.title !== title) b.title = title;
+  if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
+}
+
+/** The content key each `renderKeyed` element was last built from. */
+const builtFrom = new WeakMap<Element, string>();
+
+/** Rebuilds an element's content only when what it shows changed (#120), so its buttons and spinners stay. */
+function renderKeyed(el: Element, key: string, build: () => (Node | string)[]): void {
+  if (builtFrom.get(el) === key) return;
+  builtFrom.set(el, key);
+  el.replaceChildren(...build());
 }
 
 /**
@@ -168,111 +194,160 @@ function settingChip(s: HeaderSetting): HTMLElement {
   return b;
 }
 
-function renderHeader(v: ChatView): void {
-  const hd = v.header;
-  const usage = hd.usage
-    ? (() => {
-        const bar = h('span', { class: 'usage-bar', title: hd.usage.text });
-        const fill = h('span', { class: 'usage-fill' });
-        fill.style.width = `${Math.min(100, hd.usage.size > 0 ? (hd.usage.used / hd.usage.size) * 100 : 0)}%`;
-        bar.append(fill);
-        return h('span', { class: 'usage' }, bar, h('span', { class: 'muted' }, hd.usage.text));
-      })()
-    : null;
-  const actions = h('div', { class: 'actions' });
-  if (hd.canCancel)
-    actions.append(
-      // Shown only while a turn runs, when Escape anywhere in the chat cancels it too (#62), subagent tabs included.
-      iconButton('debug-stop', 'Cancel the running turn (Esc)', () => {
-        post({ type: 'cancel' });
-      }),
-    );
-  // Shows the setting's state (#81): the icon, the tooltip and `aria-pressed` follow it.
-  const toolToggle = iconButton(
-    v.showToolCalls ? 'eye' : 'eye-closed',
-    v.showToolCalls ? 'Hide tool calls' : 'Show tool calls',
-    () => {
-      post({ type: 'toggleToolCalls' });
-    },
+/** A header toggle for a chat setting (#81, #120): its icon, tooltip, highlight and `aria-pressed` follow it. */
+function headerToggle(action: string, label: string, onClick: () => void): HTMLButtonElement {
+  const b = iconButton('blank', label, onClick);
+  b.dataset['action'] = action;
+  return b;
+}
+
+function setToggle(
+  b: HTMLButtonElement,
+  on: boolean,
+  icons: [on: string, off: string],
+  titles: [on: string, off: string],
+): void {
+  setIconButton(
+    b,
+    on ? icons[0] : icons[1],
+    on ? titles[0] : titles[1],
+    b.getAttribute('aria-label') ?? '',
   );
-  toolToggle.setAttribute('aria-label', 'Show tool calls');
-  toolToggle.setAttribute('aria-pressed', String(v.showToolCalls));
-  toolToggle.dataset['action'] = 'toggle-tool-calls';
-  actions.append(
+  b.setAttribute('aria-pressed', String(on));
+  b.classList.toggle('pressed', on);
+}
+
+// The header is built once and updated in place (#120): see `setIconButton`.
+const cancelButton = iconButton('debug-stop', 'Cancel the running turn (Esc)', () => {
+  post({ type: 'cancel' });
+});
+const toolToggle = headerToggle('toggle-tool-calls', 'Show tool calls', () => {
+  post({ type: 'toggleToolCalls' });
+});
+const walkthroughToggle = headerToggle('toggle-walkthroughs', 'Show walkthroughs', () => {
+  post({ type: 'toggleWalkthroughs' });
+});
+const headerTitle = h('span', { class: 'title' });
+const headerPill = h('span', { class: 'pill-slot' });
+const titleRow = h(
+  'div',
+  { class: 'title-row' },
+  headerTitle,
+  headerPill,
+  h(
+    'div',
+    { class: 'actions' },
+    // Shown only while a turn runs, when Escape anywhere in the chat cancels it too (#62), subagent tabs included.
+    cancelButton,
     toolToggle,
+    walkthroughToggle,
     iconButton('info', 'Show in Session Info', () => {
       post({ type: 'openInfo' });
     }),
     iconButton('output', 'Open Protocol Log', () => {
       post({ type: 'openLog' });
     }),
+  ),
+);
+const headerSubtitle = h('span', {});
+const headerSettings = h('span', {
+  class: 'settings',
+  role: 'group',
+  'aria-label': 'Session settings',
+});
+const headerUsage = h('span', { class: 'usage' });
+const subtitleRow = h(
+  'div',
+  { class: 'subtitle muted' },
+  headerSubtitle,
+  headerSettings,
+  headerUsage,
+);
+
+function renderHeader(v: ChatView): void {
+  const hd = v.header;
+  // `gone` replaces the header's content; put the rows back.
+  if (titleRow.parentElement !== header) header.replaceChildren(titleRow, subtitleRow);
+  if (headerTitle.textContent !== hd.title) headerTitle.textContent = hd.title;
+  renderKeyed(headerPill, JSON.stringify([hd.statusIcon, hd.statusColor, hd.statusLabel]), () => {
+    const pill = statusPill(hd.statusIcon, hd.statusColor, hd.statusLabel);
+    pill.setAttribute('data-state', hd.statusLabel);
+    return [pill];
+  });
+  cancelButton.hidden = !hd.canCancel;
+  setToggle(
+    toolToggle,
+    v.showToolCalls,
+    ['eye', 'eye-closed'],
+    ['Hide tool calls', 'Show tool calls'],
   );
-  header.replaceChildren(
-    h(
-      'div',
-      { class: 'title-row' },
-      h('span', { class: 'title' }, hd.title),
-      statusPill(hd.statusIcon, hd.statusColor, hd.statusLabel),
-      actions,
-    ),
-    h(
-      'div',
-      { class: 'subtitle muted' },
-      h('span', {}, hd.subtitle),
-      hd.settings.length
-        ? h(
-            'span',
-            { class: 'settings', role: 'group', 'aria-label': 'Session settings' },
-            ...hd.settings.map(settingChip),
-          )
-        : '',
-      usage ?? '',
-    ),
+  // Codicons have no walking person (#120): a checklist both ways; the highlight and tooltip show the state.
+  setToggle(
+    walkthroughToggle,
+    v.showWalkthroughs,
+    ['checklist', 'checklist'],
+    ['Hide walkthroughs', 'Show walkthroughs'],
   );
-  header.querySelector('.pill')?.setAttribute('data-state', hd.statusLabel);
-  if (hd.subagentOf) {
-    const parent = h('a', { href: '#', class: 'link' }, 'Open parent chat');
-    parent.addEventListener('click', (e) => {
-      e.preventDefault();
-      post({ type: 'openParent' });
-    });
-    banner.replaceChildren(
-      icon('lock'),
-      ` Subagent of ${hd.subagentOf.parentTitle} — read-only · `,
-      parent,
-    );
-    banner.className = 'banner';
-    banner.hidden = false;
-  } else if (hd.connection) {
-    const c = hd.connection;
-    const children: (Node | string)[] = [
-      icon(c.busy ? 'sync~spin' : 'debug-disconnect'),
-      ` ${c.message}`,
-    ];
-    if (c.canReconnect) {
-      const reconnect = h(
-        'a',
-        { href: '#', class: 'link', 'data-action': 'reconnect' },
-        'Reconnect',
-      );
-      reconnect.addEventListener('click', (e) => {
+  if (headerSubtitle.textContent !== hd.subtitle) headerSubtitle.textContent = hd.subtitle;
+  headerSettings.hidden = hd.settings.length === 0;
+  renderKeyed(headerSettings, JSON.stringify(hd.settings), () => hd.settings.map(settingChip));
+  headerUsage.hidden = !hd.usage;
+  renderKeyed(headerUsage, JSON.stringify(hd.usage ?? null), () => {
+    if (!hd.usage) return [];
+    const bar = h('span', { class: 'usage-bar', title: hd.usage.text });
+    const fill = h('span', { class: 'usage-fill' });
+    fill.style.width = `${Math.min(100, hd.usage.size > 0 ? (hd.usage.used / hd.usage.size) * 100 : 0)}%`;
+    bar.append(fill);
+    return [bar, h('span', { class: 'muted' }, hd.usage.text)];
+  });
+  renderBanner(hd);
+}
+
+function renderBanner(hd: ChatView['header']): void {
+  renderKeyed(banner, JSON.stringify([hd.subagentOf ?? null, hd.connection ?? null]), () => {
+    if (hd.subagentOf) {
+      const parent = h('a', { href: '#', class: 'link' }, 'Open parent chat');
+      parent.addEventListener('click', (e) => {
         e.preventDefault();
-        post({ type: 'reconnect' });
+        post({ type: 'openParent' });
       });
-      children.push(' ', reconnect);
+      banner.className = 'banner';
+      banner.hidden = false;
+      return [icon('lock'), ` Subagent of ${hd.subagentOf.parentTitle} — read-only · `, parent];
     }
-    if (!c.busy) {
-      const log = h('a', { href: '#', class: 'link' }, 'Protocol log');
-      log.addEventListener('click', (e) => {
-        e.preventDefault();
-        post({ type: 'openLog' });
-      });
-      children.push(' · ', log);
+    if (hd.connection) {
+      const c = hd.connection;
+      const children: (Node | string)[] = [
+        icon(c.busy ? 'sync~spin' : 'debug-disconnect'),
+        ` ${c.message}`,
+      ];
+      if (c.canReconnect) {
+        const reconnect = h(
+          'a',
+          { href: '#', class: 'link', 'data-action': 'reconnect' },
+          'Reconnect',
+        );
+        reconnect.addEventListener('click', (e) => {
+          e.preventDefault();
+          post({ type: 'reconnect' });
+        });
+        children.push(' ', reconnect);
+      }
+      if (!c.busy) {
+        const log = h('a', { href: '#', class: 'link' }, 'Protocol log');
+        log.addEventListener('click', (e) => {
+          e.preventDefault();
+          post({ type: 'openLog' });
+        });
+        children.push(' · ', log);
+      }
+      banner.className = 'banner banner-warning';
+      banner.hidden = false;
+      return children;
     }
-    banner.replaceChildren(...children);
-    banner.className = 'banner banner-warning';
-    banner.hidden = false;
-  } else banner.hidden = true;
+    banner.hidden = true;
+    return [];
+  });
 }
 
 // ---------------- items ----------------
@@ -429,6 +504,12 @@ function applyToolVisibility(): void {
   for (const [id, el] of elements) el.classList.toggle('tool-hidden', folded.has(id));
 }
 
+/** Shown or hidden walkthroughs (#120), over the whole history; hidden ones leave no placeholder. */
+function applyWalkthroughVisibility(): void {
+  const hide = view?.showWalkthroughs === false;
+  for (const el of elements.values()) if (el.dataset['kind'] === 'walkthrough') el.hidden = hide;
+}
+
 // ---------------- composer ----------------
 
 const IDLE_PLACEHOLDER =
@@ -546,8 +627,9 @@ composer.append(
 /** Prompts waiting for the turn to end: oldest first, each can be edited (back into the input) or removed. */
 function renderQueue(items: QueuedPromptView[]): void {
   queue.hidden = items.length === 0;
-  queue.replaceChildren(
-    ...items.map((q) => {
+  // Rebuilt only when the queue changes (#120): its buttons keep their tooltips across updates.
+  renderKeyed(queue, JSON.stringify(items), () =>
+    items.map((q) => {
       const edit = iconButton('edit', 'Edit (moves it back into the input)', () => {
         post({ type: 'editQueued', id: q.id });
       });
@@ -1101,9 +1183,12 @@ function renderSendButton(): void {
     : c?.running
       ? 'Queue (Enter): sent when the agent is done'
       : 'Send (Enter)';
-  sendButton.replaceChildren(icon(stop ? 'debug-stop' : 'send'));
-  sendButton.title = title;
-  sendButton.setAttribute('aria-label', stop ? 'Stop' : c?.running ? 'Queue' : 'Send');
+  setIconButton(
+    sendButton,
+    stop ? 'debug-stop' : 'send',
+    title,
+    stop ? 'Stop' : c?.running ? 'Queue' : 'Send',
+  );
   sendButton.dataset['mode'] = stop ? 'stop' : 'send';
   sendButton.classList.toggle('stop', stop);
   sendButton.disabled = !stop && !c?.enabled;
@@ -1259,9 +1344,9 @@ function renderedComposer(): RenderedComposer {
   };
 }
 
-/** Test mode: the header's tool-call toggle (#81). */
-function renderedToolToggle(): { pressed: boolean; title: string; icon: string } | undefined {
-  const b = header.querySelector<HTMLElement>('[data-action="toggle-tool-calls"]');
+/** Test mode: a header toggle (#81, #120). */
+function renderedToggle(action: string): RenderedHeaderToggle | undefined {
+  const b = header.querySelector<HTMLElement>(`[data-action="${action}"]`);
   if (!b) return undefined;
   const codicon = [...(b.querySelector('.codicon')?.classList ?? [])].find(
     (c) => c.startsWith('codicon-') && c !== 'codicon-modifier-spin',
@@ -1271,6 +1356,28 @@ function renderedToolToggle(): { pressed: boolean; title: string; icon: string }
     title: b.title,
     icon: codicon?.slice('codicon-'.length) ?? '',
   };
+}
+
+/** Test mode: a serial per button element, given the first time it is reported (#120). */
+const buttonSerials = new WeakMap<Element, number>();
+let lastButtonSerial = 0;
+
+/** Test mode: the header's and composer's buttons with their element's serial (#120). */
+function renderedButtons(): RenderedButton[] {
+  return [...document.querySelectorAll<HTMLButtonElement>('.header button, .composer button')].map(
+    (b) => {
+      let serial = buttonSerials.get(b);
+      if (serial === undefined) {
+        serial = ++lastButtonSerial;
+        buttonSerials.set(b, serial);
+      }
+      return {
+        name: b.dataset['action'] ?? b.getAttribute('aria-label') ?? '',
+        serial,
+        title: b.title,
+      };
+    },
+  );
 }
 
 /** Test mode: the completion popup (#80). */
@@ -1323,7 +1430,11 @@ function reportRendered(): void {
               oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
               cardStyle: cardStyle(el),
               hidden:
-                el.dataset['kind'] === 'tool' ? el.classList.contains('tool-hidden') : undefined,
+                el.dataset['kind'] === 'tool'
+                  ? el.classList.contains('tool-hidden')
+                  : el.dataset['kind'] === 'walkthrough'
+                    ? el.hidden === true
+                    : undefined,
             },
           ]
         : [];
@@ -1339,7 +1450,9 @@ function reportRendered(): void {
     ),
     theme: renderedTheme(),
     toolGroups: renderedToolGroups(),
-    toolToggle: renderedToolToggle(),
+    toolToggle: renderedToggle('toggle-tool-calls'),
+    walkthroughToggle: renderedToggle('toggle-walkthroughs'),
+    buttons: renderedButtons(),
     composer: renderedComposer(),
     suggestions: renderedSuggestions(),
     input: input.value,
@@ -1467,6 +1580,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       upsertItems(msg.items);
       applyOrder(msg.items.map((i) => i.id));
       applyToolVisibility();
+      applyWalkthroughVisibility();
       renderHeader(msg.view);
       renderComposer(msg.view);
       pin.pin();
@@ -1478,6 +1592,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       upsertItems(msg.items);
       applyOrder(msg.order ?? order);
       applyToolVisibility();
+      applyWalkthroughVisibility();
       renderHeader(msg.view);
       renderComposer(msg.view);
       followBottom();

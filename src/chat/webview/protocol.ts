@@ -296,6 +296,8 @@ export interface ChatView {
   pendingKeys: string[];
   /** `sunbeam.chat.showToolCalls` (#81): false folds each run of tool calls into one line. */
   showToolCalls: boolean;
+  /** `sunbeam.chat.showWalkthroughs` (#120): false hides the walkthrough cards, without a placeholder. */
+  showWalkthroughs: boolean;
   /** Integration tests only: report what was rendered and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -315,7 +317,7 @@ export interface RenderedItem {
   oneLine?: boolean | undefined;
   /** Items drawn as a card: its computed background and border color (#57). */
   cardStyle?: { background: string; borderColor: string } | undefined;
-  /** Tool calls: folded into their group's line (#81). */
+  /** Tool calls: folded into their group's line (#81). Walkthroughs: hidden by the setting (#120). */
   hidden?: boolean | undefined;
 }
 
@@ -383,11 +385,19 @@ export interface RenderedComposer {
   others: number;
 }
 
-/** The header's tool-call toggle (#81, integration tests). */
-export interface RenderedToolToggle {
+/** A header toggle: tool calls (#81), walkthroughs (#120) (integration tests). */
+export interface RenderedHeaderToggle {
   pressed: boolean;
   title: string;
   icon: string;
+}
+
+/** A button and the serial of its element (#120, integration tests). */
+export interface RenderedButton {
+  /** `data-action`, else its aria-label. */
+  name: string;
+  serial: number;
+  title: string;
 }
 
 /** Computed theme colors to compare card styles against (integration tests, #57). */
@@ -510,6 +520,8 @@ export type WebviewMessage =
   | { type: 'openLog' }
   /** The header button (#81): flip `sunbeam.chat.showToolCalls`. */
   | { type: 'toggleToolCalls' }
+  /** The header button (#120): flip `sunbeam.chat.showWalkthroughs`. */
+  | { type: 'toggleWalkthroughs' }
   | { type: 'openParent' }
   | { type: 'reconnect' }
   | { type: 'answerPermission'; key: string; optionId: string }
@@ -540,7 +552,13 @@ export type WebviewMessage =
       settings: string[];
       theme: RenderedTheme;
       toolGroups: RenderedToolGroup[];
-      toolToggle?: RenderedToolToggle | undefined;
+      toolToggle?: RenderedHeaderToggle | undefined;
+      walkthroughToggle?: RenderedHeaderToggle | undefined;
+      /**
+       * The header's and composer's buttons (#120), each with a serial given to the element the first time it is
+       * reported: an unchanged serial means the button was kept, so its tooltip survives updates.
+       */
+      buttons: RenderedButton[];
       composer?: RenderedComposer | undefined;
       suggestions?: RenderedSuggestions | undefined;
       /** The composer's text, and the greyed argument hint after `/<name> ` (#80; empty when none). */
