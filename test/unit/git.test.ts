@@ -18,6 +18,7 @@ import {
 function ops(options: {
   branch?: string;
   head?: string;
+  upstream?: string;
   refs?: string[];
   mergeBases?: Record<string, string>;
 }): MergeBaseOps {
@@ -25,6 +26,7 @@ function ops(options: {
   return {
     currentBranch: () => options.branch,
     head: () => options.head,
+    upstream: () => options.upstream,
     refExists: (ref) => Promise.resolve(refs.has(ref)),
     mergeBase: (a) => Promise.resolve(options.mergeBases?.[a]),
     defaultBranch: () =>
@@ -41,20 +43,50 @@ suite('merge-base resolution (overview §7)', () => {
     assert.deepEqual(r, { sha: 'mb1', source: 'merge-base', against: 'main' });
   });
 
-  test('working directly on the base branch uses the start commit (else HEAD)', async () => {
+  test('working directly on the base branch: merge-base with the upstream, else HEAD; never the start commit (#107)', async () => {
     assert.deepEqual(
       await resolveMergeBase(
         { baseRef: 'main', startCommit: 's0' },
-        ops({ branch: 'main', head: 'h', refs: ['main', 's0'], mergeBases: { main: 'h' } }),
+        ops({
+          branch: 'main',
+          head: 'h',
+          upstream: 'origin/main',
+          refs: ['main', 'origin/main', 's0'],
+          mergeBases: { 'origin/main': 'pushed' },
+        }),
       ),
-      { sha: 's0', source: 'start-commit' },
+      { sha: 'pushed', source: 'upstream', against: 'origin/main' },
+      'unpushed commits and the working tree',
     );
     assert.deepEqual(
       await resolveMergeBase(
-        { baseRef: 'main' },
-        ops({ branch: 'main', head: 'h', refs: ['main'] }),
+        { baseRef: 'main', startCommit: 's0' },
+        ops({ branch: 'main', head: 'h', refs: ['main', 's0'] }),
       ),
       { sha: 'h', source: 'head' },
+      'no upstream: uncommitted changes only',
+    );
+    assert.deepEqual(
+      await resolveMergeBase(
+        { baseRef: 'main', startCommit: 's0' },
+        ops({ branch: 'main', head: 'h', upstream: 'origin/gone', refs: ['main', 's0'] }),
+      ),
+      { sha: 'h', source: 'head' },
+      'the upstream branch no longer exists',
+    );
+    assert.deepEqual(
+      await resolveMergeBase(
+        { baseRef: 'main', startCommit: 's0' },
+        ops({
+          branch: 'feature',
+          head: 'h',
+          upstream: 'origin/feature',
+          refs: ['main', 'origin/feature'],
+          mergeBases: { main: 'mb1', 'origin/feature': 'pushed' },
+        }),
+      ),
+      { sha: 'mb1', source: 'merge-base', against: 'main' },
+      'other branches still compare with the base, not their upstream',
     );
   });
 
@@ -128,10 +160,11 @@ suite('merge-base resolution (overview §7)', () => {
       shownBase('main', 'feature', { sha: 's', source: 'merge-base', against: 'main' }),
       'main',
     );
+    assert.equal(shownBase('main', 'main', { sha: 's', source: 'head' }), 'main', 'on the base');
     assert.equal(
-      shownBase('main', 'main', { sha: 's', source: 'start-commit' }),
-      'main',
-      'on the base',
+      shownBase('main', 'main', { sha: 's', source: 'upstream', against: 'origin/main' }),
+      'origin/main',
+      'on the base with an upstream (#107)',
     );
     assert.equal(shownBase('gone-branch', 'main', { sha: 's', source: 'head' }), undefined);
     assert.equal(shownBase(undefined, 'feature', undefined), undefined);

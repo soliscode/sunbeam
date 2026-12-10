@@ -29,7 +29,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 | D4 | Panels are **native VS Code TreeViews**, not webviews. Double-click is detected by click timing. |
 | D5 | Sessions Panel lives in the **primary side bar**; Session Info Panel in the **secondary side bar** (to the right). |
 | D6 | Chat view = **one editor-area webview tab per session** showing a **rendered transcript**. |
-| D7 | Modified-file diffs compare against the **merge-base** of the session branch and a **base branch recorded at session start**. |
+| D7 | Modified-file diffs compare against the **merge-base** of the session branch and a **base branch recorded at session start**. Working directly on the base branch, they compare against its upstream (unpushed + uncommitted changes, #107). |
 | D8 | Branch link opens **GitLens Commit Graph** when GitLens is installed, otherwise the **built-in Source Control Graph**. |
 | D9 | Included extras: attention signals (badge/status bar/notifications), reconnect after window reload, "new worktree" on session start + worktree cleanup, archive/group/filter (Pin removed, #102), ACP protocol traffic log. |
 | D10 | Deferred (not in these phases): permission approvals inside the diff editor, aggregate cost header, fork session, out-of-process agent host that survives VS Code exit. |
@@ -263,7 +263,8 @@ Shows the selected session — or, after drill-in, a subagent. Subagents themsel
 (§6.1, #103); selecting one there drills in. Sections (collapsible root nodes):
 
 1. **Branch** — `⎇ feature/x  (base: main)`. The base is the ref the merge-base is computed against
-   (§7: the recorded base, or the default branch once that is gone); `origin/HEAD` is shown as the
+   (§7: the recorded base, its upstream while on the base branch, or the default branch once the base is gone);
+   `origin/HEAD` is shown as the
    branch it points to. Click → branch graph (D8). Context: Open All Changes
    (multi-diff vs merge-base), Open in Built-in Graph, Copy Branch Name. Hidden if not a git repo.
 2. **Plan** — the current plans: the plan document and the checklist the agent sent or changed last, live
@@ -356,8 +357,10 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   worktree/branch is created for the session, `baseRef` = the branch it was created from. For a
   subagent worktree, `baseRef` = parent's branch. Also record `startCommit` = HEAD.
 - **Merge-base:** `git merge-base <baseRef> HEAD` in the session cwd. If branch == baseRef (working
-  directly on the base branch) use `startCommit`. If `baseRef` is missing/deleted: repo default
-  branch (`origin/HEAD`), then `startCommit`, then `HEAD`.
+  directly on the base branch): `git merge-base <upstream> HEAD`, so the changes are the unpushed commits plus the
+  working tree and the list empties once pushed; without an upstream, `HEAD` (uncommitted changes only). It used
+  to be `startCommit`, which kept every commit made or merged since the session started (#107). If `baseRef` is
+  missing/deleted: repo default branch (`origin/HEAD`), then `startCommit`, then `HEAD`.
 - **File diff:** `vscode.diff(toGitUri(file, mergeBase), file, "<name> (merge-base ↔ working tree)")`.
   Deleted file: left = git URI, right = empty virtual doc. Added: left = empty.
 - **Open All Changes:** `vscode.changes` multi-diff command with `[resource, original, modified]` tuples.

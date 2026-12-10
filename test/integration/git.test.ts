@@ -77,7 +77,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
     await fs.rm(base, { recursive: true, force: true });
   });
 
-  test('merge-base: baseRef vs HEAD; on the base branch → start commit; deleted base → default branch', async () => {
+  test('merge-base: baseRef vs HEAD; on the base branch → its upstream, else HEAD (#107); deleted base → default branch', async () => {
     assert.deepEqual(await api.git.mergeBase(S), {
       sha: m1,
       source: 'merge-base',
@@ -88,12 +88,72 @@ suite('Git integration and links (integration, temp repositories)', function () 
     await fs.mkdir(onBase);
     git(onBase, 'init', '-q', '-b', 'main');
     const first = commitFile(onBase, 'x.txt', '1\n', 'one');
-    commitFile(onBase, 'x.txt', '2\n', 'two');
+    const second = commitFile(onBase, 'x.txt', '2\n', 'two');
     const S2 = `${S}-on-base`;
     api.store.addSession(record(S2, onBase, { baseRef: 'main', startCommit: first }), {
       connected: false,
     });
-    assert.deepEqual(await api.git.mergeBase(S2), { sha: first, source: 'start-commit' });
+    // Polls an async value: the Git extension sees pushes and upstream changes after a moment.
+    const until = async <T>(get: () => Promise<T>, ok: (v: T) => boolean, what: string) => {
+      const start = Date.now();
+      let v = await get();
+      while (!ok(v)) {
+        if (Date.now() - start > 15_000)
+          assert.fail(`Timed out waiting for ${what}: ${JSON.stringify(v)}`);
+        await new Promise((r) => setTimeout(r, 100));
+        v = await get();
+      }
+      return v;
+    };
+    // No upstream: only uncommitted changes, never everything since the start commit.
+    assert.deepEqual(await api.git.mergeBase(S2), { sha: second, source: 'head' });
+    assert.deepEqual(await api.git.branchChanges(S2), [], 'clean tree, no upstream');
+
+    // Upstream with `one` pushed: `two` is unpushed and shows up, with an uncommitted file.
+    const remote = path.join(base, 'on-base-remote.git');
+    git(base, 'init', '-q', '--bare', remote);
+    git(onBase, 'remote', 'add', 'origin', remote);
+    git(onBase, 'push', '-q', 'origin', `${first}:refs/heads/main`);
+    git(onBase, 'fetch', '-q', 'origin');
+    git(onBase, 'branch', '-q', '--set-upstream-to', 'origin/main');
+    await fs.writeFile(path.join(onBase, 'new.txt'), 'new\n');
+    await until(
+      () => api.git.mergeBase(S2),
+      (r) => r?.source === 'upstream',
+      'the upstream merge-base',
+    );
+    assert.deepEqual(await api.git.mergeBase(S2), {
+      sha: first,
+      source: 'upstream',
+      against: 'origin/main',
+    });
+    assert.equal((await api.git.branchInfo(S2))?.baseRef, 'origin/main', 'Branch row base');
+    const unpushed = await until(
+      () => api.git.branchChanges(S2),
+      (c) => c?.length === 2,
+      'unpushed and untracked changes',
+    );
+    assert.deepEqual(
+      unpushed?.map((c) => [path.basename(c.path), c.status]),
+      [
+        ['new.txt', 'U'],
+        ['x.txt', 'M'],
+      ],
+    );
+
+    // Pushed and clean: the list is empty although the session started at `one`.
+    await fs.rm(path.join(onBase, 'new.txt'));
+    git(onBase, 'push', '-q', 'origin', 'main');
+    await until(
+      () => api.git.branchChanges(S2),
+      (c) => c?.length === 0,
+      'an empty list after push',
+    );
+    assert.deepEqual(await api.git.mergeBase(S2), {
+      sha: second,
+      source: 'upstream',
+      against: 'origin/main',
+    });
 
     const S3 = `${S}-gone`;
     api.store.addSession(record(S3, repo, { baseRef: 'deleted-branch', startCommit: m1 }), {

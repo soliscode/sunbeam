@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Base branch compares against its upstream (overview D7, §6.2, §7; phase 5 spec; #107)
+
+- A session working directly on its base branch now compares against `git merge-base <upstream> HEAD`, else
+  `HEAD`, instead of `startCommit` (user decision, #107).
+
 ### 2026-12-09 — Remove Pin (overview §5, §6.1; phase 3 and 7 specs; #102)
 
 - `SessionRecord.pinned` and the Pin/Unpin context-menu entries are gone. The §6.1 description shows only the
@@ -281,6 +286,26 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #107 — All Branch Changes on the base branch: compare against the upstream ✅
+
+Branch: `fix/base-branch-upstream`. Bug (user, 2026-12-10): a session on `main` with everything committed, pushed
+and merged still listed many files under All Branch Changes. Cause: on the base branch the merge-base was the
+session's `startCommit`, so every commit since the session started counted. Decision (user, recorded in #107):
+show unpushed + uncommitted changes.
+
+- `resolveMergeBase` rule 1: on the base branch, merge-base with the branch's upstream (`source: 'upstream'`,
+  `against` = e.g. `origin/main`); without an upstream, or when it no longer exists, `HEAD`. `startCommit` stays a
+  later fallback for other branches.
+- `GitService.mergeBase` takes the upstream from `HEAD.upstream` (`remote/name`; a `.` remote is a local branch). The
+  cache key now includes the upstream, its commit and ahead/behind, so a push or fetch that leaves HEAD alone
+  still recomputes it.
+- Everything that uses the merge-base follows: file diffs, Open All Changes, the branch commit list, the Branch row
+  (`main (base: origin/main)`) and Review Branch (an upstream base counts as a compared base).
+- Tests: unit cases for upstream / no upstream / gone upstream / feature branches; the integration test pushes to
+  a local bare remote and checks the list before and after the push.
+
+`npm run check:full` passed: 329 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #102 — Sessions panel: remove Pin / Unpin ✅
 
