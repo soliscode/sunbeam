@@ -40,7 +40,7 @@ import {
 import { copyText, MARKDOWN_CHANGED } from './markdown';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
-import { groupSummary, staysVisible, toolGroups, type ToolRow } from './toolGroups';
+import { foldedIds, groupSummary, toolGroups, type ToolRow } from './toolGroups';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -323,10 +323,20 @@ function nextItem(el: Element | null): Element | null {
   return e;
 }
 
+/** Open state of a hidden tool call group (#118), kept with the cards' (`ctx.open`), by its first tool call. */
+const groupKey = (firstId: string) => `toolGroup/${firstId}`;
+
+function toggleGroup(line: HTMLElement): void {
+  const key = groupKey(line.dataset['group'] ?? '');
+  ctx.open.set(key, !(ctx.open.get(key) ?? false));
+  applyToolVisibility();
+  reportRendered();
+}
+
 /**
  * Shown or hidden tool calls (#81), over the whole history. Hidden: each run of consecutive tool calls is one
  * line before the run, the tool running now (cut to fit) or, when none runs, "N tool calls, M failures";
- * failed tool calls keep their card.
+ * failed tool calls keep their card. A line expands (#118) to show all of its run's cards, failed ones included.
  */
 function applyToolVisibility(): void {
   const hide = view?.showToolCalls === false;
@@ -335,21 +345,44 @@ function applyToolVisibility(): void {
   for (const g of groups) {
     const first = elements.get(g.ids[0] ?? '');
     if (!first) continue;
-    keep.add(first.dataset['id'] ?? '');
-    let line = groupLines.get(first.dataset['id'] ?? '');
+    const firstId = first.dataset['id'] ?? '';
+    keep.add(firstId);
+    let line = groupLines.get(firstId);
     if (!line) {
-      line = h('div', { class: 'item tool-group', 'data-kind': 'toolGroup' });
-      groupLines.set(first.dataset['id'] ?? '', line);
+      line = h('div', {
+        class: 'item tool-group',
+        'data-kind': 'toolGroup',
+        'data-group': firstId,
+        role: 'button',
+        tabindex: '0',
+      });
+      const target = line;
+      line.addEventListener('click', () => {
+        toggleGroup(target);
+      });
+      line.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        toggleGroup(target);
+      });
+      groupLines.set(firstId, line);
       resizes.observe(line);
     }
+    const expanded = ctx.open.get(groupKey(firstId)) ?? false;
     const text = g.running ?? groupSummary(g);
     const state = g.running ? 'running' : 'done';
     // Rebuilt only when it changes, so the spinner keeps turning.
-    if (line.dataset['text'] !== text || line.dataset['state'] !== state) {
+    if (
+      line.dataset['text'] !== text ||
+      line.dataset['state'] !== state ||
+      line.getAttribute('aria-expanded') !== String(expanded)
+    ) {
       line.dataset['text'] = text;
       line.dataset['state'] = state;
-      line.title = text;
+      line.setAttribute('aria-expanded', String(expanded));
+      line.title = `${text} (${expanded ? 'hide' : 'show'} the tool calls)`;
       line.replaceChildren(
+        icon(expanded ? 'chevron-down' : 'chevron-right', 'chevron'),
         icon(g.running ? 'loading~spin' : 'tools'),
         h('span', { class: 'tool-group-text' }, text),
       );
@@ -362,10 +395,8 @@ function applyToolVisibility(): void {
     line.remove();
     groupLines.delete(id);
   }
-  for (const [id, el] of elements) {
-    const row = rows.get(id);
-    el.classList.toggle('tool-hidden', hide && row?.kind === 'tool' && !staysVisible(row.status));
-  }
+  const folded = foldedIds(groups, rows, (firstId) => ctx.open.get(groupKey(firstId)) ?? false);
+  for (const [id, el] of elements) el.classList.toggle('tool-hidden', folded.has(id));
 }
 
 // ---------------- composer ----------------
@@ -1139,6 +1170,7 @@ function renderedToolGroups(): RenderedToolGroup[] {
     return {
       text: line.dataset['text'] ?? '',
       running: line.dataset['state'] === 'running',
+      expanded: line.getAttribute('aria-expanded') === 'true',
       // One line, cut with an ellipsis rather than wrapped.
       oneLine:
         line.getBoundingClientRect().height <

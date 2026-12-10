@@ -57,6 +57,23 @@ export function groupSummary(g: Pick<ToolGroup, 'total' | 'failed'>): string {
 }
 
 /** Hidden mode shows failed tool calls as cards; the rest are folded into the group's line. */
-export function staysVisible(status: string | undefined): boolean {
+function staysVisible(status: string | undefined): boolean {
   return status === 'failed';
+}
+
+/**
+ * The tool calls hidden behind their group's line: all but failed ones, except in an expanded group (#118), which
+ * shows all of its cards. `expanded` is asked by the group's first tool call id.
+ */
+export function foldedIds(
+  groups: readonly ToolGroup[],
+  rows: ReadonlyMap<string, ToolRow>,
+  expanded: (firstId: string) => boolean,
+): Set<string> {
+  const folded = new Set<string>();
+  for (const g of groups) {
+    if (expanded(g.ids[0] ?? '')) continue;
+    for (const id of g.ids) if (!staysVisible(rows.get(id)?.status)) folded.add(id);
+  }
+  return folded;
 }

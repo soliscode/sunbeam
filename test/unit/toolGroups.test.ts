@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
+  foldedIds,
   groupSummary,
-  staysVisible,
   toolGroups,
   type ToolRow,
 } from '../../src/chat/webview/toolGroups';
@@ -62,8 +62,25 @@ suite('hidden tool calls (#81)', () => {
   });
 
   test('only failed tool calls keep their card', () => {
-    assert.equal(staysVisible('failed'), true);
-    for (const s of ['completed', 'in_progress', 'pending', 'cancelled', undefined])
-      assert.equal(staysVisible(s), false, String(s));
+    const rows = [
+      ...['completed', 'in_progress', 'pending', 'cancelled'].map((st) => t(st, st)),
+      t('failed', 'failed'),
+    ];
+    const folded = foldedIds(toolGroups(rows), new Map(rows.map((r) => [r.id, r])), () => false);
+    assert.deepEqual([...folded], ['completed', 'in_progress', 'pending', 'cancelled']);
+  });
+
+  test('an expanded group (#118) shows all of its cards; other groups stay folded', () => {
+    const rows: ToolRow[] = [
+      t('a', 'completed'),
+      t('b', 'failed'),
+      { id: 'm', kind: 'agent' },
+      t('c', 'in_progress'),
+      t('d', 'completed'),
+    ];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const groups = toolGroups(rows);
+    assert.deepEqual([...foldedIds(groups, byId, (first) => first === 'a')], ['c', 'd']);
+    assert.deepEqual([...foldedIds(groups, byId, (first) => first === 'c')], ['a']);
   });
 });

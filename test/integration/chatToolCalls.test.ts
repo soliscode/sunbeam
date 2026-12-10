@@ -91,6 +91,17 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     assert.equal(line.oneLine, true, 'one line');
     assert.equal(line.truncated, true, 'cut to fit');
     assert.equal(line.before, tool('Read alpha.txt')?.id, 'placed before the run');
+    assert.equal(line.expanded, false, 'collapsed at first');
+  });
+
+  test('a running line expands too (#118): its cards show, compact', async () => {
+    await click(`.tool-group[data-group="${tool('Read alpha.txt')?.id ?? ''}"]`);
+    await waitFor(() => groups()[0]?.expanded === true, 5000, 'expanded');
+    assert.equal(groups()[0]?.running, true);
+    for (const title of ['Read alpha.txt', '--mode production']) {
+      assert.equal(tool(title)?.hidden, false, title);
+      assert.equal(tool(title)?.expanded, false, `${title} stays compact`);
+    }
   });
 
   test('each run ends as a count; failures are counted and their cards stay', async () => {
@@ -104,6 +115,34 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     assert.equal(tool('Grep gamma')?.hidden, false, 'the failed card stays');
     for (const title of ['Read beta.txt', 'Read delta.txt', 'Read epsilon.txt', 'Read zeta.txt'])
       assert.equal(tool(title)?.hidden, true, title);
+    assert.equal(groups()[0]?.expanded, true, 'the first run stays expanded after it finished');
+    assert.equal(tool('--mode production')?.hidden, false);
+  });
+
+  test('lines expand and collapse one by one; a failed card moves inside its run (#118)', async () => {
+    const second = `.tool-group[data-group="${tool('Read beta.txt')?.id ?? ''}"]`;
+    await click(second);
+    await waitFor(() => groups()[1]?.expanded === true, 5000, 'second expanded');
+    for (const title of ['Read beta.txt', 'Grep gamma', 'Read delta.txt', 'Read epsilon.txt'])
+      assert.equal(tool(title)?.hidden, false, title);
+    assert.equal(groups()[2]?.expanded, false, 'other lines unaffected');
+    assert.equal(tool('Read zeta.txt')?.hidden, true);
+    // The failed card sits inside the run, once, right after the line's earlier cards.
+    const ids = items().map((i) => i.id);
+    assert.ok(
+      ids.indexOf(tool('Read beta.txt')?.id ?? '') < ids.indexOf(tool('Grep gamma')?.id ?? ''),
+    );
+    // A card inside opens on its own; the line stays expanded.
+    await click(`[data-id=${JSON.stringify(tool('Read delta.txt')?.id ?? '')}] summary`);
+    await waitFor(() => tool('Read delta.txt')?.expanded === true, 5000, 'card opened');
+    assert.equal(groups()[1]?.expanded, true);
+    assert.equal(tool('Read beta.txt')?.expanded, false);
+    // Collapsed again: back to the line, the failed card on its own.
+    await click(second);
+    await waitFor(() => groups()[1]?.expanded === false, 5000, 'second collapsed');
+    for (const title of ['Read beta.txt', 'Read delta.txt', 'Read epsilon.txt'])
+      assert.equal(tool(title)?.hidden, true, title);
+    assert.equal(tool('Grep gamma')?.hidden, false, 'the failed card stays');
   });
 
   test('turned on in Settings: every card is back and the toggle follows', async () => {

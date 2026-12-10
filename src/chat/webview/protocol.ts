@@ -342,6 +342,8 @@ export interface RenderedToolGroup {
   /** The tool running now, or "N tool calls, M failures". */
   text: string;
   running: boolean;
+  /** Expanded (#118): its run's cards are shown. */
+  expanded: boolean;
   /** Takes a single line. */
   oneLine: boolean;
   /** The text is cut (with an ellipsis) to fit. */

@@ -203,6 +203,21 @@ code {
   contain-intrinsic-size: none;
 }
 
+/* A group line is a toggle (#118): it expands to show its run's cards. */
+.tool-group {
+  cursor: pointer;
+}
+
+.tool-group:hover,
+.tool-group:focus-visible {
+  color: var(--vscode-foreground);
+}
+
+.tool-group:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
 .tool-group-text {
   min-width: 0;
   overflow: hidden;
