@@ -525,6 +525,8 @@ chat button, idle and while a turn streams (comment on #120).
   integration (`chatWalkthrough.test.ts`: toggle position, state and tooltip, hiding without a placeholder, Settings
   bringing them back, button serials and titles unchanged across a streamed turn).
 
+`npm run check:full` passed: 395 unit tests, 137 integration tests, the packaging gate and the VSIX smoke test.
+
 ## #118 — Chat: hidden tool call groups expand to show their cards ✅
 
 Branch: `feature/118-expandable-tool-groups`. Decisions (user, recorded in #118): full cards, compact and individually
