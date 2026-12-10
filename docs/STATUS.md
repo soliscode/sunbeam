@@ -342,7 +342,9 @@ skipped, since the chat cannot show them.
   these tests flaky. The chat's test report
   gained `scroll.highlighted`.
 
-`npm run check:full` passed: 340 unit tests, 120 integration tests, the packaging gate and the VSIX smoke test. An
+Open: VS Code re-sorts the QuickPick rows by label match, so the documented order is not what users see (#110).
+
+`npm run check:full` passed: 347 unit tests, 120 integration tests, the packaging gate and the VSIX smoke test. An
 earlier run failed the #107 git merge-base test ("an empty list after push"), which is intermittent (it passed alone
 and on `main`); tracked in #109.
 
