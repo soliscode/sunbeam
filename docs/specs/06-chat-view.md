@@ -51,6 +51,16 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
     other session's chat; subagent announcements: "Started subagent \<title>" with link.
   - Notices and compaction status lines; errors and stop reasons (`max_tokens`, `refusal`, …).
+  - Walkthrough card (#73) after the last item of each turn that changed files, ran commands or completed plan
+    steps, built only from what the session recorded (nothing is asked of the agent). It also shows for cancelled or
+    failed turns. Chat-only turns and replayed history (`session/load`) get none. The summary line reads
+    `Walkthrough · 3 files changed · 2 commands (1 failed) · 1 step done · +$0.12`. Sections: Files changed (the
+    turn's tool-call evidence, as for Modified Files; click → diff vs merge-base), Commands (`execute` tool calls
+    with their exit status; click → reveal the tool card), Steps completed (checklist entries completed during the
+    turn), Subagents (started during the turn; link to their chat), then `Cost +$0.12 · Context 53k / 200k (+12k)`.
+    The cost difference shows `—` when either end is unknown (never `$0`). The context difference can be negative
+    after compaction. Open by default, collapsed when it has more than 8 rows. A subagent's turns get their own
+    walkthroughs in its chat. The summary is stored on the turn-end item, so the transcript cache keeps it.
 - Virtualize or window the list for long transcripts (>2k items stays smooth).
 - Follow new content (#30): while the list is scrolled to the bottom, anything that makes it taller
   keeps it at the bottom. Scrolling up stops following; scrolling back to the bottom resumes it.
@@ -75,6 +85,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   holding `oldText` / `newText`), titled `<file> (edit by <session title>)`; new file → empty left.
 - File paths in tool titles that resolve to files → open file.
 - Subagent / session links → `ChatPanelManager.open(otherId)`.
+- Walkthrough files (#73) → `openFileDiff` (diff vs merge-base, as in Modified Files); the webview sends the item id
+  and index, and the host resolves the path.
 - Never let the webview open arbitrary URIs; validate every message (type + session ownership).
 
 ### 4. Prompting (top-level sessions only)

@@ -318,6 +318,9 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
 - Prompt editor (#97): the composer's Edit button opens its text in a CodeMirror editor tab right of the chat tab
   (webview `sunbeam.promptEditor`, one per session), in Plain text or Markdown (toolbar list, remembered), with
   Markdown buttons and a preview. Send sends it like the composer and closes the tab; Cancel or closing discards it.
+- Walkthrough (#73): each turn that changed files, ran commands or completed plan steps ends with a card listing them
+  (files link to their diff vs merge-base), the subagents it started and its cost difference (`—` when unknown)
+  and context change. Derived from the session's own records; chat-only and replayed turns get none.
 - A `/clear` prompt clears the chat: the view starts at the last `/clear` prompt (#38). The stored transcript keeps
   the full history.
 - Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.
