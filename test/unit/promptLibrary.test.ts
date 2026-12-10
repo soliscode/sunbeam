@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { isReviewPrompt } from '../../src/chat/reviewCommands';
+import { BUILTIN_PROMPTS, REVIEW_PROMPT_IDS } from '../../src/prompts/builtins';
+import {
+  activePrompts,
+  bodyFor,
+  deleteUserPrompt,
+  effectiveLibrary,
+  EMPTY_USER_LIBRARY,
+  nameError,
+  parseUserLibrary,
+  promptForBuiltin,
+  resetBuiltin,
+  saveUserPrompt,
+  type UserLibraryState,
+  workspacePromptId,
+} from '../../src/prompts/libraryModel';
+import { parsePromptFile, promptFileName, serializePromptFile } from '../../src/prompts/promptFile';
+import { type PromptContent } from '../../src/prompts/types';
+import {
+  bodySummary,
+  expandVariables,
+  FINDING_FORMAT_INTRO,
+  FINDINGS_BLOCK,
+  usedVariables,
+} from '../../src/prompts/variables';
+
+const content = (name: string, body = `${name} body`): PromptContent => ({
+  name,
+  description: '',
+  body,
+  overrides: {},
+});
+
+const lib = (user: UserLibraryState = EMPTY_USER_LIBRARY, workspace = [], trusted = true) =>
+  effectiveLibrary({ user, workspace, trusted });
+
+suite('Prompt Library: variables (#131)', () => {
+  test('used variables: known ones once, in order; unknown ones are text', () => {
+    assert.deepEqual(usedVariables('{{file}} vs {{ base }} and {{file}} {{foo}} {{findings}}'), [
+      'file',
+      'base',
+      'findings',
+    ]);
+  });
+
+  test('expansion fills known values, keeps unknown ones and always expands {{findings}}', () => {
+    assert.equal(
+      expandVariables('`{{branch}}` {{x}} {{commit}}\n{{findings}}', { branch: 'f' }),
+      `\`f\` {{x}} {{commit}}\n${FINDINGS_BLOCK}`,
+    );
+  });
+
+  test('a prompt using {{findings}} is a review turn; one without is not', () => {
+    assert.ok(isReviewPrompt(expandVariables('Look.\n\n{{findings}}', {})));
+    assert.ok(FINDINGS_BLOCK.startsWith(FINDING_FORMAT_INTRO));
+    assert.ok(!isReviewPrompt(expandVariables('Look at {{file}}.', { file: 'a.ts' })));
+  });
+
+  test('summary: first non-empty line, shortened', () => {
+    assert.equal(bodySummary('\n\n  Review this.  \nMore'), 'Review this.');
+    assert.equal(bodySummary('x'.repeat(200), 10), `${'x'.repeat(9)}…`);
+  });
+});
+
+suite('Prompt Library: built-ins (#131)', () => {
+  test('ships the four required review prompts and Review project', () => {
+    const required = BUILTIN_PROMPTS.filter((p) => p.required).map((p) => p.id);
+    assert.deepEqual(required.sort(), Object.values(REVIEW_PROMPT_IDS).sort());
+    assert.ok(BUILTIN_PROMPTS.some((p) => p.id === 'review-project' && !p.required));
+    for (const p of BUILTIN_PROMPTS) assert.ok(usedVariables(p.body).includes('findings'), p.id);
+  });
+
+  test('every built-in appears unedited in an empty library', () => {
+    const l = lib();
+    assert.equal(l.prompts.length, BUILTIN_PROMPTS.length);
+    assert.ok(l.prompts.every((p) => p.source === 'builtin' && !p.edited));
+  });
+});
+
+suite('Prompt Library: user library (#131)', () => {
+  test('an edited built-in keeps the user text; saving the shipped text makes it unedited again', () => {
+    const shipped = BUILTIN_PROMPTS.find((p) => p.id === 'review-branch')!;
+    let state = saveUserPrompt(EMPTY_USER_LIBRARY, 'review-branch', {
+      ...shipped,
+      body: 'Mine {{base}}',
+    });
+    const edited = promptForBuiltin(lib(state), 'review-branch')!;
+    assert.equal(edited.body, 'Mine {{base}}');
+    assert.ok(edited.edited && edited.required);
+    // A new shipped default does not touch the edited copy: it is stored whole.
+    const newer = effectiveLibrary({
+      user: state,
+      workspace: [],
+      trusted: true,
+      builtins: BUILTIN_PROMPTS.map((b) =>
+        b.id === 'review-branch' ? { ...b, body: 'New default' } : b,
+      ),
+    });
+    assert.equal(promptForBuiltin(newer, 'review-branch')!.body, 'Mine {{base}}');
+    state = saveUserPrompt(state, 'review-branch', shipped);
+    assert.deepEqual(state.prompts, []);
+  });
+
+  test('reset discards the edit', () => {
+    const state = saveUserPrompt(EMPTY_USER_LIBRARY, 'review-file', content('Review file', 'x'));
+    assert.equal(
+      promptForBuiltin(lib(resetBuiltin(state, 'review-file')), 'review-file')!.edited,
+      false,
+    );
+  });
+
+  test('required built-ins cannot be deleted; optional ones and own prompts can', () => {
+    assert.throws(() => deleteUserPrompt(EMPTY_USER_LIBRARY, 'review-commit'), /required/);
+    let state = deleteUserPrompt(EMPTY_USER_LIBRARY, 'review-project');
+    assert.ok(!lib(state).prompts.some((p) => p.id === 'review-project'));
+    state = saveUserPrompt(state, 'user:1', content('Mine'));
+    assert.ok(lib(state).prompts.some((p) => p.id === 'user:1' && p.source === 'user'));
+    state = deleteUserPrompt(state, 'user:1');
+    assert.ok(!lib(state).prompts.some((p) => p.id === 'user:1'));
+  });
+
+  test('stored state is validated', () => {
+    const state = parseUserLibrary({
+      prompts: [
+        { id: 'user:a', name: 'A', body: 'a', overrides: { codex: 'c', bad: 1 } },
+        { id: 'user:a', name: 'Dup', body: 'x' },
+        { id: 'elsewhere', name: 'B', body: 'b' },
+        { id: 'user:c', name: ' ', body: 'c' },
+        'junk',
+      ],
+      deletedBuiltins: ['review-project', 'review-branch', 3],
+    });
+    assert.deepEqual(
+      state.prompts.map((p) => [p.id, p.overrides]),
+      [['user:a', {}]],
+    );
+    assert.deepEqual(state.deletedBuiltins, ['review-project']);
+    assert.deepEqual(parseUserLibrary(undefined), EMPTY_USER_LIBRARY);
+  });
+
+  test('names are unique per library, case-insensitively', () => {
+    const l = lib(saveUserPrompt(EMPTY_USER_LIBRARY, 'user:1', content('Mine')));
+    assert.match(nameError(l, 'review BRANCH', 'user') ?? '', /already exists/);
+    assert.equal(nameError(l, 'Review branch', 'user', 'review-branch'), undefined);
+    assert.equal(nameError(l, 'Review branch', 'workspace'), undefined);
+    assert.match(nameError(l, '  ', 'user') ?? '', /Enter a name/);
+  });
+
+  test('the harness override is used when it has text', () => {
+    const p = { ...content('P', 'default'), overrides: { codex: '/review', claude: ' ' } };
+    assert.equal(bodyFor(p, 'codex'), '/review');
+    assert.equal(bodyFor(p, 'claude'), 'default');
+    assert.equal(bodyFor(p, 'antigravity'), 'default');
+  });
+});
+
+suite('Prompt Library: repository prompts (#131)', () => {
+  const file = (name: string, body = 'ws') => ({
+    file: `/ws/.sunbeam/prompts/${name}.md`,
+    prompt: content(name, body),
+  });
+
+  test('a repository prompt wins a name clash and stands in for the built-in', () => {
+    const l = effectiveLibrary({
+      user: EMPTY_USER_LIBRARY,
+      workspace: [file('review branch', 'team review')],
+      trusted: true,
+    });
+    const ws = promptForBuiltin(l, 'review-branch')!;
+    assert.equal(ws.source, 'workspace');
+    assert.equal(ws.body, 'team review');
+    assert.ok(!ws.required, 'the repository copy can be deleted');
+    const shipped = l.prompts.find((p) => p.id === 'review-branch')!;
+    assert.equal(shipped.shadowedBy, workspacePromptId(file('review branch').file));
+    assert.ok(!activePrompts(l).includes(shipped));
+  });
+
+  test('replacing a required prompt needs a trusted workspace; other repository prompts do not', () => {
+    const l = effectiveLibrary({
+      user: EMPTY_USER_LIBRARY,
+      workspace: [file('Review commit'), file('Team prompt')],
+      trusted: false,
+    });
+    assert.equal(promptForBuiltin(l, 'review-commit')!.source, 'builtin');
+    assert.deepEqual(
+      l.ignored.map((i) => i.name),
+      ['Review commit'],
+    );
+    assert.match(l.ignored[0]!.reason, /trusted workspace/);
+    assert.ok(l.prompts.some((p) => p.name === 'Team prompt' && p.source === 'workspace'));
+  });
+
+  test('duplicate repository names and unreadable files are ignored with a reason', () => {
+    const l = effectiveLibrary({
+      user: EMPTY_USER_LIBRARY,
+      workspace: [
+        { file: '/ws/.sunbeam/prompts/a.md', prompt: content('Same') },
+        { file: '/ws/.sunbeam/prompts/b.md', prompt: content('same') },
+        { file: '/ws/.sunbeam/prompts/c.md', error: 'The front matter has no name.' },
+      ],
+      trusted: true,
+    });
+    assert.deepEqual(
+      l.ignored.map((i) => i.reason),
+      ['Another repository prompt has the same name.', 'The front matter has no name.'],
+    );
+  });
+});
+
+suite('Prompt Library: file format (#131)', () => {
+  test('round trip with overrides and quoted values', () => {
+    const prompt: PromptContent = {
+      name: 'Review: API',
+      description: '"Quoted" # not a comment',
+      body: 'Default body\n\nwith {{file}}',
+      overrides: { codex: '/review-branch {{base}}', 'claude-agent': 'Claude body' },
+    };
+    const text = serializePromptFile(prompt);
+    assert.ok(text.startsWith('---\nname: "Review: API"\n'), text);
+    const parsed = parsePromptFile(text);
+    assert.ok(parsed.ok);
+    assert.deepEqual(parsed.prompt, prompt);
+  });
+
+  test('hand-written files: CRLF, single quotes, unknown keys', () => {
+    const parsed = parsePromptFile(
+      "---\r\nname: 'It''s mine'\r\nauthor: x\r\n---\r\n\r\nBody\r\n<!-- sunbeam:override codex -->\r\nC\r\n",
+    );
+    assert.ok(parsed.ok);
+    assert.deepEqual(parsed.prompt, {
+      name: "It's mine",
+      description: '',
+      body: 'Body',
+      overrides: { codex: 'C' },
+    });
+  });
+
+  test('errors', () => {
+    assert.deepEqual(parsePromptFile('Body'), {
+      ok: false,
+      error: 'The file does not start with ---.',
+    });
+    assert.equal(parsePromptFile('---\nname: x\n').ok, false);
+    assert.equal(parsePromptFile('---\ndescription: x\n---\nb').ok, false);
+  });
+
+  test('file names', () => {
+    assert.equal(promptFileName('Review: API rules!', []), 'review-api-rules.md');
+    assert.equal(promptFileName('A', ['a.md', 'A-2.md']), 'a-3.md');
+    assert.equal(promptFileName('???', []), 'prompt.md');
+  });
+});
