@@ -292,7 +292,8 @@ only added the word "pinned"; it is removed.
 - `pinned` is removed from `SessionRecord`, `SessionService.setPinned` and the replacement patches ("New Session from
   This One" keeps the group only). The chat's scroll "pinned to bottom" state is unrelated and unchanged.
 - Stored records that still have `pinned` load as before (records are untrusted input and only need an `id`); the
-  field is ignored and stays in storage, harmless. A unit test covers a legacy record.
+  field is ignored and stays in storage, harmless. Unit tests cover loading a legacy record from `workspaceState`
+  and rendering it.
 - The `store-v1` golden snapshot dropped `pinned: false`.
 
 `npm run check:full` passed: 328 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.

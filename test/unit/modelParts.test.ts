@@ -296,6 +296,31 @@ suite('persistence', () => {
     assert.deepEqual(data.get(RECORDS_KEY), [{ ...rec('b'), group: 'A', archived: true }]);
   });
 
+  test('records stored before #102 with `pinned: true` still load and survive a write', async () => {
+    const legacy = { ...rec('a'), pinned: true };
+    const data = new Map<string, unknown>([[RECORDS_KEY, [legacy]]]);
+    const kv = {
+      get: (k: string) => data.get(k),
+      update: (k: string, v: unknown) => {
+        data.set(k, v);
+        return Promise.resolve();
+      },
+    };
+    const p = new RecordPersistence(kv, 10);
+    assert.deepEqual(
+      p.load(),
+      [legacy],
+      'loaded as stored; the old field is ignored, not rejected',
+    );
+    p.upsert(rec('b'));
+    await p.flush();
+    assert.deepEqual(
+      (data.get(RECORDS_KEY) as SessionRecord[]).map((r) => r.id),
+      ['a', 'b'],
+      'the old record is kept when the records are written again',
+    );
+  });
+
   test('transcript cache keeps the last N items per session', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-tc-'));
     const cache = new TranscriptCache(dir, new MemoryLogger(), 10);
