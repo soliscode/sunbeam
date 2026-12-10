@@ -1,59 +1,14 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chatItems, reviewFinding, type ChatContext } from '../../src/chat/chatPresentation';
-import {
-  FINDING_FORMAT_INTRO,
-  fallbackReviewPrompt,
-  isReviewPrompt,
-  reviewPrompt,
-} from '../../src/chat/reviewCommands';
+import { isReviewPrompt } from '../../src/chat/reviewCommands';
 import { fixPrompt, parseReview, type ReviewFinding } from '../../src/chat/reviewFindings';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { SessionStore } from '../../src/model/SessionStore';
+import { expandVariables } from '../../src/prompts/variables';
 import { MemoryLogger } from '../support/fakes';
 
-const CODEX = ['review', 'review-branch', 'review-commit', 'plan'].map((name) => ({ name }));
-const CLAUDE = ['code-review', 'security-review', 'compact'].map((name) => ({ name }));
-const ANTIGRAVITY = ['plan', 'logout', 'usage'].map((name) => ({ name }));
-const SHA = '4bcc8f6a1b2c3d4e5f60718293a4b5c6d7e8f901';
-
-suite('Review commands (#82)', () => {
-  test('Codex uses its own review commands', () => {
-    assert.equal(reviewPrompt({ kind: 'uncommitted' }, CODEX), '/review');
-    assert.equal(
-      reviewPrompt({ kind: 'branch', mergeBase: SHA, base: 'develop', branch: 'feature' }, CODEX),
-      '/review-branch develop',
-    );
-    assert.equal(reviewPrompt({ kind: 'commit', sha: SHA }, CODEX), `/review-commit ${SHA}`);
-  });
-
-  test('Codex branch review without a base branch falls back to the prompt', () => {
-    const text = reviewPrompt({ kind: 'branch', mergeBase: SHA }, CODEX);
-    assert.ok(text.includes('git diff 4bcc8f6a1b2c'), text);
-  });
-
-  test('Claude uses /code-review for uncommitted changes only', () => {
-    assert.equal(reviewPrompt({ kind: 'uncommitted' }, CLAUDE), '/code-review');
-    const branch = reviewPrompt(
-      { kind: 'branch', mergeBase: SHA, base: 'develop', branch: 'f' },
-      CLAUDE,
-    );
-    assert.ok(
-      branch.startsWith('Review all changes on branch `f` since it diverged from `develop`'),
-    );
-    assert.ok(
-      reviewPrompt({ kind: 'commit', sha: SHA }, CLAUDE).startsWith('Review commit `4bcc8f6a1b2c`'),
-    );
-  });
-
-  test('Antigravity and a lone /review get the fallback prompt', () => {
-    for (const commands of [ANTIGRAVITY, [{ name: 'review' }]]) {
-      const text = reviewPrompt({ kind: 'uncommitted' }, commands);
-      assert.ok(text.startsWith('Review the uncommitted changes'), text);
-      assert.ok(text.includes(FINDING_FORMAT_INTRO));
-    }
-  });
-
+suite('Review commands (#82, #131)', () => {
   test('review prompts are recognized, other prompts are not', () => {
     for (const t of [
       '/review',
@@ -63,7 +18,8 @@ suite('Review commands (#82)', () => {
       ' /review-commit x',
     ])
       assert.ok(isReviewPrompt(t), t);
-    assert.ok(isReviewPrompt(fallbackReviewPrompt({ kind: 'commit', sha: SHA, subject: 's' })));
+    // A prompt that used {{findings}} (#131).
+    assert.ok(isReviewPrompt(expandVariables('Check this.\n\n{{findings}}', {})));
     for (const t of ['/reviewer', 'please review this', '/compact', 'review the code'])
       assert.ok(!isReviewPrompt(t), t);
   });

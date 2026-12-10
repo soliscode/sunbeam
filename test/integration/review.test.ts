@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { FINDING_FORMAT_INTRO } from '../../src/chat/reviewCommands';
+import { FINDING_FORMAT_INTRO } from '../../src/prompts/variables';
 import { waitFor } from '../support/fakes';
 import { commitFile, git } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';

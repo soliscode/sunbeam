@@ -1,0 +1,164 @@
+/**
+ * Uses a Prompt Library prompt on a session (#131): picks the body for the session's harness, fills its
+ * variables (git, the editor, or a QuickPick for a commit or a file) and returns the text to send or insert.
+ */
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { type GitService } from '../git/GitService';
+import { type SessionStore } from '../model/SessionStore';
+import { bodyFor } from '../prompts/libraryModel';
+import { type LibraryPrompt } from '../prompts/types';
+import { expandVariables, type PromptVariable, usedVariables } from '../prompts/variables';
+import { type Prompter } from '../views/Prompter';
+import { type PickItem } from '../views/sessionPresentation';
+
+const SHA = /^[0-9a-f]{4,40}$/i;
+const ENTER_SHA = 'enter-sha';
+
+/** Values the caller already knows (the Explorer's file, a picked commit). */
+export interface PromptUseContext {
+  file?: vscode.Uri | undefined;
+  commit?: string | undefined;
+}
+
+export interface PromptRunnerDeps {
+  store: SessionStore;
+  git: GitService;
+  prompter(): Prompter;
+}
+
+function shortSha(sha: string): string {
+  return sha.slice(0, 12);
+}
+
+export class PromptRunner implements vscode.Disposable {
+  /** The text editor last used: the chat tab is active while the composer is used, so no editor is. */
+  private lastEditor: vscode.TextEditor | undefined = vscode.window.activeTextEditor;
+  private readonly disposable: vscode.Disposable;
+
+  constructor(private readonly deps: PromptRunnerDeps) {
+    this.disposable = vscode.window.onDidChangeActiveTextEditor((editor) => {
+      if (editor) this.lastEditor = editor;
+    });
+  }
+
+  private editor(): vscode.TextEditor | undefined {
+    const editor = vscode.window.activeTextEditor ?? this.lastEditor;
+    return editor && !editor.document.isClosed ? editor : undefined;
+  }
+
+  /**
+   * The prompt's text for `sessionId`, its variables filled; undefined when the user cancelled a question or a
+   * value cannot be had (a message says why).
+   */
+  async resolve(
+    sessionId: string,
+    prompt: LibraryPrompt,
+    ctx: PromptUseContext = {},
+  ): Promise<string | undefined> {
+    const session = this.deps.store.getSession(sessionId);
+    if (!session) return undefined;
+    const body = bodyFor(prompt, session.record.harnessId);
+    const used = usedVariables(body);
+    const values: Partial<Record<PromptVariable, string>> = {};
+    if (used.some((v) => v === 'branch' || v === 'base' || v === 'mergeBase')) {
+      const git = await this.gitValues(sessionId);
+      if (!git) return undefined;
+      Object.assign(values, git);
+    }
+    if (used.includes('commit')) {
+      const commit = ctx.commit ?? (await this.pickCommit(sessionId));
+      if (!commit) return undefined;
+      values.commit = shortSha(commit);
+    }
+    if (used.includes('file')) {
+      const file = ctx.file ?? (await this.pickFile(session.record.cwd));
+      if (!file) return undefined;
+      values.file = relativeTo(session.record.cwd, file.fsPath);
+    }
+    if (used.includes('selection')) {
+      const editor = this.editor();
+      const text =
+        editor && !editor.selection.isEmpty ? editor.document.getText(editor.selection) : '';
+      if (!text) {
+        void vscode.window.showInformationMessage(
+          `"${prompt.name}" uses the editor's selection. Select some text in an editor first.`,
+        );
+        return undefined;
+      }
+      values.selection = text;
+    }
+    return expandVariables(body, values).trimEnd();
+  }
+
+  private async gitValues(
+    sessionId: string,
+  ): Promise<Pick<Record<PromptVariable, string>, 'branch' | 'base' | 'mergeBase'> | undefined> {
+    const { git } = this.deps;
+    const mergeBase = await git.mergeBase(sessionId).catch(() => undefined);
+    if (!mergeBase) {
+      void vscode.window.showInformationMessage(
+        "The session's working directory is not in a git repository.",
+      );
+      return undefined;
+    }
+    const info = await git.branchInfo(sessionId).catch(() => undefined);
+    const compared = mergeBase.source !== 'start-commit' && mergeBase.source !== 'head';
+    return {
+      branch: info?.branch ?? 'HEAD',
+      base: compared && mergeBase.against ? mergeBase.against : shortSha(mergeBase.sha),
+      mergeBase: shortSha(mergeBase.sha),
+    };
+  }
+
+  /** The branch's commits since its base, newest first, or a typed SHA (#82). */
+  async pickCommit(sessionId: string): Promise<string | undefined> {
+    const commits = (await this.deps.git.branchCommits(sessionId).catch(() => undefined)) ?? [];
+    const items: PickItem[] = [
+      ...commits.map((c) => ({
+        label: c.subject || '(no message)',
+        description: [c.sha.slice(0, 7), c.authorName].filter(Boolean).join(' · '),
+        value: c.sha,
+      })),
+      ...(commits.length ? [{ label: '', separator: true }] : []),
+      { label: '$(edit) Enter a SHA…', value: ENTER_SHA },
+    ];
+    const picked = await this.deps.prompter().pick(items, {
+      title: 'Commit',
+      placeholder: commits.length
+        ? 'Commits on this branch since its base, newest first'
+        : 'No commits on this branch since its base',
+    });
+    if (typeof picked?.value !== 'string') return undefined;
+    if (picked.value !== ENTER_SHA) return picked.value;
+    const typed = (
+      await this.deps.prompter().input({ title: 'Commit', prompt: 'Commit SHA (4–40 hex digits)' })
+    )?.trim();
+    if (!typed) return undefined;
+    if (!SHA.test(typed)) {
+      void vscode.window.showWarningMessage(`"${typed}" is not a commit SHA.`);
+      return undefined;
+    }
+    return typed;
+  }
+
+  /** The active (or last used) editor's file, else a file dialog in the session's folder. */
+  private async pickFile(cwd: string): Promise<vscode.Uri | undefined> {
+    const uri = this.editor()?.document.uri;
+    if (uri?.scheme === 'file') return uri;
+    const picked = await this.deps.prompter().browseFile('Choose a File', cwd);
+    return picked === undefined ? undefined : vscode.Uri.file(picked);
+  }
+
+  dispose(): void {
+    this.disposable.dispose();
+  }
+}
+
+/** `file` relative to `cwd` when inside it, else absolute. */
+function relativeTo(cwd: string, file: string): string {
+  const rel = path.relative(cwd, file);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel)
+    ? rel.split(path.sep).join('/')
+    : file;
+}

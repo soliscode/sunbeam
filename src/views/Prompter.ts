@@ -23,6 +23,8 @@ export interface Prompter {
   ): Promise<PickItem[] | undefined>;
   /** Folder dialog. */
   browseFolder(title: string): Promise<string | undefined>;
+  /** File dialog opening in `defaultDir` (#131). */
+  browseFile(title: string, defaultDir: string): Promise<string | undefined>;
   /**
    * A QuickPick whose items `results` computes from the typed text, as the user types (#77). Undefined when
    * cancelled.
@@ -95,6 +97,18 @@ export class VscodePrompter implements Prompter {
       canSelectFiles: false,
       canSelectMany: false,
       openLabel: 'Use as Working Directory',
+    });
+    return uris?.[0]?.fsPath;
+  }
+
+  async browseFile(title: string, defaultDir: string): Promise<string | undefined> {
+    const uris = await vscode.window.showOpenDialog({
+      title,
+      defaultUri: vscode.Uri.file(defaultDir),
+      canSelectFolders: false,
+      canSelectFiles: true,
+      canSelectMany: false,
+      openLabel: 'Choose',
     });
     return uris?.[0]?.fsPath;
   }
