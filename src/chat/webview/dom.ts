@@ -26,6 +26,18 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/**
+ * Test mode (#108): every button needs a hover tooltip. Lists the buttons under `root` without a `title`, each
+ * named by its `data-action`, `data-option` or text, so a test can assert the list is empty.
+ */
+export function untitledButtons(root: ParentNode): string[] {
+  return [...root.querySelectorAll('button')]
+    .filter((b) => b.title.trim() === '')
+    .map(
+      (b) => b.dataset['action'] ?? b.dataset['option'] ?? (b.textContent.trim() || b.className),
+    );
+}
+
 /** A codicon (`loading~spin` adds the spin modifier). */
 export function icon(id: string, extra = ''): HTMLElement {
   const [name, modifier] = id.split('~');

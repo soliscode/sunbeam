@@ -110,6 +110,7 @@ suite('Prompt editor panel (integration, #97)', function () {
     assert.equal(r.send.disabled, false);
     assert.match(r.send.title, /^Send to .+ \((Cmd|Ctrl)\+Enter\)$/);
     assert.equal(r.bottomBarAtBottom, true, 'Send and Cancel at the bottom, under the editor');
+    assert.deepEqual(r.untitledButtons, [], 'buttons without a tooltip (#108)');
   });
 
   test('Edit again reveals the open panel and keeps its text', async () => {

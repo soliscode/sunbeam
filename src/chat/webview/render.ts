@@ -308,13 +308,29 @@ function permissionCard(
       () => {
         ctx.post({ type: 'answerPermission', key: item.key, optionId: o.optionId });
       },
-      { class: `button option-${o.kind}` },
+      { class: `button option-${o.kind}`, title: permissionTitle(o.kind) },
     );
     b.setAttribute('data-option', o.optionId);
     buttons.append(b);
   }
   card.append(buttons);
   return card;
+}
+
+/** The tooltip of a permission option (#108), by ACP `kind`; unknown kinds get a neutral one. */
+function permissionTitle(kind: string): string {
+  switch (kind) {
+    case 'allow_once':
+      return 'Allow this request once; the agent asks again next time';
+    case 'allow_always':
+      return 'Allow this request and similar ones from now on';
+    case 'reject_once':
+      return 'Reject this request; the agent asks again next time';
+    case 'reject_always':
+      return 'Reject this request and similar ones from now on';
+    default:
+      return 'Answer the request with this option';
+  }
 }
 
 function field(f: ElicitationFieldView, values: Map<string, () => unknown>): HTMLElement {
@@ -453,7 +469,7 @@ function elicitationCard(
         () => {
           ctx.post({ type: 'openElicitationUrl', key: item.key });
         },
-        { class: 'button primary' },
+        { class: 'button primary', title: 'Open the link in your browser to answer there' },
       ),
     );
   } else {
@@ -482,21 +498,25 @@ function elicitationCard(
         }
         answer('accept', content);
       },
-      { class: 'button primary' },
+      { class: 'button primary', title: 'Send these answers to the agent' },
     );
     accept.setAttribute('data-action', 'accept');
     buttons.append(accept);
   }
   buttons.append(
-    button('Decline', () => {
-      answer('decline');
-    }),
+    button(
+      'Decline',
+      () => {
+        answer('decline');
+      },
+      { title: 'Refuse the request; the agent continues without the answers' },
+    ),
     button(
       'Cancel',
       () => {
         answer('cancel');
       },
-      { class: 'button secondary' },
+      { class: 'button secondary', title: 'Dismiss the request without answering' },
     ),
   );
   card.append(buttons);

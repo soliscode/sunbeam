@@ -287,6 +287,27 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #108 — Hover tooltips on every button in the Sessions, Session Info and chat views ✅
+
+Branch: `fix/button-tooltips`. User request (2026-12-09). Decisions (user, recorded in #108): the three panels
+plus the prompt editor (not the New Session form); tooltips name the keyboard shortcut where one exists; every
+button gets one, text buttons too; tree views: buttons only, row tooltips unchanged.
+
+- Tree views: VS Code shows the command title on toolbar and inline buttons and adds the keybinding itself.
+  Two titles were vague out of a menu: `sunbeam.info.back` is now "Back to Parent", `sunbeam.reconnectSession`
+  "Reconnect Session" (also in the context menu and the Command Palette).
+- Chat: the header Cancel says "Cancel the running turn (Esc)" (also on subagent tabs, where Escape cancels the
+  subagent); Stop says "Stop the turn (Esc)"; permission options get a tooltip by ACP `kind`
+  (allow/reject, once/always; unknown kinds a neutral one); elicitation Open link / Accept / Decline / Cancel got
+  tooltips; the code block Copy button got an `aria-label`.
+- Prompt editor: every button already had a tooltip. Its `Mod+Enter` sends, so Steer has no shortcut to show.
+- Tests: the chat and prompt editor test-mode reports list `untitledButtons` (`dom.ts`); the integration tests
+  assert it is empty with a pending permission card, a pending elicitation form and an open prompt editor. A unit
+  test checks that every Sessions / Session Info toolbar and inline button has an icon and a title of two or
+  more words.
+
+`npm run check:full` passed: 331 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
+
 ## #50 — Flaky chat scroll tests: a covered test window stops rendering ✅
 
 Branch: `fix/flaky-chat-scroll`. Root cause, not a timeout: the chat webview sends its test reports (`rendered`)

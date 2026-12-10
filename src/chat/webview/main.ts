@@ -11,7 +11,7 @@ import {
   rankMatches,
   type Ranked,
 } from './completion';
-import { h, icon, steeringWheelIcon } from './dom';
+import { h, icon, steeringWheelIcon, untitledButtons } from './dom';
 import {
   type AttachmentView,
   type ChatItem,
@@ -152,7 +152,8 @@ function renderHeader(v: ChatView): void {
   const actions = h('div', { class: 'actions' });
   if (hd.canCancel)
     actions.append(
-      iconButton('debug-stop', 'Cancel', () => {
+      // Shown only while a turn runs, when Escape anywhere in the chat cancels it too (#62), subagent tabs included.
+      iconButton('debug-stop', 'Cancel the running turn (Esc)', () => {
         post({ type: 'cancel' });
       }),
     );
@@ -1012,7 +1013,7 @@ function renderSendButton(): void {
   const c = view?.composer;
   const stop = stopMode();
   const title = stop
-    ? 'Stop the turn'
+    ? 'Stop the turn (Esc)'
     : c?.running
       ? 'Queue (Enter): sent when the agent is done'
       : 'Send (Enter)';
@@ -1241,6 +1242,7 @@ function reportRendered(): void {
     input: input.value,
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
     attachments: attachments.map((a) => a.label),
+    untitledButtons: untitledButtons(document),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,

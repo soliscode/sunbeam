@@ -80,4 +80,6 @@ export interface RenderedPromptEditor {
   reason: string;
   /** The editor fills the space between the toolbar and the bottom bar. */
   bottomBarAtBottom: boolean;
+  /** Buttons without a hover tooltip (#108); should be empty. */
+  untitledButtons: string[];
 }

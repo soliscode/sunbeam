@@ -100,7 +100,7 @@ suite('Chat composer button row (integration, #91)', function () {
     await waitFor(() => row()?.end?.action === 'stop', 10_000, 'Stop while the input is empty');
     assert.deepEqual(
       { icon: row()?.end?.icon, title: row()?.end?.title, disabled: row()?.end?.disabled },
-      { icon: 'debug-stop', title: 'Stop the turn', disabled: false },
+      { icon: 'debug-stop', title: 'Stop the turn (Esc)', disabled: false },
     );
     assert.equal(row()?.steer, undefined, 'no Steer: the agent cannot steer (#84)');
     await type('a follow-up');

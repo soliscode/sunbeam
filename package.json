@@ -210,7 +210,7 @@
       },
       {
         "command": "sunbeam.info.back",
-        "title": "Back",
+        "title": "Back to Parent",
         "category": "Sunbeam",
         "icon": "$(arrow-left)"
       },
@@ -465,7 +465,7 @@
       },
       {
         "command": "sunbeam.reconnectSession",
-        "title": "Reconnect",
+        "title": "Reconnect Session",
         "category": "Sunbeam",
         "icon": "$(plug)"
       },
