@@ -14,6 +14,9 @@ export class ScriptedPrompter implements Prompter {
   pickManyWith: (items: PickItem[]) => PickItem[] | undefined = (items) =>
     items.filter((i) => i.picked && !i.separator);
   browseValue: string | undefined;
+  /** File dialogs (#131): the path to answer. */
+  browseFileValue: string | undefined;
+  readonly fileDialogs: { title: string; defaultDir: string }[] = [];
   /** Search QuickPicks (#77): the query to type, and which result to pick. */
   searchQuery = '';
   searchWith: (items: PickItem[]) => PickItem | undefined = () => undefined;
@@ -28,6 +31,8 @@ export class ScriptedPrompter implements Prompter {
     this.confirmAnswer = true;
     this.inputValue = undefined;
     this.browseValue = undefined;
+    this.browseFileValue = undefined;
+    this.fileDialogs.length = 0;
     this.searchQuery = '';
     this.searchWith = () => undefined;
   }
@@ -53,6 +58,10 @@ export class ScriptedPrompter implements Prompter {
   }
   browseFolder(): Promise<string | undefined> {
     return Promise.resolve(this.browseValue);
+  }
+  browseFile(title: string, defaultDir: string): Promise<string | undefined> {
+    this.fileDialogs.push({ title, defaultDir });
+    return Promise.resolve(this.browseFileValue);
   }
   search(options: { results: (query: string) => PickItem[] }): Promise<PickItem | undefined> {
     const items = options.results(this.searchQuery);

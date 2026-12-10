@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { FINDING_FORMAT_INTRO } from '../../src/chat/reviewCommands';
+import { FINDING_FORMAT_INTRO } from '../../src/prompts/variables';
 import { waitFor } from '../support/fakes';
 import { commitFile, git } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';
@@ -99,7 +99,7 @@ suite('Code review (integration, #82)', function () {
       'review answered',
     );
 
-  test('Codex: the three actions send its own review commands', async () => {
+  test('the actions send the Prompt Library prompts, also to Codex (#131)', async () => {
     const id = await start('mock-review-codex');
     await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
     await agentDone(id, 1);
@@ -108,16 +108,72 @@ suite('Code review (integration, #82)', function () {
     prompter.pickWith = (items) => items.find((i) => i.value === featureCommit);
     await vscode.commands.executeCommand('sunbeam.review.commit', id);
     await agentDone(id, 3);
-    assert.deepEqual(userPrompts(id), [
-      '/review',
-      '/review-branch main',
-      `/review-commit ${featureCommit}`,
-    ]);
+    const sent = userPrompts(id);
+    assert.ok(sent[0]?.startsWith('Review the uncommitted changes in this working tree'), sent[0]);
+    assert.ok(
+      sent[1]?.startsWith(
+        `Review all changes on branch \`feature\` since it diverged from \`main\` at commit \`${mainTip.slice(0, 12)}\``,
+      ),
+      sent[1],
+    );
+    assert.ok(sent[2]?.startsWith(`Review commit \`${featureCommit.slice(0, 12)}\``), sent[2]);
+    assert.ok(
+      sent.every((t) => t.includes(FINDING_FORMAT_INTRO)),
+      'every prompt asks for findings',
+    );
     const commits = prompter.picks[0]!;
     assert.deepEqual(
       commits.filter((i) => !i.separator).map((i) => i.label),
       ['Loop over the array', '$(edit) Enter a SHA…'],
     );
+    await api.sessions.close(id);
+  });
+
+  test("a harness override in the library sends Codex's own command (#131)", async () => {
+    const shipped = api.promptLibrary.get('review-branch')!;
+    await api.promptLibrary.save('review-branch', {
+      ...shipped,
+      overrides: { 'mock-review-codex': '/review-branch {{base}}' },
+    });
+    try {
+      const codex = await start('mock-review-codex');
+      await vscode.commands.executeCommand('sunbeam.review.branch', codex);
+      await agentDone(codex, 1);
+      assert.deepEqual(userPrompts(codex), ['/review-branch main']);
+      // Other harnesses keep the default prompt.
+      const plain = await start('mock-review-plain');
+      await vscode.commands.executeCommand('sunbeam.review.branch', plain);
+      await agentDone(plain, 1);
+      assert.ok(userPrompts(plain)[0]?.startsWith('Review all changes on branch'));
+      // A Codex-format reply to the native command still gives finding cards.
+      api.chat.open(codex);
+      await waitFor(
+        () =>
+          (api.chat.rendered(codex)?.items.find((i) => i.kind === 'agent')?.text ?? '').includes(
+            'Ask agent to fix',
+          ),
+        10_000,
+        'cards for the native command',
+      );
+      await api.sessions.close(codex);
+      await api.sessions.close(plain);
+    } finally {
+      await api.promptLibrary.reset('review-branch');
+    }
+  });
+
+  test('Review File: from the Explorer menu, with the clicked file (#131)', async () => {
+    const id = await start('mock-review-plain');
+    api.chat.open(id);
+    await waitFor(() => api.chat.lastActiveChat() === id, 10_000, 'chat active');
+    await vscode.commands.executeCommand(
+      'sunbeam.review.file',
+      vscode.Uri.file(path.join(repo, 'math.ts')),
+    );
+    await agentDone(id, 1);
+    const sent = userPrompts(id)[0] ?? '';
+    assert.ok(sent.startsWith('Review the file `math.ts` for bugs'), sent);
+    assert.ok(sent.includes(FINDING_FORMAT_INTRO));
     await api.sessions.close(id);
   });
 
@@ -136,9 +192,10 @@ suite('Code review (integration, #82)', function () {
         ['uncommitted', undefined],
         ['branch', 'vs main'],
         ['commit', undefined],
+        ['file', undefined],
       ],
     );
-    assert.deepEqual(userPrompts(id), ['/review']);
+    assert.ok(userPrompts(id)[0]?.startsWith('Review the uncommitted changes'));
     await api.sessions.close(id);
   });
 
@@ -181,7 +238,7 @@ suite('Code review (integration, #82)', function () {
     await api.sessions.close(id);
   });
 
-  test('without review commands: the fallback prompt, and Claude-format findings', async () => {
+  test('without review commands: the branch prompt, and Claude-format findings', async () => {
     const id = await start('mock-review-plain');
     await vscode.commands.executeCommand('sunbeam.review.branch', id);
     await agentDone(id, 1);

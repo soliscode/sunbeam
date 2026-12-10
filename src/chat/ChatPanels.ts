@@ -27,6 +27,7 @@ import { isString, parseWebviewMessage } from './webviewMessages';
 import {
   type AttachmentView,
   type ChatItem,
+  type ComposerPrompt,
   type HostMessage,
   type RenderedComposer,
   type RenderedItem,
@@ -136,6 +137,11 @@ export interface ChatPanelDeps {
   dictate?(): Promise<void>;
   /** The composer's Review button (#82): asks which review to run on this session. */
   review?(sessionId: string): Promise<void>;
+  /** The Prompt Library prompts the composer offers after `//` (#131), and when they change. */
+  prompts?(): ComposerPrompt[];
+  onDidChangePrompts?: vscode.Event<void> | undefined;
+  /** A prompt's text for the session, its variables filled; undefined when cancelled or impossible (#131). */
+  usePrompt?(sessionId: string, promptId: string): Promise<string | undefined>;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -526,6 +532,20 @@ class ChatPanel implements vscode.Disposable {
       case 'review':
         if (deps.store.getSession(this.sessionId) && deps.review) await deps.review(this.sessionId);
         return;
+      case 'usePrompt': {
+        if (!deps.store.getSession(this.sessionId) || !deps.usePrompt) return;
+        // Cancelled (undefined) or failed: the typed text stays and the list opens again.
+        let text: string | undefined;
+        try {
+          text = await deps.usePrompt(this.sessionId, msg.id);
+        } finally {
+          if (text === undefined) this.post({ type: 'promptNotUsed' });
+        }
+        if (text === undefined) return;
+        this.setInput(msg.send ? '' : text, false);
+        if (msg.send) await this.submit(text, msg.attachmentIds);
+        return;
+      }
       case 'openFinding': {
         const node = this.node();
         const found = node && reviewFinding(this.ctx, node, msg.itemId, msg.index);
@@ -753,6 +773,7 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
       harnessDisplayName: (id) => deps.harnessDisplayName(id),
       locale: vscode.env.language,
       fileExists: (absPath, roots) => files.get(absPath, roots),
+      prompts: () => deps.prompts?.() ?? [],
     };
     this.disposables.push(
       vscode.window.registerWebviewPanelSerializer(CHAT_VIEW_TYPE, {
@@ -785,6 +806,12 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
           for (const panel of this.panels.values()) panel.scheduleUpdate();
       }),
     );
+    if (deps.onDidChangePrompts)
+      this.disposables.push(
+        deps.onDidChangePrompts(() => {
+          for (const panel of this.panels.values()) panel.scheduleUpdate();
+        }),
+      );
     if (deps.onDidChangeHarnesses)
       this.disposables.push(
         deps.onDidChangeHarnesses(() => {

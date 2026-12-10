@@ -114,4 +114,13 @@ suite('slash-command completion (#80)', () => {
     assert.deepEqual(completionContext('hello /model'), { kind: 'none' });
     assert.deepEqual(completionContext('/ x'), { kind: 'none' });
   });
+
+  test('`//` as the first non-space characters opens the Prompt Library (#131)', () => {
+    assert.deepEqual(completionContext('//'), { kind: 'prompt', query: '' });
+    assert.deepEqual(completionContext('  //review br'), { kind: 'prompt', query: 'review br' });
+    assert.deepEqual(completionContext('// review'), { kind: 'prompt', query: 'review' });
+    assert.deepEqual(completionContext('see //x'), { kind: 'none' }, 'not after other text');
+    assert.deepEqual(completionContext('//a\nb'), { kind: 'none' }, 'one line only');
+    assert.deepEqual(completionContext('/ /'), { kind: 'none' });
+  });
 });

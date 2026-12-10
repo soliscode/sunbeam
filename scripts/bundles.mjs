@@ -69,5 +69,18 @@ export function shippedBundles(production) {
       loader: { '.ttf': 'file' },
       assetNames: '[name]',
     },
+    {
+      // Prompt Library editor (#131): a fourth webview (a form with CodeMirror), same sandbox rules; styles land
+      // in dist/promptLibrary.css.
+      ...nodeOptions(production),
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      external: [],
+      entryPoints: ['src/chat/webview/promptLibraryEditor.ts'],
+      outfile: 'dist/promptLibrary.js',
+      loader: { '.ttf': 'file' },
+      assetNames: '[name]',
+    },
   ];
 }

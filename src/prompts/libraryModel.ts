@@ -1,0 +1,273 @@
+/**
+ * The effective Prompt Library (#131) from its three sources, and the edits to the user's library. Pure.
+ *
+ * - Built-ins ship with Sunbeam. An edited built-in is stored in the user library under the built-in's id and
+ *   always wins over the shipped text; an unedited one follows the shipped text. Optional built-ins can be
+ *   deleted (remembered), required ones cannot.
+ * - The user's own prompts live in the user library (VS Code extension state, synced).
+ * - Repository prompts (`.sunbeam/prompts/*.md`) win over a user-level prompt with the same name (compared
+ *   case-insensitively). One that would replace a required prompt is used only in a trusted workspace.
+ */
+import { BUILTIN_PROMPTS, type BuiltinPrompt } from './builtins';
+import { type IgnoredPrompt, type LibraryPrompt, type PromptContent } from './types';
+
+/** A prompt in the user library: an edited built-in (`id` = the built-in's id) or the user's own. */
+interface StoredPrompt extends PromptContent {
+  id: string;
+}
+
+export interface UserLibraryState {
+  prompts: StoredPrompt[];
+  /** Optional built-ins the user deleted. */
+  deletedBuiltins: string[];
+}
+
+export const EMPTY_USER_LIBRARY: UserLibraryState = { prompts: [], deletedBuiltins: [] };
+
+/** A file in `.sunbeam/prompts/`: parsed, or why it could not be. */
+export type WorkspacePromptFile =
+  { file: string; prompt: PromptContent } | { file: string; error: string };
+
+export interface EffectiveLibrary {
+  /** Every prompt, sorted by name; shadowed user-level prompts included (`shadowedBy`). */
+  prompts: LibraryPrompt[];
+  ignored: IgnoredPrompt[];
+}
+
+const USER_PREFIX = 'user:';
+const WORKSPACE_PREFIX = 'workspace:';
+
+function isUserPromptId(id: string): boolean {
+  return id.startsWith(USER_PREFIX);
+}
+
+export function workspacePromptId(file: string): string {
+  return `${WORKSPACE_PREFIX}${file}`;
+}
+
+function isStringRecord(v: unknown): v is Record<string, string> {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    !Array.isArray(v) &&
+    Object.values(v).every((x) => typeof x === 'string')
+  );
+}
+
+/** The user library from extension state (untrusted: anything malformed is dropped). */
+export function parseUserLibrary(raw: unknown): UserLibraryState {
+  if (typeof raw !== 'object' || raw === null) return EMPTY_USER_LIBRARY;
+  const r = raw as Record<string, unknown>;
+  const prompts: StoredPrompt[] = [];
+  const seen = new Set<string>();
+  for (const p of Array.isArray(r['prompts']) ? (r['prompts'] as unknown[]) : []) {
+    if (typeof p !== 'object' || p === null) continue;
+    const o = p as Record<string, unknown>;
+    const id = o['id'];
+    const name = o['name'];
+    const body = o['body'];
+    if (typeof id !== 'string' || typeof name !== 'string' || typeof body !== 'string') continue;
+    if (!name.trim() || seen.has(id)) continue;
+    if (!isUserPromptId(id) && !BUILTIN_PROMPTS.some((b) => b.id === id)) continue;
+    seen.add(id);
+    const description = o['description'];
+    const overrides = o['overrides'];
+    prompts.push({
+      id,
+      name,
+      description: typeof description === 'string' ? description : '',
+      body,
+      overrides: isStringRecord(overrides) ? { ...overrides } : {},
+    });
+  }
+  const deleted = Array.isArray(r['deletedBuiltins'])
+    ? (r['deletedBuiltins'] as unknown[]).filter(
+        (id): id is string =>
+          typeof id === 'string' && BUILTIN_PROMPTS.some((b) => b.id === id && !b.required),
+      )
+    : [];
+  return { prompts, deletedBuiltins: [...new Set(deleted)] };
+}
+
+const key = (name: string) => name.trim().toLocaleLowerCase();
+
+function sameContent(a: PromptContent, b: PromptContent): boolean {
+  const entries = (o: Record<string, string>) =>
+    Object.entries(o)
+      .filter(([, v]) => v.trim() !== '')
+      .sort(([x], [y]) => x.localeCompare(y));
+  return (
+    a.name === b.name &&
+    a.description === b.description &&
+    a.body.trimEnd() === b.body.trimEnd() &&
+    JSON.stringify(entries(a.overrides)) === JSON.stringify(entries(b.overrides))
+  );
+}
+
+function userLevel(user: UserLibraryState, builtins: readonly BuiltinPrompt[]): LibraryPrompt[] {
+  const out: LibraryPrompt[] = [];
+  for (const b of builtins) {
+    if (!b.required && user.deletedBuiltins.includes(b.id)) continue;
+    const edit = user.prompts.find((p) => p.id === b.id);
+    const content = edit ?? b;
+    out.push({
+      id: b.id,
+      name: content.name,
+      description: content.description,
+      body: content.body,
+      overrides: { ...content.overrides },
+      source: 'builtin',
+      required: b.required,
+      builtinId: b.id,
+      edited: edit !== undefined,
+    });
+  }
+  for (const p of user.prompts)
+    if (isUserPromptId(p.id))
+      out.push({
+        ...p,
+        overrides: { ...p.overrides },
+        source: 'user',
+        required: false,
+        edited: false,
+      });
+  return out;
+}
+
+export function effectiveLibrary(input: {
+  user: UserLibraryState;
+  workspace: readonly WorkspacePromptFile[];
+  trusted: boolean;
+  builtins?: readonly BuiltinPrompt[] | undefined;
+}): EffectiveLibrary {
+  const prompts = userLevel(input.user, input.builtins ?? BUILTIN_PROMPTS);
+  const ignored: IgnoredPrompt[] = [];
+  const workspaceNames = new Set<string>();
+  const files = [...input.workspace].sort((a, b) => a.file.localeCompare(b.file));
+  for (const f of files) {
+    if ('error' in f) {
+      ignored.push({ name: f.file, file: f.file, reason: f.error });
+      continue;
+    }
+    const k = key(f.prompt.name);
+    if (workspaceNames.has(k)) {
+      ignored.push({
+        name: f.prompt.name,
+        file: f.file,
+        reason: 'Another repository prompt has the same name.',
+      });
+      continue;
+    }
+    const replaced = prompts.find((p) => p.source !== 'workspace' && key(p.name) === k);
+    if (replaced?.required && !input.trusted) {
+      ignored.push({
+        name: f.prompt.name,
+        file: f.file,
+        reason: `It would replace the required prompt "${replaced.name}", which repository prompts may do only in a trusted workspace.`,
+      });
+      continue;
+    }
+    workspaceNames.add(k);
+    const id = workspacePromptId(f.file);
+    if (replaced) replaced.shadowedBy = id;
+    prompts.push({
+      ...f.prompt,
+      overrides: { ...f.prompt.overrides },
+      id,
+      source: 'workspace',
+      required: false,
+      builtinId: replaced?.builtinId,
+      edited: false,
+      file: f.file,
+    });
+  }
+  prompts.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  return { prompts, ignored };
+}
+
+/** The prompts the composer offers: not hidden by a repository prompt. */
+export function activePrompts(lib: EffectiveLibrary): LibraryPrompt[] {
+  return lib.prompts.filter((p) => !p.shadowedBy);
+}
+
+/** The prompt that stands for built-in `builtinId` now (a repository replacement, an edited or the shipped one). */
+export function promptForBuiltin(
+  lib: EffectiveLibrary,
+  builtinId: string,
+): LibraryPrompt | undefined {
+  return activePrompts(lib).find((p) => p.builtinId === builtinId);
+}
+
+/** The body for a session of `harnessId`: its override when it has text, else the default. */
+export function bodyFor(prompt: PromptContent, harnessId: string | undefined): string {
+  const override = harnessId === undefined ? undefined : prompt.overrides[harnessId];
+  return override?.trim() ? override : prompt.body;
+}
+
+/**
+ * Why `name` cannot be used for a prompt saved to `target`, or undefined. Names are unique within a library
+ * (case-insensitively); `exceptId` is the prompt being edited.
+ */
+export function nameError(
+  lib: EffectiveLibrary,
+  name: string,
+  target: 'user' | 'workspace',
+  exceptId?: string,
+): string | undefined {
+  if (!name.trim()) return 'Enter a name.';
+  if (/[\n\r]/.test(name)) return 'The name must be one line.';
+  const clash = lib.prompts.find(
+    (p) =>
+      p.id !== exceptId &&
+      (target === 'workspace' ? p.source === 'workspace' : p.source !== 'workspace') &&
+      key(p.name) === key(name),
+  );
+  return clash
+    ? `A ${target === 'workspace' ? 'repository' : 'user'} prompt named "${clash.name}" already exists.`
+    : undefined;
+}
+
+/**
+ * Saves a user-level prompt: an edited built-in under its id (unedited again when it equals the shipped text),
+ * or the user's own prompt (`user:` id).
+ */
+export function saveUserPrompt(
+  state: UserLibraryState,
+  id: string,
+  content: PromptContent,
+  builtins: readonly BuiltinPrompt[] = BUILTIN_PROMPTS,
+): UserLibraryState {
+  const builtin = builtins.find((b) => b.id === id);
+  if (!builtin && !isUserPromptId(id)) throw new Error(`Not a user-level prompt: ${id}`);
+  const rest = state.prompts.filter((p) => p.id !== id);
+  const stored: StoredPrompt = {
+    id,
+    name: content.name.trim(),
+    description: content.description.trim(),
+    body: content.body,
+    overrides: Object.fromEntries(
+      Object.entries(content.overrides).filter(([, v]) => v.trim() !== ''),
+    ),
+  };
+  const unchanged = builtin && sameContent(stored, builtin);
+  return { ...state, prompts: unchanged ? rest : [...rest, stored] };
+}
+
+/** Deletes a user-level prompt; required built-ins cannot be deleted. */
+export function deleteUserPrompt(
+  state: UserLibraryState,
+  id: string,
+  builtins: readonly BuiltinPrompt[] = BUILTIN_PROMPTS,
+): UserLibraryState {
+  const builtin = builtins.find((b) => b.id === id);
+  if (builtin?.required) throw new Error(`"${builtin.name}" is required and cannot be deleted.`);
+  const prompts = state.prompts.filter((p) => p.id !== id);
+  return builtin
+    ? { prompts, deletedBuiltins: [...new Set([...state.deletedBuiltins, id])] }
+    : { ...state, prompts };
+}
+
+/** Discards the user's edits of a built-in: the shipped text applies again. */
+export function resetBuiltin(state: UserLibraryState, id: string): UserLibraryState {
+  return { ...state, prompts: state.prompts.filter((p) => p.id !== id) };
+}

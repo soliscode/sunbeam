@@ -17,6 +17,7 @@ import {
   type ChatItem,
   type ChatView,
   type ComposerCommand,
+  type ComposerPrompt,
   type HeaderSetting,
   type HostMessage,
   type QueuedPromptView,
@@ -606,6 +607,11 @@ const slashButton = h(
   },
   h('span', { class: 'slash-glyph', 'aria-hidden': 'true' }, '/'),
 );
+/** Opens the Prompt Library list (#131), like typing `//`. */
+const promptButton = iconButton('book', 'Prompt library (//)', () => {
+  openList('//');
+});
+promptButton.dataset['action'] = 'prompt-library';
 /** Lists the session's previous prompts to pick one (#62). */
 const historyButton = iconButton('history', 'Previous prompts', () => {
   toggleHistoryList();
@@ -659,6 +665,7 @@ composer.append(
       { class: 'tools', role: 'toolbar', 'aria-label': 'Composer' },
       attachButton,
       slashButton,
+      promptButton,
       historyButton,
       editButton,
       dictateButton,
@@ -895,6 +902,38 @@ function choiceSuggestion(
   };
 }
 
+function promptSuggestion({ item: p, ranges }: Ranked<ComposerPrompt>): Suggestion {
+  return {
+    label: p.name,
+    prefix: '',
+    ranges,
+    current: false,
+    details: () => [
+      h('div', { class: 'detail-title' }, p.name),
+      p.description
+        ? h('div', { class: 'detail-text' }, p.description)
+        : h('div', { class: 'muted' }, 'No description.'),
+      detailLine('From', p.source),
+      h('div', { class: 'muted' }, 'Enter sends it; Tab puts it into the input.'),
+    ],
+    // The host fills the prompt's variables (it may ask for a commit or a file), then sends it and empties the
+    // input, or puts the text into it. Until then the typed text stays, and a cancel leaves it.
+    accept: (andSend) => {
+      if (!view?.composer.enabled) return;
+      post({
+        type: 'usePrompt',
+        id: p.id,
+        send: andSend,
+        attachmentIds: andSend ? attachments.map((a) => a.id) : [],
+      });
+      suggestionsDismissed = true;
+      hideSuggestions();
+      reportRendered();
+      input.focus();
+    },
+  };
+}
+
 function historySuggestion({ text, ranges }: HistoryMatch): Suggestion {
   return {
     label: text,
@@ -951,6 +990,18 @@ function updateSuggestions(): void {
   const context = completionContext(input.value);
   let items: Suggestion[] = [];
   let hint = '';
+  if (context.kind === 'prompt') {
+    // The list stays open with "No matching prompts", so `//` is seen to mean the library (#131).
+    renderGhost('');
+    showSuggestions(
+      'prompt',
+      rankMatches(view?.composer.prompts ?? [], context.query, (p) => ({
+        label: p.name,
+        description: p.description,
+      })).map(promptSuggestion),
+    );
+    return;
+  }
   if (context.kind === 'command') {
     items = rankMatches(commands, context.query, (c) => ({
       label: c.name,
@@ -980,6 +1031,7 @@ const LIST_LABELS: Record<RenderedSuggestions['kind'], string> = {
   command: 'Commands',
   argument: 'Values',
   history: 'Previous prompts',
+  prompt: 'Prompt Library',
 };
 
 /** Shows the popup with `items`; the history list (#62) has no details pane and says so when nothing matches. */
@@ -1170,17 +1222,20 @@ steerButton.addEventListener('click', () => {
   send(true);
   input.focus();
 });
-slashButton.addEventListener('click', () => {
-  // Replaces what is typed and opens the full list (#91, user decision).
+/** Replaces what is typed with `prefix` and opens the full list (#91, user decision; #131). */
+function openList(prefix: string): void {
   historyOpen = false;
-  input.value = '/';
-  input.setSelectionRange(1, 1);
+  input.value = prefix;
+  input.setSelectionRange(prefix.length, prefix.length);
   autosize();
   renderSendButton();
   suggestionIndex = 0;
   suggestionsDismissed = false;
   updateSuggestions();
   input.focus();
+}
+slashButton.addEventListener('click', () => {
+  openList('/');
 });
 
 /** While a turn runs and nothing is typed, the Send slot stops the turn (#91). */
@@ -1220,6 +1275,7 @@ function renderComposer(v: ChatView): void {
   input.disabled = !c.enabled;
   attachButton.disabled = !c.enabled;
   slashButton.disabled = !c.enabled || c.commands.length === 0;
+  promptButton.disabled = !c.enabled || c.prompts.length === 0;
   historyButton.disabled = !c.enabled || c.history.length === 0;
   editButton.disabled = !c.enabled;
   // The OS dictation types into the focused input (#128): with the input disabled it would have nowhere to go.
@@ -1656,6 +1712,13 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'setInput':
       setInput(msg.text, msg.onlyIfEmpty);
+      return;
+    case 'promptNotUsed':
+      // Only while the input still asks for a prompt: anything typed meanwhile is left alone.
+      if (completionContext(input.value).kind === 'prompt') {
+        suggestionsDismissed = false;
+        updateSuggestions();
+      }
       return;
     case 'scrollTo':
       scrollToItem(msg.itemId);

@@ -233,27 +233,34 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     else the only such session; else a QuickPick of them. With none, a notice `No connected session works in
     <folder>.` offers **New Session…**, which opens the New Session form on that workspace folder.
   - Embedded text is cut at 100,000 characters.
-- Code review (#82): a **Review** button (codicon `code-review`, "Review changes…") after the mic opens a QuickPick:
-  **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`) and **Review
-  Commit…**. The same three are commands (`sunbeam.review.uncommitted`, `.branch`, `.commit`; palette and
-  Session Info) that act on the chat in use, else the selected session. The button is disabled with the composer;
-  the commands refuse a disconnected session with a notice.
-  - What is sent depends on the commands the agent advertises (`src/chat/reviewCommands.ts`): with `review`,
-    `review-branch` and `review-commit` (Codex): `/review`, `/review-branch <base>`, `/review-commit <sha>`. With
-    `code-review` (Claude Agent): `/code-review` for uncommitted changes. Otherwise (Antigravity, Claude's branch
-    and commit reviews, a branch on its own base): a review prompt naming the target (working tree, the
-    merge-base SHA, or the commit) that asks for findings as `- [P1] <title> — <path>:<line>` plus an indented
-    explanation. It is submitted like Send (queued while a turn runs) and the chat is shown.
-  - Review Commit… lists the branch's commits since the merge-base (newest first, up to 100) plus
-    "Enter a SHA…" (4–40 hex digits).
-  - Finding cards: the agent's answer after a review prompt (`/review…`, `/code-review`, `/security-review`, or the
-    review prompt) is split into Markdown and one card per finding: Codex's `- [P0–P3] <title> — <path>:<line>[-<end>]`
-    with an indented body, and Claude's `<path>:<line> — important|pre_existing|nit — <text>` (first sentence as the
-    title). A card has a severity badge and left edge (P0/P1/Important: error color; P2/Pre-existing: warning; P3/Nit:
-    muted), the location (a link when it is an existing file in the session's roots; opens at the line), the body
-    and **Ask agent to fix** (top-level sessions only), which submits "Fix this review finding:" with the finding.
-    Fenced code is never parsed; answers without a recognized finding stay plain Markdown. The host resolves
-    clicks from the item id and finding index and re-checks the path.
+- Code review (#82, #131): a **Review** button (codicon `code-review`, "Review changes…") after the mic opens a
+  QuickPick: **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`), **Review
+  Commit…** and **Review File…**. The same four are commands (`sunbeam.review.uncommitted`, `.branch`, `.commit`,
+  `.file`; palette and Session Info; Review File also in the Explorer and editor tab context menus, with the clicked
+  file) that act on the chat in use, else the selected session. The button is disabled with the composer; the
+  commands refuse a disconnected session with a notice.
+  - What is sent (#131): the action's required Prompt Library prompt (Review uncommitted changes, Review branch,
+    Review commit, Review file), with the session's harness override and its variables filled (§4a). The agent's
+    own review commands are no longer picked automatically; a harness override such as Codex's
+    `/review-branch {{base}}` sends one. It is submitted like Send (queued while a turn runs) and the chat is shown.
+  - `{{commit}}` lists the branch's commits since the merge-base (newest first, up to 100) plus
+    "Enter a SHA…" (4–40 hex digits). `{{file}}` is the clicked file, else the active (or last used) editor's,
+    else a file dialog in the session's folder.
+  - Finding cards: the agent's answer after a review prompt (one that used `{{findings}}`, recognized by the block's
+    first line, or one starting with `/review…`, `/code-review` or `/security-review`) is split into Markdown and one
+    card per finding: Codex's `- [P0–P3] <title> — <path>:<line>[-<end>]` with an indented body, and Claude's
+    `<path>:<line> — important|pre_existing|nit — <text>` (first sentence as the title). A card has a severity badge and
+    left edge (P0/P1/Important: error color; P2/Pre-existing: warning; P3/Nit: muted), the location (a link when it is
+    an existing file in the session's roots; opens at the line), the body and **Ask agent to fix** (top-level sessions
+    only), which submits "Fix this review finding:" with the finding. Fenced code is never parsed; answers without a
+    recognized finding stay plain Markdown. The host resolves clicks from the item id and finding index and re-checks
+    the path.
+- Prompt Library (#131, §4a): `//` as the first non-space characters of the input, or the **Prompt library** button
+  (codicon `book`, after the slash button), opens the library in the completion popup: names on the left, the
+  description (or the start of the body) and its source on the right, matched like slash commands. Enter sends the
+  prompt with the composer's attachments like Send; Tab puts its text into the input. The typed text stays until
+  the host has the prompt's text (it may ask for a commit or a file first); a cancelled question leaves it and opens
+  the list again, so the next Enter picks the prompt instead of sending `//…`.
 - While a turn runs (or waits for the user), the input stays enabled and Send becomes Stop while the input is
   empty (#91). Enter queues the
   prompt with its attachments (only one turn runs at a time). Queued prompts show above the input, oldest first,
@@ -277,6 +284,35 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     another turn started). If the agent rejects the steer, the prompt is queued with a warning notice. Without
     steering support, `Cmd/Ctrl+Enter` sends or queues like Enter.
   - A settings command steered during a turn is applied at once, as with Enter (#56).
+
+### 4a. Prompt Library (#131)
+
+- **Prompt:** a name (required, unique per library ignoring case), a description (optional), a default body
+  (Markdown) and optional overrides per harness id; a session uses its harness's override when it has text.
+- **Sources:**
+  - Built-ins: Review uncommitted changes, Review branch, Review commit and Review file (required: the Review
+    actions send them; editable, not deletable), and Review project (optional).
+  - The user library, in extension state (`sunbeam.promptLibrary`), synced with Settings Sync (`setKeysForSync`).
+    An edited built-in is stored whole and keeps the user's text when Sunbeam's default changes. **Reset to
+    Default** in the editor (with confirmation) discards the edit.
+  - Repository prompts: `.sunbeam/prompts/*.md` in each workspace folder, one file per prompt: front matter
+    (`name`, `description`) and the default body, then each override after a
+    `<!-- sunbeam:override <harness id> -->` line. Watched for changes. A repository prompt wins a name clash with
+    a user-level prompt; replacing a required one works only in a trusted workspace. Unreadable files and
+    duplicate names are listed as not used, with the reason.
+- **Variables:** `{{branch}}`, `{{base}}` (the base branch, else the merge-base SHA), `{{mergeBase}}`,
+  `{{commit}}`, `{{file}}` (relative to the session's folder), `{{selection}}` (the editor's selected text) and
+  `{{findings}}` (the findings-format block; a prompt using it is a review turn). Missing values are asked for (a
+  commit QuickPick, a file dialog); git variables outside a repository and an empty selection stop with a notice.
+  Unknown `{{…}}` are sent as typed.
+- **Prompt Library view** (`sunbeam.prompts`, under AI Sessions): every prompt with its source (lock icon for
+  required ones; replaced built-ins crossed out) and the files not used. Click or Edit opens the editor; Add Prompt
+  in the title; Delete (not for required prompts) asks first, and a repository prompt's file goes to the trash;
+  Open Prompt File for repository prompts.
+- **Editor** (webview `sunbeam.promptLibraryEditor`, user decision #131): name, description, "Save to" User or
+  Repository for a new prompt, tabs for Default and each override (Add override for… lists the configured
+  harnesses), a CodeMirror Markdown editor, the variables (click inserts), and Reset to Default (built-ins),
+  Cancel, Save (`Cmd/Ctrl+S`). Save checks the name and that the default body is not empty.
 
 ### 5. Permissions & elicitation (replace the phase-1 QuickPick broker)
 

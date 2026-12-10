@@ -113,6 +113,7 @@ module.exports = {
           '^src/chat/webview/main\\.ts$',
           '^src/views/newSession/webview/main\\.ts$',
           '^src/chat/webview/promptEditor\\.ts$',
+          '^src/chat/webview/promptLibraryEditor\\.ts$',
         ],
       },
       to: {},

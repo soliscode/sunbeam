@@ -17,6 +17,8 @@ const BUDGETS = {
   'dist/newSession.js': 256 * 1024,
   // CodeMirror plus the chat's Markdown renderer for the preview (highlight.js, KaTeX since #69).
   'dist/promptEditor.js': 1 * 1024 * 1024,
+  // Prompt Library editor (#131): CodeMirror without the Markdown preview.
+  'dist/promptLibrary.js': 512 * 1024,
 };
 
 /** Files allowed in the VSIX (paths relative to the extension root). */
@@ -27,10 +29,12 @@ const ALLOWLIST = [
   /^LICENSE(\.(md|txt))?$/,
   /^THIRD_PARTY_NOTICES\.md$/,
   /^dist\/[^/]+\.js$/,
-  // Webview styles (chat, New Session form, prompt editor) and the codicon font they reference.
+  // Webview styles (chat, New Session form, prompt editor, Prompt Library editor) and the codicon font they
+  // reference.
   /^dist\/webview\.css$/,
   /^dist\/newSession\.css$/,
   /^dist\/promptEditor\.css$/,
+  /^dist\/promptLibrary\.css$/,
   /^dist\/codicon\.ttf$/,
   /^media\//,
   /^(icon|logo)\.(png|svg)$/,

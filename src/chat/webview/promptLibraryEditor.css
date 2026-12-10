@@ -1,0 +1,129 @@
+/* Prompt Library editor (#131): the form on top, the body editor in between, the buttons at the bottom.
+   chat.css and promptEditor.css provide the body, buttons, toolbar and editor styles. */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 0;
+  flex: none;
+}
+
+.form-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.form-heading {
+  font-weight: 600;
+  font-size: 1.1em;
+}
+
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-row[hidden] {
+  display: none;
+}
+
+.form-label {
+  flex: none;
+  width: 90px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.field-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  font: inherit;
+}
+
+.field-input:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.tab-bar {
+  padding: 6px 0 0;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.tab-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tab {
+  padding: 4px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab.selected {
+  color: var(--vscode-foreground);
+  border-bottom-color: var(--vscode-focusBorder);
+}
+
+.tab:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.below-editor {
+  flex: none;
+  padding: 4px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.variables {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.variable-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.variable {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 2px;
+  color: var(--vscode-textPreformat-foreground);
+  background: transparent;
+  cursor: pointer;
+}
+
+.error-line {
+  color: var(--vscode-errorForeground);
+  padding: 2px 0;
+}
+
+.error-line[hidden],
+.button[hidden] {
+  display: none;
+}

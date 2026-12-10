@@ -2,31 +2,38 @@ import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
+import { REVIEW_PROMPT_IDS } from '../prompts/builtins';
+import { type PromptLibrary } from '../prompts/PromptLibrary';
 import { type Prompter } from '../views/Prompter';
 import { type PickItem } from '../views/sessionPresentation';
 import { nodeTitle } from './chatPresentation';
-import { reviewPrompt, type ReviewTarget } from './reviewCommands';
+import { type PromptRunner } from './promptRunner';
 
-export type ReviewKind = ReviewTarget['kind'];
+export type ReviewKind = keyof typeof REVIEW_PROMPT_IDS;
 
-const SHA = /^[0-9a-f]{4,40}$/i;
-const ENTER_SHA = 'enter-sha';
+const KINDS: readonly ReviewKind[] = ['uncommitted', 'branch', 'commit', 'file'];
 
 export interface ReviewActionsDeps {
   store: SessionStore;
   sessions: SessionService;
   git: GitService;
+  library: PromptLibrary;
+  runner: PromptRunner;
   prompter(): Prompter;
   /** The session the palette commands use: the chat in use, else the selected session. */
   currentSession(): string | undefined;
   openChat(sessionId: string): void;
 }
 
+function isUri(v: unknown): v is vscode.Uri {
+  return v instanceof vscode.Uri;
+}
+
 /**
- * Review actions (#82): Review Uncommitted Changes, Review Branch Changes vs Base and Review Commit…, from
- * Session Info, the Command Palette and the chat composer. Sends the agent's own review command when it
- * advertises one, else a review prompt (`reviewCommands.ts`), like the composer's Send (queued while a turn
- * runs), then shows the chat.
+ * Review actions (#82, #131): Review Uncommitted Changes, Review Branch Changes vs Base, Review Commit… and Review
+ * File, from Session Info, the Command Palette, the Explorer and editor tabs (file) and the chat composer. Each
+ * sends its Prompt Library prompt (with the session's harness override) like the composer's Send (queued while a
+ * turn runs), then shows the chat.
  */
 export class ReviewActions implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[];
@@ -38,6 +45,14 @@ export class ReviewActions implements vscode.Disposable {
       command('sunbeam.review.uncommitted', 'uncommitted'),
       command('sunbeam.review.branch', 'branch'),
       command('sunbeam.review.commit', 'commit'),
+      // Explorer and editor tab menus pass the file; the palette uses the active editor's.
+      vscode.commands.registerCommand('sunbeam.review.file', (arg?: unknown) =>
+        this.run(
+          this.sessionOf(isUri(arg) ? undefined : arg),
+          'file',
+          isUri(arg) ? arg : undefined,
+        ),
+      ),
       vscode.commands.registerCommand('sunbeam.review', (arg?: unknown) =>
         this.run(this.sessionOf(arg)),
       ),
@@ -58,7 +73,7 @@ export class ReviewActions implements vscode.Disposable {
   }
 
   /** Runs a review on `sessionId`; asks which one when `kind` is not given (the composer's Review button). */
-  async run(sessionId: string | undefined, kind?: ReviewKind): Promise<void> {
+  async run(sessionId: string | undefined, kind?: ReviewKind, file?: vscode.Uri): Promise<void> {
     const { store } = this.deps;
     const session = sessionId ? store.getSession(sessionId) : undefined;
     if (!sessionId || !session) {
@@ -73,9 +88,12 @@ export class ReviewActions implements vscode.Disposable {
     }
     const chosen = kind ?? (await this.pickKind(sessionId));
     if (!chosen) return;
-    const target = await this.target(sessionId, chosen);
-    if (!target) return;
-    await this.deps.sessions.submit(sessionId, reviewPrompt(target, session.commands));
+    await this.deps.library.ready();
+    const prompt = this.deps.library.forBuiltin(REVIEW_PROMPT_IDS[chosen]);
+    if (!prompt) return; // Required prompts always exist.
+    const text = await this.deps.runner.resolve(sessionId, prompt, { file });
+    if (text === undefined) return;
+    await this.deps.sessions.submit(sessionId, text);
     this.deps.openChat(sessionId);
   }
 
@@ -89,71 +107,13 @@ export class ReviewActions implements vscode.Disposable {
         value: 'branch',
       },
       { label: '$(git-commit) Review Commit…', value: 'commit' },
+      { label: '$(file-code) Review File…', value: 'file' },
     ];
     const picked = await this.deps.prompter().pick(items, {
       title: `Review: ${nodeTitle(this.deps.store, sessionId)}`,
       placeholder: 'What should the agent review?',
     });
-    const value = picked?.value;
-    return value === 'uncommitted' || value === 'branch' || value === 'commit' ? value : undefined;
-  }
-
-  private async target(sessionId: string, kind: ReviewKind): Promise<ReviewTarget | undefined> {
-    if (kind === 'uncommitted') return { kind };
-    const { git } = this.deps;
-    const mergeBase = await git.mergeBase(sessionId).catch(() => undefined);
-    if (!mergeBase) {
-      void vscode.window.showInformationMessage(
-        "The session's working directory is not in a git repository.",
-      );
-      return undefined;
-    }
-    if (kind === 'branch') {
-      const branch = (await git.branchInfo(sessionId).catch(() => undefined))?.branch;
-      const compared = mergeBase.source !== 'start-commit' && mergeBase.source !== 'head';
-      return {
-        kind,
-        mergeBase: mergeBase.sha,
-        ...(compared && mergeBase.against ? { base: mergeBase.against } : {}),
-        ...(branch ? { branch } : {}),
-      };
-    }
-    return this.pickCommit(sessionId);
-  }
-
-  private async pickCommit(sessionId: string): Promise<ReviewTarget | undefined> {
-    const commits = (await this.deps.git.branchCommits(sessionId).catch(() => undefined)) ?? [];
-    const items: PickItem[] = [
-      ...commits.map((c) => ({
-        label: c.subject || '(no message)',
-        description: [c.sha.slice(0, 7), c.authorName].filter(Boolean).join(' · '),
-        value: c.sha,
-      })),
-      ...(commits.length ? [{ label: '', separator: true }] : []),
-      { label: '$(edit) Enter a SHA…', value: ENTER_SHA },
-    ];
-    const picked = await this.deps.prompter().pick(items, {
-      title: 'Review Commit',
-      placeholder: commits.length
-        ? 'Commits on this branch since its base, newest first'
-        : 'No commits on this branch since its base',
-    });
-    if (typeof picked?.value !== 'string') return undefined;
-    if (picked.value !== ENTER_SHA) {
-      const commit = commits.find((c) => c.sha === picked.value);
-      return { kind: 'commit', sha: picked.value, ...(commit ? { subject: commit.subject } : {}) };
-    }
-    const typed = (
-      await this.deps
-        .prompter()
-        .input({ title: 'Review Commit', prompt: 'Commit SHA (4–40 hex digits)' })
-    )?.trim();
-    if (!typed) return undefined;
-    if (!SHA.test(typed)) {
-      void vscode.window.showWarningMessage(`"${typed}" is not a commit SHA.`);
-      return undefined;
-    }
-    return { kind: 'commit', sha: typed };
+    return KINDS.find((k) => k === picked?.value);
   }
 
   dispose(): void {

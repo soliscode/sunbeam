@@ -41,6 +41,7 @@ import {
   type ChatItem,
   type ChatLocation,
   type ChatView,
+  type ComposerPrompt,
   type ConnectionBanner,
   type ElicitationFieldView,
   type HeaderSetting,
@@ -78,6 +79,8 @@ export interface ChatContext {
    * (the host checks asynchronously and re-renders). Without it, titles have no file links.
    */
   fileExists?: FileExists | undefined;
+  /** The Prompt Library prompts the composer offers after `//` (#131). */
+  prompts?: (() => ComposerPrompt[]) | undefined;
 }
 
 /** See `ChatContext.fileExists`; `roots` are the session's absolute roots (for the symlink check). */
@@ -995,6 +998,7 @@ export function chatView(
         hint: c.inputHint,
         setting: node.kind === 'session' ? settingsCommandArgument(node, c.name) : undefined,
       })),
+      prompts: isSession ? (ctx.prompts?.() ?? []) : [],
       history: isSession ? promptHistory(node.transcript, MAX_HISTORY) : [],
       canCycleMode: isSession && connected && nextMode(node) !== undefined,
       canSteer:
