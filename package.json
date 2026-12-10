@@ -9,7 +9,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://gitlab.com/soliscode/sunbeam.git"
+    "url": "https://github.com/soliscode/sunbeam.git"
   },
   "engines": {
     "vscode": "^1.106.0"

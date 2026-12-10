@@ -1,6 +1,6 @@
 # Roadmap
 
-Deferred work (overview D10 and the phase 8 spec). Each item becomes a GitLab work item when it is scheduled.
+Deferred work (overview D10 and the phase 8 spec). Each item becomes a GitHub issue when it is scheduled.
 
 | Item | What | Notes |
 | --- | --- | --- |
@@ -11,5 +11,5 @@ Deferred work (overview D10 and the phase 8 spec). Each item becomes a GitLab wo
 | Local-model harnesses | Harbor, MLX, Ollama | Reached through an ACP agent such as goose, or a thin adapter; harness definitions are data, so these are configuration |
 | ACP v2 by default | Make `experimental.protocolV2` the default | Once v2 is stable and the main harnesses negotiate it; v1 stays the fallback |
 
-Open follow-ups from earlier phases are tracked as work items in
-<https://gitlab.com/soliscode/sunbeam/-/work_items>.
+Open follow-ups from earlier phases are tracked as issues in
+<https://github.com/soliscode/sunbeam/issues>.

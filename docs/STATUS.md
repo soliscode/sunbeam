@@ -142,7 +142,8 @@ above are deliberate policy, not suppressions.
 - The extension is now **Sunbeam** ("Sunbeam by SolisCode"): package name `sunbeam`, extension ID
   `soliscode.sunbeam` (publisher unchanged), ID prefix `sunbeam` for commands, settings, views, view containers,
   context keys and persisted state keys (was `soliscodeAiCoder`), document schemes `sunbeam-plan:` and
-  `sunbeam-edit:`. The GitLab project is `soliscode/sunbeam`. The activity bar and Sessions view keep "AI Sessions".
+  `sunbeam-edit:`. The repository is `soliscode/sunbeam` (GitLab until 2026-12, now GitHub). The activity bar
+  and Sessions view keep "AI Sessions".
 - No migration: settings, workspace/global state and storage folders from earlier dev builds (old prefix and
   extension ID) are ignored.
 
@@ -2570,7 +2571,7 @@ Branch: `phase-1-scaffold-acp`. Live sources verified on 2026-12-08.
 
 ### Open questions
 
-Follow-ups are tracked as GitLab work items (see AGENTS.md, "Work tracking"); this list keeps the context.
+Follow-ups are tracked as GitHub issues (see AGENTS.md, "Work tracking"); this list keeps the context.
 
 1. **v2 single-edit diff** (#12) (overview §6.3, phase 6): v2 diffs carry a git patch instead of `oldText`/`newText`.
    Proposal: reconstruct the old text by reverse-applying the patch to the current file. Fallback: show the patch
