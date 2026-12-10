@@ -2,7 +2,12 @@ import * as vscode from 'vscode';
 import { importSessions } from './ImportSessions';
 import { type ChatPanels } from '../chat/ChatPanels';
 import { nodeTitle } from '../chat/chatPresentation';
-import { MIN_QUERY_LENGTH, searchSessions, type SearchHit } from '../model/transcriptSearch';
+import {
+  MIN_QUERY_LENGTH,
+  searchSessions,
+  targetOf,
+  type SearchHit,
+} from '../model/transcriptSearch';
 import { searchEmptyItem, searchPickItems } from './sessionSearch';
 import { type WorktreeService } from '../git/WorktreeService';
 import { type HarnessRegistry, showLaunchError } from '../harness/HarnessRegistry';
@@ -832,8 +837,9 @@ export class SessionsPanel implements vscode.Disposable {
       },
     });
     const hit = typeof picked?.value === 'string' ? hits[Number(picked.value)] : undefined;
-    if (!hit || !store.get(hit.nodeId)) return;
-    chat.open(hit.nodeId, hit.item ? { scrollToItem: hit.item } : {});
+    const node = hit ? store.get(hit.nodeId) : undefined;
+    if (!hit || !node) return;
+    chat.open(hit.nodeId, hit.item ? { scrollToItem: targetOf(node.transcript, hit.item) } : {});
   }
 
   private async filterByState(): Promise<void> {

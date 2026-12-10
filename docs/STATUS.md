@@ -310,9 +310,12 @@ skipped, since the chat cannot show them.
 - **QuickPick** (`Prompter.search`, `src/views/sessionSearch.ts`): results update as you type. Row: kind icon and a
   one-line snippet around the match, `session › subagent · <kind>` beside it, harness and `archived` below. Items are
   `alwaysShow`, so our matching (all words, anywhere), not VS Code's fuzzy label filter, decides what is listed.
-- **Opening at the match**: `ChatPanels.open(id, { scrollToItem })`. The chat finds the entry by object, else by
-  `messageId` / `toolCallId` / `compactionId` (or role and text), so it is found again after a history replay rebuilt
-  the transcript. While it is not in the chat yet (tab still loading) the target stays pending and is retried after
+- **Opening at the match**: `ChatPanels.open(id, { scrollToItem })` with a `TranscriptTarget` (`targetOf` /
+  `findTarget` in `transcriptSearch.ts`). The chat finds the entry by object, else by `messageId` / `toolCallId` /
+  `compactionId`, else among the entries with the same content by its position counted from the end (review finding,
+  fixed: a repeated prompt such as "yes" or a repeated notice used to land on the latest copy, and new message IDs on
+  replay found nothing). It counts from the end because the cache keeps only the last items while a replay brings the
+  whole history; with fewer copies than counted it takes the earliest. Tool calls are matched by ID only. While it is not in the chat yet (tab still loading) the target stays pending and is retried after
   every update, for 30 s. Opening a restored session reconnects it (review finding, fixed): while the agent starts, the
   chat scrolls to the cached item; while the replay streams it waits (the chat below the item is still growing); once
   the session has settled it scrolls again if the replay rebuilt the item. The target is kept, and its 30 s restart,

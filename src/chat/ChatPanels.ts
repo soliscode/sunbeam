@@ -6,12 +6,8 @@ import { nextMode } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
-import {
-  type PromptAttachment,
-  type QueuedPrompt,
-  type SessionNode,
-  type TranscriptItem,
-} from '../model/types';
+import { type PromptAttachment, type QueuedPrompt, type SessionNode } from '../model/types';
+import { type TranscriptTarget } from '../model/transcriptSearch';
 import { type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
 import {
@@ -85,7 +81,7 @@ export interface OpenChatOptions {
   /** Scroll to the card of this permission / elicitation request. */
   scrollToRequest?: string | undefined;
   /** Scroll to this transcript entry (#77: a search result), also once a history replay brings it back. */
-  scrollToItem?: TranscriptItem | undefined;
+  scrollToItem?: TranscriptTarget | undefined;
   preserveFocus?: boolean | undefined;
 }
 
@@ -99,7 +95,7 @@ type ScrollTarget =
   | { kind: 'request'; key: string }
   | {
       kind: 'item';
-      item: TranscriptItem;
+      item: TranscriptTarget;
       until: number;
       /** The chat item last scrolled to; a replay rebuilds the chat with new IDs, and then it scrolls again. */
       scrolledTo?: string | undefined;
@@ -391,7 +387,7 @@ class ChatPanel implements vscode.Disposable {
     this.scrollToPending();
   }
 
-  scrollToItem(item: TranscriptItem): void {
+  scrollToItem(item: TranscriptTarget): void {
     this.pendingScroll = { kind: 'item', item, until: Date.now() + PENDING_SCROLL_MS };
     this.scrollToPending();
   }

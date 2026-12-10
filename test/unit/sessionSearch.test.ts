@@ -5,11 +5,13 @@ import { RecordPersistence, RECORDS_KEY } from '../../src/model/persistence';
 import { SessionStore } from '../../src/model/SessionStore';
 import {
   clearedFrom,
+  findTarget,
   matchesAll,
   queryWords,
   searchNode,
   searchSessions,
   snippet,
+  targetOf,
 } from '../../src/model/transcriptSearch';
 import { type SessionRecord, type TranscriptItem } from '../../src/model/types';
 import { recentCwds } from '../../src/views/newSessionPresentation';
@@ -178,14 +180,14 @@ suite('Session search (#77): chat item of a hit', () => {
     store.addSession(record('s'), { connected: true, protocolVersion: 1 });
     store.apply('s', [msg('user', 'hello auth', 'u1'), msg('agent', 'reply', 'a1')]);
     const node = store.get('s')!;
-    const hit = searchNode(node, ['auth'])[0]!;
-    const id = chatItemIdOf(node, hit.item!);
+    const target = targetOf(node.transcript, searchNode(node, ['auth'])[0]!.item!);
+    const id = chatItemIdOf(node, target);
     assert.ok(id);
     assert.equal(chatItems(ctx(store), node).find((i) => i.id === id)?.kind, 'user');
 
     // A replay rebuilds the transcript with new objects: found by messageId (or role and text).
     node.transcript = node.transcript.map((t) => ({ ...t }));
-    const again = chatItemIdOf(node, hit.item!);
+    const again = chatItemIdOf(node, target);
     assert.ok(again);
     assert.notEqual(again, id);
     const item = chatItems(ctx(store), node).find((i) => i.id === again);
@@ -193,7 +195,7 @@ suite('Session search (#77): chat item of a hit', () => {
 
     // Not shown (yet): undefined.
     node.transcript = [];
-    assert.equal(chatItemIdOf(node, hit.item!), undefined);
+    assert.equal(chatItemIdOf(node, target), undefined);
   });
 
   test('a tool call is found by its toolCallId', () => {
@@ -208,10 +210,74 @@ suite('Session search (#77): chat item of a hit', () => {
       },
     ]);
     const node = store.get('s')!;
-    const target = searchNode(node, ['auth'])[0]!.item!;
+    const target = targetOf(node.transcript, searchNode(node, ['auth'])[0]!.item!);
     node.transcript = node.transcript.map((t) => ({ ...t }));
     const id = chatItemIdOf(node, target);
     assert.equal(chatItems(ctx(store), node).find((i) => i.id === id)?.kind, 'tool');
+  });
+});
+
+suite('Session search (#77): finding the picked entry again after a replay', () => {
+  /** A replay: new objects, with the message IDs `ids` gives (undefined drops them). */
+  const replay = (items: TranscriptItem[], ids: (t: TranscriptItem) => string | undefined) =>
+    items.map((t) => (t.kind === 'message' ? { ...t, messageId: ids(t) } : { ...t }));
+  const yes = (n: number): TranscriptItem => ({
+    kind: 'message',
+    role: 'user',
+    text: 'yes',
+    messageId: `u${n}`,
+  });
+  const reply = (n: number): TranscriptItem => ({
+    kind: 'message',
+    role: 'agent',
+    text: `reply ${n}`,
+  });
+
+  test('a repeated prompt: the same copy, counted from the end', () => {
+    const transcript = [yes(1), reply(1), yes(2), reply(2), yes(3), reply(3)];
+    const target = targetOf(transcript, transcript[2]!); // the second "yes"
+    assert.equal(target.fromEnd, 1);
+    // Without IDs, and with new IDs on replay: the second "yes" again, not the latest.
+    for (const ids of [() => undefined, (t: TranscriptItem) => `new-${JSON.stringify(t)}`]) {
+      const replayed = replay(transcript, ids);
+      assert.equal(findTarget(replayed, target), replayed[2]);
+    }
+    // The same IDs: found by ID.
+    const sameIds = replay(transcript, (t) => (t.kind === 'message' ? t.messageId : undefined));
+    assert.equal(findTarget(sameIds, target), sameIds[2]);
+  });
+
+  test('the cache held only the last items: counting from the end still finds it', () => {
+    const full = [yes(1), reply(1), yes(2), reply(2), yes(3), reply(3)];
+    const cached = full.slice(2); // the cache kept the last four items
+    const target = targetOf(cached, cached[0]!); // the first "yes" the cache has: the second overall
+    const replayed = replay(full, () => undefined);
+    assert.equal(findTarget(replayed, target), replayed[2]);
+  });
+
+  test('a repeated notice; fewer copies than counted fall back to the earliest; none: undefined', () => {
+    const notice = (): TranscriptItem => ({
+      kind: 'notice',
+      severity: 'info',
+      title: 'Rate limited',
+    });
+    const transcript = [notice(), reply(1), notice(), reply(2), notice()];
+    const target = targetOf(transcript, transcript[0]!);
+    assert.equal(target.fromEnd, 2);
+    const replayed = replay(transcript, () => undefined);
+    assert.equal(findTarget(replayed, target), replayed[0]);
+    const shorter = replay(transcript.slice(2), () => undefined);
+    assert.equal(findTarget(shorter, target), shorter[0]);
+    assert.equal(findTarget([reply(1)], target), undefined);
+  });
+
+  test('only the visible part counts: entries before the last /clear are ignored', () => {
+    const clear: TranscriptItem = { kind: 'message', role: 'user', text: '/clear' };
+    const transcript = [yes(1), clear, yes(2), reply(2)];
+    const target = targetOf(transcript, transcript[2]!);
+    assert.equal(target.fromEnd, 0);
+    const replayed = replay(transcript, () => undefined);
+    assert.equal(findTarget(replayed, target), replayed[2]);
   });
 });
 

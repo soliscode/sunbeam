@@ -7,7 +7,7 @@ import path from 'node:path';
 import { getConfig, modelLabel, nextMode, resolvedLabel } from '../model/config';
 import { turnActive } from '../model/stateDeriver';
 import { settingsCommandArgument } from '../model/commands';
-import { clearedFrom } from '../model/transcriptSearch';
+import { clearedFrom, findTarget, type TranscriptTarget } from '../model/transcriptSearch';
 import { type SessionStore } from '../model/SessionStore';
 import {
   type ElicitationAnswer,
@@ -543,43 +543,12 @@ export function promptHistory(transcript: readonly TranscriptItem[], max: number
   return out.slice(-max);
 }
 
-/** Whether two transcript items are the same entry, also across a history replay (new objects, same IDs). */
-function sameEntry(a: TranscriptItem, b: TranscriptItem): boolean {
-  if (a === b) return true;
-  switch (a.kind) {
-    case 'message':
-      return (
-        b.kind === 'message' &&
-        a.role === b.role &&
-        (a.messageId && b.messageId ? a.messageId === b.messageId : a.text === b.text)
-      );
-    case 'toolCall':
-      return b.kind === 'toolCall' && a.toolCallId === b.toolCallId;
-    case 'sessionMessage':
-      return b.kind === 'sessionMessage' && a.messageId === b.messageId;
-    case 'compaction':
-      return b.kind === 'compaction' && a.compactionId === b.compactionId;
-    case 'notice':
-      return b.kind === 'notice' && a.title === b.title && a.description === b.description;
-    case 'plan':
-    case 'subagent':
-    case 'interaction':
-    case 'turnEnd':
-    case 'divider':
-    case 'unknown':
-      return false;
-  }
-}
-
 /**
  * The chat item ID of a transcript entry the chat shows (#77: a search result), or undefined while it is not
- * there (yet: a history replay may still be on its way). The same object first, else the latest equal entry.
+ * there (yet: a history replay may still be on its way). See `findTarget`.
  */
-export function chatItemIdOf(node: SessionNode, target: TranscriptItem): string | undefined {
-  const transcript = node.transcript.slice(clearedFrom(node.transcript));
-  const found = transcript.includes(target)
-    ? target
-    : transcript.findLast((t) => sameEntry(target, t));
+export function chatItemIdOf(node: SessionNode, target: TranscriptTarget): string | undefined {
+  const found = findTarget(node.transcript, target);
   if (!found || (found.kind === 'toolCall' && !node.toolCalls.has(found.toolCallId)))
     return undefined;
   return idOf(found);

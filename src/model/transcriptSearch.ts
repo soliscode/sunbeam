@@ -146,3 +146,79 @@ export function searchSessions(
   }
   return hits.slice(0, limit);
 }
+
+/**
+ * A transcript entry to scroll to (#77), and how to find it again after a history replay rebuilt the transcript
+ * (new objects, perhaps new message IDs): `fromEnd` counts the entries with the same content after it. It counts
+ * from the end because the cache keeps only the last items, while a replay brings the whole history.
+ */
+export interface TranscriptTarget {
+  item: TranscriptItem;
+  fromEnd: number;
+}
+
+/** The same ID when both entries carry one; undefined when either has none (notices never do). */
+function sameId(a: TranscriptItem, b: TranscriptItem): boolean | undefined {
+  if (a.kind === 'message' && b.kind === 'message')
+    return a.messageId && b.messageId ? a.messageId === b.messageId : undefined;
+  if (a.kind === 'toolCall' && b.kind === 'toolCall') return a.toolCallId === b.toolCallId;
+  if (a.kind === 'sessionMessage' && b.kind === 'sessionMessage')
+    return a.messageId === b.messageId;
+  if (a.kind === 'compaction' && b.kind === 'compaction') return a.compactionId === b.compactionId;
+  return undefined;
+}
+
+/** The same content, IDs aside (tool calls carry no content here: their ID). */
+function sameContent(a: TranscriptItem, b: TranscriptItem): boolean {
+  switch (a.kind) {
+    case 'message':
+      return b.kind === 'message' && a.role === b.role && a.text === b.text;
+    case 'toolCall':
+      return b.kind === 'toolCall' && a.toolCallId === b.toolCallId;
+    case 'sessionMessage':
+      return b.kind === 'sessionMessage' && a.text === b.text;
+    case 'notice':
+      return b.kind === 'notice' && a.title === b.title && a.description === b.description;
+    case 'compaction':
+      return (
+        b.kind === 'compaction' &&
+        (a.summary !== undefined ? a.summary === b.summary : a.compactionId === b.compactionId)
+      );
+    case 'plan':
+    case 'subagent':
+    case 'interaction':
+    case 'turnEnd':
+    case 'divider':
+    case 'unknown':
+      return false;
+  }
+}
+
+/** The target for an entry of the visible transcript (after the last `/clear`). */
+export function targetOf(
+  transcript: readonly TranscriptItem[],
+  item: TranscriptItem,
+): TranscriptTarget {
+  const visible = transcript.slice(clearedFrom(transcript));
+  const index = visible.indexOf(item);
+  const fromEnd =
+    index < 0 ? 0 : visible.slice(index + 1).filter((t) => sameContent(item, t)).length;
+  return { item, fromEnd };
+}
+
+/**
+ * The entry a target points to in the visible transcript, or undefined while it is not there: the same object;
+ * else the entry with the same ID; else, among the entries with the same content (also when the replay issued new
+ * IDs), the one `fromEnd` from the last, or the earliest when there are fewer.
+ */
+export function findTarget(
+  transcript: readonly TranscriptItem[],
+  target: TranscriptTarget,
+): TranscriptItem | undefined {
+  const visible = transcript.slice(clearedFrom(transcript));
+  if (visible.includes(target.item)) return target.item;
+  const byId = visible.find((t) => sameId(target.item, t) === true);
+  if (byId) return byId;
+  const same = visible.filter((t) => sameContent(target.item, t));
+  return same[Math.max(0, same.length - 1 - target.fromEnd)];
+}
