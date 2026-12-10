@@ -93,7 +93,13 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
     const input = activeTab()?.input as vscode.TabInputTextDiff;
     assert.equal(input.modified.fsPath, path.join(workspace, 'walk.txt'));
 
+    // The diff hid the chat, whose webview was destroyed: wait until the reopened one has rendered.
     api.chat.open(sessionId);
+    await waitFor(
+      () => items().some((i) => i.kind === 'tool' && i.text.includes('node')),
+      10_000,
+      'the reopened chat',
+    );
     const tool = items().find((i) => i.kind === 'tool' && i.text.includes('node'));
     assert.ok(tool, 'the command tool card');
     await click(`${CARD} [data-action="reveal-tool"]`);
