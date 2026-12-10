@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Search Sessions (overview §6.1; #77)
+
+- The Sessions view title gains Search Sessions: a QuickPick over the titles and chats of every session, archived
+  ones and subagents included; a pick opens the chat at the match.
+
 ### 2026-12-10 — Base branch compares against its upstream (overview D7, §6.2, §7; phase 5 spec; #107)
 
 - A session working directly on its base branch now compares against `git merge-base <upstream> HEAD`, else
@@ -286,6 +291,43 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #77 — Search Sessions: titles and chats of every session ✅
+
+Branch: `feature/77-search-sessions`. Decisions (user, recorded in #77): no change to the Sessions view filter
+(Filter ▸ Text… and Harness already cover title, folder, branch and harness); the search covers user and agent
+messages, thoughts, tool-call titles and location paths, subagent messages, notices and compaction summaries; subagent
+chats are searched (the result opens the subagent's read-only chat); matches before a node's last `/clear` are
+skipped, since the chat cannot show them.
+
+- **Command** `sunbeam.searchSessions` ("Search Sessions…", `$(search)` in the Sessions view title and the Command
+  Palette). The work item named it `soliscodeAiCoder.searchSessions`, from before the rename.
+- **Search** (`src/model/transcriptSearch.ts`, pure): over the store, which holds live transcripts and the cached
+  ones of disconnected and archived sessions. Case-insensitive; every whitespace-separated word must occur in the same
+  item; from 2 characters; at most 200 results. Sessions with the latest activity (`lastSeenAt`) first; per session its
+  title match, then its own transcript and then each subagent's, newest first. `clearedFrom` moved here from
+  `chatPresentation.ts` (shared by both).
+- **QuickPick** (`Prompter.search`, `src/views/sessionSearch.ts`): results update as you type. Row: kind icon and a
+  one-line snippet around the match, `session › subagent · <kind>` beside it, harness and `archived` below. Items are
+  `alwaysShow`, so our matching (all words, anywhere), not VS Code's fuzzy label filter, decides what is listed.
+- **Opening at the match**: `ChatPanels.open(id, { scrollToItem })`. The chat finds the entry by object, else by
+  `messageId` / `toolCallId` / `compactionId` (or role and text), so it is found again after a history replay rebuilt
+  the transcript. While it is not in the chat yet (tab still loading, replay running) the target stays pending and is
+  retried after every update, for 30 s. A hidden tool call scrolls to its run's line (#81). A title match opens the
+  chat without scrolling.
+- **Limits**: a disconnected session's search covers only its cache (`transcript.cacheItems`, last 500 items).
+  Opening a restored session reconnects it; if the replay replaces the transcript after the chat has scrolled, the
+  view follows the replay like any reopened chat. Cached subagent transcripts are not restored (§3.5), so subagents
+  of disconnected sessions are not searched.
+- **Tests**: unit `test/unit/sessionSearch.test.ts` (query words, matching, snippets, `/clear`, every hit kind,
+  archived / cached / subagent sessions and ordering, limit, QuickPick rows, finding the chat item after a replay);
+  integration `test/integration/sessionSearch.test.ts` (mock agent: the picked match is highlighted and in view in an
+  open chat and in a closed chat that reopens; title and archived matches; the no-match row). The chat's test report
+  gained `scroll.highlighted`.
+
+`npm run check:full`: `check`, 340 unit tests, the packaging gate and 118 of 119 integration tests passed. The one
+failure is the #107 git merge-base test ("an empty list after push"). It is intermittent: on this branch it failed
+twice, then passed alone, and it passed on `main`. Tracked in #109.
 
 ## #108 — Hover tooltips on every button in the Sessions, Session Info and chat views ✅
 
