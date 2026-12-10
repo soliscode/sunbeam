@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { type SunbeamApi } from '../../src/extension';
+import { FINDING_FORMAT_INTRO } from '../../src/chat/reviewCommands';
+import { waitFor } from '../support/fakes';
+import { commitFile, git } from '../support/gitRepo';
+import { mockLaunch } from '../support/mockAgent';
+import { ScriptedPrompter } from '../support/prompter';
+
+const EXTENSION_ID = 'soliscode.sunbeam';
+const OK = 'export function avg(xs: number[]): number {\n  return 0;\n}\n';
+const BUGGY =
+  'export function avg(xs: number[]): number {\n  let s = 0;\n  for (let i = 0; i <= xs.length; i++) s += xs[i];\n  return s / xs.length;\n}\n';
+
+suite('Code review (integration, #82)', function () {
+  this.timeout(60_000);
+  let api: SunbeamApi;
+  let base: string;
+  let repo: string;
+  let mainTip: string;
+  let featureCommit: string;
+  const prompter = new ScriptedPrompter();
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    api.setInteractionBroker(undefined);
+    api.setPrompter(prompter);
+    const harness = (id: string, scenario: string) => {
+      const launch = mockLaunch(scenario);
+      return { id, displayName: id, command: launch.command, args: launch.args, env: launch.env };
+    };
+    await config().update(
+      'harnesses',
+      [harness('mock-review-codex', 'review-codex'), harness('mock-review-plain', 'review-plain')],
+      vscode.ConfigurationTarget.Global,
+    );
+    await waitFor(
+      () => !!api.registry.get('mock-review-codex') && !!api.registry.get('mock-review-plain'),
+      5000,
+      'review harnesses',
+    );
+    // Inside the workspace folder (VS Code opens no repositories outside it through the API).
+    const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    await fs.mkdir(path.join(workspace, '.git-tests'), { recursive: true });
+    base = await fs.realpath(await fs.mkdtemp(path.join(workspace, '.git-tests', 'review-')));
+    repo = path.join(base, 'repo');
+    await fs.mkdir(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    mainTip = commitFile(repo, 'math.ts', OK, 'base');
+    git(repo, 'checkout', '-q', '-b', 'feature');
+    featureCommit = commitFile(repo, 'math.ts', BUGGY, 'Loop over the array');
+    await fs.writeFile(path.join(repo, 'math.ts'), `${BUGGY}// wip\n`);
+  });
+
+  suiteTeardown(async () => {
+    for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await fs.rm(base, { recursive: true, force: true });
+  });
+
+  setup(() => {
+    prompter.reset();
+  });
+
+  async function start(harness: string): Promise<string> {
+    // On `feature`, branched from `main`.
+    const id = (await api.sessions.startSession(harness, repo, [], { baseRef: 'main' })).id;
+    let mergeBase: string | undefined;
+    const deadline = Date.now() + 10_000;
+    while ((mergeBase = (await api.git.mergeBase(id))?.sha) !== mainTip && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 100));
+    assert.equal(mergeBase, mainTip, 'merge-base with main');
+    if (harness === 'mock-review-codex')
+      await waitFor(
+        () => api.store.getSession(id)!.commands.some((c) => c.name === 'review-commit'),
+        5000,
+        'commands advertised',
+      );
+    return id;
+  }
+  const userPrompts = (id: string) =>
+    api.store
+      .getSession(id)!
+      .transcript.flatMap((t) => (t.kind === 'message' && t.role === 'user' ? [t.text] : []));
+  const agentDone = (id: string, count: number) =>
+    waitFor(
+      () =>
+        api.store
+          .getSession(id)!
+          .transcript.filter((t) => t.kind === 'message' && t.role === 'agent').length >= count &&
+        api.store.getSession(id)!.state === 'idle',
+      10_000,
+      'review answered',
+    );
+
+  test('Codex: the three actions send its own review commands', async () => {
+    const id = await start('mock-review-codex');
+    await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
+    await agentDone(id, 1);
+    await vscode.commands.executeCommand('sunbeam.review.branch', { nodeId: id });
+    await agentDone(id, 2);
+    prompter.pickWith = (items) => items.find((i) => i.value === featureCommit);
+    await vscode.commands.executeCommand('sunbeam.review.commit', id);
+    await agentDone(id, 3);
+    assert.deepEqual(userPrompts(id), [
+      '/review',
+      '/review-branch main',
+      `/review-commit ${featureCommit}`,
+    ]);
+    const commits = prompter.picks[0]!;
+    assert.deepEqual(
+      commits.filter((i) => !i.separator).map((i) => i.label),
+      ['Loop over the array', '$(edit) Enter a SHA…'],
+    );
+    await api.sessions.close(id);
+  });
+
+  test('the composer Review button asks which review, then runs it', async () => {
+    const id = await start('mock-review-codex');
+    api.chat.open(id);
+    await waitFor(() => api.chat.rendered(id)?.composerEnabled === true, 10_000, 'chat ready');
+    const review = api.chat.rendered(id)?.composer?.tools.find((b) => b.action === 'review');
+    assert.deepEqual([review?.icon, review?.title], ['code-review', 'Review changes…']);
+    prompter.pickWith = (items) => items.find((i) => i.value === 'uncommitted');
+    api.chat.testClick(id, '[data-action="review"]');
+    await agentDone(id, 1);
+    assert.deepEqual(
+      prompter.picks[0]?.map((i) => [i.value, i.description]),
+      [
+        ['uncommitted', undefined],
+        ['branch', 'vs main'],
+        ['commit', undefined],
+      ],
+    );
+    assert.deepEqual(userPrompts(id), ['/review']);
+    await api.sessions.close(id);
+  });
+
+  test('findings render as cards; the link opens the file and Ask agent to fix sends it', async () => {
+    const id = await start('mock-review-codex');
+    api.chat.open(id);
+    await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
+    await agentDone(id, 1);
+    const agent = () => api.chat.rendered(id)?.items.find((i) => i.kind === 'agent');
+    await waitFor(() => (agent()?.text ?? '').includes('P1'), 10_000, 'finding card');
+    const text = agent()!.text;
+    assert.ok(text.includes('Stop the average loop before the end of the array'), text);
+    assert.ok(text.includes('math.ts:3'), text);
+    assert.ok(text.includes('Ask agent to fix'), text);
+
+    // missing.ts does not exist: its location is plain text, not a link.
+    api.chat.testClick(id, '[data-finding="1"] .finding-location a');
+    api.chat.testClick(id, '[data-finding="0"] .finding-location a');
+    await waitFor(
+      () => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(repo, 'math.ts'),
+      10_000,
+      'math.ts opened',
+    );
+    assert.equal(vscode.window.activeTextEditor?.selection.active.line, 2);
+    assert.ok(
+      !vscode.workspace.textDocuments.some((d) => d.uri.fsPath.endsWith('missing.ts')),
+      'no link for a missing file',
+    );
+
+    // The file opened in the chat's group: show the chat again.
+    api.chat.open(id);
+    await waitFor(() => api.chat.rendered(id)?.composerEnabled === true, 10_000, 'chat shown');
+    api.chat.testClick(id, '[data-finding="0"] .buttons button');
+    await agentDone(id, 2);
+    assert.equal(
+      userPrompts(id)[1],
+      'Fix this review finding:\n\n[P1] Stop the average loop before the end of the array — math.ts:3\n' +
+        'The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.',
+    );
+    await api.sessions.close(id);
+  });
+
+  test('without review commands: the fallback prompt, and Claude-format findings', async () => {
+    const id = await start('mock-review-plain');
+    await vscode.commands.executeCommand('sunbeam.review.branch', id);
+    await agentDone(id, 1);
+    const sent = userPrompts(id)[0] ?? '';
+    assert.ok(
+      sent.startsWith('Review all changes on branch `feature` since it diverged from `main`'),
+      sent,
+    );
+    assert.ok(sent.includes(`git diff ${mainTip.slice(0, 12)}`), sent);
+    assert.ok(sent.includes(FINDING_FORMAT_INTRO));
+    api.chat.open(id);
+    await waitFor(
+      () =>
+        (api.chat.rendered(id)?.items.find((i) => i.kind === 'agent')?.text ?? '').includes(
+          'Important',
+        ),
+      10_000,
+      'Claude-format finding card',
+    );
+    await api.sessions.close(id);
+  });
+
+  test('Review Commit… with a typed SHA; a disconnected session is refused', async () => {
+    const id = await start('mock-review-plain');
+    prompter.pickWith = (items) => items.find((i) => i.value === 'enter-sha');
+    prompter.inputValue = featureCommit.slice(0, 8);
+    await vscode.commands.executeCommand('sunbeam.review.commit', id);
+    await agentDone(id, 1);
+    assert.ok(userPrompts(id)[0]?.startsWith(`Review commit \`${featureCommit.slice(0, 8)}\``));
+    await api.sessions.close(id);
+    await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
+    assert.equal(userPrompts(id).length, 1, 'nothing sent to a closed session');
+  });
+});

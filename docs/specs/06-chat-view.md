@@ -157,6 +157,27 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     offers "Install VS Code Speech" and "Dictation Settings".
   - The composer's draft and cursor survive hiding the chat tab (webview state), so text inserted while the chat
     is hidden lands in the draft.
+- Code review (#82): a **Review** button (codicon `code-review`, "Review changes…") after the mic opens a QuickPick:
+  **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`) and **Review
+  Commit…**. The same three are commands (`sunbeam.review.uncommitted`, `.branch`, `.commit`; palette and
+  Session Info) that act on the chat in use, else the selected session. The button is disabled with the composer;
+  the commands refuse a disconnected session with a notice.
+  - What is sent depends on the commands the agent advertises (`src/chat/reviewCommands.ts`): with `review`,
+    `review-branch` and `review-commit` (Codex): `/review`, `/review-branch <base>`, `/review-commit <sha>`. With
+    `code-review` (Claude Agent): `/code-review` for uncommitted changes. Otherwise (Antigravity, Claude's branch
+    and commit reviews, a branch on its own base): a review prompt naming the target (working tree, the
+    merge-base SHA, or the commit) that asks for findings as `- [P1] <title> — <path>:<line>` plus an indented
+    explanation. It is submitted like Send (queued while a turn runs) and the chat is shown.
+  - Review Commit… lists the branch's commits since the merge-base (newest first, up to 100) plus
+    "Enter a SHA…" (4–40 hex digits).
+  - Finding cards: the agent's answer after a review prompt (`/review…`, `/code-review`, `/security-review`, or the
+    review prompt) is split into Markdown and one card per finding: Codex's `- [P0–P3] <title> — <path>:<line>[-<end>]`
+    with an indented body, and Claude's `<path>:<line> — important|pre_existing|nit — <text>` (first sentence as the
+    title). A card has a severity badge and left edge (P0/P1/Important: error color; P2/Pre-existing: warning; P3/Nit:
+    muted), the location (a link when it is an existing file in the session's roots; opens at the line), the body
+    and **Ask agent to fix** (top-level sessions only), which submits "Fix this review finding:" with the finding.
+    Fenced code is never parsed; answers without a recognized finding stay plain Markdown. The host resolves
+    clicks from the item id and finding index and re-checks the path.
 - While a turn runs (or waits for the user), the input stays enabled and Send becomes Stop while the input is
   empty (#91). Enter queues the
   prompt with its attachments (only one turn runs at a time). Queued prompts show above the input, oldest first,

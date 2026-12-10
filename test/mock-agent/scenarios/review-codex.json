@@ -1,0 +1,37 @@
+{
+  "protocolVersions": [1],
+  "afterNew": {
+    "v1": [
+      {
+        "sessionUpdate": "available_commands_update",
+        "availableCommands": [
+          {
+            "name": "review",
+            "description": "review"
+          },
+          {
+            "name": "review-branch",
+            "description": "review-branch"
+          },
+          {
+            "name": "review-commit",
+            "description": "review-commit"
+          }
+        ]
+      }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "The new loop reads past the end of the array.\n\nReview comment:\n\n- [P1] Stop the average loop before the end of the array — math.ts:3-3\n  The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.\n- [P3] Name the accumulator — missing.ts:1\n  `s` is terse."
+          }
+        }
+      }
+    ]
+  }
+}

@@ -71,6 +71,7 @@ suite('Chat composer button row (integration, #91)', function () {
           'mic',
           "Dictate with VS Code's Editor Dictation (audio goes wherever VS Code's dictation sends it)",
         ],
+        ['review', 'code-review', 'Review changes…'],
       ],
     );
     assert.deepEqual(

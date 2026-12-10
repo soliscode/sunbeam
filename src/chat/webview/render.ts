@@ -4,6 +4,7 @@ import { renderMarkdown } from './markdown';
 import {
   type ChatItem,
   type ElicitationFieldView,
+  type ReviewPart,
   type ToolBlock,
   type WebviewMessage,
 } from './protocol';
@@ -502,6 +503,50 @@ function elicitationCard(
   return card;
 }
 
+/** Markdown, or a finding card with its severity, location link and "Ask agent to fix" (#82). */
+function reviewPart(ctx: RenderContext, itemId: string, part: ReviewPart): HTMLElement {
+  if (part.kind === 'text') return md(ctx, part.text);
+  const location = part.link
+    ? link(
+        part.location,
+        () => {
+          ctx.post({ type: 'openFinding', itemId, index: part.index });
+        },
+        'Open the file at this line',
+      )
+    : h('span', { class: 'muted' }, part.location);
+  const card = h(
+    'div',
+    { class: `card finding level-${part.level}`, 'data-finding': String(part.index) },
+    h(
+      'div',
+      { class: 'finding-head' },
+      h('span', { class: `severity level-${part.level}` }, part.severity),
+      h('div', { class: 'finding-title' }, md(ctx, part.title)),
+    ),
+    h('div', { class: 'finding-location' }, icon('file'), ' ', location),
+  );
+  if (part.body) card.append(h('div', { class: 'finding-body' }, md(ctx, part.body)));
+  if (part.fixable)
+    card.append(
+      h(
+        'div',
+        { class: 'buttons' },
+        button(
+          'Ask agent to fix',
+          () => {
+            ctx.post({ type: 'fixFinding', itemId, index: part.index });
+          },
+          {
+            class: 'button secondary',
+            title: 'Send this finding to the agent and ask it to fix it',
+          },
+        ),
+      ),
+    );
+  return card;
+}
+
 /** One transcript item as a DOM element (`data-id` = item id). */
 export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
   let el: HTMLElement;
@@ -532,7 +577,13 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
         );
       break;
     case 'agent':
-      el = h('div', { class: 'message agent' }, md(ctx, item.text));
+      el = h(
+        'div',
+        { class: 'message agent' },
+        ...(item.review
+          ? item.review.map((p) => reviewPart(ctx, item.id, p))
+          : [md(ctx, item.text)]),
+      );
       break;
     case 'thought':
       el = collapsible(

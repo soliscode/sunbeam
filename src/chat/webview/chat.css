@@ -301,6 +301,69 @@ code {
   background: var(--vscode-editorWidget-background);
 }
 
+/* Review findings (#82): a card per finding, its severity on a colored badge and left edge. */
+.card.finding {
+  margin: 6px 0;
+  border-left: 3px solid var(--finding-color);
+}
+
+.finding.level-high,
+.severity.level-high {
+  --finding-color: var(--vscode-editorError-foreground, var(--vscode-errorForeground));
+}
+
+.finding.level-medium,
+.severity.level-medium {
+  --finding-color: var(--vscode-editorWarning-foreground, var(--vscode-charts-yellow));
+}
+
+.finding.level-low,
+.severity.level-low {
+  --finding-color: var(--vscode-descriptionForeground);
+}
+
+.finding-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.severity {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 9px;
+  border: 1px solid var(--finding-color);
+  color: var(--finding-color);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.finding-title {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.finding-title > .markdown > :first-child,
+.finding-body > .markdown > :first-child {
+  margin-top: 0;
+}
+
+.finding-title > .markdown > :last-child,
+.finding-body > .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.finding-location {
+  margin-top: 2px;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.9em;
+  word-break: break-all;
+}
+
+.finding-body {
+  margin-top: 4px;
+}
+
 /* Tool calls blend with the chat: its background, outlined in the theme's panel border (#57). */
 .card.tool {
   background: var(--vscode-editor-background);

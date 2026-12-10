@@ -273,6 +273,30 @@
         "icon": "$(git-branch)"
       },
       {
+        "command": "sunbeam.review",
+        "title": "Review Changes…",
+        "category": "Sunbeam",
+        "icon": "$(code-review)"
+      },
+      {
+        "command": "sunbeam.review.uncommitted",
+        "title": "Review Uncommitted Changes",
+        "category": "Sunbeam",
+        "icon": "$(code-review)"
+      },
+      {
+        "command": "sunbeam.review.branch",
+        "title": "Review Branch Changes vs Base",
+        "category": "Sunbeam",
+        "icon": "$(code-review)"
+      },
+      {
+        "command": "sunbeam.review.commit",
+        "title": "Review Commit…",
+        "category": "Sunbeam",
+        "icon": "$(git-commit)"
+      },
+      {
         "command": "sunbeam.info.copyBranchName",
         "title": "Copy Branch Name",
         "category": "Sunbeam",
@@ -846,6 +870,36 @@
           "command": "sunbeam.info.showAgentChanges",
           "when": "view == sunbeam.info && viewItem == sunbeam.info.section.files && sunbeam.info.branchChanges",
           "group": "inline"
+        },
+        {
+          "command": "sunbeam.review.branch",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.section.branch",
+          "group": "inline"
+        },
+        {
+          "command": "sunbeam.review.branch",
+          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.(section\\.branch|branch)$/",
+          "group": "0_review@1"
+        },
+        {
+          "command": "sunbeam.review.commit",
+          "when": "view == sunbeam.info && viewItem =~ /^sunbeam\\.info\\.(section\\.branch|branch)$/",
+          "group": "0_review@2"
+        },
+        {
+          "command": "sunbeam.review.uncommitted",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.section.files",
+          "group": "inline@0"
+        },
+        {
+          "command": "sunbeam.review.uncommitted",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.section.files",
+          "group": "0_review@1"
+        },
+        {
+          "command": "sunbeam.review.branch",
+          "when": "view == sunbeam.info && viewItem == sunbeam.info.section.files",
+          "group": "0_review@2"
         },
         {
           "command": "sunbeam.info.openBranchGraph",

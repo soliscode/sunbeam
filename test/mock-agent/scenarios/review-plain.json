@@ -1,0 +1,16 @@
+{
+  "protocolVersions": [1],
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "math.ts:3 — important — The loop condition is off by one. It reads one element past the end."
+          }
+        }
+      }
+    ]
+  }
+}

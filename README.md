@@ -23,7 +23,9 @@ graph, diff and multi-diff editors, Explorer, Source Control) instead of copying
   <!-- Screenshot placeholder: Session Info panel with a plan and modified files. -->
 - **Chat tab per session**: a rendered transcript with tool calls, diffs, terminal output, plans and
   messages between subagents. It has a prompt box with slash commands and `@` file attachments, and
-  permission and question cards. Subagent tabs are read-only.
+  permission and question cards. Subagent tabs are read-only. **Review** asks the agent to review the
+  uncommitted changes, the branch against its base or one commit (with the agent's own review command when it
+  has one), and shows the findings as cards with file links and **Ask agent to fix**.
   <!-- GIF placeholder: prompting a session and answering a permission card. -->
 - **New Session**: a form with every option on one page: harness, start options, folder, optionally a
   **new git worktree** on its own branch, a title (default: the folder name; the agent never changes it)

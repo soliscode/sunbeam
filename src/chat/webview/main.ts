@@ -417,6 +417,12 @@ const dictateButton = iconButton('mic', DICTATE_TITLE, () => {
   post({ type: 'dictate' });
 });
 dictateButton.dataset['action'] = 'dictate';
+/** Code review (#82): the host asks which review to run (uncommitted, branch vs base, a commit). */
+const reviewButton = iconButton('code-review', 'Review changes…', () => {
+  hideSuggestions();
+  post({ type: 'review' });
+});
+reviewButton.dataset['action'] = 'review';
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
@@ -445,6 +451,7 @@ composer.append(
       historyButton,
       editButton,
       dictateButton,
+      reviewButton,
     ),
     h('div', { class: 'end' }, steerButton, sendButton),
   ),
@@ -1027,6 +1034,7 @@ function renderComposer(v: ChatView): void {
   slashButton.disabled = !c.enabled || c.commands.length === 0;
   historyButton.disabled = !c.enabled || c.history.length === 0;
   editButton.disabled = !c.enabled;
+  reviewButton.disabled = !c.enabled;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
   renderSendButton();
   input.placeholder = c.canSteer

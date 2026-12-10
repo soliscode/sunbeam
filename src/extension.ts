@@ -16,6 +16,7 @@ import { type InteractionBroker } from './acp/InteractionBroker';
 import { ChatPanelManager } from './chat/ChatPanels';
 import { registerChatCommands } from './chat/chatCommands';
 import { Dictation } from './chat/dictation';
+import { ReviewActions } from './chat/reviewActions';
 import { PromptEditors } from './chat/promptEditor';
 import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
@@ -47,6 +48,8 @@ export interface SunbeamApi {
   promptEditors: PromptEditors;
   /** Voice dictation via VS Code's Editor Dictation (#89). */
   dictation: Dictation;
+  /** Code review actions (#82). */
+  review: ReviewActions;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
   setPrompter(prompter: Prompter): void;
   worktrees: WorktreeService;
@@ -227,6 +230,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     },
     editPrompt: (id, text): Promise<void> => promptEditors.openEditor(id, text),
     dictate: (id): Promise<void> => dictation.toggle({ kind: 'chat', sessionId: id }),
+    review: (id): Promise<void> => review.run(id),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   const promptEditors: PromptEditors = new PromptEditors({
@@ -257,6 +261,17 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     },
   });
   let prompter: Prompter = new VscodePrompter();
+  const review: ReviewActions = new ReviewActions({
+    store,
+    sessions,
+    git: gitService,
+    prompter: () => prompter,
+    currentSession: () =>
+      chat.lastActiveChat() ?? [selection.sessionId].find((id) => id && store.get(id)),
+    openChat: (id) => {
+      chat.open(id);
+    },
+  });
   const worktrees = new WorktreeService(gitService, log);
   const sessionsPanel = new SessionsPanel({
     store,
@@ -301,6 +316,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     chat,
     promptEditors,
     dictation,
+    review,
     selection,
     registerChatCommands({ store, broker, chat, selectedSession: () => selection.sessionId }),
   );
@@ -360,6 +376,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     chat,
     promptEditors,
     dictation,
+    review,
     setPrompter: (p) => {
       prompter = p;
     },

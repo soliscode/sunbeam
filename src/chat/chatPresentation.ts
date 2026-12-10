@@ -23,6 +23,8 @@ import { filePatch } from '../links/patch';
 import { isWithinRoots } from '../util/roots';
 import { formatUsage, harnessName, sessionTitle, statusOf } from '../views/sessionPresentation';
 import { unifiedDiff } from './lineDiff';
+import { isReviewPrompt } from './reviewCommands';
+import { parseReview, type ReviewFinding } from './reviewFindings';
 import {
   type ChatItem,
   type ChatLocation,
@@ -30,6 +32,7 @@ import {
   type ConnectionBanner,
   type ElicitationFieldView,
   type HeaderSetting,
+  type ReviewPart,
   type TitlePart,
   type ToolBlock,
 } from './webview/protocol';
@@ -326,6 +329,71 @@ export function titleLink(
   return link ? { path: link.path, line: link.line, roots: rootList(roots) } : undefined;
 }
 
+/** A finding's file: absolute, or relative to the working directory; undefined when it cannot be placed. */
+function findingPath(roots: Roots, file: string): string | undefined {
+  if (path.isAbsolute(file)) return file;
+  return roots && path.isAbsolute(roots.cwd) ? path.resolve(roots.cwd, file) : undefined;
+}
+
+function reviewParts(
+  ctx: ChatContext,
+  roots: Roots,
+  text: string,
+  fixable: boolean,
+): ReviewPart[] | undefined {
+  const segments = parseReview(text);
+  if (!segments) return undefined;
+  let index = 0;
+  return segments.map((s): ReviewPart => {
+    if (s.kind === 'text') return s;
+    const f = s.finding;
+    const abs = findingPath(roots, f.path);
+    const link =
+      abs !== undefined &&
+      isWithinRoots(abs, rootList(roots)) &&
+      ctx.fileExists?.(abs, rootList(roots)) === true;
+    const where = `${abs ? relative(roots?.cwd, abs) : f.path}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`;
+    return {
+      kind: 'finding',
+      index: index++,
+      severity: f.severity,
+      level: f.level,
+      title: f.title,
+      body: f.body,
+      location: where,
+      link,
+      fixable,
+    };
+  });
+}
+
+/**
+ * Finding `index` of agent item `itemId`, resolved again on the host (the webview sends only ids), with its
+ * absolute path and the roots to re-check it against. Undefined unless the item answers a review prompt.
+ */
+export function reviewFinding(
+  ctx: ChatContext,
+  node: SessionNode,
+  itemId: string,
+  index: number,
+): { finding: ReviewFinding; path?: string | undefined; roots: string[] } | undefined {
+  const roots = ctx.store.effectiveRoots(node.id);
+  let inReview = false;
+  for (const t of node.transcript.slice(clearedFrom(node.transcript))) {
+    if (t.kind !== 'message') continue;
+    if (t.role === 'user') inReview = isReviewPrompt(t.text);
+    if (t.role !== 'agent' || idOf(t) !== itemId) continue;
+    if (!inReview) return undefined;
+    const finding = parseReview(t.text)?.flatMap((s) => (s.kind === 'finding' ? [s.finding] : []))[
+      index
+    ];
+    if (!finding) return undefined;
+    const abs = findingPath(roots, finding.path);
+    return { finding, ...(abs ? { path: abs } : {}), roots: rootList(roots) };
+  }
+  return undefined;
+}
+
 function locations(tc: ToolCall, cwd: string | undefined): ChatLocation[] {
   return tc.locations.map((l) => ({
     path: l.path,
@@ -498,10 +566,13 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
   const lastPlanItem = new Map<string, TranscriptItem>();
   for (const t of transcript) if (t.kind === 'plan') lastPlanItem.set(t.planId, t);
   const items: ChatItem[] = [];
+  /** The answer to a review prompt is parsed for findings (#82). */
+  let inReview = false;
   for (const t of transcript) {
     const id = idOf(t);
     switch (t.kind) {
       case 'message':
+        if (t.role === 'user') inReview = isReviewPrompt(t.text);
         if (t.role === 'user')
           items.push({
             id,
@@ -512,7 +583,12 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
             ),
             ...(t.steered ? { steered: true } : {}),
           });
-        else items.push({ id, kind: t.role === 'agent' ? 'agent' : 'thought', text: t.text });
+        else if (t.role === 'agent') {
+          const review = inReview
+            ? reviewParts(ctx, roots, t.text, node.kind === 'session')
+            : undefined;
+          items.push({ id, kind: 'agent', text: t.text, ...(review ? { review } : {}) });
+        } else items.push({ id, kind: 'thought', text: t.text });
         break;
       case 'toolCall': {
         const tc = node.toolCalls.get(t.toolCallId);
