@@ -176,11 +176,18 @@ function parseSuggestions(raw: unknown): RenderedSuggestions | undefined {
 
 function parseScroll(raw: unknown): RenderedScroll {
   const s = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const hl =
+    typeof s['highlighted'] === 'object' && s['highlighted'] !== null
+      ? (s['highlighted'] as Record<string, unknown>)
+      : undefined;
   return {
     pinned: s['pinned'] === true,
     atBottom: s['atBottom'] === true,
     overflows: s['overflows'] === true,
     scrollTop: typeof s['scrollTop'] === 'number' ? s['scrollTop'] : 0,
+    ...(hl && typeof hl['id'] === 'string'
+      ? { highlighted: { id: hl['id'], inView: hl['inView'] === true } }
+      : {}),
   };
 }
 

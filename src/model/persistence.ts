@@ -34,7 +34,11 @@ export class RecordPersistence {
     const stored = kv.get(RECORDS_KEY);
     for (const r of Array.isArray(stored) ? (stored as unknown[]) : []) {
       if (r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string') {
+        const raw = r as Record<string, unknown>;
         const record = r as SessionRecord;
+        // Sorted by recency (Search Sessions, recent folders): a missing time sorts last instead of throwing.
+        if (typeof raw['lastSeenAt'] !== 'string')
+          record.lastSeenAt = typeof raw['createdAt'] === 'string' ? raw['createdAt'] : '';
         this.records.set(record.id, record);
       }
     }

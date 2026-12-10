@@ -14,6 +14,9 @@ export class ScriptedPrompter implements Prompter {
   pickManyWith: (items: PickItem[]) => PickItem[] | undefined = (items) =>
     items.filter((i) => i.picked && !i.separator);
   browseValue: string | undefined;
+  /** Search QuickPicks (#77): the query to type, and which result to pick. */
+  searchQuery = '';
+  searchWith: (items: PickItem[]) => PickItem | undefined = () => undefined;
 
   reset(): void {
     this.picks.length = 0;
@@ -25,6 +28,8 @@ export class ScriptedPrompter implements Prompter {
     this.confirmAnswer = true;
     this.inputValue = undefined;
     this.browseValue = undefined;
+    this.searchQuery = '';
+    this.searchWith = () => undefined;
   }
 
   pick(items: PickItem[]): Promise<PickItem | undefined> {
@@ -48,5 +53,10 @@ export class ScriptedPrompter implements Prompter {
   }
   browseFolder(): Promise<string | undefined> {
     return Promise.resolve(this.browseValue);
+  }
+  search(options: { results: (query: string) => PickItem[] }): Promise<PickItem | undefined> {
+    const items = options.results(this.searchQuery);
+    this.picks.push(items);
+    return Promise.resolve(this.searchWith(items));
   }
 }

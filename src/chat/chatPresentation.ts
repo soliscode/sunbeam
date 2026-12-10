@@ -6,7 +6,8 @@
 import path from 'node:path';
 import { getConfig, modelLabel, nextMode, resolvedLabel } from '../model/config';
 import { turnActive } from '../model/stateDeriver';
-import { isClearCommand, settingsCommandArgument } from '../model/commands';
+import { settingsCommandArgument } from '../model/commands';
+import { clearedFrom, findTarget, type TranscriptTarget } from '../model/transcriptSearch';
 import { type SessionStore } from '../model/SessionStore';
 import {
   type ElicitationAnswer,
@@ -529,10 +530,6 @@ function planTitle(type: string): string {
 }
 
 /**
- * Index of the last `/clear` prompt in the transcript, or 0. The chat starts there: the agent dropped the
- * conversation before it, so the panel hides it too (the transcript itself is kept).
- */
-/**
  * The prompts the user sent, oldest first, for the composer's history (#62): from the whole transcript (before a
  * `/clear` too), blank ones dropped and repeats in a row kept once. Settings commands are notices, not prompts.
  */
@@ -546,12 +543,15 @@ export function promptHistory(transcript: readonly TranscriptItem[], max: number
   return out.slice(-max);
 }
 
-function clearedFrom(transcript: readonly TranscriptItem[]): number {
-  for (let i = transcript.length - 1; i >= 0; i--) {
-    const t = transcript[i];
-    if (t?.kind === 'message' && t.role === 'user' && isClearCommand(t.text)) return i;
-  }
-  return 0;
+/**
+ * The chat item ID of a transcript entry the chat shows (#77: a search result), or undefined while it is not
+ * there (yet: a history replay may still be on its way). See `findTarget`.
+ */
+export function chatItemIdOf(node: SessionNode, target: TranscriptTarget): string | undefined {
+  const found = findTarget(node.transcript, target);
+  if (!found || (found.kind === 'toolCall' && !node.toolCalls.has(found.toolCallId)))
+    return undefined;
+  return idOf(found);
 }
 
 /**

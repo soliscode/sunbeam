@@ -255,7 +255,10 @@ command). Double click = open the chat and focus it.
 Selecting a session whose chat tab is open reveals that tab (`preserveFocus: true`); never opens a
 new tab. Context menu: Open Chat, Rename, Archive/Unarchive, Cancel Turn, Close Session,
 Delete Session (if supported), Copy Session ID, Reveal Working Directory, Open Protocol Log.
-View title actions: New Session, Group By ▸, Filter ▸, Show Archived toggle, Refresh.
+View title actions: New Session, Search Sessions, Group By ▸, Filter ▸, Show Archived toggle, Refresh.
+**Search Sessions** (#77): a QuickPick that searches the titles and chats (messages, thoughts, tool-call titles and
+paths, subagent messages, notices, compaction summaries) of every session, archived ones and subagents included, from
+the last `/clear` on; picking a match opens its chat scrolled to it.
 
 ### 6.2 Session Info Panel (secondary side bar, TreeView `sunbeam.info`)
 

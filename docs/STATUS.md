@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Search Sessions (overview §6.1; #77)
+
+- The Sessions view title gains Search Sessions: a QuickPick over the titles and chats of every session, archived
+  ones and subagents included; a pick opens the chat at the match.
+
 ### 2026-12-10 — Base branch compares against its upstream (overview D7, §6.2, §7; phase 5 spec; #107)
 
 - A session working directly on its base branch now compares against `git merge-base <upstream> HEAD`, else
@@ -286,6 +291,62 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #77 — Search Sessions: titles and chats of every session ✅
+
+Branch: `feature/77-search-sessions`. Decisions (user, recorded in #77): no change to the Sessions view filter
+(Filter ▸ Text… and Harness already cover title, folder, branch and harness); the search covers user and agent
+messages, thoughts, tool-call titles and location paths, subagent messages, notices and compaction summaries; subagent
+chats are searched (the result opens the subagent's read-only chat); matches before a node's last `/clear` are
+skipped, since the chat cannot show them.
+
+- **Command** `sunbeam.searchSessions` ("Search Sessions…", `$(search)` in the Sessions view title and the Command
+  Palette). The work item named it `soliscodeAiCoder.searchSessions`, from before the rename.
+- **Search** (`src/model/transcriptSearch.ts`, pure): over the store, which holds live transcripts and the cached
+  ones of disconnected and archived sessions. Case-insensitive; every whitespace-separated word must occur in the same
+  item; from 2 characters; at most 200 results. Sessions with the latest activity (`lastSeenAt`) first; per session its
+  title match, then its own transcript and then each subagent's, newest first. `clearedFrom` moved here from
+  `chatPresentation.ts` (shared by both).
+- **Icon syntax** (review finding, fixed): VS Code draws `$(name)` in QuickPick labels, descriptions and details as an
+  icon, so a shell `$(date)` in a tool title showed as a glyph. `escapeIcons` puts a backslash before icon-shaped
+  `$(…)` in snippets, titles, harness names and the echoed query (VS Code's `iconNameExpression` /
+  `iconModifierExpression`, checked in the 1.106 and 1.150 builds); `$(npm bin)` is not icon-shaped and stays as is.
+- **QuickPick** (`Prompter.search`, `src/views/sessionSearch.ts`): results update as you type. Row: kind icon and a
+  one-line snippet around the match, `session › subagent · <kind>` beside it, harness and `archived` below. Items are
+  `alwaysShow`, so our matching (all words, anywhere), not VS Code's fuzzy label filter, decides what is listed.
+- **Opening at the match**: `ChatPanels.open(id, { scrollToItem })` with a `TranscriptTarget` (`targetOf` / `findTarget`
+  in `transcriptSearch.ts`). The chat finds the entry by object, else by `messageId` / `toolCallId` / `compactionId`,
+  else among the entries with the same content by its position counted from the end (review finding, fixed: a repeated
+  prompt such as "yes" or a repeated notice used to land on the latest copy, and new message IDs on replay found
+  nothing). It counts from the end because the cache keeps only the last items while a replay brings the whole history;
+  with fewer copies than counted it takes the earliest. Tool calls are matched by ID only. While it is not in the chat
+  yet (tab still loading) the target stays pending and is retried after every update, for 30 s. Opening a restored
+  session reconnects it (review finding, fixed): while the agent starts, the chat scrolls to the cached item; while the
+  replay streams it waits (the chat below the item is still growing); once the session has settled it scrolls again if
+  the replay rebuilt the item. The target is kept, and its 30 s restart, for as long as the reconnect runs. A hidden
+  tool call scrolls to its run's line (#81). A title match opens the chat without scrolling.
+- **Stored records without `lastSeenAt`** (review finding, fixed): `RecordPersistence` keeps any stored record with
+  an `id`; one from an older version or edited by hand without `lastSeenAt` made the recency sort throw, so Search
+  Sessions listed nothing (and the New Session recent folders had the same sort). Loading now fills it with
+  `createdAt`, else `''` (sorts last).
+- **Limits**: a disconnected session's search covers only its cache (`transcript.cacheItems`, last 500 items).
+  Cached subagent transcripts are not restored (§3.5), so subagents
+  of disconnected sessions are not searched.
+- **Tests**: unit `test/unit/sessionSearch.test.ts` (query words, matching, snippets, `/clear`, every hit kind,
+  archived / cached / subagent sessions and ordering, limit, QuickPick rows, finding the chat item after a replay);
+  integration `test/integration/sessionSearch.test.ts` (mock agent: the picked match is highlighted and in view in an
+  open chat, in a closed chat that reopens, and in a restored session whose `session/load` replay (scenario
+  `search-replay`, new mock option `replayDelayMs`) replaces the cached chat; title and archived matches; the no-match
+  row). The test fails without the fix. The scroll checks wait for settled item heights: right after a jump to the
+  top, `content-visibility` placeholders can make the chat report "at the bottom", which made an early version of
+  these tests flaky. The chat's test report
+  gained `scroll.highlighted`.
+
+Open: VS Code re-sorts the QuickPick rows by label match, so the documented order is not what users see (#110).
+
+`npm run check:full` passed: 347 unit tests, 120 integration tests, the packaging gate and the VSIX smoke test. An
+earlier run failed the #107 git merge-base test ("an empty list after push"), which is intermittent (it passed alone
+and on `main`); tracked in #109.
 
 ## #108 — Hover tooltips on every button in the Sessions, Session Info and chat views ✅
 
