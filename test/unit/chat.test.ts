@@ -444,16 +444,19 @@ suite('chat webview messages (untrusted input)', () => {
   });
 
   test('the test-mode report carries both header toggles and the buttons (#120)', () => {
-    const toggle = { pressed: false, title: 'Show walkthroughs', icon: 'checklist' };
+    const toggle = { pressed: false, title: 'Show walkthroughs', icon: 'sunbeam-walk-off' };
+    const plans = { pressed: true, title: 'Hide plans', icon: 'sunbeam-checklist' };
     const buttons = [{ name: 'toggle-walkthroughs', serial: 3, title: 'Show walkthroughs' }];
     const msg = parseWebviewMessage({
       type: 'rendered',
       items: [],
       walkthroughToggle: toggle,
+      planToggle: plans,
       buttons,
     });
     assert.ok(msg?.type === 'rendered');
     assert.deepEqual(msg.walkthroughToggle, toggle);
+    assert.deepEqual(msg.planToggle, plans);
     assert.deepEqual(msg.buttons, buttons);
     assert.equal(msg.toolToggle, undefined);
     const bare = parseWebviewMessage({ type: 'rendered', items: [] });
@@ -462,7 +465,7 @@ suite('chat webview messages (untrusted input)', () => {
   });
 });
 
-suite('chat walkthrough setting (#120)', () => {
+suite('chat walkthrough and plan settings (#120, #122)', () => {
   test('declared like the tool-calls one: a visible boolean, on by default', () => {
     const pkg = JSON.parse(
       readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf8'),
@@ -474,7 +477,11 @@ suite('chat walkthrough setting (#120)', () => {
       };
     };
     const props = pkg.contributes.configuration.properties;
-    for (const key of ['sunbeam.chat.showToolCalls', 'sunbeam.chat.showWalkthroughs']) {
+    for (const key of [
+      'sunbeam.chat.showToolCalls',
+      'sunbeam.chat.showWalkthroughs',
+      'sunbeam.chat.showPlans',
+    ]) {
       const prop = props[key];
       assert.ok(prop, key);
       assert.equal(prop.type, 'boolean', key);

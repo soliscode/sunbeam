@@ -68,7 +68,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     live. Groups start collapsed; their state is kept like a card's open state (across re-renders while the chat is
     open, reset when it is reopened). Revealing a tool card of a collapsed group (walkthrough command, search) opens
     the group and scrolls to the card.
-  - Plan snapshot cards when plans change (collapsed by default; latest expanded).
+  - Plan snapshot cards when plans change (collapsed by default; latest expanded). Hidden with the plan toggle (#122).
   - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
     other session's chat; subagent announcements: "Started subagent \<title>" with link.
   - Notices and compaction status lines; errors and stop reasons (`max_tokens`, `refusal`, …).
@@ -86,11 +86,14 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 - Follow new content (#30): while the list is scrolled to the bottom, anything that makes it taller
   keeps it at the bottom. Scrolling up stops following; scrolling back to the bottom resumes it.
 - Header: title, state pill, harness · model, usage mini-bar; buttons: Cancel (when running and
-  allowed), Show/Hide tool calls (#81), Show/Hide walkthroughs (#120), Open Info (selects session in panels), Open
-  Protocol Log. The tool-call button toggles `sunbeam.chat.showToolCalls` (in the scope where it is set) and shows
-  its state: `eye` with "Hide tool calls" while shown, `eye-closed` with "Show tool calls" while hidden, a highlight
-  and `aria-pressed`. The walkthrough button (`checklist`; codicons have no walking person) does the same for
-  `sunbeam.chat.showWalkthroughs` (default on): hidden walkthroughs leave no placeholder, in every open chat.
+  allowed), Show/Hide tool calls (#81), Show/Hide walkthroughs (#120), Show/Hide plans (#122), Open Info (selects
+  session in panels), Open Protocol Log. The tool-call button toggles `sunbeam.chat.showToolCalls` (in the scope
+  where it is set) and shows its state: `eye` with "Hide tool calls" while shown, `eye-closed` with "Show tool calls"
+  while hidden, a highlight and `aria-pressed`. The walkthrough button does the same for
+  `sunbeam.chat.showWalkthroughs` and the plan button for `sunbeam.chat.showPlans` (both default on): hidden cards
+  leave no placeholder, in every open chat; Session Info keeps the plan. Turned back on, every walkthrough or plan
+  card shows collapsed; cards that arrive later follow their usual rule. Their icons (#122) are inline 16×16 SVGs in
+  `currentColor`, drawn like codicons: a walking man and a checklist, each crossed out with a slash while hidden.
 - Tooltips (#108, #120): every button has a native `title`. The header and composer are built once and updated in
   place (a part is rebuilt only when what it shows changes), because a native tooltip shows only after the pointer
   rests on the same element and updates arrive every 30 ms while a turn streams.

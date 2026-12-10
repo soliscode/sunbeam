@@ -43,8 +43,9 @@ import {
 export const CHAT_VIEW_TYPE = 'sunbeam.chat';
 const SHOW_TOOL_CALLS = 'chat.showToolCalls';
 const SHOW_WALKTHROUGHS = 'chat.showWalkthroughs';
+const SHOW_PLANS = 'chat.showPlans';
 /** The chat settings the header toggles (#81, #120); every open chat follows them at once. */
-const CHAT_TOGGLES = [SHOW_TOOL_CALLS, SHOW_WALKTHROUGHS];
+const CHAT_TOGGLES = [SHOW_TOOL_CALLS, SHOW_WALKTHROUGHS, SHOW_PLANS];
 
 function chatFlag(key: string): boolean {
   return vscode.workspace.getConfiguration('sunbeam').get<boolean>(key, true);
@@ -160,6 +161,8 @@ export interface RenderedChat {
   toolToggle?: RenderedHeaderToggle | undefined;
   /** The header's walkthrough toggle (#120). */
   walkthroughToggle?: RenderedHeaderToggle | undefined;
+  /** The header's plan toggle (#122). */
+  planToggle?: RenderedHeaderToggle | undefined;
   /** Header and composer buttons with the serial of their element (#120): kept across updates. */
   buttons: RenderedButton[];
   /** The composer's button row (#91). */
@@ -394,6 +397,7 @@ class ChatPanel implements vscode.Disposable {
       ...chatView(this.ctx, node),
       showToolCalls: chatFlag(SHOW_TOOL_CALLS),
       showWalkthroughs: chatFlag(SHOW_WALKTHROUGHS),
+      showPlans: chatFlag(SHOW_PLANS),
       testMode: this.deps.testMode === true,
     };
   }
@@ -636,6 +640,9 @@ class ChatPanel implements vscode.Disposable {
         return;
       case 'toggleWalkthroughs':
         await toggleChatFlag(SHOW_WALKTHROUGHS);
+        return;
+      case 'togglePlans':
+        await toggleChatFlag(SHOW_PLANS);
         return;
       case 'openLog': {
         const root = deps.store.rootOf(this.sessionId);

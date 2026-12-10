@@ -61,6 +61,7 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
   suiteTeardown(async () => {
     for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
     await config().update('chat.showWalkthroughs', undefined, vscode.ConfigurationTarget.Global);
+    await config().update('chat.showPlans', undefined, vscode.ConfigurationTarget.Global);
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await fs.rm(path.join(workspace, 'walk.txt'), { force: true });
@@ -119,7 +120,7 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
     assert.deepEqual(rendered()?.walkthroughToggle, {
       pressed: true,
       title: 'Hide walkthroughs',
-      icon: 'checklist',
+      icon: 'sunbeam-walk',
     });
     const names = buttons().map((b) => b.name);
     assert.equal(
@@ -136,7 +137,7 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
     assert.deepEqual(rendered()?.walkthroughToggle, {
       pressed: false,
       title: 'Show walkthroughs',
-      icon: 'checklist',
+      icon: 'sunbeam-walk-off',
     });
     assert.deepEqual(
       items().map((i) => i.id),
@@ -147,6 +148,7 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
     await config().update('chat.showWalkthroughs', true, vscode.ConfigurationTarget.Global);
     await waitFor(() => walkthrough()?.hidden === false, 5000, 'shown again from Settings');
     assert.equal(rendered()?.walkthroughToggle?.pressed, true);
+    assert.equal(walkthrough()?.expanded, false, 'shown again collapsed (#122)');
   });
 
   test('buttons keep their element and tooltip while a turn streams; walkthroughs stay hidden (#120)', async () => {
@@ -174,5 +176,53 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
     const serial = (list: typeof before) => list.map((b) => `${b.name}#${String(b.serial)}`);
     assert.deepEqual(serial(buttons()), serial(before), 'no button was recreated');
     assert.deepEqual(rendered()?.untitledButtons, []);
+  });
+
+  test('the plan toggle hides every plan card, Session Info keeps the plan; shown again collapsed (#122)', async () => {
+    const plans = () => items().filter((i) => i.kind === 'plan');
+    const showPlans = () => config().get<boolean>('chat.showPlans');
+    assert.equal(showPlans(), true, 'default');
+    assert.ok(plans().length > 0, 'the scenario has plan cards');
+    assert.ok(
+      plans().some((p) => p.expanded === true),
+      'the latest plan starts open',
+    );
+    assert.deepEqual(rendered()?.planToggle, {
+      pressed: true,
+      title: 'Hide plans',
+      icon: 'sunbeam-checklist',
+    });
+    const names = buttons().map((b) => b.name);
+    assert.equal(
+      names.indexOf('toggle-plans'),
+      names.indexOf('toggle-walkthroughs') + 1,
+      'next to the walkthrough toggle',
+    );
+    const before = items().map((i) => i.id);
+
+    await click('[data-action="toggle-plans"]');
+    await waitFor(() => showPlans() === false, 5000, 'setting turned off');
+    await waitFor(() => plans().every((p) => p.hidden === true), 5000, 'plan cards hidden');
+    assert.deepEqual(rendered()?.planToggle, {
+      pressed: false,
+      title: 'Show plans',
+      icon: 'sunbeam-checklist-off',
+    });
+    assert.deepEqual(
+      items().map((i) => i.id),
+      before,
+      'no placeholder item',
+    );
+    assert.ok(
+      (api.store.get(sessionId)?.plans.size ?? 0) > 0,
+      'the plan itself stays (Session Info)',
+    );
+
+    await click('[data-action="toggle-plans"]');
+    await waitFor(() => plans().every((p) => p.hidden === false), 5000, 'shown again');
+    assert.ok(
+      plans().every((p) => p.expanded === false),
+      'all plan cards collapsed when shown again',
+    );
   });
 });

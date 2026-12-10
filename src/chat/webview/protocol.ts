@@ -298,6 +298,8 @@ export interface ChatView {
   showToolCalls: boolean;
   /** `sunbeam.chat.showWalkthroughs` (#120): false hides the walkthrough cards, without a placeholder. */
   showWalkthroughs: boolean;
+  /** `sunbeam.chat.showPlans` (#122): false hides the plan cards, without a placeholder (Session Info keeps them). */
+  showPlans: boolean;
   /** Integration tests only: report what was rendered and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -309,7 +311,7 @@ export interface RenderedItem {
   status?: string | undefined;
   text: string;
   /**
-   * Tool calls and walkthroughs (#73): whether the card body is open. Answered elicitations: whether the Q&A is
+   * Tool calls, walkthroughs (#73) and plans (#122): whether the card body is open. Answered elicitations: whether the Q&A is
    * open (#95).
    */
   expanded?: boolean | undefined;
@@ -317,7 +319,9 @@ export interface RenderedItem {
   oneLine?: boolean | undefined;
   /** Items drawn as a card: its computed background and border color (#57). */
   cardStyle?: { background: string; borderColor: string } | undefined;
-  /** Tool calls: folded into their group's line (#81). Walkthroughs: hidden by the setting (#120). */
+  /**
+   * Tool calls: folded into their group's line (#81). Walkthroughs and plans: hidden by their setting (#120, #122).
+   */
   hidden?: boolean | undefined;
 }
 
@@ -522,6 +526,8 @@ export type WebviewMessage =
   | { type: 'toggleToolCalls' }
   /** The header button (#120): flip `sunbeam.chat.showWalkthroughs`. */
   | { type: 'toggleWalkthroughs' }
+  /** The header button (#122): flip `sunbeam.chat.showPlans`. */
+  | { type: 'togglePlans' }
   | { type: 'openParent' }
   | { type: 'reconnect' }
   | { type: 'answerPermission'; key: string; optionId: string }
@@ -554,6 +560,7 @@ export type WebviewMessage =
       toolGroups: RenderedToolGroup[];
       toolToggle?: RenderedHeaderToggle | undefined;
       walkthroughToggle?: RenderedHeaderToggle | undefined;
+      planToggle?: RenderedHeaderToggle | undefined;
       /**
        * The header's and composer's buttons (#120), each with a serial given to the element the first time it is
        * reported: an unchanged serial means the button was kept, so its tooltip survives updates.

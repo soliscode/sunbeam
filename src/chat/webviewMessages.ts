@@ -36,6 +36,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'openLog':
     case 'toggleToolCalls':
     case 'toggleWalkthroughs':
+    case 'togglePlans':
     case 'openParent':
     case 'reconnect':
       return { type: m['type'] };
@@ -128,6 +129,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
               : [],
             toolToggle: parseHeaderToggle(m['toolToggle']),
             walkthroughToggle: parseHeaderToggle(m['walkthroughToggle']),
+            planToggle: parseHeaderToggle(m['planToggle']),
             // Test mode only, recorded as is (like `items`).
             buttons: Array.isArray(m['buttons']) ? (m['buttons'] as RenderedButton[]) : [],
             // Test mode only, recorded as is (like `items`).

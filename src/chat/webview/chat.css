@@ -758,6 +758,13 @@ code {
   cursor: pointer;
 }
 
+/* Icons codicons lack (#122): drawn in currentColor at the codicons' size. */
+.custom-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
 .icon-button:hover {
   background: var(--vscode-toolbar-hoverBackground);
 }
