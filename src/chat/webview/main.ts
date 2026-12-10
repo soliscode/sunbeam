@@ -50,6 +50,7 @@ import {
   toolGroups,
   type ToolRow,
 } from './toolGroups';
+import { customIcon, isCustomIcon } from './customIcons';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -150,7 +151,7 @@ function iconButton(id: string, title: string, onClick: () => void): HTMLButtonE
 function setIconButton(b: HTMLButtonElement, id: string, title: string, label = title): void {
   if (b.dataset['codicon'] !== id) {
     b.dataset['codicon'] = id;
-    b.replaceChildren(icon(id));
+    b.replaceChildren(isCustomIcon(id) ? customIcon(id) : icon(id));
   }
   if (b.title !== title) b.title = title;
   if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
@@ -227,6 +228,9 @@ const toolToggle = headerToggle('toggle-tool-calls', 'Show tool calls', () => {
 const walkthroughToggle = headerToggle('toggle-walkthroughs', 'Show walkthroughs', () => {
   post({ type: 'toggleWalkthroughs' });
 });
+const planToggle = headerToggle('toggle-plans', 'Show plans', () => {
+  post({ type: 'togglePlans' });
+});
 const headerTitle = h('span', { class: 'title' });
 const headerPill = h('span', { class: 'pill-slot' });
 const titleRow = h(
@@ -241,6 +245,7 @@ const titleRow = h(
     cancelButton,
     toolToggle,
     walkthroughToggle,
+    planToggle,
     iconButton('info', 'Show in Session Info', () => {
       post({ type: 'openInfo' });
     }),
@@ -281,12 +286,18 @@ function renderHeader(v: ChatView): void {
     ['eye', 'eye-closed'],
     ['Hide tool calls', 'Show tool calls'],
   );
-  // Codicons have no walking person (#120): a checklist both ways; the highlight and tooltip show the state.
+  // Custom icons (#122): a walking man / a checklist, crossed out when hidden (codicons have neither).
   setToggle(
     walkthroughToggle,
     v.showWalkthroughs,
-    ['checklist', 'checklist'],
+    ['sunbeam-walk', 'sunbeam-walk-off'],
     ['Hide walkthroughs', 'Show walkthroughs'],
+  );
+  setToggle(
+    planToggle,
+    v.showPlans,
+    ['sunbeam-checklist', 'sunbeam-checklist-off'],
+    ['Hide plans', 'Show plans'],
   );
   if (headerSubtitle.textContent !== hd.subtitle) headerSubtitle.textContent = hd.subtitle;
   headerSettings.hidden = hd.settings.length === 0;
@@ -436,7 +447,10 @@ function toggleGroup(line: HTMLElement): void {
  */
 function applyToolVisibility(): void {
   const hide = view?.showToolCalls === false;
-  const groups = hide ? toolGroups(order.flatMap((id) => rows.get(id) ?? [])) : [];
+  // Hidden walkthroughs and plan cards (#120, #122) leave no trace, so they do not split a run either.
+  const groups = hide
+    ? toolGroups(order.flatMap((id) => rows.get(id) ?? []).filter((r) => !cardHidden(r.kind)))
+    : [];
   const keep = new Set<string>();
   for (const g of groups) {
     const first = elements.get(g.ids[0] ?? '');
@@ -504,10 +518,34 @@ function applyToolVisibility(): void {
   for (const [id, el] of elements) el.classList.toggle('tool-hidden', folded.has(id));
 }
 
-/** Shown or hidden walkthroughs (#120), over the whole history; hidden ones leave no placeholder. */
-function applyWalkthroughVisibility(): void {
-  const hide = view?.showWalkthroughs === false;
-  for (const el of elements.values()) if (el.dataset['kind'] === 'walkthrough') el.hidden = hide;
+/** Whether items of `kind` are hidden by their setting: walkthroughs (#120) and plan cards (#122). */
+function cardHidden(kind: string): boolean {
+  if (kind === 'walkthrough') return view?.showWalkthroughs === false;
+  if (kind === 'plan') return view?.showPlans === false;
+  return false;
+}
+
+/** Whether walkthroughs / plan cards were shown at the last render; undefined before the first one. */
+const cardsShown = new Map<'walkthrough' | 'plan', boolean>();
+
+/**
+ * Shown or hidden walkthroughs (#120) and plan cards (#122), over the whole history; hidden ones leave no
+ * placeholder. Turned back on, the cards already there show collapsed (#122); later ones follow their own rule.
+ */
+function applyCardVisibility(): void {
+  for (const kind of ['walkthrough', 'plan'] as const) {
+    const shown = !cardHidden(kind);
+    const shownAgain = shown && cardsShown.get(kind) === false;
+    cardsShown.set(kind, shown);
+    for (const el of elements.values()) {
+      if (el.dataset['kind'] !== kind) continue;
+      el.hidden = !shown;
+      if (!shownAgain) continue;
+      ctx.open.set(`${el.dataset['id'] ?? ''}/${kind}`, false);
+      const details = el.querySelector<HTMLDetailsElement>(':scope > .card > details');
+      if (details) details.open = false;
+    }
+  }
 }
 
 // ---------------- composer ----------------
@@ -1354,7 +1392,8 @@ function renderedToggle(action: string): RenderedHeaderToggle | undefined {
   return {
     pressed: b.getAttribute('aria-pressed') === 'true',
     title: b.title,
-    icon: codicon?.slice('codicon-'.length) ?? '',
+    // A custom icon (#122) names itself.
+    icon: codicon?.slice('codicon-'.length) ?? b.querySelector('svg')?.dataset['icon'] ?? '',
   };
 }
 
@@ -1421,7 +1460,9 @@ function reportRendered(): void {
               status: el.dataset['status'],
               text: el.textContent.slice(0, 2000),
               expanded:
-                el.dataset['kind'] === 'tool' || el.dataset['kind'] === 'walkthrough'
+                el.dataset['kind'] === 'tool' ||
+                el.dataset['kind'] === 'walkthrough' ||
+                el.dataset['kind'] === 'plan'
                   ? (el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open ??
                     false)
                   : el.dataset['kind'] === 'elicitation'
@@ -1432,7 +1473,7 @@ function reportRendered(): void {
               hidden:
                 el.dataset['kind'] === 'tool'
                   ? el.classList.contains('tool-hidden')
-                  : el.dataset['kind'] === 'walkthrough'
+                  : el.dataset['kind'] === 'walkthrough' || el.dataset['kind'] === 'plan'
                     ? el.hidden === true
                     : undefined,
             },
@@ -1452,6 +1493,7 @@ function reportRendered(): void {
     toolGroups: renderedToolGroups(),
     toolToggle: renderedToggle('toggle-tool-calls'),
     walkthroughToggle: renderedToggle('toggle-walkthroughs'),
+    planToggle: renderedToggle('toggle-plans'),
     buttons: renderedButtons(),
     composer: renderedComposer(),
     suggestions: renderedSuggestions(),
@@ -1580,7 +1622,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       upsertItems(msg.items);
       applyOrder(msg.items.map((i) => i.id));
       applyToolVisibility();
-      applyWalkthroughVisibility();
+      applyCardVisibility();
       renderHeader(msg.view);
       renderComposer(msg.view);
       pin.pin();
@@ -1592,7 +1634,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       upsertItems(msg.items);
       applyOrder(msg.order ?? order);
       applyToolVisibility();
-      applyWalkthroughVisibility();
+      applyCardVisibility();
       renderHeader(msg.view);
       renderComposer(msg.view);
       followBottom();

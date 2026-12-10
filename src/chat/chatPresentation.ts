@@ -931,11 +931,11 @@ export function composerDisabledReason(session: SessionLive): string | undefined
   return 'Disconnected — reconnect to continue this session.';
 }
 
-/** Header, composer and pending cards of a node's chat; the host adds the settings (`showToolCalls`, `showWalkthroughs`). */
+/** Header, composer and pending cards of a node's chat; the host adds the settings (`showToolCalls`, `showWalkthroughs`, `showPlans`). */
 export function chatView(
   ctx: ChatContext,
   node: SessionNode,
-): Omit<ChatView, 'showToolCalls' | 'showWalkthroughs' | 'testMode'> {
+): Omit<ChatView, 'showToolCalls' | 'showWalkthroughs' | 'showPlans' | 'testMode'> {
   const { store } = ctx;
   const status = statusOf(store, node);
   const root = store.rootOf(node.id);

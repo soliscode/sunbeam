@@ -66,6 +66,13 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Plan toggle; custom toggle icons; collapsed re-show (chat spec §2; #122)
+
+- A header toggle and the setting `sunbeam.chat.showPlans` hide the plan cards in the chat (no placeholder); Session
+  Info keeps the plan.
+- Walkthroughs and plan cards turned back on show collapsed. The two toggles use custom walking-man and checklist
+  icons, crossed out while hidden.
+
 ### 2026-12-10 — Walkthrough toggle; stable chat buttons (overview §6.3, chat spec §2; #120)
 
 - A header toggle and the setting `sunbeam.chat.showWalkthroughs` hide the walkthrough cards (no placeholder).
@@ -497,6 +504,36 @@ button gets one, text buttons too; tree views: buttons only, row tooltips unchan
   more words.
 
 `npm run check:full` passed: 331 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
+
+## #122 — Chat: plan toggle, custom toggle icons, collapsed re-show ✅
+
+Branch: `feature/120-122-chat-toggles` (named for #120 too; #120 had already been finished and merged by another
+session in PR #121, so this branch holds #122 only). Decisions (user, recorded in #122): a walking stick man and the
+same man crossed out for walkthroughs; a checklist and the same checklist crossed out for plans; inline 16×16 SVG in
+`currentColor`; cards turned back on show collapsed, new ones keep their usual rule; the plan toggle works like the
+walkthrough one, in the chat only.
+
+- **Icons (`src/chat/webview/customIcons.ts`):** ids prefixed `sunbeam-` (`sunbeam-walk`, `sunbeam-walk-off`,
+  `sunbeam-checklist`, `sunbeam-checklist-off`) are drawn as SVG with `createElementNS` (no `innerHTML`); `setIconButton`
+  uses them in place of a codicon. The `-off` variants mask a gap around the slash so it reads at 16 px.
+- **Plans:** `ChatView.showPlans` from `sunbeam.chat.showPlans`; webview message `togglePlans`; the same
+  `toggleChatFlag` helper. Hidden plan cards get the `hidden` attribute; the store and Session Info are untouched.
+- **Collapsed re-show:** `applyCardVisibility` remembers whether each kind was shown; on hidden → shown it closes every
+  card of that kind and resets its kept open state. Cards that arrive later are not affected.
+- **Hidden cards and tool call groups (review fix):** a hidden walkthrough or plan card no longer ends a run of
+  hidden tool calls (`cardHidden` filters them out before `toolGroups`), so a plan that first arrives between two
+  tool calls does not leave two group lines side by side. A v1 plan update reuses the plan's card where it first
+  appeared, so only a new plan splits a run.
+- **Tooltips:** the user still saw no tooltips in the header, composer and cards, but that report predates #120's
+  fix (buttons kept across updates). Not redone here; to be checked by eye on the current build, with custom
+  tooltips as the agreed fallback.
+- **Tests:** unit (`togglePlans` parsing, the report's `planToggle`, the setting declared on by default);
+  integration (`chatWalkthrough.test.ts`: walkthroughs shown again collapsed; plan toggle position, icons and
+  titles, hiding without a placeholder while the store keeps the plan, every plan card collapsed when shown again);
+  `chatPlanToggle.test.ts` with the new `chat-plan-split` scenario (read, plan, search): two group lines with plans
+  shown, one "2 tool calls" line with plans hidden, the plan staying hidden when the run is expanded.
+
+`npm run check:full` passed: 395 unit tests, 139 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #120 — Chat: walkthrough toggle; button tooltips that show ✅
 
