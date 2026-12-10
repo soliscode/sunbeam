@@ -350,8 +350,11 @@ Mermaid from a lazily loaded bundle without CSP changes; KaTeX with MathML outpu
   and a formula's source, a selection's copy text with its line breaks, no CSP violations besides the parsing
   reports above). The chat's test report gained `markdown`.
 
-`npm run check:full` passed: 359 unit tests, 125 integration tests, the packaging gate (VSIX 38 files) and the VSIX
-smoke test.
+Review findings fixed after the first gate: copy line breaks, shell variables and escaped brackets (above), CSP
+violations recorded only in test mode, and late Mermaid diagrams skipped once a newer render replaced their item.
+
+`npm run check:full` passed after the review fixes: 361 unit tests, 126 integration tests, the packaging gate (VSIX
+38 files) and the VSIX smoke test.
 
 ## #77 — Search Sessions: titles and chats of every session ✅
 
