@@ -94,8 +94,7 @@ suite('Dictation (integration, #89)', function () {
 
   test('the mic button sits after Edit and says where the audio goes', () => {
     const tools = rendered()?.composer?.tools.map((b) => b.action) ?? [];
-    assert.equal(tools.at(-1), 'dictate');
-    assert.equal(tools.at(-2), 'edit-prompt');
+    assert.equal(tools[tools.indexOf('edit-prompt') + 1], 'dictate');
     assert.equal(mic()?.icon, 'mic');
     assert.match(mic()?.title ?? '', /Editor Dictation.*wherever VS Code's dictation sends it/);
   });

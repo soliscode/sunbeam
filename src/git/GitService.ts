@@ -31,12 +31,25 @@ export interface ChangedFile {
   originalPath?: string | undefined;
 }
 
+export interface BranchCommit {
+  sha: string;
+  /** First line of the message. */
+  subject: string;
+  authorName?: string | undefined;
+  authorDate?: Date | undefined;
+}
+
 /** Git access for the panels and links (overview §7). All `vscode.git` use lives in `src/git/`. */
 export interface GitService extends WorktreeProbe, BaseRefSource {
   /** Branch info for a session or subagent; undefined when its cwd is not in a git repository. */
   branchInfo(nodeId: string): Promise<BranchInfo | undefined>;
   /** Merge-base of the node's branch and its recorded base (cached per cwd, HEAD and base). */
   mergeBase(nodeId: string): Promise<MergeBaseResult | undefined>;
+  /**
+   * Commits on the node's branch since the merge-base, newest first (at most `max`); undefined when the cwd is
+   * not in a git repository (#82).
+   */
+  branchCommits(nodeId: string, max?: number): Promise<BranchCommit[] | undefined>;
   /** All changes vs the merge-base, incl. untracked; undefined when git is unavailable. */
   branchChanges(nodeId: string): Promise<ChangedFile[] | undefined>;
   /**
@@ -466,6 +479,26 @@ export class VscodeGitService implements GitService, vscode.Disposable {
       if (repo.state.HEAD?.commit) this.mergeBaseCache.set(key, cached);
     }
     return cached;
+  }
+
+  async branchCommits(nodeId: string, max = 100): Promise<BranchCommit[] | undefined> {
+    const cwd = this.store.effectiveRoots(nodeId)?.cwd;
+    const repo = cwd ? await this.repoFor(cwd) : undefined;
+    if (!repo) return undefined;
+    const base = await this.mergeBase(nodeId);
+    const head = repo.state.HEAD?.commit;
+    if (!base || !head || base.sha === head) return [];
+    try {
+      const commits = await repo.log({ range: `${base.sha}..${head}`, maxEntries: max });
+      return commits.map((c) => ({
+        sha: c.hash,
+        subject: c.message.split('\n')[0] ?? '',
+        authorName: c.authorName,
+        authorDate: c.authorDate,
+      }));
+    } catch {
+      return [];
+    }
   }
 
   async branchChanges(nodeId: string): Promise<ChangedFile[] | undefined> {

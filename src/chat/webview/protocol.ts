@@ -151,11 +151,32 @@ export type ElicitationFieldView = {
   | { type: 'multi'; options: { value: string; label: string }[]; default?: string[] | undefined }
 );
 
+/** A piece of a review answer (#82): Markdown, or one finding card. */
+export type ReviewPart =
+  | { kind: 'text'; text: string }
+  | {
+      kind: 'finding';
+      /** Index among the item's findings; the host resolves it again for links and fixes. */
+      index: number;
+      /** Badge text: `P1`, `Important`, `Nit`. */
+      severity: string;
+      level: 'high' | 'medium' | 'low';
+      title: string;
+      body: string;
+      /** `path:line` relative to the working directory when inside it. */
+      location: string;
+      /** Whether the location is an existing file inside the session's roots (else plain text). */
+      link: boolean;
+      /** Whether "Ask agent to fix" applies: top-level sessions only (subagents take no prompts). */
+      fixable: boolean;
+    };
+
 export type ChatItem = { id: string } &
   /** `steered`: sent into the running turn (#84). */
   (
     | { kind: 'user'; text: string; attachments: string[]; steered?: boolean | undefined }
-    | { kind: 'agent'; text: string }
+    /** `review`: the answer to a review prompt, split into Markdown and finding cards (#82). */
+    | { kind: 'agent'; text: string; review?: ReviewPart[] | undefined }
     | { kind: 'thought'; text: string }
     | {
         kind: 'tool';
@@ -401,6 +422,11 @@ export type WebviewMessage =
   | { type: 'openDiff'; toolCallId: string; index: number }
   /** Link `index` of a tool call's title; the host re-resolves and re-checks the path. */
   | { type: 'openTitlePath'; toolCallId: string; index: number }
+  /** A review finding's location, or "Ask agent to fix" (#82): finding `index` of agent item `itemId`. */
+  | { type: 'openFinding'; itemId: string; index: number }
+  | { type: 'fixFinding'; itemId: string; index: number }
+  /** The composer's Review button (#82): the host asks which review to run. */
+  | { type: 'review' }
   | { type: 'openChat'; sessionId: string }
   | { type: 'openInfo' }
   /** A header setting (#37): the host shows the same QuickPick as the Sessions panel. */

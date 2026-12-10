@@ -9,7 +9,15 @@ import { type TrackingBroker } from '../model/TrackingBroker';
 import { type PromptAttachment, type QueuedPrompt, type SessionNode } from '../model/types';
 import { type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
-import { chatItems, chatView, nodeTitle, titleLink, type ChatContext } from './chatPresentation';
+import {
+  chatItems,
+  chatView,
+  nodeTitle,
+  reviewFinding,
+  titleLink,
+  type ChatContext,
+} from './chatPresentation';
+import { fixPrompt } from './reviewFindings';
 import { FileExistenceCache, isFileInRoots } from './fileExistence';
 import { type PromptTarget } from './promptEditor';
 import { isString, parseWebviewMessage } from './webviewMessages';
@@ -95,6 +103,8 @@ export interface ChatPanelDeps {
   editPrompt?(sessionId: string, text: string): Promise<void>;
   /** The composer's mic button (#89): starts or finishes dictation into this chat's draft. */
   dictate?(sessionId: string): Promise<void>;
+  /** The composer's Review button (#82): asks which review to run on this session. */
+  review?(sessionId: string): Promise<void>;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -441,6 +451,24 @@ class ChatPanel implements vscode.Disposable {
       case 'dictate':
         if (deps.dictate) await deps.dictate(this.sessionId);
         return;
+      case 'review':
+        if (deps.store.getSession(this.sessionId) && deps.review) await deps.review(this.sessionId);
+        return;
+      case 'openFinding': {
+        const node = this.node();
+        const found = node && reviewFinding(this.ctx, node, msg.itemId, msg.index);
+        // Re-check the path: the rendered link may be stale, and the webview is untrusted.
+        if (found?.path && (await isFileInRoots(found.path, found.roots)))
+          await deps.links.openLocation(found.path, found.finding.line);
+        return;
+      }
+      case 'fixFinding': {
+        const node = this.node();
+        const found =
+          node?.kind === 'session' && reviewFinding(this.ctx, node, msg.itemId, msg.index);
+        if (found) await deps.sessions.submit(this.sessionId, fixPrompt(found.finding));
+        return;
+      }
       case 'applySetting':
         // Not a settings command (any more, e.g. the agent dropped it): it goes to the agent as typed.
         if (!(await deps.sessions.applySettingsCommand(this.sessionId, msg.text)))

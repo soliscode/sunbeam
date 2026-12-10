@@ -29,6 +29,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'cycleMode':
     case 'mentionFile':
     case 'dictate':
+    case 'review':
     case 'openInfo':
     case 'openLog':
     case 'toggleToolCalls':
@@ -60,6 +61,11 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         typeof m['index'] === 'number' &&
         Number.isInteger(m['index'])
         ? { type: m['type'], toolCallId: m['toolCallId'], index: m['index'] }
+        : undefined;
+    case 'openFinding':
+    case 'fixFinding':
+      return isString(m['itemId']) && typeof m['index'] === 'number' && Number.isInteger(m['index'])
+        ? { type: m['type'], itemId: m['itemId'], index: m['index'] }
         : undefined;
     case 'changeSetting':
       return isString(m['optionId'])
