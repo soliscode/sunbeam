@@ -157,6 +157,29 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     offers "Install VS Code Speech" and "Dictation Settings".
   - The composer's draft and cursor survive hiding the chat tab (webview state), so text inserted while the chat
     is hidden lands in the draft.
+- IDE actions (#61): entry points elsewhere in VS Code that attach context to a session's composer and draft a
+  prompt there; nothing is sent (`src/chat/ideActions.ts`, formatting in `ideContext.ts`). The draft is set only
+  when the composer is empty, so text being written is kept; the chips are added either way.
+  - **Fix with Sunbeam**: a quick fix (lightbulb and Problems view) on each error and warning (not info or hints),
+    titled `Fix with Sunbeam: <message>` when several problems share the range. It attaches `<path>:<line> (error)`:
+    severity, source and code, message, `at <path>:<line>:<col>-<line>:<col>` and the code three lines around the
+    range with line numbers. Draft: "Fix this problem."
+  - **Add to Chat** in the Source Control context menu (git, any group but Merge Changes; several selected files →
+    one chip each): `<path> (diff)` with `git diff HEAD -- <file>` (staged and unstaged), or `<path> (new file)` with
+    the content of an untracked file (or any file before the first commit). A file without changes gets a notice.
+    No draft.
+  - **Resolve Merge Conflicts with Sunbeam**: on the Merge Changes group header (inline and menu: all its files), on
+    each file in it, and in the editor title while the active file has a complete conflict block (context key
+    `sunbeam.editorHasConflicts`, re-checked 300 ms after typing). Attaches `<path> (conflicts)` with the content
+    and drafts "Resolve the merge conflicts in these files, keeping both sides' intent. Explain any choice that
+    isn't obvious."
+  - **Fix Test with Sunbeam** in the Test Explorer context menu of a failed or errored test (`testResultState`):
+    attaches `<path>:<line> (test)` with the test's name and source; drafts `Fix the failing test "<label>".` The
+    failure message is not included: other extensions' test results are proposed API only.
+  - Target session: the chat in use (or its parent session) if it is connected and its folders contain the file;
+    else the only such session; else a QuickPick of them. With none, a notice `No connected session works in
+    <folder>.` offers **New Session…**, which opens the New Session form on that workspace folder.
+  - Embedded text is cut at 100,000 characters.
 - Code review (#82): a **Review** button (codicon `code-review`, "Review changes…") after the mic opens a QuickPick:
   **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`) and **Review
   Commit…**. The same three are commands (`sunbeam.review.uncommitted`, `.branch`, `.commit`; palette and

@@ -26,6 +26,9 @@ graph, diff and multi-diff editors, Explorer, Source Control) instead of copying
   permission and question cards. Subagent tabs are read-only. **Review** asks the agent to review the
   uncommitted changes, the branch against its base or one commit (with the agent's own review command when it
   has one), and shows the findings as cards with file links and **Ask agent to fix**.
+- **From anywhere in VS Code**: **Fix with Sunbeam** on errors and warnings (the lightbulb), **Add to Chat** on
+  changed files in Source Control (their diff), **Resolve Merge Conflicts with Sunbeam** and **Fix Test with
+  Sunbeam** attach the context to a session's chat and draft the prompt; you press Send.
   <!-- GIF placeholder: prompting a session and answering a permission card. -->
 - **New Session**: a form with every option on one page: harness, start options, folder, optionally a
   **new git worktree** on its own branch, a title (default: the folder name; the agent never changes it)
