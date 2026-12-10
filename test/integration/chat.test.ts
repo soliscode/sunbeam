@@ -276,7 +276,6 @@ suite('Chat view (integration)', function () {
         harnessId: 'mock-chat',
         cwd: workspace,
         additionalDirectories: [],
-        pinned: false,
         archived: false,
         createdAt: now,
         lastSeenAt: now,

@@ -55,7 +55,6 @@ function record(id: string, extra: Partial<SessionRecord> = {}): SessionRecord {
     harnessId: 'codex',
     cwd: `/work/${id}`,
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     lastSeenAt: '2026-01-01T00:00:00.000Z',

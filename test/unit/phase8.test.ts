@@ -42,7 +42,6 @@ function record(id: string, cwd = '/w', extra: Partial<SessionRecord> = {}): Ses
     harnessId: 'h',
     cwd,
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: '2026-12-08T00:00:00Z',
     lastSeenAt: '2026-12-08T00:00:00Z',

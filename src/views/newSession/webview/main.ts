@@ -236,7 +236,7 @@ function render(v: FormView): void {
     ...(v.replaces
       ? [
           icon('archive'),
-          ` Creating it archives "${v.replaces}". The new session takes its place (pin, group, name).`,
+          ` Creating it archives "${v.replaces}". The new session takes its place (group, name).`,
         ]
       : []),
   );

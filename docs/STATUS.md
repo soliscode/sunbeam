@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-09 — Remove Pin (overview §5, §6.1; phase 3 and 7 specs; #102)
+
+- `SessionRecord.pinned` and the Pin/Unpin context-menu entries are gone. The §6.1 description shows only the
+  `archived` marker. The order is manual (#98), so pinning had no effect beyond the word "pinned".
+
 ### 2026-12-09 — Agent instructions (overview §3.2, §6.1, §8 Settings; #55)
 
 - New setting `sunbeam.agentInstructions` (+ per-harness `agentInstructions`): text appended to every session's
@@ -276,6 +281,21 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #102 — Sessions panel: remove Pin / Unpin ✅
+
+Branch: `feature/remove-pin`. User decision (2026-12-09), recorded in #102: since #98 the order is manual, so Pin
+only added the word "pinned"; it is removed.
+
+- `sunbeam.pinSession` / `sunbeam.unpinSession` are gone from `package.json` and `SessionsPanel`; rows have no
+  `pinned` marker, no `pinned`/`unpinned` context-value token and no "Pinned: yes" tooltip line.
+- `pinned` is removed from `SessionRecord`, `SessionService.setPinned` and the replacement patches ("New Session from
+  This One" keeps the group only). The chat's scroll "pinned to bottom" state is unrelated and unchanged.
+- Stored records that still have `pinned` load as before (records are untrusted input and only need an `id`); the
+  field is ignored and stays in storage, harmless. A unit test covers a legacy record.
+- The `store-v1` golden snapshot dropped `pinned: false`.
+
+`npm run check:full` passed: 328 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #61 — IDE actions: Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts ✅
 

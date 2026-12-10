@@ -65,11 +65,11 @@ per-session commands.
 ### 5. Session context menu & commands
 
 Register commands (with icons, `when` clauses by `viewItem` context values):
-Open Chat, Rename (client-side `titleOverride`; empty restores agent title), Pin/Unpin,
+Open Chat, Rename (client-side `titleOverride`; empty restores agent title),
 Archive/Unarchive, Cancel Turn (`session/cancel`, only when running/requires_action), Close Session
 (`session/close`, then process kill; confirm if running), Delete Session (only if agent supports
 delete; confirm, irreversible), Copy Session ID, Reveal Working Directory, Open Protocol Log.
-Pin/archive just set record flags in this phase (full management in phase 7).
+Archive just sets a record flag in this phase (full management in phase 7). Pin/Unpin was removed (#102).
 
 ### 6. View title actions
 

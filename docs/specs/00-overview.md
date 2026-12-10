@@ -154,7 +154,7 @@ interface SessionRecord {            // persisted
   baseRef?: string; startCommit?: string;
   createdWorktree?: string; createdBranch?: string; worktreeRepo?: string; // phase 7: only these are cleaned up
   startPresetId?: string;            // #28: start preset chosen in New Session (reconnect re-sends its _meta/commands)
-  pinned: boolean; archived: boolean; group?: string;
+  archived: boolean; group?: string; // #102: `pinned` removed; old records may still carry it (ignored)
   createdAt: string;
   lastSeenAt: string;                // last activity received from the session
   lastViewedTurnAt?: string;         // last time the user viewed a finished turn (§6.4 "unseen")
@@ -190,8 +190,8 @@ Top-level sessions at the root; their subagents below them (#103). Each session 
 
 **Collapsed row** (label + description + icon + tooltip):
 
-- Icon = run state, per the **Status icon table** in §6.4. Pinned is not a state: it is shown as a
-  `pinned` prefix in the description (plain text: descriptions do not render codicons), never in the icon slot.
+- Icon = run state, per the **Status icon table** in §6.4. Archived rows show an `archived` prefix in the
+  description (plain text: descriptions do not render codicons). There is no Pin (#102): the order is manual.
 - Label = title (`titleOverride` → `session_info_update.title` → basename of `cwd`). Sessions created or
   imported since #34 have `fixedTitle`: the agent's title is skipped, so the label is `titleOverride`, else the
   basename of `cwd`. The chat tab uses the same title.
@@ -253,7 +253,7 @@ Context row: Claude Agent sends `usage_update` only for the parent session.
 focus kept in the panel, without expanding the row (#98; VS Code expands only on the expand arrow for rows with a
 command). Double click = open the chat and focus it.
 Selecting a session whose chat tab is open reveals that tab (`preserveFocus: true`); never opens a
-new tab. Context menu: Open Chat, Rename, Pin/Unpin, Archive/Unarchive, Cancel Turn, Close Session,
+new tab. Context menu: Open Chat, Rename, Archive/Unarchive, Cancel Turn, Close Session,
 Delete Session (if supported), Copy Session ID, Reveal Working Directory, Open Protocol Log.
 View title actions: New Session, Group By ▸, Filter ▸, Show Archived toggle, Refresh.
 

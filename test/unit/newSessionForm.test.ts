@@ -232,7 +232,6 @@ suite('replacing a session (#33)', () => {
     createdWorktree: '/repo.worktrees/agent-x',
     createdBranch: 'agent/x',
     worktreeRepo: '/repo',
-    pinned: true,
     archived: false,
     group: 'Team A',
     createdAt: '2026-12-08T00:00:00.000Z',
@@ -262,15 +261,14 @@ suite('replacing a session (#33)', () => {
 
   test('the new session takes the place; the old one is archived and gives up the worktree', () => {
     assert.deepEqual(replacementPatches(old, true), {
-      forNew: { pinned: true, group: 'Team A' },
+      forNew: { group: 'Team A' },
       forOld: {
         archived: true,
-        pinned: false,
         createdWorktree: undefined,
         createdBranch: undefined,
         worktreeRepo: undefined,
       },
     });
-    assert.deepEqual(replacementPatches(old, false).forOld, { archived: true, pinned: false });
+    assert.deepEqual(replacementPatches(old, false).forOld, { archived: true });
   });
 });

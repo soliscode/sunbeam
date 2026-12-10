@@ -374,15 +374,6 @@ export class SessionsPanel implements vscode.Disposable {
       });
       if (value !== undefined) sessions.rename(session.id, value);
     });
-    for (const [id, pinned] of [
-      ['sunbeam.pinSession', true],
-      ['sunbeam.unpinSession', false],
-    ] as const) {
-      register(id, (arg: SessionArg) => {
-        const session = this.session(arg);
-        if (session) sessions.setPinned(session.id, pinned);
-      });
-    }
     register('sunbeam.archiveSession', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) await this.archive(session);
@@ -709,7 +700,6 @@ export class SessionsPanel implements vscode.Disposable {
       harnessId: '',
       cwd: origin.createdWorktree,
       additionalDirectories: [],
-      pinned: false,
       archived: false,
       createdAt: at,
       lastSeenAt: at,

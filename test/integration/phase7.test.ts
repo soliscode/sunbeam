@@ -33,7 +33,6 @@ function record(id: string, cwd: string, extra: Partial<SessionRecord> = {}): Se
     harnessId: 'mock-p7',
     cwd,
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: at,
     lastSeenAt: at,
@@ -326,7 +325,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     assert.equal(api.store.getSession(active)!.record.createdWorktree, undefined);
   });
 
-  test('group, filter, pin and archive persist across a reload and render', async () => {
+  test('group, filter and archive persist across a reload and render', async () => {
     const a = addSession(record(`p7-g-a-${Date.now()}`, repo, { titleOverride: 'Alpha task' }));
     const b = addSession(
       record(`p7-g-b-${Date.now()}`, repo, { harnessId: 'other', titleOverride: 'Beta task' }),
@@ -335,7 +334,6 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     prompter.pickWith = (items) => items.find((i) => i.value === '$new');
     prompter.inputValue = 'Reviews';
     await vscode.commands.executeCommand('sunbeam.moveToGroup', a);
-    await vscode.commands.executeCommand('sunbeam.pinSession', b);
     await vscode.commands.executeCommand('sunbeam.groupBy.custom');
     prompter.inputValue = 'task';
     await vscode.commands.executeCommand('sunbeam.filter.text');
@@ -370,7 +368,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
         const stored = api.workspaceState.get<SessionRecord[]>(RECORDS_KEY) ?? [];
         const sa = stored.find((r) => r.id === a);
         const sb = stored.find((r) => r.id === b);
-        return sa?.group === 'Reviews' && sb?.pinned === true && sb.archived;
+        return sa?.group === 'Reviews' && sb?.archived === true;
       },
       5000,
       'records persisted',
@@ -389,7 +387,7 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     assert.deepEqual(withArchived[0], ['Reviews', '1', [a]]);
     assert.deepEqual(withArchived[1]?.[2], [b]);
     const bItem = provider().getTreeItem(provider().sessionElement(b));
-    assert.match(String(bItem.description), /^pinned · archived · /, 'dimmed: "archived"');
+    assert.match(String(bItem.description), /^archived · /, 'dimmed: "archived"');
     assert.equal(codiconOf(bItem), 'archive');
     await vscode.commands.executeCommand('sunbeam.hideArchived');
     await vscode.commands.executeCommand('sunbeam.filter.clear');
@@ -528,7 +526,6 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     const old = api.store.getSession(oldId)!;
     const wt = old.record.createdWorktree!;
     api.sessions.rename(oldId, 'Fix the plans');
-    api.sessions.setPinned(oldId, true);
     api.sessions.setGroup(oldId, 'Team A');
     await api.sessions.close(oldId);
 
@@ -546,11 +543,9 @@ suite('Phase 7: new session, worktrees, management, attention (integration)', fu
     const before = api.store.getSession(oldId)!.record;
     const after = api.store.getSession(newId)!.record;
     assert.equal(before.archived, true, 'the old session is archived');
-    assert.equal(before.pinned, false);
     assert.equal(before.createdWorktree, undefined, 'it no longer owns the worktree');
     assert.equal(after.cwd, old.record.cwd);
     assert.equal(after.titleOverride, 'Fix the plans', 'the new one takes its place');
-    assert.equal(after.pinned, true);
     assert.equal(after.group, 'Team A');
     assert.equal(after.createdWorktree, wt, 'and owns the worktree now');
     assert.equal(after.createdBranch, 'agent/p7-test');

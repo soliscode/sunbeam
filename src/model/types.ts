@@ -32,7 +32,6 @@ export interface SessionRecord {
   worktreeRepo?: string | undefined;
   /** Start preset chosen in New Session (#28); reconnects re-send its `_meta` and re-run its marked commands. */
   startPresetId?: string | undefined;
-  pinned: boolean;
   archived: boolean;
   group?: string | undefined;
   createdAt: string;

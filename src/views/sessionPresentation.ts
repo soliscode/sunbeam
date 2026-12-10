@@ -164,16 +164,11 @@ function modelWithEffort(session: SessionNode): string | undefined {
 }
 
 /**
- * Row description (#98): `<harness> · <Model> (<Effort>)`, after `pinned` and `archived` markers, omitting
+ * Row description (#98): `<harness> · <Model> (<Effort>)`, after an `archived` marker, omitting
  * unknown parts. Plain text: tree item descriptions do not render `$(icon)` syntax.
  */
 export function sessionDescription(session: SessionLive, harness: string): string {
-  return [
-    session.record.pinned ? 'pinned' : undefined,
-    session.record.archived ? 'archived' : undefined,
-    harness,
-    modelWithEffort(session),
-  ]
+  return [session.record.archived ? 'archived' : undefined, harness, modelWithEffort(session)]
     .filter((p) => p !== undefined && p !== '')
     .join(' · ');
 }
@@ -489,13 +484,12 @@ export function subagentFinished(store: SessionStore, id: string): boolean {
 }
 
 /**
- * Space-separated tokens for `viewItem` when-clauses, e.g. `sunbeam.session active pinned`.
+ * Space-separated tokens for `viewItem` when-clauses, e.g. `sunbeam.session active unarchived`.
  * Menus match with `viewItem =~ /\bactive\b/`.
  */
 export function sessionContextValue(store: SessionStore, session: SessionLive): string {
   const tokens = ['sunbeam.session'];
   if (session.state === 'running' || session.state === 'requires_action') tokens.push('active');
-  tokens.push(session.record.pinned ? 'pinned' : 'unpinned');
   tokens.push(session.record.archived ? 'archived' : 'unarchived');
   if (session.connected) tokens.push('connected');
   else if (session.issue?.kind !== 'reconnecting') tokens.push('disconnected');
@@ -562,7 +556,6 @@ export function sessionTooltipLines(
       lines.push([row.name, row.label !== row.name ? row.label : (row.description ?? '')]);
     }
   }
-  if (session.record.pinned) lines.push(['Pinned', 'yes']);
   if (session.record.archived) lines.push(['Archived', 'yes']);
   return lines;
 }

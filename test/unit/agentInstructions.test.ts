@@ -71,7 +71,6 @@ function record(id: string): SessionRecord {
     harnessId: 'h',
     cwd: '/w',
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: '2026-12-09T00:00:00Z',
     lastSeenAt: '2026-12-09T00:00:00Z',

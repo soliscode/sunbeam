@@ -267,7 +267,6 @@ suite('persistence', () => {
     harnessId: 'h',
     cwd: '/r',
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: 't',
     lastSeenAt: 't',
@@ -289,12 +288,12 @@ suite('persistence', () => {
       p.load().map((r) => r.id),
       ['a'],
     );
-    p.upsert({ ...rec('b'), pinned: true });
-    p.upsert({ ...rec('b'), pinned: true, archived: true });
+    p.upsert({ ...rec('b'), group: 'A' });
+    p.upsert({ ...rec('b'), group: 'A', archived: true });
     p.remove('a');
     await new Promise((r) => setTimeout(r, 40));
     assert.equal(writes, 1, 'coalesced');
-    assert.deepEqual(data.get(RECORDS_KEY), [{ ...rec('b'), pinned: true, archived: true }]);
+    assert.deepEqual(data.get(RECORDS_KEY), [{ ...rec('b'), group: 'A', archived: true }]);
   });
 
   test('transcript cache keeps the last N items per session', async () => {

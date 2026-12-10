@@ -295,7 +295,6 @@ export class SessionService {
       // #34: new sessions keep the title they were created with; the agent's title is not used.
       ...(start.title?.trim() ? { titleOverride: start.title.trim() } : {}),
       fixedTitle: true,
-      pinned: false,
       archived: false,
       createdAt: at,
       lastSeenAt: at,
@@ -734,7 +733,6 @@ export class SessionService {
       ...(listed.title?.trim() ? { title: listed.title, titleOverride: listed.title.trim() } : {}),
       fixedTitle: true,
       ...base,
-      pinned: false,
       archived: false,
       createdAt: at,
       lastSeenAt: listed.updatedAt ?? at,
@@ -889,11 +887,6 @@ export class SessionService {
     this.options.store.updateRecord(id, { titleOverride: title?.trim() || undefined });
   }
 
-  setPinned(id: string, pinned: boolean): void {
-    this.requireTopLevel(id, 'Pinning');
-    this.options.store.updateRecord(id, { pinned });
-  }
-
   /** Archiving closes the session's connection first (phase 7); callers confirm when it is running. */
   async setArchived(id: string, archived: boolean): Promise<void> {
     const node = this.requireTopLevel(id, 'Archiving');
@@ -908,8 +901,8 @@ export class SessionService {
   }
 
   /**
-   * "New session from this one" (#33), after the new session started: it takes the old one's place (pin,
-   * group, rename) and the old one is archived (closed first if it is connected). `worktreeMoved`: the new
+   * "New session from this one" (#33), after the new session started: it takes the old one's place (group,
+   * rename) and the old one is archived (closed first if it is connected). `worktreeMoved`: the new
    * session works in the old one's extension-created worktree and now owns it.
    */
   async replaceSession(oldId: string, newId: string, worktreeMoved: boolean): Promise<void> {
