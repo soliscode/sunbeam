@@ -448,13 +448,19 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     const { baseRef, startCommit } = (await this.base(nodeId, repo)) ?? {};
     const base = { baseRef, startCommit };
     const root = await realpath(repo.rootUri.fsPath);
-    const key = `${root}|${repo.state.HEAD?.commit ?? ''}|${base.baseRef ?? ''}|${base.startCommit ?? ''}`;
+    const up = repo.state.HEAD?.upstream;
+    // `.` is a local upstream (`branch --set-upstream-to <local branch>`): the ref is the branch name.
+    const upstream = up ? (up.remote === '.' ? up.name : `${up.remote}/${up.name}`) : undefined;
+    // The upstream part changes on push and fetch, while HEAD may not.
+    const upstreamKey = `${upstream ?? ''}@${up?.commit ?? ''}:${repo.state.HEAD?.ahead ?? ''}/${repo.state.HEAD?.behind ?? ''}`;
+    const key = `${root}|${repo.state.HEAD?.commit ?? ''}|${upstreamKey}|${base.baseRef ?? ''}|${base.startCommit ?? ''}`;
     // Never cache without a known HEAD: the repository state may still be loading.
     let cached = repo.state.HEAD?.commit ? this.mergeBaseCache.get(key) : undefined;
     if (!cached) {
       cached = resolveMergeBase(base, {
         currentBranch: () => repo.state.HEAD?.name,
         head: () => repo.state.HEAD?.commit,
+        upstream: () => upstream,
         refExists: async (ref) => {
           try {
             await repo.getCommit(ref);

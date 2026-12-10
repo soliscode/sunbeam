@@ -110,7 +110,7 @@ export class ReviewActions implements vscode.Disposable {
     }
     if (kind === 'branch') {
       const branch = (await git.branchInfo(sessionId).catch(() => undefined))?.branch;
-      const compared = mergeBase.source === 'merge-base' || mergeBase.source === 'default-branch';
+      const compared = mergeBase.source !== 'start-commit' && mergeBase.source !== 'head';
       return {
         kind,
         mergeBase: mergeBase.sha,

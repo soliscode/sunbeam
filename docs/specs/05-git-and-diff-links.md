@@ -33,7 +33,8 @@ into VS Code's own Git, diff, multi-diff, Explorer and Source Control views.
   branch as `baseRef`.
 - On first sight of a subagent whose effective cwd is a different worktree: in-memory
   `baseRef` = parent's current branch, `startCommit` = the worktree's HEAD at first sight.
-- Merge-base resolution order per overview §7 (incl. "branch == baseRef ⇒ startCommit").
+- Merge-base resolution order per overview §7 (incl. "branch == baseRef ⇒ merge-base with its upstream, else
+  HEAD", #107; was `startCommit`).
   Cache per (cwd, HEAD, baseRef).
 
 ### 3. LinkService — implement for real

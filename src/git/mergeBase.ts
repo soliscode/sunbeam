@@ -4,24 +4,27 @@ export interface MergeBaseOps {
   currentBranch(): string | undefined;
   /** HEAD commit sha. */
   head(): string | undefined;
+  /** The current branch's upstream ref (e.g. `origin/main`), undefined without one. */
+  upstream(): string | undefined;
   refExists(ref: string): Promise<boolean>;
   mergeBase(ref1: string, ref2: string): Promise<string | undefined>;
   /** Repo default branch: `origin/HEAD`, else `main`, else `master` (first that exists). */
   defaultBranch(): Promise<string | undefined>;
 }
 
-type MergeBaseSource = 'merge-base' | 'start-commit' | 'default-branch' | 'head';
+type MergeBaseSource = 'merge-base' | 'upstream' | 'start-commit' | 'default-branch' | 'head';
 
 export interface MergeBaseResult {
   sha: string;
   source: MergeBaseSource;
-  /** The ref the merge-base was computed against (baseRef or the default branch). */
+  /** The ref the merge-base was computed against (baseRef, the upstream or the default branch). */
   against?: string | undefined;
 }
 
 /**
  * Merge-base resolution (overview §7):
- * 1. working directly on the base branch (branch == baseRef) → `startCommit`;
+ * 1. working directly on the base branch (branch == baseRef) → merge-base with its upstream, so the changes
+ *    are the unpushed commits plus the working tree (#107); without an upstream → `HEAD` (uncommitted only);
  * 2. `git merge-base <baseRef> HEAD`;
  * 3. baseRef missing/deleted → merge-base with the repo default branch (`origin/HEAD` → `main` → `master`);
  * 4. → `startCommit`; 5. → `HEAD`.
@@ -33,8 +36,10 @@ export async function resolveMergeBase(
   const branch = ops.currentBranch();
   const { baseRef, startCommit } = base;
   if (baseRef && branch === baseRef) {
-    if (startCommit && (await ops.refExists(startCommit))) {
-      return { sha: startCommit, source: 'start-commit' };
+    const upstream = ops.upstream();
+    if (upstream && (await ops.refExists(upstream))) {
+      const sha = await ops.mergeBase(upstream, 'HEAD');
+      if (sha) return { sha, source: 'upstream', against: upstream };
     }
     const head = ops.head();
     return head ? { sha: head, source: 'head' } : undefined;
