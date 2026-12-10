@@ -259,7 +259,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   (codicon `book`, after the slash button), opens the library in the completion popup: names on the left, the
   description (or the start of the body) and its source on the right, matched like slash commands. Enter sends the
   prompt with the composer's attachments like Send; Tab puts its text into the input. The typed text stays until
-  the host has the prompt's text (it may ask for a commit or a file first); a cancelled question leaves it.
+  the host has the prompt's text (it may ask for a commit or a file first); a cancelled question leaves it and opens
+  the list again, so the next Enter picks the prompt instead of sending `//…`.
 - While a turn runs (or waits for the user), the input stays enabled and Send becomes Stop while the input is
   empty (#91). Enter queues the
   prompt with its attachments (only one turn runs at a time). Queued prompts show above the input, oldest first,

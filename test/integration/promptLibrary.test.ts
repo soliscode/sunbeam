@@ -136,7 +136,7 @@ suite('Prompt Library (integration, #131)', function () {
     await type('');
   });
 
-  test('a missing variable is asked for; cancelling leaves the typed text', async () => {
+  test('a missing variable is asked for; a cancel leaves the typed text and reopens the list', async () => {
     const before = userPrompts().length;
     // The workspace is not a git repository: only "Enter a SHA…" is offered.
     prompter.pickWith = (items) => items.find((i) => i.value === 'enter-sha');
@@ -153,9 +153,18 @@ suite('Prompt Library (integration, #131)', function () {
     await waitFor(() => popup()?.items[0] === 'Review commit', 5000, 'match');
     api.chat.testKey(sessionId, 'Enter');
     await waitFor(() => prompter.picks.length === 1, 5000, 'commit asked for');
-    await waitFor(() => popup() === undefined, 5000, 'list closed');
+    // The list opens again, so a second Enter picks the prompt instead of sending `//commit`.
+    await waitFor(() => popup()?.items[0] === 'Review commit', 5000, 'list open again');
     assert.equal(rendered()?.input, '//commit', 'typed text left');
     assert.equal(userPrompts().length, before + 1, 'nothing sent');
+    api.chat.testKey(sessionId, 'Enter');
+    await waitFor(() => prompter.picks.length === 2, 5000, 'asked again, not sent');
+    await waitFor(
+      () => popup()?.items[0] === 'Review commit',
+      5000,
+      'list open after a second cancel',
+    );
+    assert.equal(userPrompts().length, before + 1, 'still nothing sent');
     await type('');
   });
 

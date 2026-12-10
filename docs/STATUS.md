@@ -369,8 +369,9 @@ and editor tab menus.
   `reviewCommands.ts` keeps only `isReviewPrompt`.
 - **Composer:** `completionContext` has a `prompt` kind for `^\s*//`; the popup lists `composer.prompts`
   (`ChatContext.prompts`). Picking posts `usePrompt`; the host resolves the text, then empties the input and submits
-  it with the attachments (Enter) or puts the text into the input (Tab). The typed text stays until then, so a
-  cancelled question leaves it.
+  it with the attachments (Enter) or puts the text into the input (Tab). The typed text stays until then; a
+  cancelled or failed question leaves it and the host posts `promptNotUsed`, which opens the list again (review
+  fix: the next Enter used to send the literal `//…` text).
 - **View and editor (`src/views/PromptLibraryPanel.ts`, `PromptLibraryEditors.ts`, webview
   `src/chat/webview/promptLibraryEditor.ts`, fourth webview bundle `dist/promptLibrary.js` + `.css`):** one editor
   tab per prompt (one for a new prompt); one CodeMirror state per tab, so each body keeps its own undo history.

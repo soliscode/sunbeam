@@ -1713,6 +1713,13 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     case 'setInput':
       setInput(msg.text, msg.onlyIfEmpty);
       return;
+    case 'promptNotUsed':
+      // Only while the input still asks for a prompt: anything typed meanwhile is left alone.
+      if (completionContext(input.value).kind === 'prompt') {
+        suggestionsDismissed = false;
+        updateSuggestions();
+      }
+      return;
     case 'scrollTo':
       scrollToItem(msg.itemId);
       return;

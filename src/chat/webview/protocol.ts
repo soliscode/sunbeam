@@ -483,6 +483,11 @@ export type HostMessage =
   | { type: 'restoreInput'; text: string }
   /** The prompt editor (#94): replace the composer's text (only when nothing is typed, with `onlyIfEmpty`). */
   | { type: 'setInput'; text: string; onlyIfEmpty: boolean }
+  /**
+   * A Prompt Library prompt picked after `//` was not used (#131): a question about a variable was cancelled or
+   * failed. The list opens again, so the next Enter does not send the typed `//…` text.
+   */
+  | { type: 'promptNotUsed' }
   | { type: 'gone'; reason: string }
   /** Test mode only: click the first element matching `selector`, or type into the composer. */
   | { type: 'testClick'; seq: number; selector: string }
