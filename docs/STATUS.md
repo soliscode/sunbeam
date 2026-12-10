@@ -345,6 +345,9 @@ Mermaid from a lazily loaded bundle without CSP changes; KaTeX with MathML outpu
   and a formula's source, no CSP violations besides the parsing reports above). The chat's test report gained
   `markdown`.
 
+`npm run check:full` passed: 359 unit tests, 125 integration tests, the packaging gate (VSIX 38 files) and the VSIX
+smoke test.
+
 ## #77 — Search Sessions: titles and chats of every session ✅
 
 Branch: `feature/77-search-sessions`. Decisions (user, recorded in #77): no change to the Sessions view filter
