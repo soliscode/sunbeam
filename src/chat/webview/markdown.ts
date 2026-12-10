@@ -25,13 +25,17 @@ export function renderMarkdown(text: string, onCopy: (code: string) => void): HT
     pre.classList.add('code-block');
     pre.prepend(copyButton('Copy code', code, onCopy));
     if (pre.classList.contains('mermaid-source') && pre.dataset['closed'] === 'true') {
+      // A cached diagram arrives synchronously, before the caller attaches `root`.
+      let synchronous = true;
       mermaidDiagram(code, (diagram) => {
-        if (!root.contains(pre)) return; // superseded by a newer render
+        // Rendered later: skip it when a newer render of the item has replaced this one in the page.
+        if (!synchronous && !root.isConnected) return;
         diagram.dataset['source'] = code;
         diagram.prepend(copyButton('Copy diagram source', code, onCopy));
         pre.replaceWith(diagram);
         document.dispatchEvent(new Event(MARKDOWN_CHANGED));
       });
+      synchronous = false;
     }
   }
   for (const math of root.querySelectorAll<HTMLElement>('.math-display')) {
