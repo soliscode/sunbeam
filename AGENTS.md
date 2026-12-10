@@ -18,29 +18,33 @@ Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Ex
 - Commit in small, reviewable steps with clear messages (imperative mood, e.g. "Add ACP traffic log").
 - A phase is done only when its acceptance criteria pass and `npm run build`, `npm run lint`
   and `npm test` all succeed. Then summarize the phase in `docs/STATUS.md` and stop so the
-  work can be reviewed in a GitLab merge request.
+  work can be reviewed in a GitHub pull request.
 - Before starting any task (phase, work item or ad-hoc request), ask questions until the requirements are
   clear: behavior, scope, edge cases and acceptance. Do not begin implementing while any of these is open;
   record the answers in the work item.
 - If the spec is ambiguous or a decision in §2 of the overview would need to change, stop and ask
   instead of guessing. Small implementation choices: decide, then note them in `docs/STATUS.md`.
 
-## Work tracking (GitLab work items)
+## Work tracking (GitHub issues)
 
-All future work lives as work items in the GitLab project `soliscode/sunbeam`
-(<https://gitlab.com/soliscode/sunbeam/-/work_items>). Use them both to find work and to capture it.
+The repository moved from GitLab to GitHub: `soliscode/sunbeam` (<https://github.com/soliscode/sunbeam>).
+All future work lives as GitHub issues (<https://github.com/soliscode/sunbeam/issues>); issue numbers, labels and
+parent/child links were kept from the GitLab work items. Use the `gh` CLI (not the GitLab CLI or GitLab tools) both to
+find work and to capture it.
 
-- **Finding work:** at the start of a session, list the open work items. Pick up items labelled
-  `workflow::in-progress` first, then `workflow::planned`. Each phase is an Issue (#1 Phase 1 … #8 Phase 8);
-  its follow-ups are child Tasks.
-- **Capturing work:** every follow-up, open question, bug or deferred idea becomes a work item, not just a line
-  in `docs/STATUS.md`. Use a Task under the relevant phase Issue when it belongs to a phase, otherwise an Issue.
-  Check for an existing item first to avoid duplicates. Put the context in the description: what, why, where in
+- **Finding work:** at the start of a session, list the open issues (`gh issue list`). Pick up issues labelled
+  `workflow::in-progress` first, then `workflow::planned`. Each phase is a parent issue (#1 Phase 1 … #8 Phase 8);
+  its follow-ups are sub-issues.
+- **Capturing work:** every follow-up, open question, bug or deferred idea becomes an issue, not just a line
+  in `docs/STATUS.md`. Create it as a sub-issue of the relevant phase issue when it belongs to a phase
+  (`gh issue create --parent N`), otherwise as a top-level issue. Check for an existing issue first
+  (`gh issue list --search`) to avoid duplicates. Put the context in the description: what, why, where in
   the code or spec, and acceptance.
 - **Labels:** `workflow::planned` → `workflow::in-progress` → close when done; `workflow::blocked` when waiting
-  on a decision. `design` for items needing a decision, `quality` for tooling/hygiene.
-- **Linking:** reference the work item in merge requests (`Closes #N`), and from `docs/STATUS.md` open
-  questions (`#N`), so STATUS records the outcome and the work item tracks the task.
+  on a decision. `design` for items needing a decision, `quality` for tooling/hygiene. Change them with
+  `gh issue edit N --add-label … --remove-label …`. Ignore `gitlab-placeholder` (keeps numbers aligned).
+- **Linking:** reference the issue in pull requests (`Closes #N`), and from `docs/STATUS.md` open
+  questions (`#N`), so STATUS records the outcome and the issue tracks the task.
 
 ## Verify, don't assume
 
