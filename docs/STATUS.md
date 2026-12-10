@@ -502,6 +502,8 @@ and keyboard.
   none in an expanded group. `staysVisible` became internal to it.
 - `src/chat/webview/main.ts`: the line is a `role="button"` toggle (`tabindex`, Enter/Space, `aria-expanded`,
   chevron); its state lives in `ctx.open` under `toolGroup/<tool call id>`, beside the cards' states.
+- **Review fix (keys):** holding Enter or Space toggled the group on every auto-repeat. Now as on a native button
+  (`groupKeyAction`, pure): Enter toggles on keydown, Space on keyup, repeats are ignored; Space never scrolls.
 - **Review fix (state key):** keyed by the run's first tool call only, an open group closed when that changed (the
   store trims the oldest transcript items; runs can merge). A toggle now stores the state for the first tool call
   (which wins) and each render copies it to all of the run's tool calls (`groupState`); in a merge, open wins.

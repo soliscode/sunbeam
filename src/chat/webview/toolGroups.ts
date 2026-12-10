@@ -92,3 +92,18 @@ export function foldedIds(
   }
   return folded;
 }
+
+/**
+ * A key on a group line (#118), as on a native button: Enter toggles on keydown, Space on keyup, and a held key
+ * (auto-repeat) toggles only once. `consume`: the key is the line's (Space must not scroll the list) but does
+ * nothing now.
+ */
+export function groupKeyAction(
+  type: string,
+  key: string,
+  repeat: boolean,
+): 'toggle' | 'consume' | 'ignore' {
+  if (key !== 'Enter' && key !== ' ') return 'ignore';
+  if (key === 'Enter') return type === 'keydown' && !repeat ? 'toggle' : 'consume';
+  return type === 'keyup' ? 'toggle' : 'consume';
+}

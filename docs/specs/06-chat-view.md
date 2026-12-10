@@ -62,11 +62,12 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     count, including failures: "5 tool calls, 1 failure" ("1 tool call", "2 failures"; no suffix when none
     failed). Failed tool calls keep their card. The setting applies at once to the whole history of every open chat.
   - Expandable tool call groups (#118): each group line is a toggle with a chevron (▸ collapsed, ▾ expanded),
-    focusable, Enter/Space toggles it, `aria-expanded` set. Expanded, the run's cards show under it in order, each
-    compact (collapsed) and individually openable; a failed card then shows inside the run instead of on its own.
-    A running group can be expanded; new tool calls join it live. Groups start collapsed; their state is kept like a
-    card's open state (across re-renders while the chat is open, reset when it is reopened). A tool card reveal
-    (walkthrough command, search) still scrolls to the line of a collapsed group.
+    focusable, Enter (keydown) and Space (keyup) toggle it once as on a native button, `aria-expanded` set.
+    Expanded, the run's cards show under it in order, each compact (collapsed) and individually openable; a failed
+    card then shows inside the run instead of on its own. A running group can be expanded; new tool calls join it
+    live. Groups start collapsed; their state is kept like a card's open state (across re-renders while the chat is
+    open, reset when it is reopened). A tool card reveal (walkthrough command, search) still scrolls to the line of a
+    collapsed group.
   - Plan snapshot cards when plans change (collapsed by default; latest expanded).
   - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
     other session's chat; subagent announcements: "Started subagent \<title>" with link.

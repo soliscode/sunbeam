@@ -40,7 +40,14 @@ import {
 import { copyText, MARKDOWN_CHANGED } from './markdown';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, followingHides, ScrollPin } from './scrollPin';
-import { foldedIds, groupState, groupSummary, toolGroups, type ToolRow } from './toolGroups';
+import {
+  foldedIds,
+  groupKeyAction,
+  groupState,
+  groupSummary,
+  toolGroups,
+  type ToolRow,
+} from './toolGroups';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -374,11 +381,14 @@ function applyToolVisibility(): void {
       line.addEventListener('click', () => {
         toggleGroup(target);
       });
-      line.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        toggleGroup(target);
-      });
+      const onKey = (e: KeyboardEvent) => {
+        const action = groupKeyAction(e.type, e.key, e.repeat);
+        if (action === 'ignore') return;
+        e.preventDefault(); // Space would scroll the list
+        if (action === 'toggle') toggleGroup(target);
+      };
+      line.addEventListener('keydown', onKey);
+      line.addEventListener('keyup', onKey);
       groupLines.set(firstId, line);
       resizes.observe(line);
     }

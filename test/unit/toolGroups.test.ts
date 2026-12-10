@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   foldedIds,
+  groupKeyAction,
   groupState,
   groupSummary,
   toolGroups,
@@ -100,5 +101,15 @@ suite('hidden tool calls (#81)', () => {
     states.set('c', false).set('d', true);
     assert.equal(groupState(['x', 'c', 'd'], of), true);
     assert.equal(groupState(['x', 'c'], of), false);
+  });
+
+  test('keys on a group line toggle once, like a native button (#118)', () => {
+    assert.equal(groupKeyAction('keydown', 'Enter', false), 'toggle');
+    assert.equal(groupKeyAction('keydown', 'Enter', true), 'consume', 'held Enter: no repeats');
+    assert.equal(groupKeyAction('keyup', 'Enter', false), 'consume');
+    assert.equal(groupKeyAction('keydown', ' ', false), 'consume', 'Space waits for keyup');
+    assert.equal(groupKeyAction('keydown', ' ', true), 'consume', 'held Space: no repeats');
+    assert.equal(groupKeyAction('keyup', ' ', false), 'toggle');
+    assert.equal(groupKeyAction('keydown', 'a', false), 'ignore');
   });
 });
