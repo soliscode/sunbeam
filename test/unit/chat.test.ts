@@ -72,7 +72,8 @@ suite('chat view model', () => {
     const items = chatItems(ctx, node);
     assert.deepEqual(
       items.map((i) => i.kind),
-      ['user', 'agent', 'thought', 'tool', 'plan', 'subagent', 'turnEnd'],
+      // The turn edited a file, so it ends with a walkthrough (#73).
+      ['user', 'agent', 'thought', 'tool', 'plan', 'subagent', 'walkthrough', 'turnEnd'],
     );
     const agent = items[1];
     assert.ok(agent?.kind === 'agent');
@@ -96,7 +97,7 @@ suite('chat view model', () => {
     const sub = items[5];
     assert.ok(sub?.kind === 'subagent');
     assert.equal(sub.title, 'Helper');
-    const end = items[6];
+    const end = items[7];
     assert.ok(end?.kind === 'turnEnd' && end.error);
     // Ids are stable across calls; only changed items differ.
     const again = chatItems(ctx, node);

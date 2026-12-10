@@ -54,7 +54,13 @@ const post = (message: WebviewMessage) => {
   vscode.postMessage(message);
 };
 
-const ctx: RenderContext = { post, open: new Map() };
+const ctx: RenderContext = {
+  post,
+  open: new Map(),
+  reveal: (itemId) => {
+    scrollToItem(itemId);
+  },
+};
 
 // ---------------- layout ----------------
 

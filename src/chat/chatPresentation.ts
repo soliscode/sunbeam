@@ -19,10 +19,20 @@ import {
   type TerminalState,
   type ToolCall,
   type TranscriptItem,
+  type TurnCommand,
+  type TurnSummary,
+  type Usage,
 } from '../model/types';
 import { filePatch } from '../links/patch';
 import { isWithinRoots } from '../util/roots';
-import { formatUsage, harnessName, sessionTitle, statusOf } from '../views/sessionPresentation';
+import {
+  formatCost,
+  formatTokens,
+  formatUsage,
+  harnessName,
+  sessionTitle,
+  statusOf,
+} from '../views/sessionPresentation';
 import { unifiedDiff } from './lineDiff';
 import { isReviewPrompt } from './reviewCommands';
 import { parseReview, type ReviewFinding } from './reviewFindings';
@@ -43,6 +53,10 @@ const MAX_DIFF_LINES = 400;
 const MAX_SUMMARY = 400;
 /** Prompts the composer can recall with ArrowUp (#62). */
 const MAX_HISTORY = 100;
+/** A walkthrough with more rows than this starts collapsed (#73). */
+const WALKTHROUGH_OPEN_ROWS = 8;
+const MAX_COMMAND = 120;
+const MAX_COMMAND_TOOLTIP = 2000;
 
 let nextId = 1;
 const ids = new WeakMap<object, string>();
@@ -566,6 +580,8 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
   const lastPlanItem = new Map<string, TranscriptItem>();
   for (const t of transcript) if (t.kind === 'plan') lastPlanItem.set(t.planId, t);
   const items: ChatItem[] = [];
+  /** Chat item id of each tool call shown, so a walkthrough's commands can reveal their cards (#73). */
+  const toolItemIds = new Map<string, string>();
   /** The answer to a review prompt is parsed for findings (#82). */
   let inReview = false;
   for (const t of transcript) {
@@ -595,6 +611,7 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
         if (!tc) break;
         const title = toolTitle(tc);
         const parts = titleParts(title, roots, ctx.fileExists);
+        toolItemIds.set(tc.toolCallId, id);
         items.push({
           id,
           kind: 'tool',
@@ -683,6 +700,7 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
         });
         break;
       case 'turnEnd':
+        if (t.summary) items.push(walkthroughItem(ctx, `${id}w`, t.summary, cwd, toolItemIds));
         if (t.stopReason && t.stopReason !== 'end_turn')
           items.push({
             id,
@@ -707,6 +725,124 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
 }
 
 /** The chat banner of a disconnected top-level session (phase 8). */
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** A command's first line, cut to fit a row. */
+function shortCommand(command: string): string {
+  const lines = command.trim().split('\n');
+  const first = lines[0] ?? '';
+  return first.length > MAX_COMMAND || lines.length > 1
+    ? `${first.slice(0, MAX_COMMAND).trimEnd()}…`
+    : first;
+}
+
+function commandStatus(c: TurnCommand): string {
+  if (c.signal) return `killed (${c.signal})`;
+  if (typeof c.exitCode === 'number') return `exit ${c.exitCode}`;
+  switch (c.outcome) {
+    case 'ok':
+      return 'done';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    case 'unknown':
+      return 'no exit status';
+  }
+}
+
+/** The cost a turn added: both ends known in one currency, else `—` (never `$0`). */
+export function costDifference(
+  before: Usage | undefined,
+  after: Usage | undefined,
+  locale?: string,
+): string {
+  const a = before?.cost;
+  const b = after?.cost;
+  if (!a || b?.currency !== a.currency) return '—';
+  const d = b.amount - a.amount;
+  return `${d < 0 ? '−' : '+'}${formatCost({ amount: Math.abs(d), currency: b.currency }, locale)}`;
+}
+
+/** Context in use at the end of the turn, with its change (may shrink after compaction). */
+export function contextDifference(
+  before: Usage | undefined,
+  after: Usage | undefined,
+): string | undefined {
+  if (!after) return undefined;
+  const now = `${formatTokens(after.used)} / ${formatTokens(after.size)}`;
+  if (!before) return now;
+  const d = after.used - before.used;
+  return `${now} (${d === 0 ? '±0' : `${d < 0 ? '−' : '+'}${formatTokens(Math.abs(d))}`})`;
+}
+
+function walkthroughItem(
+  ctx: ChatContext,
+  id: string,
+  s: TurnSummary,
+  cwd: string | undefined,
+  toolItemIds: ReadonlyMap<string, string>,
+): ChatItem {
+  const failed = s.commands.filter((c) => c.outcome === 'failed').length;
+  const headline = [
+    s.files.length ? `${plural(s.files.length, 'file')} changed` : '',
+    s.commands.length
+      ? `${plural(s.commands.length, 'command')}${failed ? ` (${failed} failed)` : ''}`
+      : '',
+    s.completedSteps.length ? `${plural(s.completedSteps.length, 'step')} done` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const context = contextDifference(s.usageBefore, s.usageAfter);
+  const subagents = s.subagents.map((childId) => ({
+    childId,
+    title: nodeTitle(ctx.store, childId),
+  }));
+  const rows = s.files.length + s.commands.length + s.completedSteps.length + subagents.length;
+  return {
+    id,
+    kind: 'walkthrough',
+    headline,
+    files: s.files.map((f) => ({
+      label: relative(cwd, f.path),
+      path: f.path,
+      ...(f.kind ? { change: f.kind } : {}),
+    })),
+    commands: s.commands.map((c) => {
+      const toolItemId = toolItemIds.get(c.toolCallId);
+      return {
+        command: shortCommand(c.command),
+        full:
+          c.command.length > MAX_COMMAND_TOOLTIP
+            ? `${c.command.slice(0, MAX_COMMAND_TOOLTIP)}…`
+            : c.command,
+        ok: c.outcome === 'ok',
+        status: commandStatus(c),
+        ...(toolItemId ? { toolItemId } : {}),
+      };
+    }),
+    steps: s.completedSteps,
+    subagents,
+    cost: costDifference(s.usageBefore, s.usageAfter, ctx.locale),
+    ...(context ? { context } : {}),
+    open: rows <= WALKTHROUGH_OPEN_ROWS,
+  };
+}
+
+/** The changed file `index` of walkthrough `itemId` (#73), resolved on the host (the webview sends indices). */
+export function walkthroughFile(
+  node: SessionNode,
+  itemId: string,
+  index: number,
+): string | undefined {
+  for (const t of node.transcript.slice(clearedFrom(node.transcript)))
+    if (t.kind === 'turnEnd' && t.summary && `${idOf(t)}w` === itemId)
+      return t.summary.files[index]?.path;
+  return undefined;
+}
+
 function connectionBanner(node: SessionLive): ConnectionBanner | undefined {
   if (node.connected) return undefined;
   const issue = node.issue;

@@ -65,6 +65,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         : undefined;
     case 'openFinding':
     case 'fixFinding':
+    case 'openTurnFile':
       return isString(m['itemId']) && typeof m['index'] === 'number' && Number.isInteger(m['index'])
         ? { type: m['type'], itemId: m['itemId'], index: m['index'] }
         : undefined;

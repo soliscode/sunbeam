@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import {
+  chatItems,
+  contextDifference,
+  costDifference,
+  walkthroughFile,
+  type ChatContext,
+} from '../../src/chat/chatPresentation';
+import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { type InternalEvent } from '../../src/model/events';
 import { SessionStore } from '../../src/model/SessionStore';
 import {
@@ -303,5 +311,140 @@ suite('Turn walkthrough (#73)', () => {
     ]);
     assert.equal(lastSummary(store, 's'), undefined);
     assert.equal(store.get('s')?.turnStart, undefined);
+  });
+});
+
+suite('Walkthrough card (#73)', () => {
+  const ctxOf = (store: SessionStore): ChatContext => ({
+    store,
+    harnessDisplayName: () => 'Mock',
+    locale: 'en-US',
+  });
+
+  test('cost and context differences: unknown cost is —, never $0', () => {
+    const u = (used: number, amount?: number, currency = 'USD') => ({
+      used,
+      size: 200_000,
+      ...(amount === undefined ? {} : { cost: { amount, currency } }),
+    });
+    assert.equal(costDifference(u(1, 0.5), u(2, 0.62), 'en-US'), '+$0.12');
+    assert.equal(costDifference(undefined, u(2, 0.62)), '—');
+    assert.equal(costDifference(u(1), u(2, 0.62)), '—');
+    assert.equal(costDifference(u(1, 0.5), u(2)), '—');
+    assert.equal(costDifference(u(1, 1, 'USD'), u(2, 2, 'EUR')), '—');
+    assert.equal(costDifference(u(1, 0.5), u(2, 0.5), 'en-US'), '+$0.00');
+    assert.equal(contextDifference(undefined, undefined), undefined);
+    assert.equal(contextDifference(undefined, u(53_000)), '53k / 200k');
+    assert.equal(contextDifference(u(41_000), u(53_000)), '53k / 200k (+12k)');
+    assert.equal(contextDifference(u(90_000), u(20_000)), '20k / 200k (−70k)');
+    assert.equal(contextDifference(u(5), u(5)), '5 / 200k (±0)');
+  });
+
+  test('chat item after the turn: files, commands with exit status, steps, subagents, usage', () => {
+    const store = newStore();
+    store.addSession(record('s'), { connected: true, protocolVersion: 1 });
+    store.apply('s', [usage(41_000, 0.5), checklist(['pending'])]);
+    store.setPromptInFlight('s', true);
+    store.apply('s', [
+      tool('e', {
+        kind: 'edit',
+        status: 'completed',
+        content: [{ type: 'diff', path: '/repo/src/a.ts', oldText: 'x', newText: 'y' }],
+      }),
+      tool('r', {
+        kind: 'execute',
+        status: 'completed',
+        content: [{ type: 'terminal', terminalId: 't1' }],
+      }),
+      {
+        type: 'TerminalUpsert',
+        terminalId: 't1',
+        command: 'npm test\n--grep x',
+        exitStatus: { exitCode: 1 },
+      },
+      tool('k', { kind: 'execute', status: 'in_progress', rawInput: { command: 'sleep 9' } }),
+      { type: 'SubagentUpsert', childId: 'c', patch: { title: 'Helper' } },
+      checklist(['completed']),
+      usage(53_000, 0.62),
+    ]);
+    store.setPromptInFlight('s', false);
+    store.recordTurnEnd('s', 'cancelled');
+    const node = store.get('s');
+    assert.ok(node);
+    const items = chatItems(ctxOf(store), node);
+    const w = items.find((i) => i.kind === 'walkthrough');
+    assert.ok(w?.kind === 'walkthrough');
+    const toolIds = items.filter((i) => i.kind === 'tool').map((i) => i.id);
+    assert.deepEqual(
+      { ...w, id: undefined },
+      {
+        id: undefined,
+        kind: 'walkthrough',
+        headline: '1 file changed · 2 commands (1 failed) · 1 step done',
+        files: [{ label: 'src/a.ts', path: '/repo/src/a.ts', change: 'modified' }],
+        commands: [
+          {
+            command: 'npm test…',
+            full: 'npm test\n--grep x',
+            ok: false,
+            status: 'exit 1',
+            toolItemId: toolIds[1],
+          },
+          {
+            command: 'sleep 9',
+            full: 'sleep 9',
+            ok: false,
+            status: 'no exit status',
+            toolItemId: toolIds[2],
+          },
+        ],
+        steps: ['step 1'],
+        subagents: [{ childId: 'c', title: 'Helper' }],
+        cost: '+$0.12',
+        context: '53k / 200k (+12k)',
+        open: true,
+      },
+    );
+    // The walkthrough comes before the "Turn ended: cancelled" line.
+    const kinds = items.map((i) => i.kind);
+    assert.deepEqual(kinds.slice(-2), ['walkthrough', 'turnEnd']);
+    assert.equal(walkthroughFile(node, w.id, 0), '/repo/src/a.ts');
+    assert.equal(walkthroughFile(node, w.id, 1), undefined);
+    assert.equal(walkthroughFile(node, 'nope', 0), undefined);
+  });
+
+  test('long walkthroughs start collapsed; chat-only turns show none', () => {
+    const store = newStore();
+    store.addSession(record('s'), { connected: true, protocolVersion: 1 });
+    store.setPromptInFlight('s', true);
+    store.apply(
+      's',
+      Array.from({ length: 9 }, (_, i) =>
+        tool(`e${i}`, { kind: 'edit', status: 'completed', locations: [{ path: `f${i}.ts` }] }),
+      ),
+    );
+    store.recordTurnEnd('s', 'end_turn');
+    store.setPromptInFlight('s', false);
+    store.setPromptInFlight('s', true);
+    store.apply('s', [{ type: 'MessageChunk', role: 'agent', messageId: 'm', text: 'ok' }]);
+    store.recordTurnEnd('s', 'end_turn');
+    const node = store.get('s');
+    assert.ok(node);
+    const walkthroughs = chatItems(ctxOf(store), node).filter((i) => i.kind === 'walkthrough');
+    assert.equal(walkthroughs.length, 1);
+    assert.equal(walkthroughs[0]?.kind === 'walkthrough' && walkthroughs[0].open, false);
+  });
+
+  test('openTurnFile messages are validated', () => {
+    assert.deepEqual(parseWebviewMessage({ type: 'openTurnFile', itemId: 'i1w', index: 0 }), {
+      type: 'openTurnFile',
+      itemId: 'i1w',
+      index: 0,
+    });
+    assert.equal(
+      parseWebviewMessage({ type: 'openTurnFile', itemId: 'i1w', index: 0.5 }),
+      undefined,
+    );
+    assert.equal(parseWebviewMessage({ type: 'openTurnFile', index: 0 }), undefined);
   });
 });

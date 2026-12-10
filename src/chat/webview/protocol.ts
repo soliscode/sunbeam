@@ -215,6 +215,33 @@ export type ChatItem = { id: string } &
         summary?: string | undefined;
       }
     | { kind: 'turnEnd'; stopReason: string; error: boolean }
+    /** What a turn did (#73): after its last item, for turns that changed files, ran commands or did steps. */
+    | {
+        kind: 'walkthrough';
+        /** `3 files changed · 2 commands (1 failed) · 1 step done`. */
+        headline: string;
+        /** Relative to the working directory when inside it; `change`: added / modified / deleted. */
+        files: { label: string; path: string; change?: string | undefined }[];
+        /**
+         * `command`: its first line, cut; `full`: the whole command (tooltip); `status`: `exit 0`, `exit 2`,
+         * `killed (SIGTERM)`, `failed`, `cancelled`, `no exit status`; `toolItemId`: the tool card to reveal.
+         */
+        commands: {
+          command: string;
+          full: string;
+          ok: boolean;
+          status: string;
+          toolItemId?: string | undefined;
+        }[];
+        steps: string[];
+        subagents: { childId: string; title: string }[];
+        /** Cost difference (`+$0.12`), `—` when unknown (never `$0`). */
+        cost: string;
+        /** `53k / 200k (+12k)`; absent when the agent reported no usage. */
+        context?: string | undefined;
+        /** Open by default; long walkthroughs start collapsed. */
+        open: boolean;
+      }
     | { kind: 'divider'; label: string }
     | {
         kind: 'permission';
@@ -444,6 +471,8 @@ export type WebviewMessage =
   | { type: 'openTitlePath'; toolCallId: string; index: number }
   /** A review finding's location, or "Ask agent to fix" (#82): finding `index` of agent item `itemId`. */
   | { type: 'openFinding'; itemId: string; index: number }
+  /** A changed file of a walkthrough (#73): diff vs merge-base. */
+  | { type: 'openTurnFile'; itemId: string; index: number }
   | { type: 'fixFinding'; itemId: string; index: number }
   /** The composer's Review button (#82): the host asks which review to run. */
   | { type: 'review' }
