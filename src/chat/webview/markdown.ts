@@ -17,7 +17,11 @@ export function renderMarkdown(text: string, onCopy: (code: string) => void): HT
   if (fragment) root.append(fragment);
   for (const pre of root.querySelectorAll('pre')) {
     const code = pre.textContent;
-    const copy = h('button', { class: 'icon-button copy', title: 'Copy code' }, icon('copy'));
+    const copy = h(
+      'button',
+      { class: 'icon-button copy', title: 'Copy code', 'aria-label': 'Copy code' },
+      icon('copy'),
+    );
     copy.addEventListener('click', () => {
       onCopy(code);
     });

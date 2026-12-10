@@ -211,6 +211,8 @@ suite('Chat view (integration)', function () {
     api.chat.open(sessionId);
     await waitFor(() => items().some((i) => i.kind === 'permission'), 10_000, 'permission card');
     assert.equal(api.store.get(sessionId)?.state, 'requires_action');
+    // #108: every button has a hover tooltip: header, composer, transcript and the pending card.
+    assert.deepEqual(rendered()?.untitledButtons, [], 'buttons without a tooltip');
     await click('[data-kind="permission"] [data-option="allow-always"]');
     await waitFor(() => text().includes('permission:allow-always'), 10_000, 'agent got the answer');
     const card = items().find((i) => i.kind === 'permission');
@@ -245,6 +247,7 @@ suite('Chat view (integration)', function () {
 
   test('elicitation round trip (form defaults → accept)', async () => {
     await waitFor(() => items().some((i) => i.kind === 'elicitation'), 10_000, 'elicitation card');
+    assert.deepEqual(rendered()?.untitledButtons, [], 'buttons without a tooltip (#108)');
     await click('[data-kind="elicitation"] [data-action="accept"]');
     await waitFor(() => text().includes('elicit:'), 10_000, 'agent got the answer');
     const answer = /elicit:(\{.*?\}\})/.exec(text())?.[1];

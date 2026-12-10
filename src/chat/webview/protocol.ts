@@ -471,4 +471,6 @@ export type WebviewMessage =
       input: string;
       inputHint: string;
       attachments: string[];
+      /** Buttons without a hover tooltip (#108); should be empty. */
+      untitledButtons: string[];
     };

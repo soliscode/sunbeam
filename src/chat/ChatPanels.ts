@@ -137,6 +137,8 @@ export interface RenderedChat {
   inputHint: string;
   /** Attachment chip labels (#62). */
   attachments: string[];
+  /** Buttons without a hover tooltip (#108); should be empty. */
+  untitledButtons: string[];
 }
 
 /** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */

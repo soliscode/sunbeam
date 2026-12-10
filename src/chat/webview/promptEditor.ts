@@ -29,7 +29,7 @@ import {
   type KeyBinding,
 } from '@codemirror/view';
 import { tagHighlighter, tags } from '@lezer/highlight';
-import { h, icon, steeringWheelIcon } from './dom';
+import { h, icon, steeringWheelIcon, untitledButtons } from './dom';
 import { type MarkdownAction, markdownEdit } from './markdownEdits';
 import { renderMarkdown } from './markdown';
 import {
@@ -405,6 +405,7 @@ function report(): void {
     bottomBarAtBottom:
       Math.abs(barBox.bottom - window.innerHeight) <= 1 &&
       (previewOn || editorBox.bottom <= barBox.top + 1),
+    untitledButtons: untitledButtons(document),
   };
   post({ type: 'rendered', ...rendered });
 }

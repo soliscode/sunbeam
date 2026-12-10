@@ -11,7 +11,7 @@ import {
   rankMatches,
   type Ranked,
 } from './completion';
-import { h, icon, steeringWheelIcon } from './dom';
+import { h, icon, steeringWheelIcon, untitledButtons } from './dom';
 import {
   type AttachmentView,
   type ChatItem,
@@ -152,9 +152,14 @@ function renderHeader(v: ChatView): void {
   const actions = h('div', { class: 'actions' });
   if (hd.canCancel)
     actions.append(
-      iconButton('debug-stop', 'Cancel', () => {
-        post({ type: 'cancel' });
-      }),
+      // Escape stops the turn from anywhere in the chat while the composer's turn runs (#62).
+      iconButton(
+        'debug-stop',
+        v.composer.running ? 'Cancel the running turn (Esc)' : 'Cancel the running turn',
+        () => {
+          post({ type: 'cancel' });
+        },
+      ),
     );
   // Shows the setting's state (#81): the icon, the tooltip and `aria-pressed` follow it.
   const toolToggle = iconButton(
@@ -1012,7 +1017,7 @@ function renderSendButton(): void {
   const c = view?.composer;
   const stop = stopMode();
   const title = stop
-    ? 'Stop the turn'
+    ? 'Stop the turn (Esc)'
     : c?.running
       ? 'Queue (Enter): sent when the agent is done'
       : 'Send (Enter)';
@@ -1241,6 +1246,7 @@ function reportRendered(): void {
     input: input.value,
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
     attachments: attachments.map((a) => a.label),
+    untitledButtons: untitledButtons(document),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,
