@@ -20,7 +20,6 @@ function record(id: string, cwd: string, extra: Partial<SessionRecord>): Session
     harnessId: 'git-test',
     cwd,
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: at,
     lastSeenAt: at,

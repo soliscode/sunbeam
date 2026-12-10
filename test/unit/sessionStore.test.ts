@@ -14,7 +14,6 @@ const record = (id: string, cwd = '/repo'): SessionRecord => ({
   harnessId: 'h',
   cwd,
   additionalDirectories: ['/extra'],
-  pinned: false,
   archived: false,
   createdAt: '2026-01-01T00:00:00.000Z',
   lastSeenAt: '2026-01-01T00:00:00.000Z',
@@ -344,9 +343,9 @@ suite('SessionStore', () => {
     store.onDidChangeRecord((r) => saved.push(r));
     store.addSession(record('root'), { connected: true });
     store.apply('root', [{ type: 'TitleChanged', title: 'Agent title' }, sub('a', {})]);
-    store.updateRecord('root', { pinned: true });
+    store.updateRecord('root', { archived: true });
     assert.deepEqual(
-      saved.map((r) => [r.title, r.pinned]),
+      saved.map((r) => [r.title, r.archived]),
       [
         ['Agent title', false],
         ['Agent title', true],

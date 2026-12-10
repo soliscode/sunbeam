@@ -25,7 +25,6 @@ function record(id: string): SessionRecord {
     harnessId: 'mock',
     cwd: `/work/${id}`,
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     lastSeenAt: '2026-01-01T00:00:00.000Z',

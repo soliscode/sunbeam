@@ -110,18 +110,6 @@
         "icon": "$(edit)"
       },
       {
-        "command": "sunbeam.pinSession",
-        "title": "Pin Session",
-        "category": "Sunbeam",
-        "icon": "$(pin)"
-      },
-      {
-        "command": "sunbeam.unpinSession",
-        "title": "Unpin Session",
-        "category": "Sunbeam",
-        "icon": "$(pinned)"
-      },
-      {
         "command": "sunbeam.archiveSession",
         "title": "Archive Session",
         "category": "Sunbeam",
@@ -773,16 +761,6 @@
           "command": "sunbeam.renameSession",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/",
           "group": "2_edit@1"
-        },
-        {
-          "command": "sunbeam.pinSession",
-          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bunpinned\\b/",
-          "group": "2_edit@2"
-        },
-        {
-          "command": "sunbeam.unpinSession",
-          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.session\\b/ && viewItem =~ /\\bpinned\\b/",
-          "group": "2_edit@2"
         },
         {
           "command": "sunbeam.moveToGroup",

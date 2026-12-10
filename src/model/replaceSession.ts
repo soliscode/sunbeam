@@ -32,9 +32,9 @@ export function inheritedOrigin(
 }
 
 /**
- * Record patches once the replacement started: the new session takes the old one's place in the list (pin,
- * group; its title comes from the form, prefilled with the old title, #34); the old one is archived and, when the worktree moved, no longer owns it — so worktree cleanup
- * never offers to remove a worktree that is in use.
+ * Record patches once the replacement started: the new session takes the old one's group (its title comes from
+ * the form, prefilled with the old title, #34); the old one is archived and, when the worktree moved, no longer
+ * owns it — so worktree cleanup never offers to remove a worktree that is in use.
  */
 export function replacementPatches(
   old: SessionRecord,
@@ -45,13 +45,10 @@ export function replacementPatches(
 } {
   return {
     forNew: {
-      pinned: old.pinned,
       group: old.group,
     },
     forOld: {
       archived: true,
-      // Pinned archived rows would still sort first when "Show Archived" is on.
-      pinned: false,
       ...(worktreeMoved
         ? { createdWorktree: undefined, createdBranch: undefined, worktreeRepo: undefined }
         : {}),

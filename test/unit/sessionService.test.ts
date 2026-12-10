@@ -164,15 +164,12 @@ suite('SessionService against the mock agent', function () {
     assert.deepEqual(r.store.get(session.id)?.pendingRequests, []);
 
     r.service.rename(session.id, 'Renamed');
-    r.service.setPinned(session.id, true);
     await new Promise((res) => setTimeout(res, 20));
     const saved = r.kv.get('sunbeam.sessionRecords') as {
       id: string;
       titleOverride?: string;
-      pinned: boolean;
     }[];
     assert.equal(saved[0]?.titleOverride, 'Renamed');
-    assert.equal(saved[0].pinned, true);
 
     r.connections[0]!.dispose();
     await waitFor(

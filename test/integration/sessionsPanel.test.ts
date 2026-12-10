@@ -392,15 +392,12 @@ suite('Sessions panel (integration)', () => {
     for (const id of [a, b, c]) await api.sessions.close(id);
   });
 
-  test('rename, pin and archive update the row; close disconnects', async () => {
+  test('rename and archive update the row; close disconnects', async () => {
     const id = await startViaNewSession('mock-panel');
     prompter.inputValue = 'Renamed';
     await vscode.commands.executeCommand('sunbeam.renameSession', id);
-    await vscode.commands.executeCommand('sunbeam.pinSession', id);
     api.store.flush();
     assert.equal(sessionItem(id).label, 'Renamed');
-    assert.match(String(sessionItem(id).description), /^pinned · /);
-    assert.equal(idOf(provider().getChildren().at(-1)), id, 'pinning does not move it (#98)');
 
     prompter.inputValue = '';
     await vscode.commands.executeCommand('sunbeam.renameSession', id);

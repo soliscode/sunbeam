@@ -25,7 +25,7 @@ own Git, diff and Explorer views.
 | `04-session-info-panel.md` | Session Info Panel: branch, plans, modified files, subagents, drill-in + Back |
 | `05-git-and-diff-links.md` | Git service, base-branch recording, merge-base diffs, GitLens/built-in graph, context menus |
 | `06-chat-view.md` | Chat editor tab per session, rendered transcript, prompting, permissions, links out |
-| `07-new-session-worktrees-management.md` | New Session + new worktree, worktree cleanup, pin/archive/group/filter, attention signals |
+| `07-new-session-worktrees-management.md` | New Session + new worktree, worktree cleanup, archive/group/filter (Pin removed, #102), attention signals |
 | `08-reconnect-and-hardening.md` | Reconnect after reload, resilience, packaging, roadmap |
 
 ## Things the coding session must verify (the spec flags these)

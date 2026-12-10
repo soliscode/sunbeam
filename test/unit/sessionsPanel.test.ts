@@ -32,7 +32,6 @@ function record(id: string, extra: Partial<SessionRecord> = {}): SessionRecord {
     harnessId: 'codex',
     cwd: `/work/${id}`,
     additionalDirectories: [],
-    pinned: false,
     archived: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     lastSeenAt: '2026-01-01T00:00:00.000Z',
@@ -158,7 +157,7 @@ suite('session presentation', () => {
     assert.equal(statusOf(store, child).icon, 'ellipsis', 'subagent without a state');
   });
 
-  test('title fallback chain, harness name, description with model and pin', () => {
+  test('title fallback chain, harness name, description with model and archived', () => {
     const store = storeWith('s');
     const s = store.getSession('s')!;
     assert.equal(sessionTitle(s), 's', 'basename of cwd');
@@ -178,8 +177,22 @@ suite('session presentation', () => {
     assert.equal(harnessName(s, 'Codex'), 'Codex CLI');
     assert.equal(sessionDescription(s, 'Codex CLI'), 'Codex CLI', 'unknown model omitted');
     store.apply('s', [{ type: 'ConfigOptionsReplaced', options: options([MODEL]) }]);
-    store.updateRecord('s', { pinned: true });
-    assert.equal(sessionDescription(s, 'Codex CLI'), 'pinned · Codex CLI · Opus (Anthropic)');
+    store.updateRecord('s', { archived: true });
+    assert.equal(sessionDescription(s, 'Codex CLI'), 'archived · Codex CLI · Opus (Anthropic)');
+  });
+
+  test('stored records from before #102 with `pinned: true` load and show no pin', () => {
+    const store = new SessionStore({ logger, debounceMs: 1 });
+    // Older versions persisted `pinned`; records are read as untrusted data and the field is ignored.
+    const legacy = { ...record('old'), pinned: true } as SessionRecord;
+    store.addSession(legacy, { connected: true, protocolVersion: 1 });
+    const s = store.getSession('old')!;
+    assert.equal(sessionDescription(s, 'Codex'), 'Codex');
+    assert.equal(sessionContextValue(store, s), 'sunbeam.session unarchived connected');
+    assert.ok(
+      sessionTooltipLines(store, s, 'Codex', 'en-US').every(([k]) => !/pinned/i.test(k)),
+      'no "Pinned" tooltip line',
+    );
   });
 
   test('token, cost and usage formatting', () => {
@@ -368,13 +381,12 @@ suite('session presentation', () => {
   test('context value tokens drive the menus', () => {
     const store = storeWith('s');
     const s = store.getSession('s')!;
-    assert.equal(sessionContextValue(store, s), 'sunbeam.session unpinned unarchived connected');
+    assert.equal(sessionContextValue(store, s), 'sunbeam.session unarchived connected');
     s.capabilities = { close: true, delete: true };
     store.setPromptInFlight('s', true);
-    store.updateRecord('s', { pinned: true });
     assert.equal(
       sessionContextValue(store, s),
-      'sunbeam.session active pinned unarchived connected deletable',
+      'sunbeam.session active unarchived connected deletable',
     );
     store.setConnected('s', false);
     assert.doesNotMatch(sessionContextValue(store, s), /\b(connected|deletable|active)\b/);

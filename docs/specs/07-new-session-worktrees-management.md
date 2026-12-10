@@ -6,8 +6,8 @@ Read `docs/specs/00-overview.md` (§2 D9, §6.1, §7, §8) and `docs/STATUS.md`.
 
 ## Goal
 
-A complete New Session flow with an optional new git worktree, worktree cleanup, pin/archive/
-group/filter in the Sessions Panel, and attention signals (badge, status bar, notifications).
+A complete New Session flow with an optional new git worktree, worktree cleanup, archive/group/
+filter in the Sessions Panel (Pin removed, #102), and attention signals (badge, status bar, notifications).
 
 ## Requirements
 
@@ -51,7 +51,7 @@ archived. On Create:
 - The new session starts first. If that fails, the old session is left as it was.
 - The old session is archived (transcript kept, reachable through Show Archived). Worktree cleanup is
   not offered for it.
-- The new session inherits the old one's pin and custom group. Its title comes from the form, which is
+- The new session inherits the old one's custom group. Its title comes from the form, which is
   prefilled with the old session's current title (#34).
 - If the folder is unchanged and no new worktree is created, it also inherits `baseRef` and
   `startCommit`, and takes over the worktree the extension created: `createdWorktree`, `createdBranch`
@@ -71,7 +71,7 @@ archived. On Create:
 
 ### 3. Session management in the Sessions Panel
 
-- **Pin/Unpin**: pinned sorted first, `$(pinned)` shown in description prefix.
+- ~~**Pin/Unpin**~~: removed (#102); the Sessions panel order is manual since #98.
 - **Archive/Unarchive**: archive closes the session's connection (after confirm if running) and
   hides it unless "Show Archived" is on; archived rows are dimmed (description "archived").
 - **Group By** (view title submenu, persisted): None (default), Workspace Folder, Harness, State,
@@ -107,5 +107,5 @@ Reconnect (phase 8).
   records baseRef = source branch, session cwd = worktree, merge-base equals source tip; cleanup
   defaults/selection rules; refusal to remove dirty worktrees without the second confirm; never lists
   foreign worktrees.
-- Grouping/filter/pin/archive persist across reload and render correctly.
+- Grouping/filter/archive persist across reload and render correctly.
 - Badge count, status bar text and notification policy covered with fake window focus state.

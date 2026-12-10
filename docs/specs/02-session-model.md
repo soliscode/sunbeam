@@ -75,7 +75,7 @@ dump command.
 
 ### 6. Session records & persistence (records only)
 
-- `SessionRecord` (overview §5) persisted to `workspaceState` on create/rename/pin/archive/close and
+- `SessionRecord` (overview §5) persisted to `workspaceState` on create/rename/archive/close and
   on title/cwd changes. Subagent records are NOT persisted (they are re-announced by the agent).
 - Store a bounded transcript cache per session (last N = 500 items, setting later) in
   `storageUri` files, written debounced; used only by phase 8.
