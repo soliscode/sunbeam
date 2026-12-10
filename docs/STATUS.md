@@ -408,6 +408,9 @@ and editor tab menus.
 `npm run check:full` passed: 413 unit tests, 151 integration tests, the packaging gate (`dist/promptLibrary.js`
 325.3 KB of 512 KB) and the VSIX smoke test. Not tried by hand in the Extension Development Host.
 
+Follow-ups from the review (P3): #133 (Enter during IME composition in the editor saves; a user prompt named like a
+repository prompt is hidden; deleting the whole `.sunbeam/prompts` folder may not reload the library).
+
 ## #73 — Chat: per-turn walkthrough card ✅
 
 Branch: `feature/73-turn-walkthrough`. Decisions (user, recorded in #73): derived only, so the agent instructions
