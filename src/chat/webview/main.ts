@@ -1145,12 +1145,12 @@ function scrollToItem(itemId: string): void {
     document.querySelector(`[data-key="${CSS.escape(itemId)}"]`)?.closest('.item');
   if (!(el instanceof HTMLElement)) return;
   if (el.classList.contains('tool-hidden')) {
-    // Hidden tool calls (#81): the run's line stands for the card.
+    // Hidden tool calls (#81): open the run's group (#118) so the card itself shows.
     let line = el.previousElementSibling;
     while (line && !line.classList.contains('tool-group')) line = line.previousElementSibling;
     if (line instanceof HTMLElement) {
-      scrollToElement(line);
-      return;
+      ctx.open.set(groupKey(line.dataset['group'] ?? ''), true);
+      applyToolVisibility();
     }
   }
   scrollToElement(el);

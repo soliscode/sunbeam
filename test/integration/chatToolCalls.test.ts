@@ -165,6 +165,21 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     await waitFor(() => groups()[2]?.expanded === false, 5000, 'last collapsed');
   });
 
+  test('revealing a hidden card opens its group and shows the card (#118)', async () => {
+    // The first run (with the build command) was opened earlier: close it again.
+    await click(`.tool-group[data-group="${tool('Read alpha.txt')?.id ?? ''}"]`);
+    await waitFor(() => groups()[0]?.expanded === false, 5000, 'first collapsed');
+    const build = tool('--mode production');
+    assert.ok(build);
+    assert.equal(build.hidden, true);
+    // The walkthrough's command links to its tool card.
+    await click('[data-kind="walkthrough"] [data-action="reveal-tool"]');
+    await waitFor(() => rendered()?.scroll.highlighted?.id === build.id, 5000, 'card highlighted');
+    assert.equal(groups()[0]?.expanded, true, 'its group opened');
+    assert.equal(tool('--mode production')?.hidden, false, 'the card shows');
+    assert.equal(rendered()?.scroll.highlighted?.inView, true);
+  });
+
   test('turned on in Settings: every card is back and the toggle follows', async () => {
     await config().update('chat.showToolCalls', true, vscode.ConfigurationTarget.Global);
     await waitFor(() => groups().length === 0, 5000, 'group lines gone');

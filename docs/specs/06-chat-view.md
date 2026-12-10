@@ -66,8 +66,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     Expanded, the run's cards show under it in order, each compact (collapsed) and individually openable; a failed
     card then shows inside the run instead of on its own. A running group can be expanded; new tool calls join it
     live. Groups start collapsed; their state is kept like a card's open state (across re-renders while the chat is
-    open, reset when it is reopened). A tool card reveal (walkthrough command, search) still scrolls to the line of a
-    collapsed group.
+    open, reset when it is reopened). Revealing a tool card of a collapsed group (walkthrough command, search) opens
+    the group and scrolls to the card.
   - Plan snapshot cards when plans change (collapsed by default; latest expanded).
   - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
     other session's chat; subagent announcements: "Started subagent \<title>" with link.

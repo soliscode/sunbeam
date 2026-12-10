@@ -514,8 +514,9 @@ and keyboard.
   the clicked line above the view. Now, when following the bottom would hide the line (`followingHides`), the chat
   stops following and keeps the line where it was; a run that fits keeps following (an unconditional unpin would stop
   a short chat from following new output, as no scroll event re-pins it).
-- **Implementation choice:** revealing a tool card of a collapsed group (walkthrough command, search) still scrolls to
-  the line; it does not expand the group.
+- **Review fix (reveal):** revealing a tool card of a collapsed group (walkthrough command, search) only scrolled to
+  the group's line, leaving the card hidden (first recorded as a deliberate choice). It now opens the group and
+  scrolls to the card.
 - **Tests:** unit (`foldedIds`); integration (`chatToolCalls.test.ts`: expanding a running line, one line at a time,
   a card opened inside, the failed card's placement). The `chat-tool-groups` scenario's "Read delta.txt" gained text
   content: opening a card without a body changes no size, so the chat sent no new render report to observe.
