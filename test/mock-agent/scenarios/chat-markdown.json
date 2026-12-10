@@ -1,0 +1,69 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Markdown Agent",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Here is the fix:\n\n```ts\nconst answer: number = 42; // the answer\n```\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Energy is $E = mc^2$ and \\(a^2 + b^2 = c^2\\). It costs $5 and $10.\n\n$$\n\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}\n$$\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "```mermaid\ngraph TD\n  A[Start] --> B{Ok?}\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "  B -->|yes| C[Done]\n```\n\n"
+          }
+        }
+      },
+      {
+        "sleep": 25
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "```mermaid\nthis is not a diagram\n```\n"
+          }
+        }
+      }
+    ]
+  }
+}
