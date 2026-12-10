@@ -19,6 +19,9 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
   const items = () => rendered()?.items ?? [];
   const walkthrough = () => items().find((i) => i.kind === 'walkthrough');
   const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+  const walkthroughs = () => items().filter((i) => i.kind === 'walkthrough');
+  const showWalkthroughs = () => config().get<boolean>('chat.showWalkthroughs');
+  const buttons = () => rendered()?.buttons ?? [];
 
   async function click(selector: string): Promise<void> {
     await waitFor(() => rendered() !== undefined, 10_000, 'chat rendered');
@@ -57,6 +60,7 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
 
   suiteTeardown(async () => {
     for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    await config().update('chat.showWalkthroughs', undefined, vscode.ConfigurationTarget.Global);
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await fs.rm(path.join(workspace, 'walk.txt'), { force: true });
@@ -108,5 +112,67 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
       5000,
       'the tool card is highlighted',
     );
+  });
+
+  test('the header toggle hides every walkthrough, with no placeholder; Settings brings them back (#120)', async () => {
+    assert.equal(showWalkthroughs(), true, 'default');
+    assert.deepEqual(rendered()?.walkthroughToggle, {
+      pressed: true,
+      title: 'Hide walkthroughs',
+      icon: 'checklist',
+    });
+    const names = buttons().map((b) => b.name);
+    assert.equal(
+      names.indexOf('toggle-walkthroughs'),
+      names.indexOf('toggle-tool-calls') + 1,
+      'next to the tool-calls toggle',
+    );
+    assert.equal(walkthrough()?.hidden, false);
+    const before = items().map((i) => i.id);
+
+    await click('[data-action="toggle-walkthroughs"]');
+    await waitFor(() => showWalkthroughs() === false, 5000, 'setting turned off');
+    await waitFor(() => walkthrough()?.hidden === true, 5000, 'walkthrough hidden');
+    assert.deepEqual(rendered()?.walkthroughToggle, {
+      pressed: false,
+      title: 'Show walkthroughs',
+      icon: 'checklist',
+    });
+    assert.deepEqual(
+      items().map((i) => i.id),
+      before,
+      'no placeholder item',
+    );
+
+    await config().update('chat.showWalkthroughs', true, vscode.ConfigurationTarget.Global);
+    await waitFor(() => walkthrough()?.hidden === false, 5000, 'shown again from Settings');
+    assert.equal(rendered()?.walkthroughToggle?.pressed, true);
+  });
+
+  test('buttons keep their element and tooltip while a turn streams; walkthroughs stay hidden (#120)', async () => {
+    await click('[data-action="toggle-walkthroughs"]');
+    await waitFor(() => walkthrough()?.hidden === true, 5000, 'hidden');
+    const before = buttons();
+    assert.ok(before.length >= 8, `${before.length} buttons`);
+    for (const b of before) assert.notEqual(b.title.trim(), '', `${b.name} has a tooltip`);
+    assert.deepEqual(rendered()?.untitledButtons, []);
+
+    api.chat.testInput(sessionId, 'edit and check again');
+    await click('.send');
+    // The scripted turn reuses its tool call ids: it updates the cards and walkthrough rather than adding new ones.
+    await waitFor(
+      () => items().filter((i) => i.kind === 'user').length === 2,
+      10_000,
+      'second prompt shown',
+    );
+    await waitFor(() => api.store.get(sessionId)?.state === 'idle', 10_000, 'turn ended');
+    assert.ok(walkthroughs().length > 0);
+    assert.ok(
+      walkthroughs().every((w) => w.hidden === true),
+      'walkthroughs re-rendered by the turn stay hidden',
+    );
+    const serial = (list: typeof before) => list.map((b) => `${b.name}#${String(b.serial)}`);
+    assert.deepEqual(serial(buttons()), serial(before), 'no button was recreated');
+    assert.deepEqual(rendered()?.untitledButtons, []);
   });
 });

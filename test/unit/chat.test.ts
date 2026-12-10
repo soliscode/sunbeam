@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   chatItems,
   chatView,
@@ -412,6 +414,9 @@ suite('chat webview messages (untrusted input)', () => {
       optionId: 'model',
     });
     assert.equal(parseWebviewMessage({ type: 'changeSetting', optionId: 3 }), undefined);
+    assert.deepEqual(parseWebviewMessage({ type: 'toggleWalkthroughs' }), {
+      type: 'toggleWalkthroughs',
+    });
     assert.equal(parseWebviewMessage({ type: 'runCommand', command: 'rm -rf' }), undefined);
     assert.equal(parseWebviewMessage('ready'), undefined);
     assert.deepEqual(
@@ -436,6 +441,46 @@ suite('chat webview messages (untrusted input)', () => {
       parseWebviewMessage({ type: 'answerElicitation', key: 'k', action: 'maybe' }),
       undefined,
     );
+  });
+
+  test('the test-mode report carries both header toggles and the buttons (#120)', () => {
+    const toggle = { pressed: false, title: 'Show walkthroughs', icon: 'checklist' };
+    const buttons = [{ name: 'toggle-walkthroughs', serial: 3, title: 'Show walkthroughs' }];
+    const msg = parseWebviewMessage({
+      type: 'rendered',
+      items: [],
+      walkthroughToggle: toggle,
+      buttons,
+    });
+    assert.ok(msg?.type === 'rendered');
+    assert.deepEqual(msg.walkthroughToggle, toggle);
+    assert.deepEqual(msg.buttons, buttons);
+    assert.equal(msg.toolToggle, undefined);
+    const bare = parseWebviewMessage({ type: 'rendered', items: [] });
+    assert.ok(bare?.type === 'rendered');
+    assert.deepEqual(bare.buttons, [], 'missing buttons: none');
+  });
+});
+
+suite('chat walkthrough setting (#120)', () => {
+  test('declared like the tool-calls one: a visible boolean, on by default', () => {
+    const pkg = JSON.parse(
+      readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf8'),
+    ) as {
+      contributes: {
+        configuration: {
+          properties: Record<string, { type: string; default: unknown; included?: boolean }>;
+        };
+      };
+    };
+    const props = pkg.contributes.configuration.properties;
+    for (const key of ['sunbeam.chat.showToolCalls', 'sunbeam.chat.showWalkthroughs']) {
+      const prop = props[key];
+      assert.ok(prop, key);
+      assert.equal(prop.type, 'boolean', key);
+      assert.equal(prop.default, true, key);
+      assert.notEqual(prop.included, false, `${key} is visible in Settings`);
+    }
   });
 });
 

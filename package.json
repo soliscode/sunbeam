@@ -1326,6 +1326,11 @@
           "default": true,
           "markdownDescription": "Show tool calls in the chat as cards. When off, each run of consecutive tool calls is one line: the tool running now, then `N tool calls` when they are done. Failed tool calls are still shown. The chat's header button toggles it."
         },
+        "sunbeam.chat.showWalkthroughs": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the walkthrough card that ends each turn that changed files, ran commands or completed plan steps. When off, walkthroughs are not shown at all. The chat's header button toggles it."
+        },
         "sunbeam.chat.trackShellChanges": {
           "type": "boolean",
           "default": true,

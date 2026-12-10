@@ -68,6 +68,11 @@ code {
   white-space: nowrap;
 }
 
+/* Holds the status pill, rebuilt only when the state changes (#120); laid out as if the pill were there. */
+.pill-slot {
+  display: contents;
+}
+
 .actions {
   margin-left: auto;
   display: flex;
