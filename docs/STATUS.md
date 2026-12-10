@@ -66,6 +66,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Shell tool calls (chat spec §2; #112)
+
+- Shell commands are titled with the agent's description and shown as highlighted code (heredoc bodies in their
+  interpreter's language). The files a command changed are measured with git snapshots around it (exact diff) or,
+  outside git, a file watcher; they show on the card and join Modified Files with the new source `shell`.
+
 ### 2026-12-10 — Turn walkthrough (overview §6.3, chat spec §2–3; #73)
 
 - Each turn that did work ends with a walkthrough card in the chat: changed files (diff vs merge-base), commands with
@@ -480,6 +486,46 @@ button gets one, text buttons too; tree views: buttons only, row tooltips unchan
   more words.
 
 `npm run check:full` passed: 331 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
+
+## #112 — Chat: shell tool calls show their changed files, description and highlighted command ✅
+
+Branch: `feature/112-shell-tool-calls`. Decisions (user, recorded in #112): exact per-command diffs from snapshots;
+credit everything to the command and flag overlaps; setting on by default; heredoc languages for Python, JS/TS,
+Ruby/Perl, SQL and `cat > file.ext`.
+
+- **Presentation** (`src/chat/shellCommand.ts`, pure): description or first command line as the title; the command
+  split into language segments (`commandSegments`), rendered as one highlighted block (`highlightedCodeHtml`).
+  Perl was added to the highlighter's languages.
+- **Snapshots** (`src/git/snapshots.ts`): `git add --all` into a temporary copy of the index, then `write-tree`; the
+  copy's stat cache keeps it fast (about 25 ms in a small repository). `git stash create` (the first idea) was not
+  used: it leaves untracked files out. Only objects are written to the repository; `git gc` prunes the unreferenced
+  ones later.
+- **Tracker** (`src/git/ShellChangeTracker.ts`): starts on the first live update of an `execute` tool call (the
+  store's new immediate `onDidUpdateToolCall`, not fired during replay) and measures when it completes or fails, or
+  when the turn ends with it still open. Results are stored on the tool call (`ToolCall.shellChanges`, cached with
+  it) and recorded through `SessionStore.recordShellChanges`. Measured after the turn ended, they are added to that
+  turn's walkthrough.
+- **Watcher fallback** (outside git): Node's recursive `fs.watch`, started with the command (before the git lookup
+  for folders not known to be in a repository), then 500 ms for late events; each reported path is classified by a
+  stat (gone → deleted, born after the command started → added, else modified; directories skipped). Chosen over
+  VS Code's `createFileSystemWatcher`, which honors the user's `files.watcherExclude` (often build output, which
+  commands do write) and reports directories as files.
+- **#109** (git merge-base test, "an empty list after push") failed in every full run here, on `main` too; it is
+  unrelated to this change.
+- **Ignored folders:** a session folder that its repository ignores (`git check-ignore`) counts as outside git, as
+  snapshots would never see its files. Found in the full integration run, where `ensureRepo` makes the test
+  workspace a repository that ignores `.git-tests/`. Lookups that find no repository are not cached.
+- **Test fix:** the #73 walkthrough test read the chat's items right after reopening it, while the recreated webview
+  had not rendered yet; it now waits for them.
+- **Implementation choice:** without a description (Codex, Antigravity), the title is the command's first line.
+- **Known limits:** the before-snapshot starts when the tool call is first reported. Claude Agent reports it
+  `pending` before running it; Codex reports it `in_progress` at exec start, so its first writes can race the
+  snapshot. Changes the user or another process makes while the command runs are credited to the command (only
+  overlapping commands are flagged). Outside git, a file created and deleted during the command shows as deleted, and
+an existing file replaced by an atomic rename shows as added.
+- **Tests:** unit (`shellCommand`, `snapshots` against temporary repos, chat presentation and store, highlighted
+  HTML); integration (`shellChanges.test.ts`, scenario `shell-changes.json`: git diff tab, watcher fallback, setting
+  off).
 
 ## #50 — Flaky chat scroll tests: a covered test window stops rendering ✅
 

@@ -131,6 +131,25 @@ export interface ToolCall {
   rawOutput?: unknown;
   /** v2 `capabilities.cancel`. */
   canCancel?: boolean | undefined;
+  /** Files a shell command changed (#112), measured by the client around an `execute` tool call. */
+  shellChanges?: ShellChanges | undefined;
+}
+
+/** A file an `execute` tool call changed (#112). */
+export interface ShellChangedFile {
+  path: string;
+  kind: FileChangeKind;
+  /** Git snapshots of the repository (`repo`) before and after the command: the exact diff. Absent outside git. */
+  repo?: string | undefined;
+  before?: string | undefined;
+  after?: string | undefined;
+}
+
+/** What an `execute` tool call changed (#112). */
+export interface ShellChanges {
+  files: ShellChangedFile[];
+  /** Another command ran in the same repository or folder at the same time: its changes may be included. */
+  overlap?: boolean | undefined;
 }
 
 export type FileChangeKind = 'added' | 'modified' | 'deleted';
@@ -146,7 +165,7 @@ export interface ModifiedFile {
   lastNewText?: string | undefined;
   /** Last v2 git patch touching this file. */
   lastPatch?: string | undefined;
-  /** Evidence kinds seen: `diff`, `location`, `fs_write`. */
+  /** Evidence kinds seen: `diff`, `location`, `fs_write`, `shell` (#112). */
   sources: string[];
 }
 

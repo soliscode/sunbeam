@@ -14,6 +14,7 @@ import {
   type StatusLetter,
 } from './mergeBase';
 import { GitCli } from './cli/gitCli';
+import { textAt } from './snapshots';
 import { type API, type GitExtension, type Repository } from './vendor/git';
 
 /** Branch shown in the Session Info Panel. `branch` undefined + `detachedSha` = detached HEAD. */
@@ -67,6 +68,8 @@ export interface GitService extends WorktreeProbe, BaseRefSource {
   repositoryRoot(fileOrDir: string): Promise<string | undefined>;
   /** Whether `file` exists at `ref` in its repository. */
   existsAt(file: string, ref: string): Promise<boolean>;
+  /** The text of `file` in a shell-change snapshot tree of `repo` (#112); empty when absent. */
+  snapshotText(repo: string, tree: string, file: string): Promise<string>;
   toGitUri(file: string, ref: string): vscode.Uri;
 }
 
@@ -596,6 +599,11 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     } catch {
       return false;
     }
+  }
+
+  async snapshotText(repo: string, tree: string, file: string): Promise<string> {
+    const cli = await this.cli();
+    return cli ? textAt(cli, repo, tree, file) : '';
   }
 
   toGitUri(file: string, ref: string): vscode.Uri {

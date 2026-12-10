@@ -34,6 +34,7 @@ import {
   statusOf,
 } from '../views/sessionPresentation';
 import { unifiedDiff } from './lineDiff';
+import { commandSegments, shellCommand, shellDescription, shellTitle } from './shellCommand';
 import { isReviewPrompt } from './reviewCommands';
 import { parseReview, type ReviewFinding } from './reviewFindings';
 import {
@@ -178,10 +179,32 @@ function toolBlocks(
   cwd: string | undefined,
 ): ToolBlock[] {
   const blocks: ToolBlock[] = [];
+  // A shell command (#112): the command as code first; the description is the title, so its echo as a text
+  // block (Claude Agent) is dropped.
+  const command = shellCommand(tc);
+  const description = command === undefined ? undefined : shellDescription(tc);
+  if (command !== undefined) blocks.push({ type: 'command', segments: commandSegments(command) });
+  if (tc.shellChanges?.files.length)
+    blocks.push({
+      type: 'changes',
+      files: tc.shellChanges.files.map((f) => ({
+        label: relative(cwd, f.path),
+        kind: f.kind,
+        diff: !!(f.repo && f.before && f.after),
+      })),
+      overlap: tc.shellChanges.overlap === true,
+    });
   tc.content.forEach((raw, index) => {
     if (!isRecord(raw)) return;
     switch (raw['type']) {
       case 'content':
+        if (
+          description &&
+          isRecord(raw['content']) &&
+          raw['content']['type'] === 'text' &&
+          text(raw['content']['text']).trim() === description
+        )
+          return;
         blocks.push(blockText(raw['content']));
         return;
       case 'diff': {
@@ -322,6 +345,8 @@ export function titleParts(
 }
 
 function toolTitle(tc: ToolCall): string {
+  const command = shellCommand(tc);
+  if (command !== undefined) return shellTitle(command, shellDescription(tc));
   return tc.title ?? tc.name ?? 'Tool call';
 }
 

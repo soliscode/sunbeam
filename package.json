@@ -1326,6 +1326,11 @@
           "default": true,
           "markdownDescription": "Show tool calls in the chat as cards. When off, each run of consecutive tool calls is one line: the tool running now, then `N tool calls` when they are done. Failed tool calls are still shown. The chat's header button toggles it."
         },
+        "sunbeam.chat.trackShellChanges": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the files a shell command changed on its tool card and in Modified Files (#112). Around each command the agent runs, Sunbeam takes a snapshot of each git repository in the session's folders (a temporary index: your index, branches and stash are untouched), so the diff shows exactly that command's changes. Outside git, a file watcher lists the changed files without a diff."
+        },
         "sunbeam.doubleClickMs": {
           "type": "integer",
           "default": 400,

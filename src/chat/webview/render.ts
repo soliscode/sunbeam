@@ -1,6 +1,6 @@
 import { appendAnsi } from './ansi';
 import { h, icon, themeColor } from './dom';
-import { renderMarkdown } from './markdown';
+import { renderCode, renderMarkdown } from './markdown';
 import {
   type ChatItem,
   type ElicitationFieldView,
@@ -170,14 +170,70 @@ function terminalBlock(
   );
 }
 
+const CHANGE_KINDS: Record<string, string> = { added: 'A', modified: 'M', deleted: 'D' };
+
+/** Files a shell command changed (#112), each with a link to its exact diff (or the file outside git). */
+function changesBlock(
+  ctx: RenderContext,
+  itemId: string,
+  toolCallId: string,
+  block: Extract<ToolBlock, { type: 'changes' }>,
+): HTMLElement {
+  const list = h('div', { class: 'shell-changes' });
+  block.files.forEach((f, index) => {
+    const label = h('span', { class: 'mono' }, f.label);
+    const row = h(
+      'div',
+      { class: 'shell-change' },
+      h(
+        'span',
+        { class: `change-kind change-${f.kind}`, title: f.kind },
+        CHANGE_KINDS[f.kind] ?? '?',
+      ),
+      ' ',
+      label,
+    );
+    if (f.diff || f.kind !== 'deleted') {
+      const open = link(f.diff ? 'Open diff' : 'Open', () => {
+        ctx.post({ type: 'openShellChange', toolCallId, index });
+      });
+      open.setAttribute('data-action', 'open-shell-change');
+      row.append(' ', open);
+    }
+    list.append(row);
+  });
+  const n = block.files.length;
+  const summary: (Node | string)[] = [icon('diff'), ' ', `Changed ${n} file${n === 1 ? '' : 's'}`];
+  if (block.overlap)
+    summary.push(
+      ' ',
+      h(
+        'span',
+        {
+          class: 'muted overlap',
+          title: 'Another command ran in the same place at the same time.',
+        },
+        icon('warning'),
+        ' may include changes from another command',
+      ),
+    );
+  return collapsible(ctx, `${itemId}/changes`, true, summary, [list], 'changes-block');
+}
+
 function toolBlock(ctx: RenderContext, itemId: string, toolCallId: string, block: ToolBlock): Node {
   switch (block.type) {
     case 'markdown':
       return md(ctx, block.text);
+    case 'command':
+      return renderCode(block.segments, (code) => {
+        ctx.post({ type: 'copy', text: code });
+      });
     case 'image':
       return h('div', { class: 'muted' }, icon('file-media'), ` ${block.mimeType}`);
     case 'diff':
       return diffBlock(ctx, itemId, toolCallId, block);
+    case 'changes':
+      return changesBlock(ctx, itemId, toolCallId, block);
     case 'terminal':
       return terminalBlock(ctx, itemId, block);
     case 'session':

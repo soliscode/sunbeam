@@ -41,6 +41,21 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     title is cut off with an ellipsis, and its tooltip shows the full title. An open card shows the full title (#48).
     Tool call cards have the chat's background (`editor.background`) and a 1px outline in the theme's
     `panel.border` color. Other cards (permission, elicitation, plan) keep the widget background (#57).
+  - Shell tool calls (#112): an `execute` tool call with a command (`rawInput.command`, a string or a Codex argv) is
+    titled with the agent's description (Claude Agent's `description` / `command_description`), else the command's
+    first line (`…` when it has more). Its body starts with the command as highlighted bash with a Copy button; a
+    heredoc body fed to a known program is highlighted in that language: Python (`python`, `python3`, `uv run
+    python`), JavaScript/TypeScript (`node`, `deno`, `bun`, `npx tsx`), Ruby, Perl, SQL (`psql`, `sqlite3`), and
+    `cat`/`tee` to a file by its extension. The description's echo as a text block is not repeated.
+  - Changed files of a shell command (#112, setting `sunbeam.chat.trackShellChanges`, on by default): around each
+    live `execute` tool call, a snapshot of each git repository in the session's roots (a tree written through a
+    temporary copy of the index: the index, HEAD, refs and stash are untouched) before and after. The card lists
+    the files that differ ("Changed N files", A/M/D) with "Open diff": exactly the command's change, the working
+    file on the right while it still matches. Outside git (including a folder its repository ignores), a recursive
+    file watcher lists the changed files (no diff; `.git/` and `node_modules/` ignored). Everything that changed in
+    between is credited to the command; when another command ran in the same repository or folder at the same time,
+    the card adds "may include changes from another command". The files join Modified Files (source `shell`) and the
+    turn's walkthrough.
   - Hidden tool calls (#81): with `sunbeam.chat.showToolCalls` off, each run of consecutive tool calls
     (any other item ends a run) is one line before the run instead of its cards. While one of them runs, the line
     shows its title, cut to fit with an ellipsis, and the next one replaces it. When none runs, the line shows the

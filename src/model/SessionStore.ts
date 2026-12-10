@@ -24,6 +24,7 @@ import {
   type TerminalState,
   type CachedHistory,
   type QuotaSnapshot,
+  type ShellChanges,
   type ToolCall,
   type TranscriptItem,
 } from './types';
@@ -52,6 +53,11 @@ export type ChangeKey =
 export interface SessionChange {
   sessionId: string;
   keys: ChangeKey[];
+}
+
+export interface ToolCallChange {
+  sessionId: string;
+  toolCall: ToolCall;
 }
 
 export interface SessionStoreOptions {
@@ -107,12 +113,15 @@ export class SessionStore {
   private readonly sessionEmitter = new Emitter<SessionChange>();
   private readonly treeEmitter = new Emitter<void>();
   private readonly recordEmitter = new Emitter<SessionRecord>();
+  private readonly toolCallEmitter = new Emitter<ToolCallChange>();
   /** Debounced, per-session change keys. */
   readonly onDidChangeSession = this.sessionEmitter.event;
   /** Debounced: something in the session tree changed. */
   readonly onDidChangeTree = this.treeEmitter.event;
   /** Immediate: a persisted record changed (persistence debounces its own writes). */
   readonly onDidChangeRecord = this.recordEmitter.event;
+  /** Immediate: a live tool call was created or updated (not during history replay); for timing-sensitive work (#112). */
+  readonly onDidUpdateToolCall = this.toolCallEmitter.event;
 
   private readonly debounceMs: number;
   private readonly maxTranscript: number;
@@ -596,6 +605,33 @@ export class SessionStore {
     return t;
   }
 
+  /** Files an `execute` tool call changed, measured around the command (#112). */
+  recordShellChanges(sessionId: string, toolCallId: string, changes: ShellChanges): void {
+    const node = this.nodes.get(sessionId);
+    const tc = node?.toolCalls.get(toolCallId);
+    if (!node || !tc) return;
+    tc.shellChanges = changes;
+    this.addToEndedTurn(node, toolCallId, changes);
+    const filesChanged =
+      this.tracker(sessionId)?.onShellChanges(toolCallId, changes.files) ?? false;
+    if (filesChanged) this.changed(sessionId, 'toolCalls', 'transcript', 'files');
+    else this.changed(sessionId, 'toolCalls', 'transcript');
+  }
+
+  /** Shell changes measured after their turn ended (the snapshot is async): add them to its walkthrough. */
+  private addToEndedTurn(node: SessionNode, toolCallId: string, changes: ShellChanges): void {
+    const start = node.transcript.findIndex(
+      (t) => t.kind === 'toolCall' && t.toolCallId === toolCallId,
+    );
+    if (start < 0) return;
+    const end = node.transcript.slice(start).find((t) => t.kind === 'turnEnd');
+    if (end?.kind !== 'turnEnd' || !end.summary) return;
+    for (const f of changes.files) {
+      if (!end.summary.files.some((g) => g.path === f.path))
+        end.summary.files.push({ path: f.path, kind: f.kind });
+    }
+  }
+
   /** `fs/write_text_file` evidence (v1). */
   recordFileWrite(sessionId: string, filePath: string): void {
     const tracker = this.tracker(sessionId);
@@ -670,11 +706,14 @@ export class SessionStore {
       case 'ToolCallUpsert': {
         const existing = node.toolCalls.get(e.toolCallId);
         const tc = mergeToolCall(e.replace ? undefined : existing, e.toolCallId, e.patch);
+        // Measured by the client, not reported by the agent: a full replacement keeps it.
+        if (existing?.shellChanges && !tc.shellChanges) tc.shellChanges = existing.shellChanges;
         node.toolCalls.set(e.toolCallId, tc);
         if (!existing) this.pushTranscript(node, { kind: 'toolCall', toolCallId: e.toolCallId });
         const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
         if (filesChanged) this.changed(id, 'toolCalls', 'transcript', 'files');
         else this.changed(id, 'toolCalls', 'transcript');
+        if (!this.isReplayingTree(id)) this.toolCallEmitter.fire({ sessionId: id, toolCall: tc });
         return;
       }
       case 'ToolCallContentChunk': {
@@ -1211,6 +1250,7 @@ export class SessionStore {
     this.sessionEmitter.dispose();
     this.treeEmitter.dispose();
     this.recordEmitter.dispose();
+    this.toolCallEmitter.dispose();
   }
 }
 

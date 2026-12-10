@@ -18,7 +18,12 @@ class GitCliError extends Error {
 export class GitCli {
   constructor(private readonly gitPath: string) {}
 
-  run(cwd: string, args: string[], timeoutMs = 30_000): Promise<string> {
+  run(
+    cwd: string,
+    args: string[],
+    timeoutMs = 30_000,
+    env: Record<string, string> = {},
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       execFile(
         this.gitPath,
@@ -29,7 +34,13 @@ export class GitCli {
           maxBuffer: 16 * 1024 * 1024,
           encoding: 'utf8',
           // Never wait for credentials or an editor: there is nobody to answer.
-          env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', LC_ALL: 'C' },
+          env: {
+            ...process.env,
+            ...env,
+            GIT_TERMINAL_PROMPT: '0',
+            GIT_EDITOR: 'true',
+            LC_ALL: 'C',
+          },
           windowsHide: true,
         },
         (err, stdout, stderr) => {

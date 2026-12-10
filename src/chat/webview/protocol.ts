@@ -88,9 +88,26 @@ export interface QueuedPromptView {
   attachments: string[];
 }
 
+/** A piece of highlighted code: `lang` is a highlighter language id (#69); unknown ids stay plain. */
+export interface CodeSegment {
+  lang: string;
+  text: string;
+}
+
 /** One block inside a tool call card. */
 export type ToolBlock =
   | { type: 'markdown'; text: string }
+  /** A shell command (#112): highlighted bash, heredoc bodies in their interpreter's language. */
+  | { type: 'command'; segments: CodeSegment[] }
+  /**
+   * Files the shell command changed (#112). `diff`: snapshots exist, so "Open diff" shows exactly the command's
+   * change; else only the file opens. `overlap`: another command ran at the same time in the same place.
+   */
+  | {
+      type: 'changes';
+      files: { label: string; kind: string; diff: boolean }[];
+      overlap: boolean;
+    }
   | { type: 'image'; mimeType: string }
   /** `lines`: compact unified diff, each prefixed with ' ', '+', '-' or '@' (hunk header). */
   | {
@@ -470,6 +487,7 @@ export type WebviewMessage =
   | { type: 'removeQueued'; id: string }
   | { type: 'openLocation'; toolCallId: string; index: number }
   | { type: 'openDiff'; toolCallId: string; index: number }
+  | { type: 'openShellChange'; toolCallId: string; index: number }
   /** Link `index` of a tool call's title; the host re-resolves and re-checks the path. */
   | { type: 'openTitlePath'; toolCallId: string; index: number }
   /** A review finding's location, or "Ask agent to fix" (#82): finding `index` of agent item `itemId`. */

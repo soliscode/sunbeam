@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { markdownToHtml, renderMath } from '../../src/chat/webview/markdownHtml';
+import {
+  highlightedCodeHtml,
+  markdownToHtml,
+  renderMath,
+} from '../../src/chat/webview/markdownHtml';
 
 suite('chat Markdown HTML (#69)', () => {
   suite('code blocks', () => {
@@ -135,5 +139,22 @@ suite('chat Markdown HTML (#69)', () => {
     test('Markdown inside math is not interpreted', () => {
       assert.match(markdownToHtml('$a_1 * b_2 * c$'), /data-tex="a_1 \* b_2 \* c"/);
     });
+  });
+});
+
+suite('highlighted shell commands (#112)', () => {
+  test('each piece in its language, one block, unknown languages escaped', () => {
+    const html = highlightedCodeHtml([
+      { lang: 'bash', text: "python3 - <<'EOF'\n" },
+      { lang: 'python', text: 'import re\n' },
+      { lang: 'nope', text: '<b>' },
+    ]);
+    assert.equal((html.match(/<pre>/g) ?? []).length, 1);
+    assert.match(html, /<span class="language-bash">/);
+    assert.match(
+      html,
+      /<span class="language-python"><span class="hljs-keyword">import<\/span> re/,
+    );
+    assert.match(html, /&lt;b&gt;<\/code>/);
   });
 });

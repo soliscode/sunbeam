@@ -34,6 +34,11 @@ export interface LinkService {
    * file, else the patch itself.
    */
   openEditDiff(nodeId: string, toolCallId: string, index: number, filePath?: string): Promise<void>;
+  /**
+   * File `index` a shell command changed (#112): the diff between the snapshots taken before and after the
+   * command; outside git (no snapshots), the file itself.
+   */
+  openShellChange(nodeId: string, toolCallId: string, index: number): Promise<void>;
 }
 
 function planUri(nodeId: string, planId: string): vscode.Uri {
@@ -396,6 +401,34 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
       return;
     }
     if (!deleted && (await exists(change.path))) await this.openFile(change.path);
+  }
+
+  async openShellChange(nodeId: string, toolCallId: string, index: number): Promise<void> {
+    const node = this.store.get(nodeId);
+    const file = node?.toolCalls.get(toolCallId)?.shellChanges?.files[index];
+    if (!node || !file) return;
+    if (!file.repo || !file.before || !file.after) {
+      if (file.kind !== 'deleted' && (await exists(file.path))) await this.openFile(file.path);
+      return;
+    }
+    const name = path.basename(file.path);
+    const [before, after] = await Promise.all([
+      file.kind === 'added' ? '' : this.git.snapshotText(file.repo, file.before, file.path),
+      file.kind === 'deleted' ? '' : this.git.snapshotText(file.repo, file.after, file.path),
+    ]);
+    // The working file on the right while it still matches the snapshot, so it can be edited there.
+    const current = file.kind === 'deleted' ? undefined : await this.currentText(file.path);
+    const right =
+      current !== undefined && current === after
+        ? vscode.Uri.file(file.path)
+        : this.docs.document(name, after);
+    const who = node.kind === 'session' ? sessionTitle(node) : node.title;
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      this.docs.document(name, before),
+      right,
+      `${name} (shell command${who ? ` by ${who}` : ''})`,
+    );
   }
 
   /** The file's text as VS Code sees it (unsaved editor content wins), else from disk. */

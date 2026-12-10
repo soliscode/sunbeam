@@ -57,6 +57,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return isString(m['id']) ? { type: m['type'], id: m['id'] } : undefined;
     case 'openLocation':
     case 'openDiff':
+    case 'openShellChange':
     case 'openTitlePath':
       return isString(m['toolCallId']) &&
         typeof m['index'] === 'number' &&

@@ -144,6 +144,7 @@ export function buildTurnSummary(input: TurnSummaryInput): TurnSummary {
     const tc = input.toolCalls.get(t.toolCallId);
     if (!tc) continue;
     tracker.onToolCall(tc);
+    if (tc.shellChanges) tracker.onShellChanges(tc.toolCallId, tc.shellChanges.files);
     if (tc.kind === EXECUTE)
       commands.push({
         toolCallId: tc.toolCallId,
