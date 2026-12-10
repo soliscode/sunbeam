@@ -144,6 +144,19 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     around) when connected and the mode has two or more choices. Otherwise it moves the focus back as usual.
   - `Escape` anywhere in the chat closes the completion list if it is open. Otherwise it cancels the running turn,
     like Stop, so queued prompts go back into the input.
+- Dictation (#89): a mic button (codicon `mic`) after Edit in the composer's button row and in the prompt editor's
+  toolbar (also in plain-text mode). It opens a scratch untitled editor "Sunbeam Dictation" in the same editor group
+  and starts VS Code's Editor Dictation (`workbench.action.editorDictation.start`) there; Sunbeam never records
+  audio itself (webviews get no microphone access). The mic shows pressed (`mic-filled`) while dictating.
+  - Finish: **Insert into Chat** (`sunbeam.dictation.insert`, ✓) in the scratch editor's title bar, or the mic
+    again, inserts the trimmed text into the draft at the cursor (with a space if needed) and never sends it.
+    **Cancel** (`sunbeam.dictation.cancel`) or closing the scratch editor discards it. Either way the scratch editor
+    closes without a save question and the chat or prompt editor is shown again.
+  - One dictation at a time: the mic of another session reveals the running one with a notice.
+  - Without the VS Code Speech extension and with `dictation.enabled` off, or when the start command fails, a notice
+    offers "Install VS Code Speech" and "Dictation Settings".
+  - The composer's draft and cursor survive hiding the chat tab (webview state), so text inserted while the chat
+    is hidden lands in the draft.
 - While a turn runs (or waits for the user), the input stays enabled and Send becomes Stop while the input is
   empty (#91). Enter queues the
   prompt with its attachments (only one turn runs at a time). Queued prompts show above the input, oldest first,
