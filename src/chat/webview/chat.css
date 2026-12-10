@@ -1122,3 +1122,22 @@ summary:focus-visible {
 .markdown span.math-display {
   display: block;
 }
+
+/* Copying a selection with math (#69): its contents are laid out here, off-screen, to read `innerText`. */
+.copy-scratch {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 800px;
+  white-space: normal;
+}
+
+/* Copied items are laid out in full, whatever their visibility in the list. */
+.copy-scratch,
+.copy-scratch * {
+  content-visibility: visible;
+}
+
+.copy-scratch .copy-source {
+  white-space: pre;
+}

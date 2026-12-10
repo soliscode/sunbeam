@@ -37,7 +37,7 @@ import {
   onLastLine,
   PromptHistory,
 } from './promptHistory';
-import { MARKDOWN_CHANGED } from './markdown';
+import { copyText, MARKDOWN_CHANGED } from './markdown';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
 import { groupSummary, staysVisible, toolGroups, type ToolRow } from './toolGroups';
@@ -1304,8 +1304,18 @@ function renderedMarkdown(): RenderedMarkdown {
       return !!node && getComputedStyle(node).fill !== 'rgb(0, 0, 0)';
     }).length,
     mermaidSources: list.querySelectorAll('.markdown pre.mermaid-source').length,
+    selectionCopy: selectionCopy(),
     cspViolations: [...cspViolations],
   };
+}
+
+/** Test mode: the copy text for a selection of the whole first message with math (#69). */
+function selectionCopy(): string {
+  const message = list.querySelector('.math')?.closest('.markdown');
+  if (!message) return '';
+  const range = document.createRange();
+  range.selectNodeContents(message);
+  return copyText([range]) ?? '';
 }
 
 /** Test mode: the item `scrollTo` highlighted, if any, and whether it is within the view. */

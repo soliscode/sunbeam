@@ -97,6 +97,20 @@ suite('Chat view, rich Markdown (integration, #69)', function () {
     );
   });
 
+  test('copying a selection keeps its line breaks, with formulas and diagrams as source', () => {
+    const copied = markdown()?.selectionCopy ?? '';
+    assert.match(copied, /^Here is the fix:\n+const answer: number = 42; \/\/ the answer\n+Energy/);
+    assert.match(
+      copied,
+      /Energy is \$E = mc\^2\$ and \$a\^2 \+ b\^2 = c\^2\$\. It costs \$5 and \$10\.\n+/,
+    );
+    assert.match(
+      copied,
+      /\n\$\$\n\\sum_\{i=1\}\^\{n\} i = \\frac\{n\(n\+1\)\}\{2\}\n\$\$\n+graph TD\n {2}A\[Start\] --> B\{Ok\?\}\n/,
+    );
+    assert.match(copied, /\n+this is not a diagram\s*$/);
+  });
+
   test('no script, fetch or font is blocked by the CSP, and nothing is fetched remotely', () => {
     // Parsing SVG markup (Mermaid's own DOMPurify pass, our DOMParser step) reports its `style` attributes
     // and elements as inline-style violations: inert documents inherit the page's CSP. Nothing there is

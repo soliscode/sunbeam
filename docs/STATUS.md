@@ -317,7 +317,9 @@ Mermaid from a lazily loaded bundle without CSP changes; KaTeX with MathML outpu
   space nor followed by a digit, on one line, so "$5 and $10" stays text; `\$` stays a dollar. Display math inside a
   paragraph is a `<span>` with `display="block"` (a `<div>` would split the `<p>`).
 - **Copy**: code, display math (`$$…$$`) and diagrams have a copy button with the source. Selecting and copying text
-  that contains formulas puts their LaTeX (with delimiters) on the clipboard instead of MathML text.
+  that contains formulas puts their LaTeX (with delimiters) on the clipboard instead of MathML text, and drawn
+  diagrams as their source. The text keeps the selection's line breaks (review finding, fixed: `textContent` joined
+  paragraphs, code and display math into one line): the contents are laid out off-screen and read with `innerText`.
 - **Mermaid** (`mermaidLoader.ts`, `mermaidChunk.ts` → `dist/mermaid.js`): the chat HTML names the bundle in
   `<meta name="sunbeam-mermaid">`; the first closed ```` ```mermaid ```` fence loads it with the page's nonce, so the
   CSP is unchanged. Fences still streaming in are not parsed. Renders run one at a time, results are cached by theme +
@@ -342,8 +344,8 @@ Mermaid from a lazily loaded bundle without CSP changes; KaTeX with MathML outpu
   closed / streaming, math output and errors, every delimiter, prices, code spans, Markdown inside math);
   integration `test/integration/chatMarkdown.test.ts` with scenario `chat-markdown` (keyword colored unlike plain
   code, formulas laid out, a styled diagram in the shadow root and an invalid fence kept as code, copying a diagram's
-  and a formula's source, no CSP violations besides the parsing reports above). The chat's test report gained
-  `markdown`.
+  and a formula's source, a selection's copy text with its line breaks, no CSP violations besides the parsing
+  reports above). The chat's test report gained `markdown`.
 
 `npm run check:full` passed: 359 unit tests, 125 integration tests, the packaging gate (VSIX 38 files) and the VSIX
 smoke test.

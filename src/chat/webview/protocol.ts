@@ -284,6 +284,8 @@ export interface RenderedMarkdown {
   diagrams: number;
   diagramsStyled: number;
   mermaidSources: number;
+  /** What copying a selection of the whole first message with math would put on the clipboard. */
+  selectionCopy: string;
   /** CSP violations the page reported, as `directive blocked-uri`. */
   cspViolations: string[];
 }

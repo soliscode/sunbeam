@@ -27,6 +27,7 @@ export function renderMarkdown(text: string, onCopy: (code: string) => void): HT
     if (pre.classList.contains('mermaid-source') && pre.dataset['closed'] === 'true') {
       mermaidDiagram(code, (diagram) => {
         if (!root.contains(pre)) return; // superseded by a newer render
+        diagram.dataset['source'] = code;
         diagram.prepend(copyButton('Copy diagram source', code, onCopy));
         pre.replaceWith(diagram);
         document.dispatchEvent(new Event(MARKDOWN_CHANGED));
@@ -66,27 +67,57 @@ function installMathCopy(): void {
   document.addEventListener('copy', (event) => {
     const selection = document.getSelection();
     if (!selection || selection.rangeCount === 0 || !event.clipboardData) return;
-    const parts: string[] = [];
-    let hasMath = false;
-    for (let i = 0; i < selection.rangeCount; i++) {
-      const range = selection.getRangeAt(i);
-      // A selection inside one formula copies the whole formula's source.
-      const start = range.startContainer.parentElement?.closest<HTMLElement>('.math');
-      if (start?.contains(range.endContainer)) {
-        parts.push(mathSource(start));
-        hasMath = true;
-        continue;
-      }
-      const contents = range.cloneContents();
-      for (const math of contents.querySelectorAll<HTMLElement>('.math')) {
-        math.replaceWith(mathSource(math));
-        hasMath = true;
-      }
-      for (const button of contents.querySelectorAll('button')) button.remove();
-      parts.push(contents.textContent);
-    }
-    if (!hasMath) return;
-    event.clipboardData.setData('text/plain', parts.join('\n'));
+    const ranges = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i));
+    const text = copyText(ranges);
+    if (text === undefined) return;
+    event.clipboardData.setData('text/plain', text);
     event.preventDefault();
   });
+}
+
+/**
+ * The text to copy for `ranges`, with formulas as their LaTeX and diagrams as their source; `undefined` when they
+ * hold no math, so the browser's own copy applies. Line breaks follow the layout, like a native copy: the
+ * contents are laid out off-screen and read with `innerText` (`textContent` would join paragraphs).
+ */
+export function copyText(ranges: Range[]): string | undefined {
+  const parts: string[] = [];
+  let hasMath = false;
+  for (const range of ranges) {
+    // A selection inside one formula copies the whole formula's source.
+    const start = range.startContainer.parentElement?.closest<HTMLElement>('.math');
+    if (start?.contains(range.endContainer)) {
+      parts.push(mathSource(start));
+      hasMath = true;
+      continue;
+    }
+    const contents = range.cloneContents();
+    for (const math of contents.querySelectorAll<HTMLElement>('.math')) {
+      // Display math keeps its own lines (`$$`, TeX, `$$`); `.copy-source` lays them out as preformatted.
+      math.replaceWith(
+        math.classList.contains('math-display')
+          ? h('div', { class: 'copy-source' }, mathSource(math))
+          : mathSource(math),
+      );
+      hasMath = true;
+    }
+    // A drawn diagram is a shadow root, which `innerText` skips: copy its source instead.
+    for (const diagram of contents.querySelectorAll<HTMLElement>('.mermaid-diagram')) {
+      diagram.replaceWith(h('div', { class: 'copy-source' }, diagram.dataset['source'] ?? ''));
+    }
+    for (const button of contents.querySelectorAll('button')) button.remove();
+    parts.push(laidOutText(contents));
+  }
+  return hasMath ? parts.join('\n') : undefined;
+}
+
+function laidOutText(contents: DocumentFragment): string {
+  const scratch = h('div', { class: 'copy-scratch', 'aria-hidden': 'true' });
+  scratch.append(contents);
+  document.body.append(scratch);
+  try {
+    return scratch.innerText;
+  } finally {
+    scratch.remove();
+  }
 }
