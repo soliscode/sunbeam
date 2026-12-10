@@ -35,6 +35,10 @@ export interface PromptLibraryEditorsDeps {
 
 const isString = (v: unknown): v is string => typeof v === 'string';
 
+/** A test message without its sequence number (distributes over the union). */
+type WithoutSeq<M> = M extends { seq: number } ? Omit<M, 'seq'> : never;
+type TestMessage = WithoutSeq<LibraryEditorHostMessage>;
+
 function parseFields(raw: unknown): LibraryEditorFields | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const f = raw as Record<string, unknown>;
@@ -146,7 +150,7 @@ class EditorPanel {
     for (const m of this.testMessages.values()) this.post(m);
   }
 
-  sendTest(message: Omit<Extract<LibraryEditorHostMessage, { seq: number }>, 'seq'>): void {
+  sendTest(message: TestMessage): void {
     const full = { ...message, seq: ++this.testSeq } as LibraryEditorHostMessage & { seq: number };
     this.testMessages.set(full.seq, full);
     this.post(full);
@@ -328,10 +332,7 @@ export class PromptLibraryEditors implements vscode.Disposable {
     return this.panels.get(id ?? NEW)?.rendered;
   }
 
-  test(
-    id: string | undefined,
-    message: Omit<Extract<LibraryEditorHostMessage, { seq: number }>, 'seq'>,
-  ): void {
+  test(id: string | undefined, message: TestMessage): void {
     this.panels.get(id ?? NEW)?.sendTest(message);
   }
 

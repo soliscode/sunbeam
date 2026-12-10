@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { type SunbeamApi } from '../../src/extension';
+import { FINDING_FORMAT_INTRO } from '../../src/prompts/variables';
+import { waitFor } from '../support/fakes';
+import { mockLaunch } from '../support/mockAgent';
+import { ScriptedPrompter } from '../support/prompter';
+
+const EXTENSION_ID = 'soliscode.sunbeam';
+const HARNESS = 'mock-prompts';
+const BUILTIN_NAMES = [
+  'Review branch',
+  'Review commit',
+  'Review file',
+  'Review project',
+  'Review uncommitted changes',
+];
+
+/**
+ * #131: the Prompt Library — `//` in the composer (Enter sends, Tab inserts, variables asked for), the toolbar
+ * button, the editor (new prompt with a harness override, name clash, edit and reset a built-in), the view
+ * (required prompts stay, Delete with confirmation) and repository prompts in `.sunbeam/prompts/`.
+ */
+suite('Prompt Library (integration, #131)', function () {
+  this.timeout(60_000);
+  let api: SunbeamApi;
+  let sessionId: string;
+  let workspace: string;
+  const prompter = new ScriptedPrompter();
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
+  const rendered = () => api.chat.rendered(sessionId);
+  const popup = () => rendered()?.suggestions;
+  const userPrompts = () =>
+    api.store
+      .getSession(sessionId)!
+      .transcript.flatMap((t) => (t.kind === 'message' && t.role === 'user' ? [t.text] : []));
+  const idle = (count: number) =>
+    waitFor(
+      () => userPrompts().length >= count && api.store.getSession(sessionId)!.state === 'idle',
+      10_000,
+      `${count} prompt(s) answered`,
+    );
+
+  async function type(text: string): Promise<void> {
+    api.chat.testInput(sessionId, text);
+    await waitFor(() => rendered()?.input === text, 10_000, `input "${text}"`);
+  }
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    api.setInteractionBroker(undefined);
+    api.setPrompter(prompter);
+    workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    const launch = mockLaunch('review-plain');
+    await config().update(
+      'harnesses',
+      [
+        {
+          id: HARNESS,
+          displayName: 'Mock prompts',
+          command: launch.command,
+          args: launch.args,
+          env: launch.env,
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    await waitFor(() => !!api.registry.get(HARNESS), 5000, 'harness');
+    sessionId = (await api.sessions.startSession(HARNESS, workspace)).id;
+    api.chat.open(sessionId);
+    await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'composer ready');
+  });
+
+  suiteTeardown(async () => {
+    for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await fs.rm(path.join(workspace, '.sunbeam'), { recursive: true, force: true });
+    await api.promptLibrary.reloadWorkspace();
+  });
+
+  setup(() => {
+    prompter.reset();
+  });
+
+  test('`//` at the start lists the library; anywhere else it does not', async () => {
+    await type('//');
+    await waitFor(() => popup()?.kind === 'prompt', 5000, 'prompt list');
+    assert.deepEqual(popup()!.items, BUILTIN_NAMES);
+    assert.match(popup()!.details, /Review all of the branch's changes/);
+    assert.match(popup()!.details, /From: Built-in/);
+    await type('  //rev');
+    await waitFor(() => popup()?.highlighted[0] === 'Rev', 5000, 'after spaces');
+    assert.deepEqual(popup()!.items, BUILTIN_NAMES);
+    await type('//file');
+    await waitFor(() => popup()?.items.join() === 'Review file', 5000, 'by name');
+    assert.deepEqual(popup()!.highlighted, ['file']);
+    await type('see //file');
+    await waitFor(() => popup() === undefined, 5000, 'no list after other text');
+    await type('//zzz');
+    await waitFor(() => popup()?.empty === 'No matching prompts', 5000, 'empty row');
+  });
+
+  test('the toolbar button opens the list', async () => {
+    await type('');
+    const button = rendered()?.composer?.tools.find((b) => b.action === 'prompt-library');
+    assert.deepEqual([button?.icon, button?.title], ['book', 'Prompt library (//)']);
+    api.chat.testClick(sessionId, '[data-action="prompt-library"]');
+    await waitFor(() => popup()?.kind === 'prompt', 5000, 'list from the button');
+    assert.equal(rendered()?.input, '//');
+  });
+
+  test('Enter sends the prompt; Tab puts its text into the input', async () => {
+    await type('//project');
+    await waitFor(() => popup()?.items[0] === 'Review project', 5000, 'match');
+    api.chat.testKey(sessionId, 'Enter');
+    await idle(1);
+    assert.ok(userPrompts()[0]?.startsWith('Review this project as a whole'), userPrompts()[0]);
+    assert.ok(userPrompts()[0]?.includes(FINDING_FORMAT_INTRO), '{{findings}} expanded');
+    await waitFor(() => rendered()?.input === '', 5000, 'input emptied');
+
+    await type('//uncommitted');
+    await waitFor(() => popup()?.items[0] === 'Review uncommitted changes', 5000, 'match');
+    api.chat.testKey(sessionId, 'Tab');
+    await waitFor(
+      () => (rendered()?.input ?? '').startsWith('Review the uncommitted changes'),
+      5000,
+      'inserted',
+    );
+    assert.equal(popup(), undefined, 'the list stays closed');
+    assert.equal(userPrompts().length, 1, 'not sent');
+    await type('');
+  });
+
+  test('a missing variable is asked for; cancelling leaves the typed text', async () => {
+    const before = userPrompts().length;
+    // The workspace is not a git repository: only "Enter a SHA…" is offered.
+    prompter.pickWith = (items) => items.find((i) => i.value === 'enter-sha');
+    prompter.inputValue = 'abcdef12';
+    await type('//commit');
+    await waitFor(() => popup()?.items[0] === 'Review commit', 5000, 'match');
+    api.chat.testKey(sessionId, 'Enter');
+    await idle(before + 1);
+    assert.ok(userPrompts()[before]?.startsWith('Review commit `abcdef12`'), userPrompts()[before]);
+    await waitFor(() => rendered()?.input === '', 5000, 'input emptied once sent');
+
+    prompter.reset();
+    await type('//commit');
+    await waitFor(() => popup()?.items[0] === 'Review commit', 5000, 'match');
+    api.chat.testKey(sessionId, 'Enter');
+    await waitFor(() => prompter.picks.length === 1, 5000, 'commit asked for');
+    await waitFor(() => popup() === undefined, 5000, 'list closed');
+    assert.equal(rendered()?.input, '//commit', 'typed text left');
+    assert.equal(userPrompts().length, before + 1, 'nothing sent');
+    await type('');
+  });
+
+  test('the editor adds a prompt with a harness override; the session uses the override', async () => {
+    api.promptLibraryEditors.open();
+    await waitFor(() => api.promptLibraryEditors.rendered() !== undefined, 10_000, 'editor');
+    assert.equal(api.promptLibraryEditors.rendered()!.targetShown, true, 'User or Repository');
+    assert.deepEqual(api.promptLibraryEditors.rendered()!.untitledButtons, []);
+    api.promptLibraryEditors.test(undefined, { type: 'testField', field: 'name', value: 'Greet' });
+    api.promptLibraryEditors.test(undefined, {
+      type: 'testBody',
+      tab: 'default',
+      text: 'Say hello.',
+    });
+    api.promptLibraryEditors.test(undefined, { type: 'testAddOverride', harnessId: HARNESS });
+    api.promptLibraryEditors.test(undefined, {
+      type: 'testBody',
+      tab: HARNESS,
+      text: 'Hello from the override.',
+    });
+    await waitFor(
+      () => api.promptLibraryEditors.rendered()?.tabs.join() === 'Default,Mock prompts',
+      5000,
+      'override tab',
+    );
+    api.promptLibraryEditors.test(undefined, {
+      type: 'testClick',
+      selector: '[data-action="save"]',
+    });
+    await waitFor(() => !api.promptLibraryEditors.isOpen(), 5000, 'closed after Save');
+    const greet = api.promptLibrary.current().prompts.find((p) => p.name === 'Greet')!;
+    assert.equal(greet.source, 'user');
+    assert.deepEqual(greet.overrides, { [HARNESS]: 'Hello from the override.' });
+
+    const before = userPrompts().length;
+    await type('//greet');
+    await waitFor(() => popup()?.items[0] === 'Greet', 5000, 'new prompt in the list');
+    assert.match(popup()!.details, /Say hello\./, 'the body stands in for the description');
+    api.chat.testKey(sessionId, 'Enter');
+    await idle(before + 1);
+    assert.equal(userPrompts()[before], 'Hello from the override.');
+  });
+
+  test('a name already used is refused', async () => {
+    api.promptLibraryEditors.open();
+    await waitFor(() => api.promptLibraryEditors.rendered() !== undefined, 10_000, 'editor');
+    api.promptLibraryEditors.test(undefined, {
+      type: 'testField',
+      field: 'name',
+      value: 'review BRANCH',
+    });
+    api.promptLibraryEditors.test(undefined, { type: 'testBody', tab: 'default', text: 'x' });
+    api.promptLibraryEditors.test(undefined, {
+      type: 'testClick',
+      selector: '[data-action="save"]',
+    });
+    await waitFor(
+      () => (api.promptLibraryEditors.rendered()?.error ?? '').includes('already exists'),
+      5000,
+      'error shown',
+    );
+    api.promptLibraryEditors.test(undefined, {
+      type: 'testClick',
+      selector: '[data-action="cancel"]',
+    });
+    await waitFor(() => !api.promptLibraryEditors.isOpen(), 5000, 'closed after Cancel');
+  });
+
+  test('a built-in can be edited and reset to its default', async () => {
+    const id = 'review-project';
+    const shipped = api.promptLibrary.get(id)!.body;
+    api.promptLibraryEditors.open(id);
+    await waitFor(() => api.promptLibraryEditors.rendered(id) !== undefined, 10_000, 'editor');
+    assert.deepEqual(api.promptLibraryEditors.rendered(id)!.reset, { disabled: true });
+    api.promptLibraryEditors.test(id, { type: 'testBody', tab: 'default', text: 'Mine.' });
+    api.promptLibraryEditors.test(id, { type: 'testClick', selector: '[data-action="save"]' });
+    await waitFor(() => !api.promptLibraryEditors.isOpen(id), 5000, 'saved');
+    assert.equal(api.promptLibrary.get(id)!.body, 'Mine.');
+    assert.equal(api.promptLibrary.get(id)!.edited, true);
+
+    api.promptLibraryEditors.open(id);
+    await waitFor(
+      () => api.promptLibraryEditors.rendered(id)?.reset?.disabled === false,
+      10_000,
+      'Reset enabled',
+    );
+    api.promptLibraryEditors.test(id, { type: 'testClick', selector: '[data-action="reset"]' });
+    await waitFor(() => api.promptLibrary.get(id)?.edited === false, 5000, 'reset');
+    assert.equal(api.promptLibrary.get(id)!.body, shipped);
+    assert.equal(prompter.confirms.length, 1, 'asked first');
+    await waitFor(
+      () => api.promptLibraryEditors.rendered(id)?.body === shipped,
+      5000,
+      'editor shows the default',
+    );
+    api.promptLibraryEditors.test(id, { type: 'testClick', selector: '[data-action="cancel"]' });
+  });
+
+  test('the view: required prompts cannot be deleted; others after confirmation', async () => {
+    const rows = api.promptLibraryPanel.elements().map((e) => e.row);
+    const branch = rows.find((r) => r.id === 'review-branch')!;
+    assert.equal(branch.icon, 'lock');
+    assert.match(branch.description, /required/);
+    assert.ok(!branch.contextValue.includes('deletable'));
+    await vscode.commands.executeCommand('sunbeam.prompts.delete', 'review-branch');
+    assert.ok(api.promptLibrary.get('review-branch'), 'still there');
+    assert.equal(prompter.confirms.length, 0);
+
+    const greet = api.promptLibrary.current().prompts.find((p) => p.name === 'Greet')!;
+    prompter.confirmAnswer = false;
+    await vscode.commands.executeCommand('sunbeam.prompts.delete', greet.id);
+    assert.ok(api.promptLibrary.get(greet.id), 'kept when not confirmed');
+    prompter.confirmAnswer = true;
+    await vscode.commands.executeCommand('sunbeam.prompts.delete', greet.id);
+    assert.equal(api.promptLibrary.get(greet.id), undefined);
+    assert.equal(prompter.confirms.length, 2);
+  });
+
+  test('repository prompts: added from .sunbeam/prompts, replacing a built-in by name', async () => {
+    const dir = path.join(workspace, '.sunbeam', 'prompts');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, 'team-branch.md'),
+      '---\nname: Review branch\ndescription: Our rules\n---\nUse the team checklist on {{branch}}.\n',
+    );
+    await fs.writeFile(path.join(dir, 'broken.md'), 'no front matter\n');
+    await waitFor(
+      () => api.promptLibrary.forBuiltin('review-branch')?.source === 'workspace',
+      10_000,
+      'repository prompt read',
+    );
+    const rows = api.promptLibraryPanel.elements().map((e) => e.row);
+    assert.ok(rows.some((r) => r.id === 'review-branch' && r.icon === 'circle-slash'));
+    assert.ok(
+      rows.some((r) => r.contextValue === 'sunbeam.prompt.ignored' && r.icon === 'warning'),
+    );
+    await type('//branch');
+    await waitFor(
+      () => (popup()?.details ?? '').includes('Our rules'),
+      5000,
+      'repository prompt listed',
+    );
+    assert.deepEqual(popup()!.items, ['Review branch']);
+    assert.match(popup()!.details, /Repository/);
+    await type('');
+
+    // Deleted: the built-in is back.
+    await fs.rm(path.join(dir, 'team-branch.md'));
+    await waitFor(
+      () => api.promptLibrary.forBuiltin('review-branch')?.source === 'builtin',
+      10_000,
+      'built-in back',
+    );
+  });
+});

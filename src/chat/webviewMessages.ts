@@ -55,7 +55,6 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'usePrompt':
       return isString(m['id']) &&
         typeof m['send'] === 'boolean' &&
-        isString(m['typed']) &&
         Array.isArray(m['attachmentIds']) &&
         m['attachmentIds'].every(isString)
         ? {
@@ -63,7 +62,6 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             id: m['id'],
             send: m['send'],
             attachmentIds: m['attachmentIds'],
-            typed: m['typed'],
           }
         : undefined;
     case 'applySetting':

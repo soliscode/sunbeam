@@ -916,24 +916,19 @@ function promptSuggestion({ item: p, ranges }: Ranked<ComposerPrompt>): Suggesti
       detailLine('From', p.source),
       h('div', { class: 'muted' }, 'Enter sends it; Tab puts it into the input.'),
     ],
-    // The host fills the prompt's variables (it may ask for a commit or a file), then sends or inserts it.
+    // The host fills the prompt's variables (it may ask for a commit or a file), then sends it and empties the
+    // input, or puts the text into it. Until then the typed text stays, and a cancel leaves it.
     accept: (andSend) => {
       if (!view?.composer.enabled) return;
-      const typed = input.value;
       post({
         type: 'usePrompt',
         id: p.id,
         send: andSend,
         attachmentIds: andSend ? attachments.map((a) => a.id) : [],
-        typed,
       });
-      if (andSend) clearInput();
-      else {
-        // The text arrives from the host; until then the list stays closed.
-        suggestionsDismissed = true;
-        hideSuggestions();
-        reportRendered();
-      }
+      suggestionsDismissed = true;
+      hideSuggestions();
+      reportRendered();
       input.focus();
     },
   };

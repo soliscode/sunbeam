@@ -541,9 +541,10 @@ export type WebviewMessage =
   | { type: 'review' }
   /**
    * A Prompt Library prompt picked after `//` (#131): Enter sends it with the attachments (`send`), Tab puts its
-   * text into the composer. `typed` is what was typed, put back if the prompt cannot be used.
+   * text into the composer. The typed text stays until the host has the prompt's text (it may ask for a commit or
+   * a file first); the host then empties or replaces it, and a cancel leaves it.
    */
-  | { type: 'usePrompt'; id: string; send: boolean; attachmentIds: string[]; typed: string }
+  | { type: 'usePrompt'; id: string; send: boolean; attachmentIds: string[] }
   | { type: 'openChat'; sessionId: string }
   | { type: 'openInfo' }
   /** A header setting (#37): the host shows the same QuickPick as the Sessions panel. */

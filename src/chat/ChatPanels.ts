@@ -534,12 +534,11 @@ class ChatPanel implements vscode.Disposable {
         return;
       case 'usePrompt': {
         if (!deps.store.getSession(this.sessionId) || !deps.usePrompt) return;
+        // Cancelled (undefined): the typed text stays in the composer.
         const text = await deps.usePrompt(this.sessionId, msg.id);
-        if (text === undefined) {
-          // Cancelled: what was typed comes back, unless something else was typed meanwhile.
-          if (msg.send) this.setInput(msg.typed, true);
-        } else if (msg.send) await this.submit(text, msg.attachmentIds);
-        else this.setInput(text, false);
+        if (text === undefined) return;
+        this.setInput(msg.send ? '' : text, false);
+        if (msg.send) await this.submit(text, msg.attachmentIds);
         return;
       }
       case 'openFinding': {
