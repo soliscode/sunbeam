@@ -49,3 +49,4 @@ worktree
 worktrees
 Seti
 unpushed
+backgrounding

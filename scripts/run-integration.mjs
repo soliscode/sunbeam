@@ -26,6 +26,11 @@ try {
       '--disable-extensions',
       '--disable-workspace-trust',
       `--user-data-dir=${userDataDir}`,
+      // #50: a hidden or covered test window (another window on top, a second test run) must keep rendering.
+      // Chromium otherwise stops requestAnimationFrame there, and the chat webview's test reports never come.
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-background-timer-throttling',
     ],
   });
 } catch (err) {
