@@ -277,6 +277,41 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #82 — Code review: review actions and finding cards for Codex, Claude Agent and Antigravity ✅
+
+Branch: `feature/code-review`. Scope widened to Claude Agent and Antigravity (user, 2026-12-09); decisions recorded
+in #82: parse known text formats into cards; Claude without an effort level, commit via the prompt; actions in
+Session Info, the palette and a composer Review button; Review Commit… picks from the branch's commits.
+
+- **Verified with a raw ACP probe** (temp repo with a planted off-by-one bug, 2026-12-09):
+  - Codex (`codex-acp` 2.13.0) advertises `review`, `review-branch` (base branch), `review-commit` (sha). It sends
+    **no `review` events** over ACP, contrary to the item's premise: the result is one `agent_message_chunk` with
+    `- [P1] <title> — /abs/path:3-3` and an indented body.
+  - Claude Agent (0.116.0) advertises `code-review` and `security-review`, no `/review`. `/code-review low` answered
+    `math.ts:3 — important — <text>` as plain text; no `ReportFindings` tool call reached ACP.
+    `/code-review <branch>` ran `git diff main...HEAD; git diff HEAD`: it compares with the default branch, not
+    the session's base (`develop` in the probe), so Sunbeam uses it only for the uncommitted review (deviation
+    from the planned branch → `/code-review <branch>`; the prompt names the exact merge-base instead).
+  - Antigravity (1.5.2) advertises only `plan`, `logout`, `usage`: always the review prompt.
+- **Command choice by advertised commands, not harness id** (`reviewCommands.ts`): Codex's commands only when all
+  three are advertised (a lone `review`, like the `composer-row` mock's, is not trusted to review the working
+  tree); `/review-branch <base>` only when the merge-base was computed against a branch (`merge-base` or
+  `default-branch` source), else the prompt with the start commit.
+- **Review turn detection:** a user prompt starting with `/review`, `/review-branch`, `/review-commit`,
+  `/code-review` or `/security-review`, or containing the prompt's "Report each finding in exactly this format:"
+  line. Stateless, so cards survive reloads and replays; the next user prompt ends the turn.
+- **Paths:** relative locations resolve against the cwd; a link needs an existing file inside the roots
+  (`FileExistenceCache`), and the host re-checks it on click. "Ask agent to fix" goes through
+  `SessionService.submit` (queued while a turn runs).
+- `GitService.branchCommits` (Git extension `log` with `<merge-base>..HEAD`, max 100) feeds Review Commit….
+- **Tests:** unit `test/unit/review.test.ts` (command choice per harness, prompt detection, Codex and Claude
+  output as captured, fences, fix prompt, chat items only in review turns, message parsing); integration
+  `test/integration/review.test.ts` with mocks `review-codex` and `review-plain` (Codex commands from Session
+  Info args and the palette, the composer QuickPick, cards, link opens at the line, missing file not linked,
+  Ask agent to fix, fallback prompt with the merge-base, typed SHA, closed session refused).
+- Follow-ups not done: inline review comments on diffs (#64). If an agent starts sending structured findings,
+  normalize them into the same `ReviewFinding`.
+
 ## #89 — Chat: voice dictation into the composer and the prompt editor ✅
 
 Branch: `feature/dictation`. Decisions (user, 2026-12-09) recorded in #89: VS Code Speech bridge (VS Code's Editor

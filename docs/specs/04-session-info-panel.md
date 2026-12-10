@@ -54,6 +54,11 @@ action. Link targets are wired to `LinkService` stubs; phase 5 implements the re
    letter as Source Control shows it (none when clean), `contextValue`
    `sunbeam.info.file`. Click → `LinkService.openFileDiff(node, path)`. Section title row has an
    inline toggle "Agent changes ⇄ All branch changes" (git list provided in phase 5).
+5. **Review actions** (#82): the Branch section title has an inline **Review Branch Changes vs Base**
+   (`sunbeam.review.branch`, `$(code-review)`); the Branch section and row menus offer it and **Review Commit…**
+   (`sunbeam.review.commit`). The Modified Files title has an inline **Review Uncommitted Changes**
+   (`sunbeam.review.uncommitted`) and both in its menu. They review the root session (a drilled subagent's
+   session). Behavior: spec 06 → Code review.
 
 ### 3. Click behavior in this panel (reuse `ClickRouter`)
 
