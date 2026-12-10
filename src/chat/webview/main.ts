@@ -152,14 +152,10 @@ function renderHeader(v: ChatView): void {
   const actions = h('div', { class: 'actions' });
   if (hd.canCancel)
     actions.append(
-      // Escape stops the turn from anywhere in the chat while the composer's turn runs (#62).
-      iconButton(
-        'debug-stop',
-        v.composer.running ? 'Cancel the running turn (Esc)' : 'Cancel the running turn',
-        () => {
-          post({ type: 'cancel' });
-        },
-      ),
+      // Shown only while a turn runs, when Escape anywhere in the chat cancels it too (#62), subagent tabs included.
+      iconButton('debug-stop', 'Cancel the running turn (Esc)', () => {
+        post({ type: 'cancel' });
+      }),
     );
   // Shows the setting's state (#81): the icon, the tooltip and `aria-pressed` follow it.
   const toolToggle = iconButton(

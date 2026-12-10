@@ -296,8 +296,8 @@ button gets one, text buttons too; tree views: buttons only, row tooltips unchan
 - Tree views: VS Code shows the command title on toolbar and inline buttons and adds the keybinding itself.
   Two titles were vague out of a menu: `sunbeam.info.back` is now "Back to Parent", `sunbeam.reconnectSession`
   "Reconnect Session" (also in the context menu and the Command Palette).
-- Chat: the header Cancel says "Cancel the running turn (Esc)" (Esc only while the composer's turn runs, so
-  subagent tabs leave it out); Stop says "Stop the turn (Esc)"; permission options get a tooltip by ACP `kind`
+- Chat: the header Cancel says "Cancel the running turn (Esc)" (also on subagent tabs, where Escape cancels the
+  subagent); Stop says "Stop the turn (Esc)"; permission options get a tooltip by ACP `kind`
   (allow/reject, once/always; unknown kinds a neutral one); elicitation Open link / Accept / Decline / Cancel got
   tooltips; the code block Copy button got an `aria-label`.
 - Prompt editor: every button already had a tooltip. Its `Mod+Enter` sends, so Steer has no shortcut to show.
