@@ -108,12 +108,16 @@ export function highlightParts(
 
 /** What the composer is completing, from its text. */
 export type CompletionContext =
+  /** `//` as the first non-space characters (#131): a Prompt Library name typed so far (single line). */
+  | { kind: 'prompt'; query: string }
   | { kind: 'command'; query: string }
   /** After `/<name> `: the argument typed so far (single line). */
   | { kind: 'argument'; command: string; query: string }
   | { kind: 'none' };
 
 export function completionContext(text: string): CompletionContext {
+  const prompt = /^\s*\/\/([^\n]*)$/.exec(text);
+  if (prompt) return { kind: 'prompt', query: (prompt[1] ?? '').trimStart() };
   const name = /^\/(\S*)$/.exec(text);
   if (name) return { kind: 'command', query: name[1] ?? '' };
   const arg = /^\/(\S+) ([^\n]*)$/.exec(text);

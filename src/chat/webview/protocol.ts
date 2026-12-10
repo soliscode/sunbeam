@@ -63,6 +63,16 @@ export interface ComposerCommand {
     | undefined;
 }
 
+/** A Prompt Library prompt the composer offers after `//` (#131). */
+export interface ComposerPrompt {
+  id: string;
+  name: string;
+  /** The description, or the start of the body when there is none. */
+  description: string;
+  /** Where it comes from, for the details pane: Built-in, User or Repository. */
+  source: string;
+}
+
 interface ChatComposer {
   /** False for subagents (no input box at all). */
   visible: boolean;
@@ -71,6 +81,8 @@ interface ChatComposer {
   disabledReason?: string | undefined;
   running: boolean;
   commands: ComposerCommand[];
+  /** The Prompt Library (#131), offered after `//`. */
+  prompts: ComposerPrompt[];
   /** Prompts typed while the agent was busy, sent in order when the turn ends. */
   queued: QueuedPromptView[];
   /** Prompts sent in this session, oldest first, for ArrowUp / ArrowDown (#62). */
@@ -428,7 +440,7 @@ export interface RenderedTheme {
 
 /** The slash-command completion popup (integration tests, #80); undefined while it is closed. */
 export interface RenderedSuggestions {
-  kind: 'command' | 'argument' | 'history';
+  kind: 'command' | 'argument' | 'history' | 'prompt';
   /** The history list's "nothing matches" row (#62); empty otherwise. */
   empty: string;
   /** Lines each row's label takes (the history list shows up to three, #62). */
@@ -527,6 +539,11 @@ export type WebviewMessage =
   | { type: 'fixFinding'; itemId: string; index: number }
   /** The composer's Review button (#82): the host asks which review to run. */
   | { type: 'review' }
+  /**
+   * A Prompt Library prompt picked after `//` (#131): Enter sends it with the attachments (`send`), Tab puts its
+   * text into the composer. `typed` is what was typed, put back if the prompt cannot be used.
+   */
+  | { type: 'usePrompt'; id: string; send: boolean; attachmentIds: string[]; typed: string }
   | { type: 'openChat'; sessionId: string }
   | { type: 'openInfo' }
   /** A header setting (#37): the host shows the same QuickPick as the Sessions panel. */

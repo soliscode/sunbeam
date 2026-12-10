@@ -52,6 +52,20 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             ...(m['steer'] === true ? { steer: true } : {}),
           }
         : undefined;
+    case 'usePrompt':
+      return isString(m['id']) &&
+        typeof m['send'] === 'boolean' &&
+        isString(m['typed']) &&
+        Array.isArray(m['attachmentIds']) &&
+        m['attachmentIds'].every(isString)
+        ? {
+            type: 'usePrompt',
+            id: m['id'],
+            send: m['send'],
+            attachmentIds: m['attachmentIds'],
+            typed: m['typed'],
+          }
+        : undefined;
     case 'applySetting':
     case 'editPrompt':
       return isString(m['text']) ? { type: m['type'], text: m['text'] } : undefined;
@@ -191,7 +205,10 @@ function parseSuggestions(raw: unknown): RenderedSuggestions | undefined {
   const s = raw as Record<string, unknown>;
   const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   return {
-    kind: s['kind'] === 'argument' || s['kind'] === 'history' ? s['kind'] : 'command',
+    kind:
+      s['kind'] === 'argument' || s['kind'] === 'history' || s['kind'] === 'prompt'
+        ? s['kind']
+        : 'command',
     empty: typeof s['empty'] === 'string' ? s['empty'] : '',
     lines: Array.isArray(s['lines']) ? s['lines'].map(Number) : [],
     detailsShown: s['detailsShown'] === true,
