@@ -57,10 +57,11 @@ export interface FormContext {
 
 /** Starting values: "New session from this one" (#33). */
 export interface FormPrefill {
-  harnessId: string;
+  harnessId?: string | undefined;
   presetId?: string | undefined;
   folder: string;
-  replaces: { sessionId: string; title: string };
+  /** #33: the closed session the new one replaces; absent for a plain folder prefill (#61). */
+  replaces?: { sessionId: string; title: string } | undefined;
 }
 
 export interface FormLookups {
@@ -136,7 +137,7 @@ export class NewSessionFormModel {
       '';
     this.branch = this.defaultBranch();
     // #34: a replacement starts with the replaced session's title.
-    if (this.prefill?.replaces.title) {
+    if (this.prefill?.replaces?.title) {
       this.title = this.prefill.replaces.title;
       this.titleEdited = true;
     }
@@ -364,7 +365,7 @@ export class NewSessionFormModel {
       prompt: this.prompt.trim(),
       title: this.title.trim() || this.defaultTitle(),
       presetId: this.preset && this.preset !== DEFAULTS_PRESET ? this.preset : undefined,
-      replaces: this.prefill?.replaces.sessionId,
+      replaces: this.prefill?.replaces?.sessionId,
     };
   }
 
@@ -379,8 +380,10 @@ export class NewSessionFormModel {
     };
     const presetChoices = harness ? choices(presetItems(harness, this.preset || undefined)) : [];
     return {
-      title: this.prefill ? `New Session from "${this.prefill.replaces.title}"` : 'New Session',
-      ...(this.prefill ? { replaces: this.prefill.replaces.title } : {}),
+      title: this.prefill?.replaces
+        ? `New Session from "${this.prefill.replaces.title}"`
+        : 'New Session',
+      ...(this.prefill?.replaces ? { replaces: this.prefill.replaces.title } : {}),
       busy: this.busy,
       ...(this.formError ? { formError: this.formError } : {}),
       fields: {

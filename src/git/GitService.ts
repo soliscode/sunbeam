@@ -50,6 +50,12 @@ export interface GitService extends WorktreeProbe, BaseRefSource {
    * not in a git repository (#82).
    */
   branchCommits(nodeId: string, max?: number): Promise<BranchCommit[] | undefined>;
+  /**
+   * A changed file vs HEAD (#61): its diff (staged and unstaged), or the content of a file git does not track
+   * yet (or of any file in a repository without commits). Undefined when the file is not in a repository or
+   * has no changes.
+   */
+  fileChange(file: string): Promise<{ diff: string } | { content: string } | undefined>;
   /** All changes vs the merge-base, incl. untracked; undefined when git is unavailable. */
   branchChanges(nodeId: string): Promise<ChangedFile[] | undefined>;
   /**
@@ -498,6 +504,32 @@ export class VscodeGitService implements GitService, vscode.Disposable {
       }));
     } catch {
       return [];
+    }
+  }
+
+  async fileChange(file: string): Promise<{ diff: string } | { content: string } | undefined> {
+    const repo = await this.repoFor(path.dirname(file));
+    if (!repo) return undefined;
+    const readContent = async () => {
+      try {
+        return { content: await fs.readFile(file, 'utf8') };
+      } catch {
+        return undefined;
+      }
+    };
+    if (!repo.state.HEAD?.commit) return readContent();
+    const targets = new Set([file, await realpath(file)]);
+    // As in `workingChanges`: in `untrackedChanges`, or in `workingTreeChanges` with status UNTRACKED (7).
+    const untracked = [
+      ...repo.state.untrackedChanges,
+      ...repo.state.workingTreeChanges.filter((c) => (c.status as number) === 7),
+    ].some((c) => targets.has(c.uri.fsPath));
+    if (untracked) return readContent();
+    try {
+      const diff = await repo.diffWith('HEAD', file);
+      return diff.trim() ? { diff } : undefined;
+    } catch {
+      return undefined;
     }
   }
 

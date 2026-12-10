@@ -266,7 +266,7 @@ export class NewSessionForms implements vscode.Disposable {
     await model.init();
     const panel = vscode.window.createWebviewPanel(
       VIEW_TYPE,
-      prefill ? `New Session from ${prefill.replaces.title}` : 'New Session',
+      prefill?.replaces ? `New Session from ${prefill.replaces.title}` : 'New Session',
       vscode.ViewColumn.Active,
       {
         enableScripts: true,

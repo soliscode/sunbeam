@@ -297,6 +297,34 @@
         "icon": "$(git-commit)"
       },
       {
+        "command": "sunbeam.fixProblem",
+        "title": "Fix with Sunbeam",
+        "category": "Sunbeam"
+      },
+      {
+        "command": "sunbeam.scm.addToChat",
+        "title": "Add to Chat",
+        "category": "Sunbeam",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "sunbeam.scm.resolveConflicts",
+        "title": "Resolve Merge Conflicts with Sunbeam",
+        "category": "Sunbeam",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "sunbeam.editor.resolveConflicts",
+        "title": "Resolve Merge Conflicts with Sunbeam",
+        "category": "Sunbeam",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "sunbeam.test.fix",
+        "title": "Fix Test with Sunbeam",
+        "category": "Sunbeam"
+      },
+      {
         "command": "sunbeam.info.copyBranchName",
         "title": "Copy Branch Name",
         "category": "Sunbeam",
@@ -493,6 +521,11 @@
           "command": "sunbeam.dictation.cancel",
           "when": "sunbeam.dictating && resourceScheme == untitled && resourceFilename == 'Sunbeam Dictation'",
           "group": "navigation@2"
+        },
+        {
+          "command": "sunbeam.editor.resolveConflicts",
+          "when": "sunbeam.editorHasConflicts && resourceScheme == file",
+          "group": "navigation@90"
         }
       ],
       "commandPalette": [
@@ -631,6 +664,26 @@
         {
           "command": "sunbeam.filter.clear",
           "when": "sunbeam.filtered"
+        },
+        {
+          "command": "sunbeam.fixProblem",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.scm.addToChat",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.scm.resolveConflicts",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.editor.resolveConflicts",
+          "when": "sunbeam.editorHasConflicts"
+        },
+        {
+          "command": "sunbeam.test.fix",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -1013,6 +1066,37 @@
           "command": "sunbeam.filter.clear",
           "when": "sunbeam.filtered",
           "group": "3_clear@1"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "sunbeam.scm.addToChat",
+          "when": "scmProvider == git && scmResourceGroup != merge",
+          "group": "sunbeam@1"
+        },
+        {
+          "command": "sunbeam.scm.resolveConflicts",
+          "when": "scmProvider == git && scmResourceGroup == merge",
+          "group": "sunbeam@1"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "sunbeam.scm.resolveConflicts",
+          "when": "scmProvider == git && scmResourceGroup == merge",
+          "group": "inline"
+        },
+        {
+          "command": "sunbeam.scm.resolveConflicts",
+          "when": "scmProvider == git && scmResourceGroup == merge",
+          "group": "sunbeam@1"
+        }
+      ],
+      "testing/item/context": [
+        {
+          "command": "sunbeam.test.fix",
+          "when": "testResultState == failed || testResultState == errored",
+          "group": "sunbeam@1"
         }
       ]
     },
