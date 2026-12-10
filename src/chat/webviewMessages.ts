@@ -2,6 +2,7 @@
 import {
   type RenderedComposer,
   type RenderedItem,
+  type RenderedMarkdown,
   type RenderedScroll,
   type RenderedSuggestions,
   type RenderedTheme,
@@ -134,6 +135,11 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             untitledButtons: Array.isArray(m['untitledButtons'])
               ? m['untitledButtons'].map(String)
               : [],
+            // Test mode only, recorded as is (like `items`).
+            markdown:
+              typeof m['markdown'] === 'object' && m['markdown'] !== null
+                ? (m['markdown'] as RenderedMarkdown)
+                : undefined,
           }
         : undefined;
     default:

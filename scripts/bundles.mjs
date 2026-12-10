@@ -35,6 +35,16 @@ export function shippedBundles(production) {
       assetNames: '[name]',
     },
     {
+      // Mermaid (#69): too big for the chat bundle, so the chat webview loads it on the first diagram.
+      ...nodeOptions(production),
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      external: [],
+      entryPoints: ['src/chat/webview/mermaidChunk.ts'],
+      outfile: 'dist/mermaid.js',
+    },
+    {
       // New Session form (#32): a second webview, same sandbox rules; styles land in dist/newSession.css.
       ...nodeOptions(production),
       platform: 'browser',

@@ -29,6 +29,7 @@ import {
   type HostMessage,
   type RenderedComposer,
   type RenderedItem,
+  type RenderedMarkdown,
   type RenderedScroll,
   type RenderedSuggestions,
   type RenderedTheme,
@@ -162,12 +163,16 @@ export interface RenderedChat {
   attachments: string[];
   /** Buttons without a hover tooltip (#108); should be empty. */
   untitledButtons: string[];
+  /** Highlighting, math, Mermaid and CSP violations (#69). */
+  markdown?: RenderedMarkdown | undefined;
 }
 
 /** Strict CSP: nothing by default; our bundle's script (nonce) and the extension's dist folder only. */
 export function chatHtml(webview: vscode.Webview, dist: vscode.Uri, nonce: string): string {
   const script = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.js'));
   const style = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.css'));
+  // Loaded by the webview on the first Mermaid diagram (#69), with the same nonce.
+  const mermaid = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'mermaid.js'));
   const csp = [
     "default-src 'none'",
     `script-src 'nonce-${nonce}'`,
@@ -181,6 +186,7 @@ export function chatHtml(webview: vscode.Webview, dist: vscode.Uri, nonce: strin
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="sunbeam-mermaid" content="${mermaid.toString()}">
 <link rel="stylesheet" nonce="${nonce}" href="${style.toString()}">
 <title>Chat</title>
 </head>

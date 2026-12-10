@@ -23,6 +23,7 @@ import {
   type RenderedComposer,
   type RenderedComposerButton,
   type RenderedItem,
+  type RenderedMarkdown,
   type RenderedScroll,
   type RenderedSuggestions,
   type RenderedTheme,
@@ -36,6 +37,7 @@ import {
   onLastLine,
   PromptHistory,
 } from './promptHistory';
+import { MARKDOWN_CHANGED } from './markdown';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, ScrollPin } from './scrollPin';
 import { groupSummary, staysVisible, toolGroups, type ToolRow } from './toolGroups';
@@ -104,6 +106,18 @@ const resizes = new ResizeObserver(() => {
   }
 });
 resizes.observe(list);
+
+// Test mode (#69): CSP violations, and diagrams that render after the update that brought them.
+const cspViolations: string[] = [];
+document.addEventListener('securitypolicyviolation', (e) => {
+  cspViolations.push(
+    `${e.effectiveDirective} ${e.blockedURI} at ${e.sourceFile.split('/').pop() ?? ''}:${e.lineNumber}:${e.columnNumber}`,
+  );
+  if (view?.testMode) reportRendered();
+});
+document.addEventListener(MARKDOWN_CHANGED, () => {
+  if (view?.testMode) reportRendered();
+});
 
 function iconButton(id: string, title: string, onClick: () => void): HTMLButtonElement {
   const b = h('button', { class: 'icon-button', title, 'aria-label': title }, icon(id));
@@ -1258,6 +1272,7 @@ function reportRendered(): void {
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
     attachments: attachments.map((a) => a.label),
     untitledButtons: untitledButtons(document),
+    markdown: renderedMarkdown(),
     scroll: {
       pinned: pin.pinned,
       atBottom: distanceFromBottom(metrics()) <= BOTTOM_SLOP,
@@ -1266,6 +1281,31 @@ function reportRendered(): void {
       highlighted: highlighted(),
     },
   });
+}
+
+/** Test mode: highlighting, math and Mermaid as laid out (#69). */
+function renderedMarkdown(): RenderedMarkdown {
+  const keyword = list.querySelector<HTMLElement>('.hljs .hljs-keyword');
+  const code = keyword?.closest('code');
+  const formulas = [...list.querySelectorAll('.markdown math')];
+  const diagrams = [...list.querySelectorAll<HTMLElement>('.mermaid-diagram')].map(
+    (d) => d.querySelector('.mermaid-svg')?.shadowRoot?.querySelector('svg') ?? null,
+  );
+  return {
+    highlightedBlocks: list.querySelectorAll('.markdown pre code.hljs').length,
+    keywordColored:
+      !!keyword && !!code && getComputedStyle(keyword).color !== getComputedStyle(code).color,
+    formulas: formulas.length,
+    formulasLaidOut: formulas.filter((m) => m.getBoundingClientRect().width > 0).length,
+    diagrams: diagrams.filter((svg) => svg && svg.getBoundingClientRect().width > 0).length,
+    // Mermaid's CSS sets node shapes' fill; without it SVG paints them black.
+    diagramsStyled: diagrams.filter((svg) => {
+      const node = svg?.querySelector('.node rect, .node polygon, .node path');
+      return !!node && getComputedStyle(node).fill !== 'rgb(0, 0, 0)';
+    }).length,
+    mermaidSources: list.querySelectorAll('.markdown pre.mermaid-source').length,
+    cspViolations: [...cspViolations],
+  };
 }
 
 /** Test mode: the item `scrollTo` highlighted, if any, and whether it is within the view. */

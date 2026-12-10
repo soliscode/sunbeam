@@ -12,8 +12,11 @@ import path from 'node:path';
 const BUDGETS = {
   'dist/extension.js': 2 * 1024 * 1024,
   'dist/webview.js': 1 * 1024 * 1024,
+  // Loaded on demand by the chat webview (#69); ~5.3 MB, 1.5 MB of it elkjs (Mermaid's ELK layout).
+  'dist/mermaid.js': 6 * 1024 * 1024,
   'dist/newSession.js': 256 * 1024,
-  'dist/promptEditor.js': 512 * 1024,
+  // CodeMirror plus the chat's Markdown renderer for the preview (highlight.js, KaTeX since #69).
+  'dist/promptEditor.js': 1 * 1024 * 1024,
 };
 
 /** Files allowed in the VSIX (paths relative to the extension root). */
