@@ -525,7 +525,10 @@ export class SessionsPanel implements vscode.Disposable {
       const session = this.session(arg);
       if (session) await vscode.commands.executeCommand('sunbeam.showProtocolLog', session.id);
     });
-    register('sunbeam.newSession', () => this.newSession());
+    // An optional folder (#61: New Session… from an IDE action); menus pass tree items, which are ignored.
+    register('sunbeam.newSession', (folder?: unknown) =>
+      this.newSession(typeof folder === 'string' ? folder : undefined),
+    );
     register('sunbeam.refreshSessions', () => {
       this.provider.refresh();
     });
@@ -581,8 +584,11 @@ export class SessionsPanel implements vscode.Disposable {
   }
 
   /** `sunbeam.newSession`: opens the New Session form (#32); Create runs the plan. */
-  private async newSession(): Promise<void> {
-    await this.newSessionForms.open((plan) => this.submitPlan(plan));
+  private async newSession(folder?: string): Promise<void> {
+    await this.newSessionForms.open(
+      (plan) => this.submitPlan(plan),
+      folder ? { folder } : undefined,
+    );
   }
 
   /**

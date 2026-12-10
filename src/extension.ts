@@ -17,6 +17,7 @@ import { ChatPanelManager } from './chat/ChatPanels';
 import { registerChatCommands } from './chat/chatCommands';
 import { Dictation } from './chat/dictation';
 import { ReviewActions } from './chat/reviewActions';
+import { IdeActions } from './chat/ideActions';
 import { PromptEditors } from './chat/promptEditor';
 import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
@@ -50,6 +51,8 @@ export interface SunbeamApi {
   dictation: Dictation;
   /** Code review actions (#82). */
   review: ReviewActions;
+  /** Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts (#61). */
+  ideActions: IdeActions;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
   setPrompter(prompter: Prompter): void;
   worktrees: WorktreeService;
@@ -261,6 +264,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     },
   });
   let prompter: Prompter = new VscodePrompter();
+  const ideActions = new IdeActions({
+    store,
+    chat,
+    git: gitService,
+    selectedSession: () => selection.sessionId,
+  });
   const review: ReviewActions = new ReviewActions({
     store,
     sessions,
@@ -317,6 +326,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     promptEditors,
     dictation,
     review,
+    ideActions,
     selection,
     registerChatCommands({ store, broker, chat, selectedSession: () => selection.sessionId }),
   );
@@ -377,6 +387,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     promptEditors,
     dictation,
     review,
+    ideActions,
     setPrompter: (p) => {
       prompter = p;
     },

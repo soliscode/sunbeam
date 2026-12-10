@@ -277,6 +277,34 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #61 — IDE actions: Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts ✅
+
+Branch: `feature/ide-actions`. Decisions (user, 2026-12-09) recorded in #61: attach and draft, never send; target
+like Add Selection to Chat with a New Session… fallback; SCM attaches the diff; tests via diagnostics plus a Test
+Explorer action; conflicts from the Merge Changes group, its files and the editor title; errors and warnings only.
+
+- **Verified (VS Code 1.150's built-in Git extension):** Source Control group ids are `merge`, `index`,
+  `workingTree`, `untracked` (`scmProvider == git`). Resource-state commands get the selected states as separate
+  arguments; group commands get the groups (`id`, `resourceStates`). `testing/item/context` passes the `TestItem`
+  and has the `testResultState` context key. `Repository.diffWithHEAD(path)` diffs the working tree against the
+  index (`git diff -- path`), so `GitService.fileChange` uses `diffWith('HEAD', path)` for staged and unstaged
+  changes.
+- **Failing tests:** reading another extension's test results (`vscode.tests.testResults`) is proposed API, so
+  the Test Explorer action sends the test's name and source only; failures that a test extension publishes as
+  diagnostics get Fix with Sunbeam like any problem.
+- **Draft:** `setInput(..., { onlyIfEmpty: true })`, so a draft being written is never replaced (chips still
+  added). Attachments go through `ChatPanels.attach`, which opens the chat.
+- **New Session…:** `sunbeam.newSession` now takes an optional folder; `FormPrefill.harnessId` and `replaces` became
+  optional so the form can start on a folder without replacing a session (tree-item arguments from menus are
+  ignored).
+- **Session choice** uses `isWithinRoots` on each connected session's cwd and additional directories, so a session
+  in a worktree of the same repository does not receive files of the main checkout.
+- **Tests:** unit `test/unit/ideContext.test.ts` (problem, test, diff, new-file and conflict attachments, context
+  lines at file edges, truncation, conflict-marker detection incl. CRLF). Integration
+  `test/integration/ideActions.test.ts` against a temp repo with a real merge conflict: the quick fix via
+  `vscode.executeCodeActionProvider` (error yes, hint no), SCM diff and new-file chips, conflicts from the group and
+  the editor command, Fix Test, a draft being written is kept.
+
 ## #82 — Code review: review actions and finding cards for Codex, Claude Agent and Antigravity ✅
 
 Branch: `feature/code-review`. Scope widened to Claude Agent and Antigravity (user, 2026-12-09); decisions recorded
