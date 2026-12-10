@@ -1,0 +1,66 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-search-replay",
+    "title": "Mock Search Replay",
+    "version": "1.0.0"
+  },
+  "agentCapabilities": {
+    "loadSession": true,
+    "sessionCapabilities": {
+      "close": {}
+    }
+  },
+  "replayDelayMs": 1500,
+  "replay": {
+    "v1": [
+      {
+        "sessionUpdate": "user_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "search replay prompt"
+        }
+      },
+      {
+        "sessionUpdate": "agent_message_chunk",
+        "messageId": "m-needle",
+        "content": {
+          "type": "text",
+          "text": "needle-replay: the auth check lives in login.ts."
+        }
+      },
+      {
+        "sessionUpdate": "agent_message_chunk",
+        "messageId": "m-pad",
+        "content": {
+          "type": "text",
+          "text": "Padding paragraph 1: more of the reply so the chat is taller than the view.\n\nPadding paragraph 2: more of the reply so the chat is taller than the view.\n\nPadding paragraph 3: more of the reply so the chat is taller than the view.\n\nPadding paragraph 4: more of the reply so the chat is taller than the view.\n\nPadding paragraph 5: more of the reply so the chat is taller than the view.\n\nPadding paragraph 6: more of the reply so the chat is taller than the view.\n\nPadding paragraph 7: more of the reply so the chat is taller than the view.\n\nPadding paragraph 8: more of the reply so the chat is taller than the view.\n\nPadding paragraph 9: more of the reply so the chat is taller than the view.\n\nPadding paragraph 10: more of the reply so the chat is taller than the view.\n\nPadding paragraph 11: more of the reply so the chat is taller than the view.\n\nPadding paragraph 12: more of the reply so the chat is taller than the view.\n\nPadding paragraph 13: more of the reply so the chat is taller than the view.\n\nPadding paragraph 14: more of the reply so the chat is taller than the view.\n\nPadding paragraph 15: more of the reply so the chat is taller than the view.\n\nPadding paragraph 16: more of the reply so the chat is taller than the view.\n\nPadding paragraph 17: more of the reply so the chat is taller than the view.\n\nPadding paragraph 18: more of the reply so the chat is taller than the view.\n\nPadding paragraph 19: more of the reply so the chat is taller than the view.\n\nPadding paragraph 20: more of the reply so the chat is taller than the view.\n\nPadding paragraph 21: more of the reply so the chat is taller than the view.\n\nPadding paragraph 22: more of the reply so the chat is taller than the view.\n\nPadding paragraph 23: more of the reply so the chat is taller than the view.\n\nPadding paragraph 24: more of the reply so the chat is taller than the view.\n\nPadding paragraph 25: more of the reply so the chat is taller than the view.\n\nPadding paragraph 26: more of the reply so the chat is taller than the view.\n\nPadding paragraph 27: more of the reply so the chat is taller than the view.\n\nPadding paragraph 28: more of the reply so the chat is taller than the view.\n\nPadding paragraph 29: more of the reply so the chat is taller than the view.\n\nPadding paragraph 30: more of the reply so the chat is taller than the view.\n\nPadding paragraph 31: more of the reply so the chat is taller than the view.\n\nPadding paragraph 32: more of the reply so the chat is taller than the view.\n\nPadding paragraph 33: more of the reply so the chat is taller than the view.\n\nPadding paragraph 34: more of the reply so the chat is taller than the view.\n\nPadding paragraph 35: more of the reply so the chat is taller than the view.\n\nPadding paragraph 36: more of the reply so the chat is taller than the view.\n\nPadding paragraph 37: more of the reply so the chat is taller than the view.\n\nPadding paragraph 38: more of the reply so the chat is taller than the view.\n\nPadding paragraph 39: more of the reply so the chat is taller than the view.\n\nPadding paragraph 40: more of the reply so the chat is taller than the view.\n\nPadding paragraph 41: more of the reply so the chat is taller than the view.\n\nPadding paragraph 42: more of the reply so the chat is taller than the view.\n\nPadding paragraph 43: more of the reply so the chat is taller than the view.\n\nPadding paragraph 44: more of the reply so the chat is taller than the view.\n\nPadding paragraph 45: more of the reply so the chat is taller than the view.\n\nPadding paragraph 46: more of the reply so the chat is taller than the view.\n\nPadding paragraph 47: more of the reply so the chat is taller than the view.\n\nPadding paragraph 48: more of the reply so the chat is taller than the view.\n\nPadding paragraph 49: more of the reply so the chat is taller than the view.\n\nPadding paragraph 50: more of the reply so the chat is taller than the view.\n\nPadding paragraph 51: more of the reply so the chat is taller than the view.\n\nPadding paragraph 52: more of the reply so the chat is taller than the view.\n\nPadding paragraph 53: more of the reply so the chat is taller than the view.\n\nPadding paragraph 54: more of the reply so the chat is taller than the view.\n\nPadding paragraph 55: more of the reply so the chat is taller than the view.\n\nPadding paragraph 56: more of the reply so the chat is taller than the view.\n\nPadding paragraph 57: more of the reply so the chat is taller than the view.\n\nPadding paragraph 58: more of the reply so the chat is taller than the view.\n\nPadding paragraph 59: more of the reply so the chat is taller than the view.\n\nPadding paragraph 60: more of the reply so the chat is taller than the view."
+        }
+      }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-needle",
+          "content": {
+            "type": "text",
+            "text": "needle-replay: the auth check lives in login.ts."
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-pad",
+          "content": {
+            "type": "text",
+            "text": "Padding paragraph 1: more of the reply so the chat is taller than the view.\n\nPadding paragraph 2: more of the reply so the chat is taller than the view.\n\nPadding paragraph 3: more of the reply so the chat is taller than the view.\n\nPadding paragraph 4: more of the reply so the chat is taller than the view.\n\nPadding paragraph 5: more of the reply so the chat is taller than the view.\n\nPadding paragraph 6: more of the reply so the chat is taller than the view.\n\nPadding paragraph 7: more of the reply so the chat is taller than the view.\n\nPadding paragraph 8: more of the reply so the chat is taller than the view.\n\nPadding paragraph 9: more of the reply so the chat is taller than the view.\n\nPadding paragraph 10: more of the reply so the chat is taller than the view.\n\nPadding paragraph 11: more of the reply so the chat is taller than the view.\n\nPadding paragraph 12: more of the reply so the chat is taller than the view.\n\nPadding paragraph 13: more of the reply so the chat is taller than the view.\n\nPadding paragraph 14: more of the reply so the chat is taller than the view.\n\nPadding paragraph 15: more of the reply so the chat is taller than the view.\n\nPadding paragraph 16: more of the reply so the chat is taller than the view.\n\nPadding paragraph 17: more of the reply so the chat is taller than the view.\n\nPadding paragraph 18: more of the reply so the chat is taller than the view.\n\nPadding paragraph 19: more of the reply so the chat is taller than the view.\n\nPadding paragraph 20: more of the reply so the chat is taller than the view.\n\nPadding paragraph 21: more of the reply so the chat is taller than the view.\n\nPadding paragraph 22: more of the reply so the chat is taller than the view.\n\nPadding paragraph 23: more of the reply so the chat is taller than the view.\n\nPadding paragraph 24: more of the reply so the chat is taller than the view.\n\nPadding paragraph 25: more of the reply so the chat is taller than the view.\n\nPadding paragraph 26: more of the reply so the chat is taller than the view.\n\nPadding paragraph 27: more of the reply so the chat is taller than the view.\n\nPadding paragraph 28: more of the reply so the chat is taller than the view.\n\nPadding paragraph 29: more of the reply so the chat is taller than the view.\n\nPadding paragraph 30: more of the reply so the chat is taller than the view.\n\nPadding paragraph 31: more of the reply so the chat is taller than the view.\n\nPadding paragraph 32: more of the reply so the chat is taller than the view.\n\nPadding paragraph 33: more of the reply so the chat is taller than the view.\n\nPadding paragraph 34: more of the reply so the chat is taller than the view.\n\nPadding paragraph 35: more of the reply so the chat is taller than the view.\n\nPadding paragraph 36: more of the reply so the chat is taller than the view.\n\nPadding paragraph 37: more of the reply so the chat is taller than the view.\n\nPadding paragraph 38: more of the reply so the chat is taller than the view.\n\nPadding paragraph 39: more of the reply so the chat is taller than the view.\n\nPadding paragraph 40: more of the reply so the chat is taller than the view.\n\nPadding paragraph 41: more of the reply so the chat is taller than the view.\n\nPadding paragraph 42: more of the reply so the chat is taller than the view.\n\nPadding paragraph 43: more of the reply so the chat is taller than the view.\n\nPadding paragraph 44: more of the reply so the chat is taller than the view.\n\nPadding paragraph 45: more of the reply so the chat is taller than the view.\n\nPadding paragraph 46: more of the reply so the chat is taller than the view.\n\nPadding paragraph 47: more of the reply so the chat is taller than the view.\n\nPadding paragraph 48: more of the reply so the chat is taller than the view.\n\nPadding paragraph 49: more of the reply so the chat is taller than the view.\n\nPadding paragraph 50: more of the reply so the chat is taller than the view.\n\nPadding paragraph 51: more of the reply so the chat is taller than the view.\n\nPadding paragraph 52: more of the reply so the chat is taller than the view.\n\nPadding paragraph 53: more of the reply so the chat is taller than the view.\n\nPadding paragraph 54: more of the reply so the chat is taller than the view.\n\nPadding paragraph 55: more of the reply so the chat is taller than the view.\n\nPadding paragraph 56: more of the reply so the chat is taller than the view.\n\nPadding paragraph 57: more of the reply so the chat is taller than the view.\n\nPadding paragraph 58: more of the reply so the chat is taller than the view.\n\nPadding paragraph 59: more of the reply so the chat is taller than the view.\n\nPadding paragraph 60: more of the reply so the chat is taller than the view."
+          }
+        }
+      }
+    ]
+  }
+}

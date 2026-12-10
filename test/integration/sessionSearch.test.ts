@@ -16,6 +16,21 @@ suite('Search Sessions (integration)', function () {
   const config = () => vscode.workspace.getConfiguration('sunbeam');
   const rendered = () => api.chat.rendered(sessionId);
 
+  /**
+   * The chat stays away from the bottom and does not follow new content once item heights have settled (right after
+   * the jump, `content-visibility` placeholders can make a chat scrolled to its top report "at the bottom").
+   */
+  async function staysOffBottom(id: string): Promise<void> {
+    await waitFor(
+      () => {
+        const s = api.chat.rendered(id)?.scroll;
+        return !!s && s.overflows && !s.atBottom && !s.pinned;
+      },
+      5000,
+      'the chat stays at the match, not at the bottom',
+    );
+  }
+
   async function turn(text: string, n: number): Promise<void> {
     api.chat.testInput(sessionId, text);
     api.chat.testClick(sessionId, '.send');
@@ -34,21 +49,23 @@ suite('Search Sessions (integration)', function () {
     api = await ext.activate();
     api.setPrompter(prompter);
     api.setInteractionBroker(undefined);
-    const launch = mockLaunch('chat-scroll');
+    const harness = (id: string, displayName: string, scenario: string) => {
+      const launch = mockLaunch(scenario);
+      return { id, displayName, command: launch.command, args: launch.args, env: launch.env };
+    };
     await config().update(
       'harnesses',
       [
-        {
-          id: 'mock-search',
-          displayName: 'Mock search',
-          command: launch.command,
-          args: launch.args,
-          env: launch.env,
-        },
+        harness('mock-search', 'Mock search', 'chat-scroll'),
+        harness('mock-search-replay', 'Mock search replay', 'search-replay'),
       ],
       vscode.ConfigurationTarget.Global,
     );
-    await waitFor(() => !!api.registry.get('mock-search'), 5000, 'search harness');
+    await waitFor(
+      () => !!api.registry.get('mock-search') && !!api.registry.get('mock-search-replay'),
+      5000,
+      'search harnesses',
+    );
     const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     sessionId = (await api.sessions.startSession('mock-search', workspace)).id;
     api.store.updateRecord(sessionId, { titleOverride: 'Search target session' });
@@ -61,6 +78,7 @@ suite('Search Sessions (integration)', function () {
 
   suiteTeardown(async () => {
     prompter.reset();
+    await config().update('reconnectOnStartup', undefined, vscode.ConfigurationTarget.Global);
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
   });
 
@@ -85,9 +103,8 @@ suite('Search Sessions (integration)', function () {
       5000,
       'the match is highlighted',
     );
-    const scroll = rendered()!.scroll;
-    assert.equal(scroll.highlighted?.inView, true, 'the match is in view');
-    assert.equal(scroll.atBottom, false, 'the view left the bottom');
+    assert.equal(rendered()!.scroll.highlighted?.inView, true, 'the match is in view');
+    await staysOffBottom(sessionId);
   });
 
   test('a closed chat opens at the match once it has loaded', async () => {
@@ -106,7 +123,7 @@ suite('Search Sessions (integration)', function () {
       10_000,
       'the reopened chat shows the match',
     );
-    assert.equal(rendered()!.scroll.atBottom, false);
+    await staysOffBottom(sessionId);
   });
 
   test('titles and archived sessions are searched too', async () => {
@@ -131,5 +148,50 @@ suite('Search Sessions (integration)', function () {
     } finally {
       api.store.updateRecord(sessionId, { archived: false });
     }
+  });
+
+  // Last: it reloads every session.
+  test('a restored session: the replay rebuilds the chat, which scrolls to the match again', async () => {
+    const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    const id = (await api.sessions.startSession('mock-search-replay', workspace)).id;
+    await api.sessions.prompt(id, 'search replay prompt');
+    await waitFor(() => api.store.get(id)?.state === 'idle', 10_000, 'idle');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await config().update('reconnectOnStartup', false, vscode.ConfigurationTarget.Global);
+    await (
+      await api.simulateReload()
+    ).reconnected;
+    assert.equal(api.store.getSession(id)?.history, 'cache');
+    const cached = api.store
+      .get(id)!
+      .transcript.find((t) => t.kind === 'message' && t.text.startsWith('needle-replay'));
+    assert.ok(cached, 'the match is in the cache');
+
+    prompter.reset();
+    prompter.searchQuery = 'needle-replay';
+    prompter.searchWith = (items) => items[0];
+    await vscode.commands.executeCommand('sunbeam.searchSessions');
+    assert.equal(prompter.picks[0]!.length, 1, JSON.stringify(prompter.picks[0]));
+
+    // Opening the chat reconnects the session; `session/load` replays after 1.5 s and replaces the cached items.
+    await waitFor(
+      () => api.store.getSession(id)?.history === 'replay' && !api.store.isReplaying(id),
+      15_000,
+      'replayed',
+    );
+    assert.ok(
+      !api.store.get(id)!.transcript.includes(cached),
+      'the replay replaced the cached item',
+    );
+    await waitFor(
+      () => {
+        const r = api.chat.rendered(id);
+        const target = r?.items.find((i) => i.text.includes('needle-replay'));
+        return !!target && r?.scroll.highlighted?.id === target.id && r.scroll.highlighted.inView;
+      },
+      10_000,
+      'the replayed match is highlighted and in view',
+    );
+    await staysOffBottom(id);
   });
 });

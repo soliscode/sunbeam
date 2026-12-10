@@ -312,22 +312,28 @@ skipped, since the chat cannot show them.
   `alwaysShow`, so our matching (all words, anywhere), not VS Code's fuzzy label filter, decides what is listed.
 - **Opening at the match**: `ChatPanels.open(id, { scrollToItem })`. The chat finds the entry by object, else by
   `messageId` / `toolCallId` / `compactionId` (or role and text), so it is found again after a history replay rebuilt
-  the transcript. While it is not in the chat yet (tab still loading, replay running) the target stays pending and is
-  retried after every update, for 30 s. A hidden tool call scrolls to its run's line (#81). A title match opens the
-  chat without scrolling.
+  the transcript. While it is not in the chat yet (tab still loading) the target stays pending and is retried after
+  every update, for 30 s. Opening a restored session reconnects it (review finding, fixed): while the agent starts, the
+  chat scrolls to the cached item; while the replay streams it waits (the chat below the item is still growing); once
+  the session has settled it scrolls again if the replay rebuilt the item. The target is kept, and its 30 s restart,
+  for as long as the reconnect runs. A hidden tool call scrolls to its run's line (#81). A title match opens the chat
+  without scrolling.
 - **Limits**: a disconnected session's search covers only its cache (`transcript.cacheItems`, last 500 items).
-  Opening a restored session reconnects it; if the replay replaces the transcript after the chat has scrolled, the
-  view follows the replay like any reopened chat. Cached subagent transcripts are not restored (§3.5), so subagents
+  Cached subagent transcripts are not restored (§3.5), so subagents
   of disconnected sessions are not searched.
 - **Tests**: unit `test/unit/sessionSearch.test.ts` (query words, matching, snippets, `/clear`, every hit kind,
   archived / cached / subagent sessions and ordering, limit, QuickPick rows, finding the chat item after a replay);
   integration `test/integration/sessionSearch.test.ts` (mock agent: the picked match is highlighted and in view in an
-  open chat and in a closed chat that reopens; title and archived matches; the no-match row). The chat's test report
+  open chat, in a closed chat that reopens, and in a restored session whose `session/load` replay (scenario
+  `search-replay`, new mock option `replayDelayMs`) replaces the cached chat; title and archived matches; the no-match
+  row). The test fails without the fix. The scroll checks wait for settled item heights: right after a jump to the
+  top, `content-visibility` placeholders can make the chat report "at the bottom", which made an early version of
+  these tests flaky. The chat's test report
   gained `scroll.highlighted`.
 
-`npm run check:full`: `check`, 340 unit tests, the packaging gate and 118 of 119 integration tests passed. The one
-failure is the #107 git merge-base test ("an empty list after push"). It is intermittent: on this branch it failed
-twice, then passed alone, and it passed on `main`. Tracked in #109.
+`npm run check:full` passed: 340 unit tests, 120 integration tests, the packaging gate and the VSIX smoke test. An
+earlier run failed the #107 git merge-base test ("an empty list after push"), which is intermittent (it passed alone
+and on `main`); tracked in #109.
 
 ## #108 — Hover tooltips on every button in the Sessions, Session Info and chat views ✅
 

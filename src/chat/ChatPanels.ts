@@ -89,11 +89,21 @@ export interface OpenChatOptions {
   preserveFocus?: boolean | undefined;
 }
 
-/** How long a scroll target waits for its item to appear in the chat (e.g. during a history replay). */
+/**
+ * How long a transcript scroll target waits for its item to appear in the chat once the session is settled (not
+ * reconnecting or replaying history; while it is, the target is kept).
+ */
 const PENDING_SCROLL_MS = 30_000;
 
 type ScrollTarget =
-  { kind: 'request'; key: string } | { kind: 'item'; item: TranscriptItem; until: number };
+  | { kind: 'request'; key: string }
+  | {
+      kind: 'item';
+      item: TranscriptItem;
+      until: number;
+      /** The chat item last scrolled to; a replay rebuilds the chat with new IDs, and then it scrolls again. */
+      scrolledTo?: string | undefined;
+    };
 
 export interface ChatPanelDeps {
   store: SessionStore;
@@ -333,6 +343,8 @@ class ChatPanel implements vscode.Disposable {
     for (const text of this.pendingInserts) this.post({ type: 'insertText', text });
     this.pendingInserts = [];
     this.takeRestoredDraft();
+    // A new snapshot renders the chat afresh: scroll to the target again.
+    if (this.pendingScroll?.kind === 'item') this.pendingScroll.scrolledTo = undefined;
     this.scrollToPending();
   }
 
@@ -384,22 +396,47 @@ class ChatPanel implements vscode.Disposable {
     this.scrollToPending();
   }
 
-  /** Scrolls to the pending target once the webview is ready and shows it; else it stays pending. */
+  /**
+   * Scrolls to the pending target once the webview is ready and shows it; else it stays pending. A transcript
+   * target is kept while the session reconnects or replays its history (opening a restored session reconnects
+   * it): the replay replaces the cached transcript the chat scrolled to, so it scrolls again once the item is back.
+   */
   private scrollToPending(): void {
     const target = this.pendingScroll;
     const node = this.node();
     if (!target || !node || !this.ready) return;
-    if (target.kind === 'item' && Date.now() > target.until) {
+    if (target.kind === 'request') {
+      const itemId = chatItems(this.ctx, node).find((i) => 'key' in i && i.key === target.key)?.id;
+      if (!itemId) return;
+      this.pendingScroll = undefined;
+      this.post({ type: 'scrollTo', itemId });
+      return;
+    }
+    const phase = this.reconnectPhase();
+    if (phase) target.until = Date.now() + PENDING_SCROLL_MS;
+    else if (Date.now() > target.until) {
       this.pendingScroll = undefined;
       return;
     }
-    const itemId =
-      target.kind === 'request'
-        ? chatItems(this.ctx, node).find((i) => 'key' in i && i.key === target.key)?.id
-        : chatItemIdOf(node, target.item);
+    // While the replay streams, the chat below the item is still growing: scroll once it has ended.
+    if (phase === 'replaying') return;
+    const itemId = chatItemIdOf(node, target.item);
     if (!itemId) return;
-    this.pendingScroll = undefined;
+    if (!phase) this.pendingScroll = undefined;
+    if (itemId === target.scrolledTo) return;
+    target.scrolledTo = itemId;
     this.post({ type: 'scrollTo', itemId });
+  }
+
+  /**
+   * Where the node's session is in a reconnect: `launching` (the agent is starting; the chat still shows the cached
+   * history, which a replay may replace), `replaying` (the history is being rebuilt), or undefined when settled.
+   */
+  private reconnectPhase(): 'launching' | 'replaying' | undefined {
+    const root = this.deps.store.rootOf(this.sessionId);
+    if (!root) return undefined;
+    if (this.deps.store.isReplaying(root.id)) return 'replaying';
+    return root.issue?.kind === 'reconnecting' ? 'launching' : undefined;
   }
 
   addAttachment(attachment: PromptAttachment): void {

@@ -73,6 +73,8 @@ export interface Scenario {
   prompt: { v1?: Step[] | undefined; v2?: Step[] | undefined };
   /** Updates replayed on `session/load` (v1) / `session/resume` with replay (v2). */
   replay?: { v1?: Json[] | undefined; v2?: Json[] | undefined } | undefined;
+  /** v1 `session/load`: wait this long before replaying (the client shows its cached chat meanwhile, #77). */
+  replayDelayMs?: number | undefined;
   /**
    * Live updates sent right after `session/load` / `session/resume` responded (e.g. re-announcing subagents).
    * Each may carry `onSession` to send it on another session (a child's).
@@ -469,6 +471,7 @@ const v1Agent = v1
     if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
     sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });
     afterSetup(1, client, params.sessionId, params.cwd);
+    if (scenario.replayDelayMs) await sleep(scenario.replayDelayMs);
     for (const update of expand(scenario.replay?.v1 ?? [], {
       cwd: params.cwd,
       sessionId: params.sessionId,
