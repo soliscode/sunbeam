@@ -285,6 +285,36 @@
         "icon": "$(git-commit)"
       },
       {
+        "command": "sunbeam.review.file",
+        "title": "Review File",
+        "category": "Sunbeam",
+        "icon": "$(code-review)"
+      },
+      {
+        "command": "sunbeam.prompts.add",
+        "title": "Add Prompt",
+        "category": "Sunbeam",
+        "icon": "$(add)"
+      },
+      {
+        "command": "sunbeam.prompts.edit",
+        "title": "Edit Prompt",
+        "category": "Sunbeam",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "sunbeam.prompts.delete",
+        "title": "Delete Prompt",
+        "category": "Sunbeam",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "sunbeam.prompts.openFile",
+        "title": "Open Prompt File",
+        "category": "Sunbeam",
+        "icon": "$(go-to-file)"
+      },
+      {
         "command": "sunbeam.fixProblem",
         "title": "Fix with Sunbeam",
         "category": "Sunbeam"
@@ -647,6 +677,18 @@
         {
           "command": "sunbeam.test.fix",
           "when": "false"
+        },
+        {
+          "command": "sunbeam.prompts.edit",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.prompts.delete",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.prompts.openFile",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -724,6 +766,11 @@
           "command": "sunbeam.reconnectAll",
           "when": "view == sunbeam.sessions",
           "group": "3_import@2"
+        },
+        {
+          "command": "sunbeam.prompts.add",
+          "when": "view == sunbeam.prompts",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
@@ -966,6 +1013,31 @@
           "command": "sunbeam.info.copyRelativeFilePath",
           "when": "view == sunbeam.info && viewItem == sunbeam.info.file",
           "group": "3_copy@2"
+        },
+        {
+          "command": "sunbeam.prompts.edit",
+          "when": "view == sunbeam.prompts && viewItem =~ /^sunbeam\\.prompt\\.(builtin|user|workspace)/",
+          "group": "inline@1"
+        },
+        {
+          "command": "sunbeam.prompts.delete",
+          "when": "view == sunbeam.prompts && viewItem =~ /^sunbeam\\.prompt\\..*\\.deletable/",
+          "group": "inline@2"
+        },
+        {
+          "command": "sunbeam.prompts.edit",
+          "when": "view == sunbeam.prompts && viewItem =~ /^sunbeam\\.prompt\\.(builtin|user|workspace)/",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "sunbeam.prompts.openFile",
+          "when": "view == sunbeam.prompts && viewItem =~ /^sunbeam\\.prompt\\.(workspace|ignored)/",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "sunbeam.prompts.delete",
+          "when": "view == sunbeam.prompts && viewItem =~ /^sunbeam\\.prompt\\..*\\.deletable/",
+          "group": "2_delete@1"
         }
       ],
       "editor/context": [
@@ -1055,6 +1127,20 @@
           "command": "sunbeam.test.fix",
           "when": "testResultState == failed || testResultState == errored",
           "group": "sunbeam@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "sunbeam.review.file",
+          "when": "!explorerResourceIsFolder && resourceScheme == file",
+          "group": "9_sunbeam@1"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "sunbeam.review.file",
+          "when": "resourceScheme == file",
+          "group": "9_sunbeam@1"
         }
       ]
     },
@@ -1393,6 +1479,12 @@
           "name": "AI Sessions",
           "icon": "media/sessions.svg",
           "contextualTitle": "Sunbeam"
+        },
+        {
+          "id": "sunbeam.prompts",
+          "name": "Prompt Library",
+          "icon": "media/sessions.svg",
+          "contextualTitle": "Sunbeam"
         }
       ],
       "sunbeamInfo": [
@@ -1452,18 +1544,24 @@
         "command": "sunbeam.promptEditor.handledInWebview",
         "key": "ctrl+z",
         "mac": "cmd+z",
-        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor' || activeWebviewPanelId == 'sunbeam.promptLibraryEditor'"
       },
       {
         "command": "sunbeam.promptEditor.handledInWebview",
         "key": "ctrl+shift+z",
         "mac": "cmd+shift+z",
-        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor' || activeWebviewPanelId == 'sunbeam.promptLibraryEditor'"
       },
       {
         "command": "sunbeam.promptEditor.handledInWebview",
         "key": "ctrl+y",
-        "when": "activeWebviewPanelId == 'sunbeam.promptEditor'"
+        "when": "activeWebviewPanelId == 'sunbeam.promptEditor' || activeWebviewPanelId == 'sunbeam.promptLibraryEditor'"
+      },
+      {
+        "command": "sunbeam.promptEditor.handledInWebview",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeWebviewPanelId == 'sunbeam.promptLibraryEditor'"
       }
     ],
     "submenus": [

@@ -10,5 +10,6 @@
 !dist/webview.css
 !dist/newSession.css
 !dist/promptEditor.css
+!dist/promptLibrary.css
 !dist/codicon.ttf
 !media/**

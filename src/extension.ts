@@ -30,6 +30,11 @@ import { WorktreeService } from './git/WorktreeService';
 import { AttentionService } from './attention/AttentionService';
 import { ErrorNotifier } from './attention/ErrorNotifier';
 import { nodeTitle } from './chat/chatPresentation';
+import { PromptRunner } from './chat/promptRunner';
+import { PromptLibrary, USER_LIBRARY_KEY } from './prompts/PromptLibrary';
+import { composerPrompts } from './prompts/presentation';
+import { PromptLibraryEditors } from './views/PromptLibraryEditors';
+import { PromptLibraryPanel } from './views/PromptLibraryPanel';
 import { type ConnectionIssue } from './model/types';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
@@ -52,6 +57,13 @@ export interface SunbeamApi {
   dictation: Dictation;
   /** Code review actions (#82). */
   review: ReviewActions;
+  /** The Prompt Library (#131). */
+  promptLibrary: PromptLibrary;
+  /** Fills a library prompt's variables for a session (#131). */
+  promptRunner: PromptRunner;
+  /** The Prompt Library editor tabs and view (#131). */
+  promptLibraryEditors: PromptLibraryEditors;
+  promptLibraryPanel: PromptLibraryPanel;
   /** Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts (#61). */
   ideActions: IdeActions;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
@@ -200,6 +212,10 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     }),
   );
 
+  // Prompt Library (#131): the user library syncs with Settings Sync.
+  context.globalState.setKeysForSync([USER_LIBRARY_KEY]);
+  const promptLibrary = new PromptLibrary({ globalState: context.globalState, log });
+  context.subscriptions.push(promptLibrary);
   const selection = new SelectionService();
   const links = new DefaultLinkService(store, gitService, log);
   // The chat's "Show in Session Info" needs the Sessions panel, which needs the chat: bound late.
@@ -244,6 +260,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     editPrompt: (id, text): Promise<void> => promptEditors.openEditor(id, text),
     dictate: (): Promise<void> => dictation.start(),
     review: (id): Promise<void> => review.run(id),
+    prompts: () => composerPrompts(promptLibrary.current()),
+    onDidChangePrompts: promptLibrary.onDidChange,
+    usePrompt: async (id, promptId) => {
+      const prompt = promptLibrary.get(promptId);
+      return prompt ? promptRunner.resolve(id, prompt) : undefined;
+    },
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   const promptEditors: PromptEditors = new PromptEditors({
@@ -262,10 +284,14 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     git: gitService,
     selectedSession: () => selection.sessionId,
   });
+  const promptRunner = new PromptRunner({ store, git: gitService, prompter: () => prompter });
+  context.subscriptions.push(promptRunner);
   const review: ReviewActions = new ReviewActions({
     store,
     sessions,
     git: gitService,
+    library: promptLibrary,
+    runner: promptRunner,
     prompter: () => prompter,
     currentSession: () =>
       chat.lastActiveChat() ?? [selection.sessionId].find((id) => id && store.get(id)),
@@ -273,6 +299,24 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       chat.open(id);
     },
   });
+  const promptLibraryEditors = new PromptLibraryEditors({
+    library: promptLibrary,
+    harnesses: () =>
+      registry
+        .getAll()
+        .map((h) => ({ id: h.id, name: h.displayName }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    prompter: () => prompter,
+    extensionUri: context.extensionUri,
+    log,
+    testMode: context.extensionMode === vscode.ExtensionMode.Test,
+  });
+  const promptLibraryPanel = new PromptLibraryPanel({
+    library: promptLibrary,
+    editors: promptLibraryEditors,
+    prompter: () => prompter,
+  });
+  context.subscriptions.push(promptLibraryEditors, promptLibraryPanel);
   const worktrees = new WorktreeService(gitService, log);
   const sessionsPanel = new SessionsPanel({
     store,
@@ -378,6 +422,10 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     promptEditors,
     dictation,
     review,
+    promptLibrary,
+    promptRunner,
+    promptLibraryEditors,
+    promptLibraryPanel,
     ideActions,
     setPrompter: (p) => {
       prompter = p;
