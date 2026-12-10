@@ -406,6 +406,17 @@ const editButton = iconButton('edit', 'Edit the prompt in an editor', () => {
   post({ type: 'editPrompt', text: input.value });
 });
 editButton.dataset['action'] = 'edit-prompt';
+/**
+ * Dictation (#89): VS Code's Editor Dictation types into a scratch editor; Insert into Chat (or this button
+ * again) puts the text at the cursor here.
+ */
+const DICTATE_TITLE =
+  "Dictate with VS Code's Editor Dictation (audio goes wherever VS Code's dictation sends it)";
+const dictateButton = iconButton('mic', DICTATE_TITLE, () => {
+  hideSuggestions();
+  post({ type: 'dictate' });
+});
+dictateButton.dataset['action'] = 'dictate';
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
@@ -433,6 +444,7 @@ composer.append(
       slashButton,
       historyButton,
       editButton,
+      dictateButton,
     ),
     h('div', { class: 'end' }, steerButton, sendButton),
   ),
@@ -476,6 +488,33 @@ function restoreInput(text: string): void {
 }
 
 /** The prompt editor (#94) sent the prompt (empty text) or kept it (its text), or closed unchanged. */
+/** Dictated text (#89) at the cursor, with a space before it when it would run into a word. */
+function insertText(text: string): void {
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  const before = input.value.slice(0, start);
+  const spaced = before && !/\s$/.test(before) ? ` ${text}` : text;
+  input.setRangeText(spaced, start, end, 'end');
+  history.reset();
+  hideSuggestions();
+  renderGhost('');
+  renderSendButton();
+  autosize();
+  input.focus();
+  reportRendered();
+}
+
+/** The mic button while dictation runs (#89): pressed, and its click inserts. */
+function setDictating(active: boolean): void {
+  dictateButton.classList.toggle('pressed', active);
+  dictateButton.replaceChildren(icon(active ? 'mic-filled' : 'mic'));
+  const title = active ? 'Insert the dictated text' : DICTATE_TITLE;
+  dictateButton.title = title;
+  dictateButton.setAttribute('aria-label', title);
+  dictateButton.setAttribute('aria-pressed', String(active));
+  reportRendered();
+}
+
 function setInput(text: string, onlyIfEmpty: boolean): void {
   if (onlyIfEmpty && input.value.trim() !== '') return;
   history.reset();
@@ -502,6 +541,42 @@ function renderChips(): void {
 function autosize(): void {
   input.style.height = 'auto';
   input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
+  saveDraft();
+}
+
+/**
+ * The webview state (`vscode.setState`): kept by VS Code while the tab is hidden, which destroys the page. The
+ * draft and cursor make the typed text survive that (#89: the dictation scratch editor covers the chat).
+ */
+interface ChatWebviewState {
+  sessionId: string;
+  draft?: string | undefined;
+  selection?: [number, number] | undefined;
+}
+
+function savedState(): ChatWebviewState | undefined {
+  const s = vscode.getState() as Partial<ChatWebviewState> | undefined;
+  return typeof s?.sessionId === 'string' ? (s as ChatWebviewState) : undefined;
+}
+
+function saveDraft(): void {
+  if (!view) return;
+  vscode.setState({
+    sessionId: view.sessionId,
+    draft: input.value,
+    selection: [input.selectionStart, input.selectionEnd],
+  } satisfies ChatWebviewState);
+}
+
+/** After the page was destroyed (hidden tab) or reloaded: the draft typed before, if this is a new page. */
+function restoreDraft(sessionId: string): void {
+  const saved = savedState();
+  if (saved?.sessionId !== sessionId || !saved.draft || input.value !== '') return;
+  input.value = saved.draft;
+  const [start, end] = saved.selection ?? [saved.draft.length, saved.draft.length];
+  input.setSelectionRange(start, end);
+  renderSendButton();
+  autosize();
 }
 
 /** Send (Enter: sends, or queues during a turn) or, with `steer`, into the running turn (#84). */
@@ -873,6 +948,9 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// The cursor is part of the saved draft (#89): dictated text goes where it was.
+for (const event of ['select', 'keyup', 'mouseup'] as const)
+  input.addEventListener(event, saveDraft);
 input.addEventListener('input', (e) => {
   autosize();
   // `@` typed at the start of a word opens the file picker.
@@ -1219,7 +1297,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'snapshot':
       view = msg.view;
-      vscode.setState({ sessionId: msg.view.sessionId });
+      restoreDraft(msg.view.sessionId);
+      saveDraft();
       for (const el of elements.values()) {
         resizes.unobserve(el);
         el.remove();
@@ -1257,6 +1336,12 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'setInput':
       setInput(msg.text, msg.onlyIfEmpty);
+      return;
+    case 'insertText':
+      insertText(msg.text);
+      return;
+    case 'dictation':
+      setDictating(msg.active);
       return;
     case 'scrollTo':
       scrollToItem(msg.itemId);

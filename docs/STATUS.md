@@ -277,6 +277,33 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #89 — Chat: voice dictation into the composer and the prompt editor ✅
+
+Branch: `feature/dictation`. Decisions (user, 2026-12-09) recorded in #89: VS Code Speech bridge (VS Code's Editor
+Dictation into a scratch editor); privacy is VS Code's setup, and the UI and README say so; insert into the draft at
+the cursor, never auto-send; mic in the chat composer and the prompt editor; finish with Insert / Cancel buttons.
+
+- **Why a bridge:** webviews get no `media` permission (VS Code's main-process permission handler grants media only
+  to `vscode-file` workbench origins), so `getUserMedia` in the chat is impossible. Editor Dictation works in any
+  text editor, so `src/chat/dictation.ts` opens an untitled document "Sunbeam Dictation" in the chat's (or prompt
+  editor's) group and runs `workbench.action.editorDictation.start` there.
+- **Not awaited:** the start command's promise settles only when dictation ends (sometimes never), and it resolves
+  without error even with no microphone or provider, so availability cannot be detected up front. Extensions cannot
+  read `hasSpeechProvider`. The only pre-check: no `ms-vscode.vscode-speech` and `dictation.enabled` false → a
+  notice with "Install VS Code Speech" / "Dictation Settings". A rejected start cleans up and shows the same notice.
+- **Finish:** `sunbeam.dictation.insert` / `.cancel` in `editor/title` (`when`: `sunbeam.dictating`, untitled,
+  `resourceFilename == 'Sunbeam Dictation'`) and the palette. Insert stops dictation, trims the text, empties the
+  document with a WorkspaceEdit (so closing asks nothing), closes its tab and inserts at the cursor. Closing the tab
+  cancels (`tabGroups.onDidChangeTabs`).
+- **Host ↔ webview:** new messages `dictate` (webview → host), `insertText` and `dictation` (host → webview) in both
+  protocols. A hidden chat webview is destroyed, so `insertText` queues (`pendingInserts`) until the next `ready`
+  instead of going through `pendingInput`, which replaces the input.
+- **Draft persistence (side fix):** the composer saved only `{sessionId}`, so hiding the chat lost the draft. It now
+  saves the draft and selection in webview state and restores them for the same session.
+- **Tests:** `test/integration/dictation.test.ts` (6, with a fake `EditorDictation` seam on `api.dictation`): mic
+  placement, insert at the cursor, mic-again / Cancel / close, draft survives a hidden chat, failed start, prompt
+  editor. Composer and prompt editor toolbar tests list the mic.
+
 ## #55 — Agent instructions: ask agents to keep a checklist via the system prompt ✅
 
 Branch: `feature/agent-instructions`. Decisions (user, 2026-12-09) recorded in #55: one text setting with a
@@ -584,8 +611,8 @@ session; it opens beside the chat; closing a changed editor uses VS Code's own S
   - A save by VS Code (`writeFile`) is the user keeping the text: it replaces the composer's text.
   - Send writes the text to the provider, reverts the editor (so it is no longer dirty) and closes its tab, so no
     save question appears.
-  - A tab closed without Send or Save restores the original text only if the composer is empty (a hidden chat tab
-    drops its typed text, since webviews are not retained).
+  - A tab closed without Send or Save restores the original text only if the composer is empty. (A hidden chat
+    tab used to drop its typed text; since #89 the draft persists in webview state.)
   - A prompt editor restored after a window reload reads as empty while its session exists. Send and Save still
     work, from the session id in the path.
 - `ChatPanels`: `sendPrompt()` sends with the composer's attachments through the same `submit()` as the composer

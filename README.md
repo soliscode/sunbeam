@@ -136,6 +136,10 @@ built-in **Remote Control** preset (`/remote-control`, sent again after a reconn
 - The protocol log redacts environment values and secret-looking fields.
 - Permission requests are never approved automatically. File requests from agents are limited to the
   session's working directories.
+- **Dictation** (the mic button in the chat and the prompt editor) uses VS Code's own Editor Dictation, so audio
+  goes wherever VS Code's dictation sends it: with the VS Code Speech extension it stays on your machine; VS Code's
+  built-in dictation follows the `dictation.model` setting (local by default, a cloud model if you pick one).
+  Sunbeam never sees the audio, only the text you choose to insert.
 
 ## Development
 
