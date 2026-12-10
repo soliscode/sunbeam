@@ -29,7 +29,7 @@ import {
   type KeyBinding,
 } from '@codemirror/view';
 import { tagHighlighter, tags } from '@lezer/highlight';
-import { h, icon, steeringWheelIcon, untitledButtons } from './dom';
+import { DICTATE_TITLE, h, icon, steeringWheelIcon, untitledButtons } from './dom';
 import { type MarkdownAction, markdownEdit } from './markdownEdits';
 import { renderMarkdown } from './markdown';
 import {
@@ -222,11 +222,11 @@ const previewButton = iconButton('open-preview', 'Preview', () => {
 });
 previewButton.dataset['action'] = 'preview';
 toolbarButtons.push({ action: 'preview', button: previewButton });
-/** Dictation (#89): VS Code's Editor Dictation types into a scratch editor; Insert puts it at the cursor here. */
-const DICTATE_TITLE =
-  "Dictate with VS Code's Editor Dictation (audio goes wherever VS Code's dictation sends it)";
+/** Dictation (#89, #128): the operating system's dictation types into the focused editor, at its cursor. */
 const dictateButton = iconButton('mic', DICTATE_TITLE, () => {
+  view.focus();
   post({ type: 'dictate' });
+  scheduleReport();
 });
 dictateButton.dataset['action'] = 'dictate';
 toolbarButtons.push({ action: 'dictate', button: dictateButton });
@@ -379,6 +379,7 @@ function report(): void {
   const rendered: RenderedPromptEditor = {
     text: view.state.doc.toString(),
     selection: { from: main.from, to: main.to },
+    focused: document.activeElement === view.contentDOM,
     format,
     toolbar: toolbarButtons.map((b) => ({
       action: b.action,
@@ -439,30 +440,6 @@ window.addEventListener('message', (event: MessageEvent<PromptHostMessage>) => {
       status = msg.status;
       renderStatus();
       return;
-    case 'insertText': {
-      // Dictated text (#89) at the cursor, with a space before it when it would run into a word.
-      const main = view.state.selection.main;
-      const before = view.state.sliceDoc(Math.max(0, main.from - 1), main.from);
-      const text = before && !/\s/.test(before) ? ` ${msg.text}` : msg.text;
-      view.dispatch({
-        changes: { from: main.from, to: main.to, insert: text },
-        selection: EditorSelection.cursor(main.from + text.length),
-      });
-      view.focus();
-      saveState();
-      scheduleReport();
-      return;
-    }
-    case 'dictation': {
-      dictateButton.classList.toggle('pressed', msg.active);
-      dictateButton.setAttribute('aria-pressed', String(msg.active));
-      dictateButton.replaceChildren(icon(msg.active ? 'mic-filled' : 'mic'));
-      const title = msg.active ? 'Insert the dictated text' : DICTATE_TITLE;
-      dictateButton.title = title;
-      dictateButton.setAttribute('aria-label', title);
-      scheduleReport();
-      return;
-    }
     case 'testClick':
       if (!testMode) return;
       document.querySelector<HTMLElement>(msg.selector)?.click();

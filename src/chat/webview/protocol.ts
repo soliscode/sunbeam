@@ -471,10 +471,6 @@ export type HostMessage =
   | { type: 'restoreInput'; text: string }
   /** The prompt editor (#94): replace the composer's text (only when nothing is typed, with `onlyIfEmpty`). */
   | { type: 'setInput'; text: string; onlyIfEmpty: boolean }
-  /** Dictation (#89): insert the dictated text at the cursor. */
-  | { type: 'insertText'; text: string }
-  /** Dictation (#89): the mic button's state. */
-  | { type: 'dictation'; active: boolean }
   | { type: 'gone'; reason: string }
   /** Test mode only: click the first element matching `selector`, or type into the composer. */
   | { type: 'testClick'; seq: number; selector: string }
@@ -513,7 +509,7 @@ export type WebviewMessage =
   | { type: 'mentionFile' }
   /** The Edit button (#94): open the prompt editor with the composer's text. */
   | { type: 'editPrompt'; text: string }
-  /** The mic button (#89): start dictating, or insert when dictation runs. */
+  /** The mic button (#89, #128): start the OS dictation (the input has the focus). */
   | { type: 'dictate' }
   | { type: 'removeAttachment'; id: string }
   /** A queued prompt: move it back into the composer, or drop it. */
@@ -586,6 +582,8 @@ export type WebviewMessage =
       suggestions?: RenderedSuggestions | undefined;
       /** The composer's text, and the greyed argument hint after `/<name> ` (#80; empty when none). */
       input: string;
+      /** The composer's input has the focus (#128: the OS dictation types into it). */
+      inputFocused: boolean;
       inputHint: string;
       attachments: string[];
       /** Buttons without a hover tooltip (#108); should be empty. */

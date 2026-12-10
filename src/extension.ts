@@ -48,7 +48,7 @@ export interface SunbeamApi {
   chat: ChatPanelManager;
   /** The rich prompt editor (#94). */
   promptEditors: PromptEditors;
-  /** Voice dictation via VS Code's Editor Dictation (#89). */
+  /** Voice dictation via the operating system's dictation (#89, #128). */
   dictation: Dictation;
   /** Code review actions (#82). */
   review: ReviewActions;
@@ -242,7 +242,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       errors.report(id, err);
     },
     editPrompt: (id, text): Promise<void> => promptEditors.openEditor(id, text),
-    dictate: (id): Promise<void> => dictation.toggle({ kind: 'chat', sessionId: id }),
+    dictate: (): Promise<void> => dictation.start(),
     review: (id): Promise<void> => review.run(id),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
@@ -251,28 +251,10 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     target: chat,
     extensionUri: context.extensionUri,
     log,
-    dictate: (id): Promise<void> => dictation.toggle({ kind: 'promptEditor', sessionId: id }),
+    dictate: (): Promise<void> => dictation.start(),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
-  const dictation: Dictation = new Dictation({
-    log,
-    surface: {
-      column: (t) =>
-        t.kind === 'chat' ? chat.chatColumn(t.sessionId) : promptEditors.column(t.sessionId),
-      insertText: (t, text) => {
-        if (t.kind === 'chat') chat.insertText(t.sessionId, text);
-        else promptEditors.insertText(t.sessionId, text);
-      },
-      reveal: (t) => {
-        if (t.kind === 'chat') chat.reveal(t.sessionId, false);
-        else promptEditors.reveal(t.sessionId);
-      },
-      setDictating: (t, active) => {
-        if (t.kind === 'chat') chat.setDictating(t.sessionId, active);
-        else promptEditors.setDictating(t.sessionId, active);
-      },
-    },
-  });
+  const dictation = new Dictation(log);
   let prompter: Prompter = new VscodePrompter();
   const ideActions = new IdeActions({
     store,
@@ -334,7 +316,6 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     links,
     chat,
     promptEditors,
-    dictation,
     review,
     ideActions,
     selection,

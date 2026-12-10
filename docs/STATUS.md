@@ -66,6 +66,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Dictation through the operating system (chat spec §2; #128)
+
+- The mic button starts the OS dictation (macOS Dictation, Windows voice typing) into the focused draft instead of
+  opening a scratch editor with VS Code's Editor Dictation; the Insert/Cancel commands are gone.
+
 ### 2026-12-10 — Drawn button tooltips (chat spec §2; #125)
 
 - Native `title` tooltips never show in the chat webview; the chat draws its own, for buttons, on mouse hover.
@@ -508,6 +513,41 @@ button gets one, text buttons too; tree views: buttons only, row tooltips unchan
   more words.
 
 `npm run check:full` passed: 331 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
+
+## #128 — Dictation through the operating system ✅
+
+Branch: `feature/os-dictation`. Replaces the #89 bridge. User feedback after installing VS Code Speech: dictation
+worked, but the extra editor "is not ok", and the text did not reach the composer (closing the scratch tab counted
+as Cancel). Decisions (user, recorded in #128): the OS dictation; the mic button tries to start it (macOS through
+Accessibility), else says how; remove the old bridge completely; both the composer and the prompt editor.
+
+- **Verified:** VS Code still blocks the microphone in webviews (permissions policy, microsoft/vscode#250568).
+  Neither VS Code nor Electron sets `NSDisabledDictationMenuItem` (code search, 2026-12-10), so AppKit's Start
+  Dictation item should be in VS Code's Edit menu.
+- **Host (`src/chat/osDictation.ts`, no `vscode` import):** macOS runs an AppleScript through `osascript` that clicks
+  the frontmost process's menu item whose name starts with "Start Dictation" (any menu, so the menu's own name does
+  not matter; independent of the user's shortcut). Errors -1719/-25211/-1743 or "not allowed" mean `permission`; no
+  item means `noMenuItem`. Windows runs a windowless PowerShell `keybd_event` Win+H. Others: `unsupported`.
+  `failureMessage` gives the notice and its settings link (`x-apple.systempreferences:` URLs).
+- **`src/chat/dictation.ts`:** `Dictation.start()` runs the starter (test seam `starter`) and, on failure, shows the
+  notice without awaiting it; `lastFailure` for tests. Removed: the scratch editor, `sunbeam.dictation.insert` /
+  `.cancel` with their menus and the `sunbeam.dictating` context key, the `insertText` / `dictation` webview messages
+  and the pressed-mic state, `PromptEditors.column/insertText/setDictating`.
+- **Webviews:** the mic focuses the input (the composer's textarea, the prompt editor's CodeMirror content) before
+  posting `dictate`, so the OS dictation types at the cursor; one shared tooltip (`DICTATE_TITLE` in `dom.ts`).
+  Reports gain `inputFocused` (chat) and `focused` (prompt editor).
+- **Review fix:** the composer's mic is disabled with the composer (`!composer.enabled`), like Attach and Edit; it
+  used to stay enabled, and the OS dictation would have started with no input to type into.
+- **Limits, not verified by eye:** only the English macOS item name is matched (other languages get the notice);
+  Windows is untested (no Windows machine); whether macOS Dictation types into CodeMirror's content-editable as into
+  the textarea is to be checked by hand.
+- **Tests:** unit (`osDictation.test.ts`: error mapping, notices); integration (`dictation.test.ts`, fake starter):
+  the mic focuses the input and starts once, no tab opens, the draft is not changed or sent; a failure is noted and
+  the mic works again; the prompt editor's mic does the same; the hidden-chat draft test stays; last, a closed
+  session disables the mic and a click starts nothing. The composer row test
+  has the new tooltip.
+
+`npm run check:full` passed: 397 unit tests, 140 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #125 — Chat: drawn button tooltips ✅
 

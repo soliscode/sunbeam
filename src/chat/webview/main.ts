@@ -11,7 +11,7 @@ import {
   rankMatches,
   type Ranked,
 } from './completion';
-import { h, icon, steeringWheelIcon, untitledButtons } from './dom';
+import { DICTATE_TITLE, h, icon, steeringWheelIcon, untitledButtons } from './dom';
 import {
   type AttachmentView,
   type ChatItem,
@@ -618,14 +618,14 @@ const editButton = iconButton('edit', 'Edit the prompt in an editor', () => {
 });
 editButton.dataset['action'] = 'edit-prompt';
 /**
- * Dictation (#89): VS Code's Editor Dictation types into a scratch editor; Insert into Chat (or this button
- * again) puts the text at the cursor here.
+ * Dictation (#89, #128): the operating system's dictation types into the focused field, so the input gets the focus
+ * (the cursor where it was) and the host starts the dictation.
  */
-const DICTATE_TITLE =
-  "Dictate with VS Code's Editor Dictation (audio goes wherever VS Code's dictation sends it)";
 const dictateButton = iconButton('mic', DICTATE_TITLE, () => {
   hideSuggestions();
+  input.focus();
   post({ type: 'dictate' });
+  reportRendered();
 });
 dictateButton.dataset['action'] = 'dictate';
 /** Code review (#82): the host asks which review to run (uncommitted, branch vs base, a commit). */
@@ -707,33 +707,6 @@ function restoreInput(text: string): void {
 }
 
 /** The prompt editor (#94) sent the prompt (empty text) or kept it (its text), or closed unchanged. */
-/** Dictated text (#89) at the cursor, with a space before it when it would run into a word. */
-function insertText(text: string): void {
-  const start = input.selectionStart;
-  const end = input.selectionEnd;
-  const before = input.value.slice(0, start);
-  const spaced = before && !/\s$/.test(before) ? ` ${text}` : text;
-  input.setRangeText(spaced, start, end, 'end');
-  history.reset();
-  hideSuggestions();
-  renderGhost('');
-  renderSendButton();
-  autosize();
-  input.focus();
-  reportRendered();
-}
-
-/** The mic button while dictation runs (#89): pressed, and its click inserts. */
-function setDictating(active: boolean): void {
-  dictateButton.classList.toggle('pressed', active);
-  dictateButton.replaceChildren(icon(active ? 'mic-filled' : 'mic'));
-  const title = active ? 'Insert the dictated text' : DICTATE_TITLE;
-  dictateButton.title = title;
-  dictateButton.setAttribute('aria-label', title);
-  dictateButton.setAttribute('aria-pressed', String(active));
-  reportRendered();
-}
-
 function setInput(text: string, onlyIfEmpty: boolean): void {
   if (onlyIfEmpty && input.value.trim() !== '') return;
   history.reset();
@@ -1249,6 +1222,8 @@ function renderComposer(v: ChatView): void {
   slashButton.disabled = !c.enabled || c.commands.length === 0;
   historyButton.disabled = !c.enabled || c.history.length === 0;
   editButton.disabled = !c.enabled;
+  // The OS dictation types into the focused input (#128): with the input disabled it would have nowhere to go.
+  dictateButton.disabled = !c.enabled;
   reviewButton.disabled = !c.enabled;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
   renderSendButton();
@@ -1524,6 +1499,7 @@ function reportRendered(): void {
     composer: renderedComposer(),
     suggestions: renderedSuggestions(),
     input: input.value,
+    inputFocused: document.activeElement === input,
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
     attachments: attachments.map((a) => a.label),
     untitledButtons: untitledButtons(document),
@@ -1680,12 +1656,6 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'setInput':
       setInput(msg.text, msg.onlyIfEmpty);
-      return;
-    case 'insertText':
-      insertText(msg.text);
-      return;
-    case 'dictation':
-      setDictating(msg.active);
       return;
     case 'scrollTo':
       scrollToItem(msg.itemId);

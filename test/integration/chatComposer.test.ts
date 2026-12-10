@@ -69,7 +69,7 @@ suite('Chat composer button row (integration, #91)', function () {
         [
           'dictate',
           'mic',
-          "Dictate with VS Code's Editor Dictation (audio goes wherever VS Code's dictation sends it)",
+          "Dictate: starts your system's dictation (macOS Dictation, Windows voice typing), which types here",
         ],
         ['review', 'code-review', 'Review changes…'],
       ],

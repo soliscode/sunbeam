@@ -93,3 +93,7 @@ export function steeringWheelIcon(): SVGSVGElement {
 export function themeColor(id: string): string {
   return `var(--vscode-${id.replace(/\./g, '-')})`;
 }
+
+/** The mic button's tooltip (#89, #128), in the chat composer and the prompt editor. */
+export const DICTATE_TITLE =
+  "Dictate: starts your system's dictation (macOS Dictation, Windows voice typing), which types here";
