@@ -320,7 +320,8 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   Markdown buttons and a preview. Send sends it like the composer and closes the tab; Cancel or closing discards it.
 - Walkthrough (#73): each turn that changed files, ran commands or completed plan steps ends with a card listing them
   (files link to their diff vs merge-base), the subagents it started and its cost difference (`—` when unknown)
-  and context change. Derived from the session's own records; chat-only and replayed turns get none.
+  and context change. Derived from the session's own records; chat-only and replayed turns get none. A header
+  toggle hides them (`sunbeam.chat.showWalkthroughs`, #120), like tool calls (#81).
 - A `/clear` prompt clears the chat: the view starts at the last `/clear` prompt (#38). The stored transcript keeps
   the full history.
 - Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.
