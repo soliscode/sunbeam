@@ -30,7 +30,9 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 - Theme with VS Code CSS variables and codicons (`@vscode/codicons`). Use `@vscode-elements` or
   equivalent native-looking components if helpful.
 - Render items in order:
-  - User message; agent message (markdown → sanitized HTML, code blocks with copy button);
+  - User message; agent message (markdown → sanitized HTML, code blocks with copy button; #69: fenced code with a
+    known language tag is syntax-highlighted, LaTeX renders as MathML, Mermaid fences render as diagrams, each
+    with the source on copy);
     thought (collapsed "Thinking…" block).
   - Tool call card: kind icon, title, status (pending/in progress/completed/failed/cancelled),
     collapsible body, **collapsed by default** (#30), with content blocks: text/markdown, **diff**

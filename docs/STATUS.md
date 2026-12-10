@@ -15,7 +15,7 @@ No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `
 | dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
 | Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
 | Status icons | `scripts/gen-status-icons.mjs` | — (run by hand) | Writes `media/status/*.svg` (committed): the session status codicons in default-theme colors (#54); the unit tests check every status has both files |
-| Packaging gate | `scripts/package-check.mjs`, `scripts/third-party-notices.mjs`, `scripts/bundles.mjs`, `.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB — `BUDGETS` in the script), warning-free `vsce package` |
+| Packaging gate | `scripts/package-check.mjs`, `scripts/third-party-notices.mjs`, `scripts/bundles.mjs`, `.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB, `dist/promptEditor.js` ≤ 1 MB, `dist/mermaid.js` ≤ 6 MB — `BUDGETS` in the script), warning-free `vsce package` |
 | VSIX smoke test | `scripts/vsix-smoke.mjs`, `test/smoke/` | `package:smoke` | The packaged VSIX installs into a clean VS Code and its panels work against the mock agent (phase 8) |
 | markdownlint-cli2 | `.markdownlint-cli2.jsonc` | `lint:md` | Default rules; prose ≤ 120 columns (tables and code blocks exempt) |
 | cspell 10 | `cspell.json`, `project-words.txt` | `spell` | Code, config and docs spelling; project dictionary |
@@ -65,6 +65,11 @@ dependency-cruiser exceptions beyond the documented entry points and the `dot` b
 above are deliberate policy, not suppressions.
 
 ## Spec updates
+
+### 2026-12-10 — Rich chat Markdown (chat spec §2; #69)
+
+- Agent Markdown in the chat gains syntax-highlighted code, LaTeX (MathML) and Mermaid diagrams; copying gives the
+  source. The Focus View part of #69 was already done (user) and is out of scope here.
 
 ### 2026-12-10 — Search Sessions (overview §6.1; #77)
 
@@ -291,6 +296,54 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #69 — Chat: highlighted code, LaTeX and Mermaid ✅
+
+Branch: `feature/69-chat-rich-markdown`. Decisions (user, recorded in #69): highlight.js with a curated language set;
+Mermaid from a lazily loaded bundle without CSP changes; KaTeX with MathML output; `$$…$$` / `\[…\]` blocks,
+`\(…\)` inline and `$…$` with the pandoc guard. The Focus View toggle was already done (user).
+
+- **Renderer** (`src/chat/webview/markdownHtml.ts`, pure, unit-tested in Node): a `Marked` instance with block and
+  inline math extensions and a `code` renderer. Shared by the chat and the prompt editor's preview.
+- **Highlighting**: highlight.js core with 25 languages (bash, c, cpp, csharp, css, diff, dockerfile, go, ini/toml,
+  java, javascript, json, kotlin, markdown, php, plaintext, python, ruby, rust, shell, sql, swift, typescript,
+  xml/html, yaml) and their aliases. No auto-detection (slow, often wrong on short snippets): untagged and unknown
+  fences stay plain. Webviews cannot read the editor's token colors, so `chat.css` maps the `hljs-*` classes to theme
+  variables (`symbolIcon.*Foreground`, `debugTokenExpression.*`, `gitDecoration.*`, `descriptionForeground`).
+- **Math**: KaTeX `output: 'mathml'`, rendered natively by Chromium: no fonts, no inline styles. DOMPurify drops
+  `<semantics>` / `<annotation>` (and would leak the TeX as visible text), so the renderer removes them and keeps the
+  source in `data-tex`. Invalid TeX shows as red code. A ```` ```math ```` fence is display math too (GitHub's
+  convention). `$` follows the pandoc rule: the opening `$` not followed by a space, the closing one not preceded by a
+  space nor followed by a digit, on one line, so "$5 and $10" stays text; `\$` stays a dollar. Display math inside a
+  paragraph is a `<span>` with `display="block"` (a `<div>` would split the `<p>`).
+- **Copy**: code, display math (`$$…$$`) and diagrams have a copy button with the source. Selecting and copying text
+  that contains formulas puts their LaTeX (with delimiters) on the clipboard instead of MathML text.
+- **Mermaid** (`mermaidLoader.ts`, `mermaidChunk.ts` → `dist/mermaid.js`): the chat HTML names the bundle in
+  `<meta name="sunbeam-mermaid">`; the first closed ```` ```mermaid ```` fence loads it with the page's nonce, so the
+  CSP is unchanged. Fences still streaming in are not parsed. Renders run one at a time, results are cached by theme +
+  source (re-rendering a message does not flash the source), and a source that fails stays a code block. Config:
+  `securityLevel: 'strict'`, `htmlLabels: false`, theme `dark` / `default` from the body class (a theme change applies
+  to diagrams rendered afterwards).
+  - Mermaid's SVG carries a `<style>` element and `style` attributes, both blocked by the CSP. The loader takes them
+    out before DOMPurify and re-applies them through the CSSOM (a constructable stylesheet, `element.style`). The SVG
+    sits in a shadow root, so the diagram's CSS (which diagram sources can influence) cannot restyle the chat.
+  - Mermaid lays diagrams out in the live page. While it renders, `setAttribute('style', …)` goes through
+    `element.style` and new `<style>` elements get the page's nonce; otherwise the CSP blocks them and text
+    measurement suffers.
+  - Remaining CSP reports: parsing SVG markup (Mermaid's own DOMPurify pass, our `DOMParser` step) reports
+    `style-src-attr` / `style-src-elem inline` violations, because inert documents inherit the page's CSP. Nothing
+    there is applied; they appear only in the webview's devtools console.
+  - The prompt editor has no meta tag, so its preview shows Mermaid fences as code.
+- **Size**: `dist/webview.js` 128 KB → 508 KB (budget 1 MB). `dist/mermaid.js` is 5.3 MB minified (1.6 MB gzipped),
+  more than the ~3 MB estimated when deciding: Mermaid 12 bundles elkjs (1.5 MB, the ELK layout) and cytoscape. It gets
+  its own 6 MB budget. The prompt editor uses the same renderer, so `dist/promptEditor.js` went 418 → 799 KB; its
+  budget rose from 512 KB to 1 MB. `THIRD_PARTY_NOTICES.md` now lists Mermaid's dependencies (74 packages).
+- **Tests**: unit `test/unit/markdownHtml.test.ts` (highlighting and aliases, plain fallbacks, Copy text, Mermaid
+  closed / streaming, math output and errors, every delimiter, prices, code spans, Markdown inside math);
+  integration `test/integration/chatMarkdown.test.ts` with scenario `chat-markdown` (keyword colored unlike plain
+  code, formulas laid out, a styled diagram in the shadow root and an invalid fence kept as code, copying a diagram's
+  and a formula's source, no CSP violations besides the parsing reports above). The chat's test report gained
+  `markdown`.
 
 ## #77 — Search Sessions: titles and chats of every session ✅
 

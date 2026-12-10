@@ -55,3 +55,4 @@ elkjs
 mathml
 pandoc
 mfrac
+cytoscape
