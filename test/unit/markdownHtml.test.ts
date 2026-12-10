@@ -103,9 +103,28 @@ suite('chat Markdown HTML (#69)', () => {
         'just $x',
         'cash: $ x$',
         'escaped \\$x$ stays',
+        'paths like $HOME/$USER',
+        'vars ${A}:${B} here',
+        'PATH=$PATH:$HOME/bin',
       ]) {
         assert.doesNotMatch(markdownToHtml(src), /class="math/, src);
       }
+    });
+
+    test('a lower-case suffix after $…$ still closes it ("the $n$th")', () => {
+      assert.match(
+        markdownToHtml('the $n$th item'),
+        /<p>the <span class="math math-inline" data-tex="n">/,
+      );
+    });
+
+    test('escaped brackets inside a paragraph stay text; \\[…\\] is math only as a block', () => {
+      assert.equal(markdownToHtml('\\[WIP\\] fix the build'), '<p>[WIP] fix the build</p>\n');
+      assert.equal(markdownToHtml('see \\[1\\] and \\[2\\]'), '<p>see [1] and [2]</p>\n');
+      assert.match(
+        markdownToHtml('\\[\nx^2\n\\]'),
+        /^<div class="math math-display" data-tex="x\^2">/,
+      );
     });
 
     test('math is never rendered inside code', () => {

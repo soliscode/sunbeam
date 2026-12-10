@@ -118,13 +118,15 @@ const mathBlock: TokenizerAndRendererExtension = {
   },
 };
 
-/** Where an inline math candidate may start: an unescaped `$`, or `\(` / `\[`. */
-const INLINE_START = /(?<!\\)\$|\\[([]/;
+/** Where an inline math candidate may start: an unescaped `$`, or `\(`. */
+const INLINE_START = /(?<!\\)\$|\\\(/;
 
 /**
- * Inline math. `$$…$$` and `\[…\]` inside a paragraph render as display math, `\(…\)` and `$…$` inline. A
- * single `$` uses the pandoc rule so prices stay text ("$5 and $10"): the opening `$` is not followed by a
- * space, the closing `$` is not preceded by a space nor followed by a digit, and it stays on one line.
+ * Inline math. `$$…$$` inside a paragraph renders as display math, `\(…\)` and `$…$` inline. `\[…\]` is
+ * block-only (`mathBlock`): inside a paragraph it is Markdown's escaped brackets (`\[WIP\]`). A single `$` uses
+ * the pandoc rule so prices stay text ("$5 and $10"): the opening `$` is not followed by a space, the closing `$`
+ * is not preceded by a space nor followed by a digit, and it stays on one line. The closing `$` is not followed
+ * by an upper-case letter, `_` or `{` either, so shell variables (`$HOME/$USER`, `${A}:${B}`) stay text.
  */
 const mathInline: TokenizerAndRendererExtension = {
   name: 'mathInline',
@@ -137,11 +139,9 @@ const mathInline: TokenizerAndRendererExtension = {
       tex?.trim() ? { type: 'mathInline', raw, tex: tex.trim(), display } : undefined;
     let m = /^\$\$([\s\S]+?)\$\$/.exec(src);
     if (m) return token(m[0], m[1], true);
-    m = /^\\\[([\s\S]+?)\\\]/.exec(src);
-    if (m) return token(m[0], m[1], true);
     m = /^\\\(([\s\S]+?)\\\)/.exec(src);
     if (m) return token(m[0], m[1], false);
-    m = /^\$(?![\s$])((?:\\[^\n]|[^\\$\n])+?)\$(?!\d)/.exec(src);
+    m = /^\$(?![\s$])((?:\\[^\n]|[^\\$\n])+?)\$(?![\dA-Z_{])/.exec(src);
     if (m?.[1] && !/\s$/.test(m[1])) return token(m[0], m[1], false);
     return undefined;
   },

@@ -314,7 +314,10 @@ Mermaid from a lazily loaded bundle without CSP changes; KaTeX with MathML outpu
   `<semantics>` / `<annotation>` (and would leak the TeX as visible text), so the renderer removes them and keeps the
   source in `data-tex`. Invalid TeX shows as red code. A ```` ```math ```` fence is display math too (GitHub's
   convention). `$` follows the pandoc rule: the opening `$` not followed by a space, the closing one not preceded by a
-  space nor followed by a digit, on one line, so "$5 and $10" stays text; `\$` stays a dollar. Display math inside a
+  space nor followed by a digit, on one line, so "$5 and $10" stays text; `\$` stays a dollar. Review finding, fixed:
+  the closing `$` is also not followed by an upper-case letter, `_` or `{`, so shell variables (`$HOME/$USER`,
+  `${A}:${B}`) stay text while "the $n$th" still renders; and `\[…\]` is block-only, as decided, so escaped brackets
+  in a paragraph (`\[WIP\]`) stay text (an early version also took them as inline display math). Display math inside a
   paragraph is a `<span>` with `display="block"` (a `<div>` would split the `<p>`).
 - **Copy**: code, display math (`$$…$$`) and diagrams have a copy button with the source. Selecting and copying text
   that contains formulas puts their LaTeX (with delimiters) on the clipboard instead of MathML text, and drawn
