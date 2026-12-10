@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chatItemIdOf, chatItems } from '../../src/chat/chatPresentation';
 import { type InternalEvent } from '../../src/model/events';
+import { RecordPersistence, RECORDS_KEY } from '../../src/model/persistence';
 import { SessionStore } from '../../src/model/SessionStore';
 import {
   clearedFrom,
@@ -11,6 +12,7 @@ import {
   snippet,
 } from '../../src/model/transcriptSearch';
 import { type SessionRecord, type TranscriptItem } from '../../src/model/types';
+import { recentCwds } from '../../src/views/newSessionPresentation';
 import { nodePath, searchEmptyItem, searchPickItems } from '../../src/views/sessionSearch';
 import { MemoryLogger } from '../support/fakes';
 
@@ -210,5 +212,38 @@ suite('Session search (#77): chat item of a hit', () => {
     node.transcript = node.transcript.map((t) => ({ ...t }));
     const id = chatItemIdOf(node, target);
     assert.equal(chatItems(ctx(store), node).find((i) => i.id === id)?.kind, 'tool');
+  });
+});
+
+suite('Session search (#77): stored records without lastSeenAt', () => {
+  test('load with createdAt (or empty) as their time; search and recent folders sort them', () => {
+    const { lastSeenAt: _a, ...noTime } = record('old', { titleOverride: 'auth old' });
+    const {
+      lastSeenAt: _b,
+      createdAt: _c,
+      ...noTimes
+    } = record('bare', { titleOverride: 'auth bare' });
+    const persistence = new RecordPersistence({
+      get: (k) =>
+        k === RECORDS_KEY
+          ? [
+              noTime,
+              noTimes,
+              record('new', { titleOverride: 'auth new', lastSeenAt: '2026-06-01T00:00:00.000Z' }),
+            ]
+          : undefined,
+      update: () => Promise.resolve(),
+    });
+    const records = persistence.load();
+    assert.equal(records.find((r) => r.id === 'old')?.lastSeenAt, '2026-01-01T00:00:00.000Z');
+    assert.equal(records.find((r) => r.id === 'bare')?.lastSeenAt, '');
+
+    const store = newStore();
+    for (const r of records) store.addSession(r, { connected: false });
+    assert.deepEqual(
+      searchSessions(store, 'auth', { titleOf: titleOf(store) }).map((h) => h.nodeId),
+      ['new', 'old', 'bare'],
+    );
+    assert.deepEqual(recentCwds(records), ['/work/new', '/work/old', '/work/bare']);
   });
 });

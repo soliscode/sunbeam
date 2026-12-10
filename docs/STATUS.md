@@ -318,6 +318,10 @@ skipped, since the chat cannot show them.
   the session has settled it scrolls again if the replay rebuilt the item. The target is kept, and its 30 s restart,
   for as long as the reconnect runs. A hidden tool call scrolls to its run's line (#81). A title match opens the chat
   without scrolling.
+- **Stored records without `lastSeenAt`** (review finding, fixed): `RecordPersistence` keeps any stored record with
+  an `id`; one from an older version or edited by hand without `lastSeenAt` made the recency sort throw, so Search
+  Sessions listed nothing (and the New Session recent folders had the same sort). Loading now fills it with
+  `createdAt`, else `''` (sorts last).
 - **Limits**: a disconnected session's search covers only its cache (`transcript.cacheItems`, last 500 items).
   Cached subagent transcripts are not restored (§3.5), so subagents
   of disconnected sessions are not searched.
