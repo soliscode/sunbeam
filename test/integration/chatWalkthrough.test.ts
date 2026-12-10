@@ -225,4 +225,46 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
       'all plan cards collapsed when shown again',
     );
   });
+
+  test('buttons show drawn tooltips: below in the header, above at the bottom, following the button (#125)', async () => {
+    const tooltip = () => rendered()?.tooltip;
+    assert.ok(buttons().length > 0);
+    assert.deepEqual(
+      buttons()
+        .filter((b) => b.nativeTitle)
+        .map((b) => b.name),
+      [],
+      'no native title left to double the drawn tooltip',
+    );
+
+    api.chat.testHover(sessionId, '[data-action="toggle-plans"]');
+    await waitFor(() => tooltip() !== undefined, 5000, 'tooltip shown');
+    assert.deepEqual(tooltip(), {
+      text: 'Hide plans',
+      anchor: 'toggle-plans',
+      inView: true,
+      below: true,
+    });
+
+    // An update keeps the button, so the tooltip stays and follows its text.
+    await config().update('chat.showPlans', false, vscode.ConfigurationTarget.Global);
+    await waitFor(() => tooltip()?.text === 'Show plans', 5000, 'tooltip follows the button');
+    assert.equal(tooltip()?.anchor, 'toggle-plans');
+    await config().update('chat.showPlans', undefined, vscode.ConfigurationTarget.Global);
+    await waitFor(() => tooltip()?.text === 'Hide plans', 5000, 'and back');
+
+    // Escape hides it.
+    api.chat.testKey(sessionId, 'Escape');
+    await waitFor(() => tooltip() === undefined, 5000, 'hidden by Escape');
+
+    // The composer's Send button sits at the bottom: the tooltip goes above it, inside the window.
+    api.chat.testHover(sessionId, '.send');
+    await waitFor(() => tooltip() !== undefined, 5000, 'send tooltip');
+    assert.equal(tooltip()?.below, false, 'above the button near the bottom edge');
+    assert.equal(tooltip()?.inView, true);
+    assert.equal(tooltip()?.anchor, 'send');
+    assert.equal(tooltip()?.text, buttons().find((b) => b.name === 'send')?.title);
+    api.chat.testKey(sessionId, 'Escape');
+    await waitFor(() => tooltip() === undefined, 5000, 'hidden');
+  });
 });

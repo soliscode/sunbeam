@@ -95,9 +95,14 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   leave no placeholder, in every open chat; Session Info keeps the plan. Turned back on, every walkthrough or plan
   card shows collapsed; cards that arrive later follow their usual rule. Their icons (#122) are inline 16×16 SVGs in
   `currentColor`, drawn like codicons: a walking man and a checklist, each crossed out with a slash while hidden.
-- Tooltips (#108, #120): every button has a native `title`. The header and composer are built once and updated in
-  place (a part is rebuilt only when what it shows changes), because a native tooltip shows only after the pointer
-  rests on the same element and updates arrive every 30 ms while a turn streams.
+- Tooltips (#108, #120, #125): every button has a tooltip. Native `title` tooltips never show in the webview, so the
+  chat draws them (#125): a button's `title` moves to `data-tooltip` as soon as it is set (no native tooltip doubles
+  it; an icon-only button without a label gets its `aria-label`), and hovering it shows the text like VS Code's hovers:
+  theme hover colors and border, after 0.5 s (at once when moving from one button to the next), below the button or
+  above it near the bottom edge, inside the window. It follows the button's text, and hides on leave, click, wheel,
+  Escape, when the list scrolls its button, or when the button goes away. Buttons only, on mouse hover only; links
+  keep their native `title`. The header and composer are built once and updated in place (a part is rebuilt only
+  when what it shows changes), so a tooltip stays up while a turn streams (updates arrive every 30 ms).
 - Header settings (#37): Model, Thought Level and Mode, for the categories the node exposes, with the
   same values as the Sessions panel rows (Model shows the model in use). On a connected top-level
   session each is a button that opens the Sessions panel's QuickPick (`sunbeam.changeSetting`);

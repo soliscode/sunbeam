@@ -1218,3 +1218,21 @@ summary:focus-visible {
 .copy-scratch .copy-source {
   white-space: pre;
 }
+
+/* Drawn button tooltips (#125): native title tooltips never show in a webview. Styled like VS Code's hovers. */
+.tooltip {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(300px, calc(100vw - 8px));
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-editorHoverWidget-border);
+  border-radius: 3px;
+  background: var(--vscode-editorHoverWidget-background);
+  color: var(--vscode-editorHoverWidget-foreground);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+  font-size: var(--vscode-font-size);
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

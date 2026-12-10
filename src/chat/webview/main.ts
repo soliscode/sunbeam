@@ -23,6 +23,7 @@ import {
   type RenderedButton,
   type RenderedComposer,
   type RenderedHeaderToggle,
+  type RenderedTooltip,
   type RenderedComposerButton,
   type RenderedItem,
   type RenderedMarkdown,
@@ -51,6 +52,7 @@ import {
   type ToolRow,
 } from './toolGroups';
 import { customIcon, isCustomIcon } from './customIcons';
+import { installTooltips, tooltipOf } from './tooltip';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -80,6 +82,10 @@ const list = h('main', { class: 'items', role: 'log', 'aria-live': 'polite' });
 const empty = h('div', { class: 'empty muted' }, 'No messages yet.');
 const composer = h('footer', { class: 'composer' });
 document.body.append(header, banner, list, composer);
+// Native `title` tooltips never show in a webview (#125): buttons get drawn ones.
+const tooltips = installTooltips(document.body, () => {
+  reportRendered();
+});
 list.append(empty);
 
 let view: ChatView | undefined;
@@ -153,7 +159,7 @@ function setIconButton(b: HTMLButtonElement, id: string, title: string, label = 
     b.dataset['codicon'] = id;
     b.replaceChildren(isCustomIcon(id) ? customIcon(id) : icon(id));
   }
-  if (b.title !== title) b.title = title;
+  if (tooltipOf(b) !== title) b.title = title;
   if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
 }
 
@@ -505,7 +511,8 @@ function applyToolVisibility(): void {
       chevron?.classList.toggle('codicon-chevron-down', expanded);
       chevron?.classList.toggle('codicon-chevron-right', !expanded);
     }
-    line.title = `${text} (${expanded ? 'hide' : 'show'} the tool calls)`;
+    const tip = `${text} (${expanded ? 'hide' : 'show'} the tool calls)`;
+    if (tooltipOf(line) !== tip) line.title = tip;
     if (first.previousElementSibling !== line) first.before(line);
   }
   for (const [id, line] of groupLines) {
@@ -1352,7 +1359,7 @@ function renderedComposer(): RenderedComposer {
     return {
       action: b.dataset['mode'] ?? b.dataset['action'] ?? '',
       icon: codicon ? codicon.slice('codicon-'.length) : (svgIcon ?? b.textContent.trim()),
-      title: b.title,
+      title: tooltipOf(b),
       disabled: b.disabled,
     };
   };
@@ -1391,9 +1398,26 @@ function renderedToggle(action: string): RenderedHeaderToggle | undefined {
   );
   return {
     pressed: b.getAttribute('aria-pressed') === 'true',
-    title: b.title,
+    title: tooltipOf(b),
     // A custom icon (#122) names itself.
     icon: codicon?.slice('codicon-'.length) ?? b.querySelector('svg')?.dataset['icon'] ?? '',
+  };
+}
+
+/** Test mode: the drawn tooltip on screen (#125). */
+function renderedTooltip(): RenderedTooltip | undefined {
+  const t = tooltips.shown();
+  if (!t) return undefined;
+  const a = t.anchor.getBoundingClientRect();
+  return {
+    text: t.text,
+    anchor: t.anchor.dataset['action'] ?? t.anchor.getAttribute('aria-label') ?? '',
+    inView:
+      t.box.left >= 0 &&
+      t.box.top >= 0 &&
+      t.box.right <= window.innerWidth &&
+      t.box.bottom <= window.innerHeight,
+    below: t.box.top >= a.bottom,
   };
 }
 
@@ -1413,7 +1437,8 @@ function renderedButtons(): RenderedButton[] {
       return {
         name: b.dataset['action'] ?? b.getAttribute('aria-label') ?? '',
         serial,
-        title: b.title,
+        title: tooltipOf(b),
+        nativeTitle: b.hasAttribute('title'),
       };
     },
   );
@@ -1494,6 +1519,7 @@ function reportRendered(): void {
     toolToggle: renderedToggle('toggle-tool-calls'),
     walkthroughToggle: renderedToggle('toggle-walkthroughs'),
     planToggle: renderedToggle('toggle-plans'),
+    tooltip: renderedTooltip(),
     buttons: renderedButtons(),
     composer: renderedComposer(),
     suggestions: renderedSuggestions(),
@@ -1600,6 +1626,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const target = document.querySelector(msg.selector);
       if (!(target instanceof HTMLElement)) return;
       target.dispatchEvent(new MouseEvent('mouseenter'));
+      // Drawn tooltips (#125) listen for the bubbling event.
+      target.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
       post({ type: 'testAck', seq: msg.seq });
       return;
     }
