@@ -62,6 +62,21 @@ function staysVisible(status: string | undefined): boolean {
 }
 
 /**
+ * A group's open state (#118): the state stored under its first tool call, else under another of its tool calls
+ * (open winning), else undefined (never toggled). The caller stores it under all of the run's tool calls, so it
+ * survives the run's first tool call changing: the oldest transcript items are trimmed, or runs merge.
+ */
+export function groupState(
+  ids: readonly string[],
+  stateOf: (id: string) => boolean | undefined,
+): boolean | undefined {
+  const own = stateOf(ids[0] ?? '');
+  if (own !== undefined) return own;
+  const states = ids.map(stateOf);
+  return states.includes(true) ? true : states.includes(false) ? false : undefined;
+}
+
+/**
  * The tool calls hidden behind their group's line: all but failed ones, except in an expanded group (#118), which
  * shows all of its cards. `expanded` is asked by the group's first tool call id.
  */

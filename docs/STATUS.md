@@ -501,8 +501,10 @@ and keyboard.
 - `src/chat/webview/toolGroups.ts`: `foldedIds` (pure) decides which cards a group's line hides: all but failed ones,
   none in an expanded group. `staysVisible` became internal to it.
 - `src/chat/webview/main.ts`: the line is a `role="button"` toggle (`tabindex`, Enter/Space, `aria-expanded`,
-  chevron); its state lives in `ctx.open` under `toolGroup/<first tool call id>`, beside the cards' states. A run only
-  grows at its end, so its first id is a stable key.
+  chevron); its state lives in `ctx.open` under `toolGroup/<tool call id>`, beside the cards' states.
+- **Review fix (state key):** keyed by the run's first tool call only, an open group closed when that changed (the
+  store trims the oldest transcript items; runs can merge). A toggle now stores the state for the first tool call
+  (which wins) and each render copies it to all of the run's tool calls (`groupState`); in a merge, open wins.
 - **Review fix (scroll):** opening a group while the chat follows the bottom kept following, so a long run pushed
   the clicked line above the view. Now, when following the bottom would hide the line (`followingHides`), the chat
   stops following and keeps the line where it was; a run that fits keeps following (an unconditional unpin would stop

@@ -40,7 +40,7 @@ import {
 import { copyText, MARKDOWN_CHANGED } from './markdown';
 import { renderItem, statusPill, type RenderContext } from './render';
 import { BOTTOM_SLOP, distanceFromBottom, followingHides, ScrollPin } from './scrollPin';
-import { foldedIds, groupSummary, toolGroups, type ToolRow } from './toolGroups';
+import { foldedIds, groupState, groupSummary, toolGroups, type ToolRow } from './toolGroups';
 
 interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
@@ -323,7 +323,10 @@ function nextItem(el: Element | null): Element | null {
   return e;
 }
 
-/** Open state of a hidden tool call group (#118), kept with the cards' (`ctx.open`), by its first tool call. */
+/**
+ * Open state of a hidden tool call group (#118), kept with the cards' (`ctx.open`), by tool call: the toggle sets it
+ * for the run's first one, which wins; each render copies it to the others (`groupState`).
+ */
 const groupKey = (firstId: string) => `toolGroup/${firstId}`;
 
 function toggleGroup(line: HTMLElement): void {
@@ -379,7 +382,10 @@ function applyToolVisibility(): void {
       groupLines.set(firstId, line);
       resizes.observe(line);
     }
-    const expanded = ctx.open.get(groupKey(firstId)) ?? false;
+    const stored = groupState(g.ids, (id) => ctx.open.get(groupKey(id)));
+    const expanded = stored ?? false;
+    // Kept under each of the run's tool calls, so it survives the run starting at another one (trimmed history).
+    if (stored !== undefined) for (const id of g.ids) ctx.open.set(groupKey(id), stored);
     const text = g.running ?? groupSummary(g);
     const state = g.running ? 'running' : 'done';
     // Rebuilt only when it changes, so the spinner keeps turning.

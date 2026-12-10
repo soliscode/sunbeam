@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   foldedIds,
+  groupState,
   groupSummary,
   toolGroups,
   type ToolRow,
@@ -82,5 +83,22 @@ suite('hidden tool calls (#81)', () => {
     const groups = toolGroups(rows);
     assert.deepEqual([...foldedIds(groups, byId, (first) => first === 'a')], ['c', 'd']);
     assert.deepEqual([...foldedIds(groups, byId, (first) => first === 'c')], ['a']);
+  });
+
+  test("a group's open state: the first tool call's, else any other's, open winning (#118)", () => {
+    const states = new Map<string, boolean>();
+    const of = (id: string) => states.get(id);
+    assert.equal(groupState(['a', 'b'], of), undefined, 'never toggled');
+    states.set('a', true).set('b', true);
+    assert.equal(groupState(['a', 'b'], of), true);
+    // The oldest items were trimmed: the run starts at b, which kept the state.
+    assert.equal(groupState(['b', 'c'], of), true);
+    // A new toggle (stored on the first tool call) wins over the copies.
+    states.set('b', false);
+    assert.equal(groupState(['b', 'c'], of), false);
+    // Runs merged: an open one keeps the merged run open.
+    states.set('c', false).set('d', true);
+    assert.equal(groupState(['x', 'c', 'd'], of), true);
+    assert.equal(groupState(['x', 'c'], of), false);
   });
 });
