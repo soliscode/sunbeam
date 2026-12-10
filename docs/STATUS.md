@@ -404,6 +404,9 @@ and editor tab menus.
   Codex override sending `/review-branch main` with cards, Review File from the Explorer, the QuickPick's four
   entries). The composer row test lists the new button.
 
+`npm run check:full` passed: 413 unit tests, 151 integration tests, the packaging gate (`dist/promptLibrary.js`
+325.3 KB of 512 KB) and the VSIX smoke test. Not tried by hand in the Extension Development Host.
+
 ## #73 — Chat: per-turn walkthrough card ✅
 
 Branch: `feature/73-turn-walkthrough`. Decisions (user, recorded in #73): derived only, so the agent instructions
