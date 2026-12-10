@@ -1248,7 +1248,7 @@ function reportRendered(): void {
               status: el.dataset['status'],
               text: el.textContent.slice(0, 2000),
               expanded:
-                el.dataset['kind'] === 'tool'
+                el.dataset['kind'] === 'tool' || el.dataset['kind'] === 'walkthrough'
                   ? (el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open ??
                     false)
                   : el.dataset['kind'] === 'elicitation'

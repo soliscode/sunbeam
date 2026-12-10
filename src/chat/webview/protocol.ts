@@ -289,7 +289,10 @@ export interface RenderedItem {
   kind: string;
   status?: string | undefined;
   text: string;
-  /** Tool calls: whether the card body is open. Answered elicitations: whether the Q&A is open (#95). */
+  /**
+   * Tool calls and walkthroughs (#73): whether the card body is open. Answered elicitations: whether the Q&A is
+   * open (#95).
+   */
   expanded?: boolean | undefined;
   /** Tool calls: whether the summary row takes a single line. */
   oneLine?: boolean | undefined;

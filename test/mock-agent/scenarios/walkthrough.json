@@ -1,0 +1,81 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Walkthrough Agent", "version": "1.0.0" },
+  "afterNew": {
+    "v1": [
+      {
+        "sessionUpdate": "usage_update",
+        "used": 40000,
+        "size": 200000,
+        "cost": { "amount": 0.5, "currency": "USD" }
+      },
+      {
+        "sessionUpdate": "plan",
+        "entries": [
+          { "content": "Edit walk.txt", "priority": "high", "status": "pending" },
+          { "content": "Run the checks", "priority": "medium", "status": "pending" }
+        ]
+      }
+    ]
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-edit",
+          "title": "Edit walk.txt",
+          "kind": "edit",
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "${cwd}/walk.txt",
+              "oldText": "one\n",
+              "newText": "two\n"
+            }
+          ],
+          "locations": [{ "path": "${cwd}/walk.txt" }]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            { "content": "Edit walk.txt", "priority": "high", "status": "completed" },
+            { "content": "Run the checks", "priority": "medium", "status": "in_progress" }
+          ]
+        }
+      },
+      {
+        "terminal": {
+          "toolCallId": "call-check",
+          "command": "node",
+          "args": ["-e", "process.exit(2)"]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-check",
+          "status": "failed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 54000,
+          "size": 200000,
+          "cost": { "amount": 0.62, "currency": "USD" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-1",
+          "content": { "type": "text", "text": "Edited walk.txt; the check failed." }
+        }
+      }
+    ]
+  }
+}
