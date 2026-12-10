@@ -34,10 +34,10 @@ find work and to capture it.
 
 - **Finding work:** at the start of a session, list the open issues (`gh issue list`). Pick up issues labelled
   `workflow::in-progress` first, then `workflow::planned`. Each phase is a parent issue (#1 Phase 1 … #8 Phase 8);
-  its follow-ups are sub-issues.
+  older follow-ups are its sub-issues.
 - **Capturing work:** every follow-up, open question, bug or deferred idea becomes an issue, not just a line
-  in `docs/STATUS.md`. Create it as a sub-issue of the relevant phase issue when it belongs to a phase
-  (`gh issue create --parent N`), otherwise as a top-level issue. Check for an existing issue first
+  in `docs/STATUS.md`. Create it as a top-level issue; it does not need a phase parent (only use
+  `gh issue create --parent N` when asked). Link related issues in the description. Check for an existing issue first
   (`gh issue list --search`) to avoid duplicates. Put the context in the description: what, why, where in
   the code or spec, and acceptance.
 - **Labels:** `workflow::planned` → `workflow::in-progress` → close when done; `workflow::blocked` when waiting
