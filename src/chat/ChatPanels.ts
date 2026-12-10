@@ -37,6 +37,7 @@ import {
   type RenderedToolGroup,
   type RenderedButton,
   type RenderedHeaderToggle,
+  type RenderedTooltip,
   type WebviewMessage,
 } from './webview/protocol';
 
@@ -163,6 +164,8 @@ export interface RenderedChat {
   walkthroughToggle?: RenderedHeaderToggle | undefined;
   /** The header's plan toggle (#122). */
   planToggle?: RenderedHeaderToggle | undefined;
+  /** The drawn tooltip on screen (#125). */
+  tooltip?: RenderedTooltip | undefined;
   /** Header and composer buttons with the serial of their element (#120): kept across updates. */
   buttons: RenderedButton[];
   /** The composer's button row (#91). */

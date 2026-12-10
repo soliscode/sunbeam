@@ -396,12 +396,26 @@ export interface RenderedHeaderToggle {
   icon: string;
 }
 
+/** The drawn tooltip on screen (#125, integration tests). */
+export interface RenderedTooltip {
+  text: string;
+  /** The hovered button: its `data-action`, else its aria-label. */
+  anchor: string;
+  /** Wholly inside the window. */
+  inView: boolean;
+  /** Below the button (else above it). */
+  below: boolean;
+}
+
 /** A button and the serial of its element (#120, integration tests). */
 export interface RenderedButton {
   /** `data-action`, else its aria-label. */
   name: string;
   serial: number;
+  /** Its tooltip text (drawn, #125). */
   title: string;
+  /** Still has a native `title` attribute (#125: none should; it would double the drawn tooltip). */
+  nativeTitle: boolean;
 }
 
 /** Computed theme colors to compare card styles against (integration tests, #57). */
@@ -561,6 +575,8 @@ export type WebviewMessage =
       toolToggle?: RenderedHeaderToggle | undefined;
       walkthroughToggle?: RenderedHeaderToggle | undefined;
       planToggle?: RenderedHeaderToggle | undefined;
+      /** The drawn tooltip on screen (#125). */
+      tooltip?: RenderedTooltip | undefined;
       /**
        * The header's and composer's buttons (#120), each with a serial given to the element the first time it is
        * reported: an unchanged serial means the button was kept, so its tooltip survives updates.

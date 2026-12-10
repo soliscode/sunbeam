@@ -9,6 +9,7 @@ import {
   type RenderedToolGroup,
   type RenderedButton,
   type RenderedHeaderToggle,
+  type RenderedTooltip,
   type WebviewMessage,
 } from './webview/protocol';
 import {
@@ -130,6 +131,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             toolToggle: parseHeaderToggle(m['toolToggle']),
             walkthroughToggle: parseHeaderToggle(m['walkthroughToggle']),
             planToggle: parseHeaderToggle(m['planToggle']),
+            tooltip: parseTooltip(m['tooltip']),
             // Test mode only, recorded as is (like `items`).
             buttons: Array.isArray(m['buttons']) ? (m['buttons'] as RenderedButton[]) : [],
             // Test mode only, recorded as is (like `items`).
@@ -163,6 +165,17 @@ function parseHeaderToggle(raw: unknown): RenderedHeaderToggle | undefined {
     pressed: t['pressed'] === true,
     title: typeof t['title'] === 'string' ? t['title'] : '',
     icon: typeof t['icon'] === 'string' ? t['icon'] : '',
+  };
+}
+
+function parseTooltip(raw: unknown): RenderedTooltip | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const t = raw as Record<string, unknown>;
+  return {
+    text: typeof t['text'] === 'string' ? t['text'] : '',
+    anchor: typeof t['anchor'] === 'string' ? t['anchor'] : '',
+    inView: t['inView'] === true,
+    below: t['below'] === true,
   };
 }
 

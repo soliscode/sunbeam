@@ -66,6 +66,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Drawn button tooltips (chat spec §2; #125)
+
+- Native `title` tooltips never show in the chat webview; the chat draws its own, for buttons, on mouse hover.
+
 ### 2026-12-10 — Plan toggle; custom toggle icons; collapsed re-show (chat spec §2; #122)
 
 - A header toggle and the setting `sunbeam.chat.showPlans` hide the plan cards in the chat (no placeholder); Session
@@ -504,6 +508,37 @@ button gets one, text buttons too; tree views: buttons only, row tooltips unchan
   more words.
 
 `npm run check:full` passed: 331 unit tests, 116 integration tests, the packaging gate and the VSIX smoke test.
+
+## #125 — Chat: drawn button tooltips ✅
+
+Branch: `feature/125-chat-tooltips`. The user checked `main` after #120 (PR #121) and #122 (PR #123): no chat button
+showed a tooltip, idle or streaming. #120 had already stopped the buttons from being rebuilt, so the cause is the
+host: native `title` tooltips do not show inside VS Code's webview iframe (as in other embedded hosts; GitLens draws
+its own in its webviews). Not proven from the source: integration tests cannot see native tooltips. Decisions (user,
+recorded in #125): look and behave like VS Code's hovers; buttons only; mouse hover only; chat only (#126 for the New
+Session form and prompt editor).
+
+- **Module (`src/chat/webview/tooltip.ts`):** a `MutationObserver` on the body moves the `title` of every `button` /
+  `[role="button"]` to `data-tooltip` when it is set or inserted, so the code that sets titles is unchanged and no
+  native tooltip can double the drawn one. An icon-only button without an `aria-label` gets one from the tooltip.
+  `tooltipOf` reads either, for in-place updates (`setIconButton`, group lines) and the test reports.
+- **Behavior:** one fixed `div.tooltip` (`role="tooltip"`, `pointer-events: none`), shown after 500 ms of hover
+  (`mouseover`/`mouseout`, captured), at once when moving between buttons; hidden on leave, `pointerdown`, click,
+  wheel, Escape, window blur, a scroll of the container holding the button (not of the list for header and composer
+  buttons, which the list's following would otherwise hide constantly), or the button leaving the DOM. A text
+  change while shown moves the tooltip with it.
+- **Style (`chat.css`):** `--vscode-editorHoverWidget-{background,foreground,border}`, `--vscode-widget-shadow`, max
+  300 px, `white-space: pre-line`.
+- **Not verified by eye:** please hover in the Extension Development Host. Disabled buttons rely on Chromium sending
+  mouse events to disabled controls (it does in current versions).
+- **Tests:** integration (`chatWalkthrough.test.ts`): no header or composer button keeps a native `title`; a test
+  hover shows "Hide plans" below the plan toggle inside the window; a settings change keeps it up and its text
+  follows ("Show plans"); Escape hides it; Send's tooltip goes above the button. `testHover` now also dispatches a
+  bubbling `mouseover`. The report gains `tooltip` and each button's `nativeTitle`.
+- **Report timing:** `tooltipOf` prefers a `title` still present over `data-tooltip`, because the observer moves a
+  new title a microtask later and a report sent in between would read the old text (caught by the composer suite).
+
+`npm run check:full` passed: 395 unit tests, 140 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #122 — Chat: plan toggle, custom toggle icons, collapsed re-show ✅
 

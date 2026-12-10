@@ -31,11 +31,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(
  * named by its `data-action`, `data-option` or text, so a test can assert the list is empty.
  */
 export function untitledButtons(root: ParentNode): string[] {
-  return [...root.querySelectorAll('button')]
-    .filter((b) => b.title.trim() === '')
-    .map(
-      (b) => b.dataset['action'] ?? b.dataset['option'] ?? (b.textContent.trim() || b.className),
-    );
+  return (
+    [...root.querySelectorAll('button')]
+      // The chat draws its tooltips (#125): the title moves to `data-tooltip`.
+      .filter(
+        (b) => (b.hasAttribute('title') ? b.title : (b.dataset['tooltip'] ?? '')).trim() === '',
+      )
+      .map(
+        (b) => b.dataset['action'] ?? b.dataset['option'] ?? (b.textContent.trim() || b.className),
+      )
+  );
 }
 
 /** A codicon (`loading~spin` adds the spin modifier). */
