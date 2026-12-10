@@ -28,6 +28,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'cancel':
     case 'cycleMode':
     case 'mentionFile':
+    case 'dictate':
     case 'openInfo':
     case 'openLog':
     case 'toggleToolCalls':
@@ -181,6 +182,7 @@ export function parsePromptMessage(raw: unknown): PromptWebviewMessage | undefin
   switch (m['type']) {
     case 'ready':
     case 'cancel':
+    case 'dictate':
       return { type: m['type'] };
     case 'send':
       return isString(m['text'])

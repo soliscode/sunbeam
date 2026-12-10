@@ -66,6 +66,11 @@ suite('Chat composer button row (integration, #91)', function () {
         ['slash-commands', '/', 'Slash commands (/)'],
         ['history', 'history', 'Previous prompts'],
         ['edit-prompt', 'edit', 'Edit the prompt in an editor'],
+        [
+          'dictate',
+          'mic',
+          "Dictate with VS Code's Editor Dictation (audio goes wherever VS Code's dictation sends it)",
+        ],
       ],
     );
     assert.deepEqual(

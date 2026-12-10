@@ -443,13 +443,46 @@
         "command": "sunbeam.promptEditor.handledInWebview",
         "title": "Prompt Editor Shortcut (handled in the editor)",
         "category": "Sunbeam"
+      },
+      {
+        "command": "sunbeam.dictation.insert",
+        "title": "Insert Dictation into Chat",
+        "shortTitle": "Insert into Chat",
+        "category": "Sunbeam",
+        "icon": "$(check)"
+      },
+      {
+        "command": "sunbeam.dictation.cancel",
+        "title": "Cancel Dictation",
+        "category": "Sunbeam",
+        "icon": "$(close)"
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "sunbeam.dictation.insert",
+          "when": "sunbeam.dictating && resourceScheme == untitled && resourceFilename == 'Sunbeam Dictation'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sunbeam.dictation.cancel",
+          "when": "sunbeam.dictating && resourceScheme == untitled && resourceFilename == 'Sunbeam Dictation'",
+          "group": "navigation@2"
+        }
+      ],
       "commandPalette": [
         {
           "command": "sunbeam.promptEditor.handledInWebview",
           "when": "false"
+        },
+        {
+          "command": "sunbeam.dictation.insert",
+          "when": "sunbeam.dictating"
+        },
+        {
+          "command": "sunbeam.dictation.cancel",
+          "when": "sunbeam.dictating"
         },
         {
           "command": "sunbeam.internal.click",

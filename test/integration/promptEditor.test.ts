@@ -104,6 +104,7 @@ suite('Prompt editor panel (integration, #97)', function () {
         ['link', false],
         ['quote', false],
         ['preview', false],
+        ['dictate', false],
       ],
     );
     assert.equal(r.send.disabled, false);
@@ -152,9 +153,10 @@ suite('Prompt editor panel (integration, #97)', function () {
     const r = editor()!;
     assert.equal(r.text, 'plain **text**', 'switching formats keeps the text');
     assert.equal(r.highlighted, false, 'no Markdown highlighting');
-    assert.ok(
-      r.toolbar.every((b) => b.hidden),
-      'Markdown buttons and Preview hidden',
+    assert.deepEqual(
+      r.toolbar.filter((b) => !b.hidden).map((b) => b.action),
+      ['dictate'],
+      'Markdown buttons and Preview hidden; the mic stays (#89)',
     );
     await waitFor(
       () => config().get('chat.promptFormat') === 'plaintext',

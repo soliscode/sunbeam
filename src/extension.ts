@@ -15,6 +15,7 @@ import { TrackingBroker } from './model/TrackingBroker';
 import { type InteractionBroker } from './acp/InteractionBroker';
 import { ChatPanelManager } from './chat/ChatPanels';
 import { registerChatCommands } from './chat/chatCommands';
+import { Dictation } from './chat/dictation';
 import { PromptEditors } from './chat/promptEditor';
 import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
@@ -44,6 +45,8 @@ export interface SunbeamApi {
   chat: ChatPanelManager;
   /** The rich prompt editor (#94). */
   promptEditors: PromptEditors;
+  /** Voice dictation via VS Code's Editor Dictation (#89). */
+  dictation: Dictation;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
   setPrompter(prompter: Prompter): void;
   worktrees: WorktreeService;
@@ -223,6 +226,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       errors.report(id, err);
     },
     editPrompt: (id, text): Promise<void> => promptEditors.openEditor(id, text),
+    dictate: (id): Promise<void> => dictation.toggle({ kind: 'chat', sessionId: id }),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   const promptEditors: PromptEditors = new PromptEditors({
@@ -230,7 +234,27 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     target: chat,
     extensionUri: context.extensionUri,
     log,
+    dictate: (id): Promise<void> => dictation.toggle({ kind: 'promptEditor', sessionId: id }),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
+  });
+  const dictation: Dictation = new Dictation({
+    log,
+    surface: {
+      column: (t) =>
+        t.kind === 'chat' ? chat.chatColumn(t.sessionId) : promptEditors.column(t.sessionId),
+      insertText: (t, text) => {
+        if (t.kind === 'chat') chat.insertText(t.sessionId, text);
+        else promptEditors.insertText(t.sessionId, text);
+      },
+      reveal: (t) => {
+        if (t.kind === 'chat') chat.reveal(t.sessionId, false);
+        else promptEditors.reveal(t.sessionId);
+      },
+      setDictating: (t, active) => {
+        if (t.kind === 'chat') chat.setDictating(t.sessionId, active);
+        else promptEditors.setDictating(t.sessionId, active);
+      },
+    },
   });
   let prompter: Prompter = new VscodePrompter();
   const worktrees = new WorktreeService(gitService, log);
@@ -276,6 +300,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     links,
     chat,
     promptEditors,
+    dictation,
     selection,
     registerChatCommands({ store, broker, chat, selectedSession: () => selection.sessionId }),
   );
@@ -334,6 +359,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     selection,
     chat,
     promptEditors,
+    dictation,
     setPrompter: (p) => {
       prompter = p;
     },

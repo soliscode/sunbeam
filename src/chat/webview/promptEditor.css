@@ -51,11 +51,6 @@ body {
   outline: 1px solid var(--vscode-focusBorder);
 }
 
-.icon-button.pressed {
-  background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground));
-  outline: 1px solid var(--vscode-inputOption-activeBorder, transparent);
-}
-
 .editor,
 .preview {
   flex: 1;

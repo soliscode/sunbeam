@@ -195,7 +195,7 @@ formatSelect.addEventListener('change', () => {
 });
 
 interface ToolbarButton {
-  action: MarkdownAction | 'preview';
+  action: MarkdownAction | 'preview' | 'dictate';
   button: HTMLButtonElement;
 }
 
@@ -222,11 +222,21 @@ const previewButton = iconButton('open-preview', 'Preview', () => {
 });
 previewButton.dataset['action'] = 'preview';
 toolbarButtons.push({ action: 'preview', button: previewButton });
+/** Dictation (#89): VS Code's Editor Dictation types into a scratch editor; Insert puts it at the cursor here. */
+const DICTATE_TITLE =
+  "Dictate with VS Code's Editor Dictation (audio goes wherever VS Code's dictation sends it)";
+const dictateButton = iconButton('mic', DICTATE_TITLE, () => {
+  post({ type: 'dictate' });
+});
+dictateButton.dataset['action'] = 'dictate';
+toolbarButtons.push({ action: 'dictate', button: dictateButton });
 
 const markdownTools = h(
   'div',
   { class: 'markdown-tools', role: 'group', 'aria-label': 'Markdown' },
-  ...toolbarButtons.filter((b) => b.action !== 'preview').map((b) => b.button),
+  ...toolbarButtons
+    .filter((b) => b.action !== 'preview' && b.action !== 'dictate')
+    .map((b) => b.button),
 );
 const toolbar = h(
   'div',
@@ -234,6 +244,7 @@ const toolbar = h(
   formatSelect,
   markdownTools,
   h('span', { class: 'spacer' }),
+  dictateButton,
   previewButton,
 );
 
@@ -372,7 +383,9 @@ function report(): void {
     toolbar: toolbarButtons.map((b) => ({
       action: b.action,
       title: b.button.title,
-      hidden: b.button.hidden === true || (b.action !== 'preview' && markdownTools.hidden === true),
+      hidden:
+        b.button.hidden === true ||
+        (markdownTools.contains(b.button) && markdownTools.hidden === true),
       pressed: b.button.getAttribute('aria-pressed') === 'true',
     })),
     preview: previewOn,
@@ -425,6 +438,30 @@ window.addEventListener('message', (event: MessageEvent<PromptHostMessage>) => {
       status = msg.status;
       renderStatus();
       return;
+    case 'insertText': {
+      // Dictated text (#89) at the cursor, with a space before it when it would run into a word.
+      const main = view.state.selection.main;
+      const before = view.state.sliceDoc(Math.max(0, main.from - 1), main.from);
+      const text = before && !/\s/.test(before) ? ` ${msg.text}` : msg.text;
+      view.dispatch({
+        changes: { from: main.from, to: main.to, insert: text },
+        selection: EditorSelection.cursor(main.from + text.length),
+      });
+      view.focus();
+      saveState();
+      scheduleReport();
+      return;
+    }
+    case 'dictation': {
+      dictateButton.classList.toggle('pressed', msg.active);
+      dictateButton.setAttribute('aria-pressed', String(msg.active));
+      dictateButton.replaceChildren(icon(msg.active ? 'mic-filled' : 'mic'));
+      const title = msg.active ? 'Insert the dictated text' : DICTATE_TITLE;
+      dictateButton.title = title;
+      dictateButton.setAttribute('aria-label', title);
+      scheduleReport();
+      return;
+    }
     case 'testClick':
       if (!testMode) return;
       document.querySelector<HTMLElement>(msg.selector)?.click();

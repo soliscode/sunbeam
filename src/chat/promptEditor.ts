@@ -42,6 +42,8 @@ export interface PromptEditorDeps {
   target: PromptTarget;
   extensionUri: vscode.Uri;
   log: Logger;
+  /** The mic button (#89): starts or finishes dictation into this editor. */
+  dictate?(sessionId: string): Promise<void>;
   /** Integration tests: the webview reports what it shows and accepts `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -83,6 +85,8 @@ class PromptPanel {
   ready = false;
   /** Sent or cancelled: closing must not touch the composer. */
   done = false;
+  /** Dictation into this editor is running (#89); re-sent when the webview reloads. */
+  dictating = false;
   rendered: RenderedPromptEditor | undefined;
   private readonly testMessages = new Map<number, PromptHostMessage>();
   private testSeq = 0;
@@ -111,6 +115,7 @@ class PromptPanel {
       status,
       testMode,
     });
+    if (this.dictating) this.post({ type: 'dictation', active: true });
     for (const pending of this.testMessages.values()) this.post(pending);
   }
 
@@ -279,6 +284,9 @@ export class PromptEditors implements vscode.Disposable {
         prompt.panel.dispose();
         this.deps.target.reveal(sessionId, false);
         return;
+      case 'dictate':
+        if (this.deps.dictate) void this.deps.dictate(sessionId);
+        return;
       case 'setFormat':
         void vscode.workspace
           .getConfiguration('sunbeam')
@@ -294,6 +302,32 @@ export class PromptEditors implements vscode.Disposable {
         }
         return;
     }
+  }
+
+  // ---------------- dictation (#89) ----------------
+
+  /** The editor group of the session's prompt editor, if it is open. */
+  column(sessionId: string): vscode.ViewColumn | undefined {
+    return this.panels.get(sessionId)?.panel.viewColumn;
+  }
+
+  /** Inserts dictated text at the editor's cursor. */
+  insertText(sessionId: string, text: string): void {
+    this.panels.get(sessionId)?.post({ type: 'insertText', text });
+  }
+
+  setDictating(sessionId: string, active: boolean): void {
+    const prompt = this.panels.get(sessionId);
+    if (!prompt) return;
+    prompt.dictating = active;
+    prompt.post({ type: 'dictation', active });
+  }
+
+  /** Shows the session's prompt editor with focus; false when it is not open. */
+  reveal(sessionId: string): boolean {
+    const prompt = this.panels.get(sessionId);
+    prompt?.panel.reveal(undefined, false);
+    return prompt !== undefined;
   }
 
   // ---------------- test seams ----------------

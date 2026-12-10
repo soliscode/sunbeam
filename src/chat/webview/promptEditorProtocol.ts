@@ -39,6 +39,10 @@ export type PromptHostMessage =
       testMode: boolean;
     }
   | { type: 'status'; status: PromptEditorStatus }
+  /** Dictation (#89): insert the dictated text at the cursor. */
+  | { type: 'insertText'; text: string }
+  /** Dictation (#89): the mic button's state. */
+  | { type: 'dictation'; active: boolean }
   /** Test mode only: click an element, or set the text and the selection. */
   | { type: 'testClick'; seq: number; selector: string }
   | { type: 'testSetText'; seq: number; text: string; from: number; to: number }
@@ -50,6 +54,8 @@ export type PromptWebviewMessage =
   /** `steer`: into the running turn (#84) instead of sending or queueing. */
   | { type: 'send'; text: string; steer?: boolean | undefined }
   | { type: 'cancel' }
+  /** The mic button (#89): start dictating, or insert when dictation runs. */
+  | { type: 'dictate' }
   | { type: 'setFormat'; format: PromptFormatId }
   | { type: 'testAck'; seq: number }
   | ({ type: 'rendered' } & RenderedPromptEditor);
