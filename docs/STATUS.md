@@ -520,14 +520,20 @@ walkthrough one, in the chat only.
   `toggleChatFlag` helper. Hidden plan cards get the `hidden` attribute; the store and Session Info are untouched.
 - **Collapsed re-show:** `applyCardVisibility` remembers whether each kind was shown; on hidden → shown it closes every
   card of that kind and resets its kept open state. Cards that arrive later are not affected.
+- **Hidden cards and tool call groups (review fix):** a hidden walkthrough or plan card no longer ends a run of
+  hidden tool calls (`cardHidden` filters them out before `toolGroups`), so a plan that first arrives between two
+  tool calls does not leave two group lines side by side. A v1 plan update reuses the plan's card where it first
+  appeared, so only a new plan splits a run.
 - **Tooltips:** the user still saw no tooltips in the header, composer and cards, but that report predates #120's
   fix (buttons kept across updates). Not redone here; to be checked by eye on the current build, with custom
   tooltips as the agreed fallback.
 - **Tests:** unit (`togglePlans` parsing, the report's `planToggle`, the setting declared on by default);
   integration (`chatWalkthrough.test.ts`: walkthroughs shown again collapsed; plan toggle position, icons and
-  titles, hiding without a placeholder while the store keeps the plan, every plan card collapsed when shown again).
+  titles, hiding without a placeholder while the store keeps the plan, every plan card collapsed when shown again);
+  `chatPlanToggle.test.ts` with the new `chat-plan-split` scenario (read, plan, search): two group lines with plans
+  shown, one "2 tool calls" line with plans hidden, the plan staying hidden when the run is expanded.
 
-`npm run check:full` passed: 395 unit tests, 138 integration tests, the packaging gate and the VSIX smoke test.
+`npm run check:full` passed: 395 unit tests, 139 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #120 — Chat: walkthrough toggle; button tooltips that show ✅
 

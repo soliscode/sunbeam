@@ -56,11 +56,12 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     between is credited to the command; when another command ran in the same repository or folder at the same time,
     the card adds "may include changes from another command". The files join Modified Files (source `shell`) and the
     turn's walkthrough.
-  - Hidden tool calls (#81): with `sunbeam.chat.showToolCalls` off, each run of consecutive tool calls
-    (any other item ends a run) is one line before the run instead of its cards. While one of them runs, the line
-    shows its title, cut to fit with an ellipsis, and the next one replaces it. When none runs, the line shows the
-    count, including failures: "5 tool calls, 1 failure" ("1 tool call", "2 failures"; no suffix when none
-    failed). Failed tool calls keep their card. The setting applies at once to the whole history of every open chat.
+  - Hidden tool calls (#81): with `sunbeam.chat.showToolCalls` off, each run of consecutive tool calls (any other
+    item ends a run, except walkthroughs and plan cards hidden by their toggle, #122) is one line before the run
+    instead of its cards. While one of them runs, the line shows its title, cut to fit with an ellipsis, and the next
+    one replaces it. When none runs, the line shows the count, including failures: "5 tool calls, 1 failure"
+    ("1 tool call", "2 failures"; no suffix when none failed). Failed tool calls keep their card. The setting
+    applies at once to the whole history of every open chat.
   - Expandable tool call groups (#118): each group line is a toggle with a chevron (▸ collapsed, ▾ expanded),
     focusable, Enter (keydown) and Space (keyup) toggle it once as on a native button, `aria-expanded` set.
     Expanded, the run's cards show under it in order, each compact (collapsed) and individually openable; a failed

@@ -1,0 +1,34 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Plan Split Agent", "version": "1.0.0" },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-read",
+          "title": "Read notes.txt",
+          "kind": "read",
+          "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "plan",
+          "entries": [
+            { "content": "Summarize the notes", "priority": "high", "status": "in_progress" }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-grep",
+          "title": "Grep TODO",
+          "kind": "search",
+          "status": "completed"
+        }
+      }
+    ]
+  }
+}
