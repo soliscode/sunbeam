@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Sunbeam MCP server: UI control tools (overview §4, §8 Settings and Security; #158)
+
+- New setting `sunbeam.mcp.uiControl` (default on, never in untrusted workspaces): Prompt Library, session and
+  navigation tools on the built-in `sunbeam` MCP server. Each tool group is now read at every MCP request.
+
 ### 2026-12-11 — Built-in Sunbeam MCP server (overview §3.4, §4, §8 Settings and Security; #66)
 
 - New setting `sunbeam.mcp.ideContext` (default on): every session gets the `sunbeam` MCP server with read-only IDE
@@ -406,6 +411,47 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #158 — Sunbeam MCP server: drive Sunbeam from chat (PR A of 2: UI control) 🚧
+
+Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11, two rounds). PR B adds the
+`sunbeam.mcp.configuration` group (MCP servers, harnesses and presets).
+
+- **Tools** (`src/mcp/ui/uiTools.ts`; port `UiControlPort` in `uiControl.ts`, implemented by `VscodeUiControl`):
+  - Prompt Library:
+    - `list_prompts` (without text) and `get_prompt`.
+    - `propose_prompt`: opens the Prompt Library editor prefilled. A new prompt needs a name and a body; a change
+      keeps the fields it leaves out. `target` is `user` or `workspace`; the requested target is listed first.
+      The call waits for Save (returns the id) or close (returns cancelled). If an editor for that prompt is already
+      open, it answers with an error, so the user's unsaved edits are never replaced.
+    - `delete_prompt`: always confirmed. A built-in is never deleted; an edited built-in is reset instead (also
+      confirmed). Required prompts are refused.
+  - Sessions (every top-level session in the window, not temporary ones):
+    - `list_sessions`: archived sessions on request; the caller has `isCurrentSession`.
+    - `rename_session` and `set_session_group`: this session by default.
+    - `archive_session`: never the calling session (it would end the turn). A running session or one waiting for
+      input is archived only after confirmation, like the panel's Archive. Restoring asks nothing. Unlike the
+      panel, no worktree cleanup is offered.
+    - `open_session_chat` and `reveal_session` (Show in Session Info).
+    - `start_session`: harness and preset are checked (an unknown one lists the choices). Then the New Session
+      form opens with harness, preset, folder (default: the caller's), title and first prompt prefilled
+      (`FormPrefill` gained `title` and `prompt`). The tool returns once the form is open; the user starts the
+      session.
+  - Navigation, limited to the caller's roots (lexical check and `isAllowedPath` for symlinks): `open_file`
+    (one-based line), `open_file_diff` (vs the caller's merge-base), `open_all_changes`, `open_branch_graph`.
+- **Calling session:** the host gets `caller()` per setup. Load and resume know the id; `session/new` fills it in
+  when the answer arrives. Calls made before that get a "still starting" error.
+- **Groups:** `BuiltinMcpHost` takes `groups()` (trust plus `sunbeam.mcp.ideContext` / `sunbeam.mcp.uiControl`). It
+  reads them at every setup (no server is declared when all are off) and at every MCP request (the server is built
+  per request), so turning a group off takes effect at the agent's next call. The UI port is bound late, because the
+  views are created after the session service.
+- **Tests:**
+  - `test/unit/uiControlMcp.test.ts`: every tool against a fake port over the loopback server and stdio bridge,
+    including the confirmation, cancel and refusal paths, and the groups read per request.
+  - `test/integration/mcpUiControl.test.ts`: the mock agent (MCP over ACP, new step `callSunbeamToolFromPrompt`)
+    proposes a prompt (editor prefilled, saved only on Save, cancelled on Cancel), deletes it (declined, then
+    accepted), lists and renames sessions, opens a file inside and is refused outside the roots, and loses the
+    tools when the setting is off.
 
 ## #66 — Built-in Sunbeam MCP server with IDE context tools (PR B of 2) 🚧
 
