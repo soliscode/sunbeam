@@ -67,6 +67,13 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Reconnecting sessions the agent cannot resume (overview §5, §8 Persistence; #152)
+
+- New record fields `neverPrompted` and `reconnectFailed`. A session that never ran a prompt is started fresh on
+  reconnect; a resume/load the agent refused is not retried automatically; error `data` reasons are shown and logged.
+- **User decisions (#152, 2026-12-10):** start fresh (not drop, not leave disconnected); stop auto-retry after an
+  agent refusal, with Reconnect / Start new session here / Archive in the banner; log and show the error data.
+
 ### 2026-12-10 — Prompt Library view grouped by source (chat spec §4a; #146)
 
 - The Prompt Library view groups prompts as Built-in, User, Repository and Not used, with a title-bar toggle to a
@@ -372,6 +379,35 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #152 — Codex session with no turns cannot be reconnected ✅
+
+Branch: `feature/152-reconnect-empty-sessions`. A Codex session closed before its first prompt failed every reconnect
+with `-32603 Internal error`, on every window load and Open Chat. codex-acp 2.13.0 writes its rollout
+(`~/.codex/sessions/…/rollout-…-<id>.jsonl`) only at the first turn, so `session/resume` has nothing to load; the
+real reason was only in `error.data.details` ("no rollout found for thread id …"), which Sunbeam did not log.
+
+- **Error data:** `errorMessage` appends a short, redacted `data.details` / `data.message` (or a string `data`); the
+  protocol log's one-line summary adds it in parentheses.
+- **Never prompted:** `startSession` records `neverPrompted: true`; the first `prompt` clears it (startup commands
+  go through `prompt`, so they count). `doReconnect` of such a session skips resume/load and runs `session/new` on
+  the launched agent (`startFresh`). The new session takes the old one's title override, `fixedTitle`, agent title,
+  group, archive state, preset, folders and origin (base ref, extension-created worktree); the old record and its
+  cache are forgotten. `onDidReplaceSession` moves the chat tab, the Sessions panel position (manual order) and the
+  selection to the new session. Outcome `startedFresh`.
+- **Remembered failures:** a resume/load that fails with a JSON-RPC error code sets `reconnectFailed`. A launch
+  failure or a crash (no code) is not remembered, since it may work next time. `restore` shows the failure at once
+  and does not mark the session for reconnect on first Open Chat; `reconnectAll({ auto: true })` (window load,
+  workspace trust) skips it; the Reconnect All command and Reconnect still try. A successful reconnect clears it.
+  The banner says Sunbeam will not retry and adds Start new session here (`sunbeam.newSessionFromSession`) and Archive.
+- **Implementation choices:**
+  - Older records have no `neverPrompted` and count as prompted: a cache or transcript cannot tell an empty session
+    from an imported one (a v1 resume replays nothing). Such a session (like the one reported) gets the banner
+    with Start new session here instead of an automatic fresh start.
+  - Config option values changed in the empty session (for example the model) are not persisted, so the fresh
+    session starts with the preset's values.
+- Mock agent: `resumeError` (codex-like `-32603` with `data.details`), scenario `reconnect-no-rollout`.
+- **Gate (2026-12-10):** `npm run check:full` passed (460 unit, 161 integration, VSIX smoke).
 
 ## #109 — Flaky Git integration test: "an empty list after push" ✅
 
