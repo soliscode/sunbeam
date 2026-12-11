@@ -36,7 +36,7 @@ export interface PromptDraft {
   overrides: Record<string, string>;
 }
 
-/** A top-level session as agents see it (temporary sessions are not listed). */
+/** A top-level session as agents see it (temporary and delegate sessions are not listed). */
 export interface SessionInfo {
   id: string;
   title: string;

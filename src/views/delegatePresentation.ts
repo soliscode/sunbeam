@@ -1,0 +1,49 @@
+/**
+ * Delegate sessions in the Sessions panel (#29): a delegate is a session of its own, shown in a Delegates node under
+ * the session that started it (its caller). A delegate whose caller is no longer in the store shows at the root,
+ * like any session. VS Code-free.
+ */
+import { type SessionStore } from '../model/SessionStore';
+import { delegateOf, type DelegateTurnState, type SessionLive } from '../model/types';
+
+/** A delegate nested under its caller: its caller is still in the store. */
+export function nestedDelegate(store: SessionStore, session: SessionLive): boolean {
+  const info = delegateOf(session.record);
+  return info !== undefined && store.getSession(info.callerId) !== undefined;
+}
+
+/** The delegates of a caller, oldest first (the order they were started in). */
+export function delegatesUnder(store: SessionStore, callerId: string): SessionLive[] {
+  return store
+    .topLevel()
+    .filter((s) => delegateOf(s.record)?.callerId === callerId)
+    .sort((a, b) => a.record.createdAt.localeCompare(b.record.createdAt));
+}
+
+/** `running` while a turn runs, so the menus offer Cancel Turn; `connected`/`disconnected` for Close. */
+export function delegateContextValue(session: SessionLive): string {
+  const tokens = ['sunbeam.delegateSession'];
+  if (session.state === 'running' || session.state === 'requires_action') tokens.push('active');
+  tokens.push(session.connected ? 'connected' : 'disconnected');
+  return tokens.join(' ');
+}
+
+const TURN_LABELS: Record<DelegateTurnState, string> = {
+  running: 'working',
+  done: 'finished',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  interrupted: 'interrupted by a reload',
+};
+
+/** How the delegate's last turn went, for the row and the chat banner. */
+export function delegateTurnLabel(session: SessionLive): string {
+  const state = delegateOf(session.record)?.turn?.state;
+  return state ? TURN_LABELS[state] : 'starting';
+}
+
+/** The Delegates node's description: the count, and how many are working. */
+export function delegatesNodeDescription(delegates: readonly SessionLive[]): string {
+  const working = delegates.filter((d) => delegateOf(d.record)?.turn?.state === 'running').length;
+  return working ? `${delegates.length} · ${working} working` : String(delegates.length);
+}

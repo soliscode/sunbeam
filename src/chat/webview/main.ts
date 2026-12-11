@@ -343,7 +343,12 @@ function renderHeader(v: ChatView): void {
 }
 
 function renderBanner(hd: ChatView['header']): void {
-  const key = [hd.subagentOf ?? null, hd.temporaryOf ?? null, hd.connection ?? null];
+  const key = [
+    hd.subagentOf ?? null,
+    hd.temporaryOf ?? null,
+    hd.delegateOf ?? null,
+    hd.connection ?? null,
+  ];
   renderKeyed(banner, JSON.stringify(key), () => {
     if (hd.temporaryOf) {
       const t = hd.temporaryOf;
@@ -358,6 +363,21 @@ function renderBanner(hd: ChatView['header']): void {
         icon('history'),
         ` Temporary session for ${t.originTitle} — ${t.state}, read-only · `,
         origin,
+      ];
+    }
+    if (hd.delegateOf) {
+      const d = hd.delegateOf;
+      const caller = h('a', { href: '#', class: 'link' }, 'Open caller chat');
+      caller.addEventListener('click', (e) => {
+        e.preventDefault();
+        post({ type: 'openChat', sessionId: d.callerId });
+      });
+      banner.className = 'banner';
+      banner.hidden = false;
+      return [
+        icon('git-pull-request-go-to-changes'),
+        ` Delegate of ${d.callerTitle} — ${d.state}, read-only · `,
+        caller,
       ];
     }
     if (hd.subagentOf) {

@@ -214,6 +214,31 @@ suite('chat view model', () => {
     assert.match(off.composer.disabledReason ?? '', /Disconnected/);
   });
 
+  test('a delegate (#29): read-only with a caller banner, and no reconnect banner between turns', () => {
+    const { store, ctx } = setup();
+    store.addSession(
+      {
+        ...record('d'),
+        titleOverride: 'Fix parser · Codex',
+        delegate: { callerId: 's', turn: { state: 'done', startedAt: '2026-12-11T10:00:00.000Z' } },
+      },
+      { connected: false },
+    );
+    const view = chatView(ctx, store.get('d')!);
+    assert.equal(view.composer.visible, false, 'only the caller prompts a delegate');
+    assert.deepEqual(view.header.delegateOf, {
+      callerId: 's',
+      callerTitle: 'repo',
+      state: 'finished',
+    });
+    assert.equal(view.header.connection, undefined);
+    store.removeSession('s');
+    assert.equal(
+      chatView(ctx, store.get('d')!).header.delegateOf?.callerTitle,
+      'a removed session',
+    );
+  });
+
   test('Steer is offered while a turn runs and the agent can steer; steered prompts are tagged (#84)', () => {
     const { store, ctx } = setup();
     const node = store.getSession('s')!;

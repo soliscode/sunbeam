@@ -22,6 +22,14 @@ import {
   waitFor,
 } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
+import {
+  delegateContextValue,
+  delegatesNodeDescription,
+  delegatesUnder,
+  delegateTurnLabel,
+  nestedDelegate,
+} from '../../src/views/delegatePresentation';
+import { type DelegateTurnState } from '../../src/model/types';
 
 interface Rig {
   service: SessionService;
@@ -267,5 +275,58 @@ suite('Delegate sessions (#29, mock agent)', function () {
     const callerId = delegateOf(r.store.getSession(delegateId)!.record)?.callerId;
     assert.ok(callerId && r.store.getSession(callerId), 'the delegate points at a live caller');
     assert.equal(outcomes[0] === 'startedFresh', callerId !== caller.id);
+  });
+});
+
+suite('Delegate sessions: panel rows (#29)', () => {
+  const at = (m: number) => `2026-12-11T10:0${m}:00.000Z`;
+  const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+  const add = (id: string, minute: number, extra: Partial<SessionRecord> = {}, connected = false) =>
+    store.addSession(
+      {
+        id,
+        harnessId: 'codex',
+        cwd: '/w/app',
+        additionalDirectories: [],
+        archived: false,
+        createdAt: at(minute),
+        lastSeenAt: at(minute),
+        ...extra,
+      },
+      { connected },
+    );
+  const delegate = (id: string, minute: number, callerId: string, state?: DelegateTurnState) =>
+    add(id, minute, {
+      delegate: { callerId, ...(state ? { turn: { state, startedAt: at(minute) } } : {}) },
+    });
+
+  test('delegates nest under a caller in the store, oldest first; an orphan shows at the root', () => {
+    const caller = add('caller', 0, {}, true);
+    const second = delegate('d2', 3, 'caller', 'done');
+    const first = delegate('d1', 1, 'caller', 'running');
+    const orphan = delegate('d3', 2, 'gone');
+    assert.deepEqual(
+      delegatesUnder(store, 'caller').map((s) => s.id),
+      ['d1', 'd2'],
+    );
+    assert.equal(nestedDelegate(store, first), true);
+    assert.equal(nestedDelegate(store, orphan), false, 'the caller was removed');
+    assert.equal(nestedDelegate(store, caller), false, 'not a delegate');
+    assert.equal(delegatesNodeDescription([first, second]), '2 · 1 working');
+    assert.equal(delegatesNodeDescription([second]), '1');
+    assert.equal(delegateTurnLabel(first), 'working');
+    assert.equal(delegateTurnLabel(second), 'finished');
+    assert.equal(delegateTurnLabel(add('d4', 4, { delegate: { callerId: 'caller' } })), 'starting');
+  });
+
+  test('the row menus: Cancel Turn while active, Close while connected, never the session-only ones', () => {
+    const d = delegate('m1', 5, 'caller', 'running');
+    assert.equal(delegateContextValue(d), 'sunbeam.delegateSession disconnected');
+    store.setConnected('m1', true);
+    store.setPromptInFlight('m1', true);
+    const live = store.getSession('m1')!;
+    assert.equal(delegateContextValue(live), 'sunbeam.delegateSession active connected');
+    // The session menus match `^sunbeam\.session\b`: a delegate row never offers rename, archive or groups.
+    assert.doesNotMatch(delegateContextValue(live), /^sunbeam\.session\b/);
   });
 });

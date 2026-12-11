@@ -22,6 +22,8 @@ interface ChatHeader {
   subagentOf?: { parentId: string; parentTitle: string } | undefined;
   /** Temporary sessions (#134): "Temporary session for <original> — read-only", and how its run stands. */
   temporaryOf?: { originId: string; originTitle: string; state: string } | undefined;
+  /** Delegate sessions (#29): "Delegate of <caller> — <turn state>, read-only". */
+  delegateOf?: { callerId: string; callerTitle: string; state: string } | undefined;
   /** Top-level sessions that are not connected: why, and whether "Reconnect" is offered (phase 8). */
   connection?: ConnectionBanner | undefined;
 }

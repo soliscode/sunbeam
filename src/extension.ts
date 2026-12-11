@@ -45,6 +45,7 @@ import { PromptLibraryEditors } from './views/PromptLibraryEditors';
 import { PromptLibraryPanel } from './views/PromptLibraryPanel';
 import { type ConnectionIssue } from './model/types';
 import { DEFAULT_TEMPORARY_KEEP, TemporarySessions } from './model/TemporarySessions';
+import { DelegateSessions } from './model/DelegateSessions';
 import { TemporaryRuns } from './chat/temporaryRuns';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
@@ -70,6 +71,8 @@ export interface SunbeamApi {
   /** Temporary sessions (#134): the runs, and starting them from the UI. */
   temporarySessions: TemporarySessions;
   temporaryRuns: TemporaryRuns;
+  /** Delegate sessions (#29). */
+  delegateSessions: DelegateSessions;
   /** The Prompt Library (#131). */
   promptLibrary: PromptLibrary;
   /** Fills a library prompt's variables for a session (#131). */
@@ -214,9 +217,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     logger: log,
     keep: () => settings().get<number>('temporarySessions.keep', DEFAULT_TEMPORARY_KEEP),
   });
+  // Delegate sessions (#29): another harness runs a task for a session. The MCP tools that start them follow.
+  const delegates = new DelegateSessions({ store, sessions, logger: log });
   context.subscriptions.push({
     dispose: () => {
       temps.dispose();
+      delegates.dispose();
     },
   });
   const errors = new ErrorNotifier({
@@ -544,6 +550,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     review,
     temporarySessions: temps,
     temporaryRuns,
+    delegateSessions: delegates,
     promptLibrary,
     promptRunner,
     promptLibraryEditors,

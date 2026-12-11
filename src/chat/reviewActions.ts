@@ -92,7 +92,14 @@ export class ReviewActions implements vscode.Disposable {
   async runWith(sessionId: string | undefined): Promise<void> {
     const temporary = this.deps.temporary;
     const session = sessionId ? this.deps.store.getSession(sessionId) : undefined;
-    if (!sessionId || !session || !temporary || session.record.temporary) {
+    // Temporary and delegate sessions (#134, #29) take prompts from their caller only.
+    if (
+      !sessionId ||
+      !session ||
+      !temporary ||
+      session.record.temporary ||
+      session.record.delegate
+    ) {
       void vscode.window.showInformationMessage('Select a session to review its changes.');
       return;
     }

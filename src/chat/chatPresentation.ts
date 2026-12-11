@@ -18,6 +18,7 @@ import {
   type SessionNode,
   type TemporaryInfo,
   temporaryOf,
+  delegateOf,
   type TerminalState,
   type ToolCall,
   type TranscriptItem,
@@ -35,6 +36,7 @@ import {
   sessionTitle,
   statusOf,
 } from '../views/sessionPresentation';
+import { delegateTurnLabel } from '../views/delegatePresentation';
 import { base64Bytes } from '../model/images';
 import { type ImageRegistry } from './imageRegistry';
 import { unifiedDiff } from './lineDiff';
@@ -1121,6 +1123,8 @@ export function chatView(
   const running = turnActive(node);
   const isSession = node.kind === 'session';
   const temporary = node.kind === 'session' ? temporaryOf(node.record) : undefined;
+  const delegate = node.kind === 'session' ? delegateOf(node.record) : undefined;
+  const caller = delegate && store.getSession(delegate.callerId);
   const inFlight = node.kind === 'session' && node.promptInFlight;
   return {
     sessionId: node.id,
@@ -1144,11 +1148,21 @@ export function chatView(
           ? { parentId: node.parentId, parentTitle: nodeTitle(store, node.parentId) }
           : undefined,
       temporaryOf: temporary ? temporaryBanner(store, temporary) : undefined,
-      connection: node.kind === 'session' && !temporary ? connectionBanner(node) : undefined,
+      delegateOf:
+        delegate && node.kind === 'session'
+          ? {
+              callerId: delegate.callerId,
+              callerTitle: caller ? nodeTitle(store, caller.id) : 'a removed session',
+              state: delegateTurnLabel(node),
+            }
+          : undefined,
+      // A delegate (#29) is resumed by its caller's next prompt: being disconnected between turns is normal.
+      connection:
+        node.kind === 'session' && !temporary && !delegate ? connectionBanner(node) : undefined,
     },
     composer: {
-      // A temporary session takes one prompt (#134): no composer.
-      visible: isSession && !temporary,
+      // A temporary session takes one prompt (#134), a delegate only its caller's (#29): no composer.
+      visible: isSession && !temporary && !delegate,
       // While a turn runs the composer stays open: prompts sent then are queued (see `SessionService.submit`).
       enabled: isSession && connected,
       disabledReason: root ? composerDisabledReason(root) : undefined,
