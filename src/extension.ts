@@ -368,6 +368,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     library: promptLibrary,
     editors: promptLibraryEditors,
     prompter: () => prompter,
+    workspaceState: context.workspaceState,
   });
   context.subscriptions.push(promptLibraryEditors, promptLibraryPanel);
   const worktrees = new WorktreeService(gitService, log);

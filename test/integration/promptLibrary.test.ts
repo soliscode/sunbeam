@@ -283,6 +283,28 @@ suite('Prompt Library (integration, #131)', function () {
     assert.equal(prompter.confirms.length, 2);
   });
 
+  test('the view is grouped by source by default; the toggle switches to a list and is remembered (#146)', async () => {
+    const panel = api.promptLibraryPanel;
+    assert.equal(panel.grouped, true);
+    const labels = () =>
+      panel.roots().map((e) => ('group' in e ? `group:${e.group.label}` : e.row.label));
+    assert.equal(labels()[0], 'group:Built-in');
+    assert.ok(labels().every((l) => l.startsWith('group:')));
+    const builtin = panel.roots()[0]!;
+    const children = panel.getChildren(builtin);
+    assert.ok(children.length > 0 && children.every((c) => !('group' in c)));
+    assert.equal(panel.getTreeItem(builtin).id, 'group:builtin');
+
+    await vscode.commands.executeCommand('sunbeam.prompts.showAsList');
+    assert.equal(panel.grouped, false);
+    assert.ok(labels().every((l) => !l.startsWith('group:')));
+    assert.equal(api.workspaceState.get('sunbeam.prompts.grouped'), false);
+
+    await vscode.commands.executeCommand('sunbeam.prompts.groupBySource');
+    assert.equal(panel.grouped, true);
+    assert.equal(api.workspaceState.get('sunbeam.prompts.grouped'), true);
+  });
+
   test('repository prompts: added from .sunbeam/prompts, replacing a built-in by name', async () => {
     const dir = path.join(workspace, '.sunbeam', 'prompts');
     await fs.mkdir(dir, { recursive: true });
@@ -300,6 +322,13 @@ suite('Prompt Library (integration, #131)', function () {
     assert.ok(rows.some((r) => r.id === 'review-branch' && r.icon === 'circle-slash'));
     assert.ok(
       rows.some((r) => r.contextValue === 'sunbeam.prompt.ignored' && r.icon === 'warning'),
+    );
+    assert.deepEqual(
+      api.promptLibraryPanel
+        .roots()
+        .map((e) => ('group' in e ? e.group.label : ''))
+        .slice(-2),
+      ['Repository', 'Not used'],
     );
     await type('//branch');
     await waitFor(

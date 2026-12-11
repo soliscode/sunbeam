@@ -15,6 +15,7 @@ import {
   type UserLibraryState,
   workspacePromptId,
 } from '../../src/prompts/libraryModel';
+import { promptGroups, promptRow } from '../../src/prompts/presentation';
 import { parsePromptFile, promptFileName, serializePromptFile } from '../../src/prompts/promptFile';
 import { type PromptContent } from '../../src/prompts/types';
 import {
@@ -253,5 +254,92 @@ suite('Prompt Library: file format (#131)', () => {
     assert.equal(promptFileName('Review: API rules!', []), 'review-api-rules.md');
     assert.equal(promptFileName('A', ['a.md', 'A-2.md']), 'a-3.md');
     assert.equal(promptFileName('???', []), 'prompt.md');
+  });
+});
+
+suite('Prompt Library view: grouped by source (#146)', () => {
+  const withAll = () => {
+    let user = saveUserPrompt(EMPTY_USER_LIBRARY, 'user:1', content('Mine'));
+    user = saveUserPrompt(user, 'review-file', content('Review file', 'edited'));
+    return effectiveLibrary({
+      user,
+      workspace: [
+        { file: '/ws/.sunbeam/prompts/team.md', prompt: content('Team') },
+        { file: '/ws/.sunbeam/prompts/bad.md', error: 'The front matter has no name.' },
+      ],
+      trusted: true,
+    });
+  };
+
+  test('groups in order Built-in, User, Repository, Not used; each prompt in its source group', () => {
+    const l = withAll();
+    const groups = promptGroups(l);
+    assert.deepEqual(
+      groups.map((g) => [g.id, g.label]),
+      [
+        ['group:builtin', 'Built-in'],
+        ['group:user', 'User'],
+        ['group:workspace', 'Repository'],
+        ['group:ignored', 'Not used'],
+      ],
+    );
+    assert.ok(groups[0]!.prompts.every((p) => p.source === 'builtin'));
+    assert.ok(groups[0]!.prompts.some((p) => p.id === 'review-file' && p.edited));
+    assert.deepEqual(
+      groups[1]!.prompts.map((p) => p.name),
+      ['Mine'],
+    );
+    assert.deepEqual(
+      groups[2]!.prompts.map((p) => p.name),
+      ['Team'],
+    );
+    assert.deepEqual(
+      groups[3]!.ignored.map((i) => i.file),
+      ['/ws/.sunbeam/prompts/bad.md'],
+    );
+    const names = groups[0]!.prompts.map((p) => p.name);
+    assert.deepEqual(
+      names,
+      [...names].sort((a, b) => a.localeCompare(b)),
+    );
+  });
+
+  test('empty groups are left out', () => {
+    assert.deepEqual(
+      promptGroups(lib()).map((g) => g.kind),
+      ['builtin'],
+    );
+  });
+
+  test('a shadowed built-in stays in Built-in; the repository prompt replacing it is in Repository', () => {
+    const l = effectiveLibrary({
+      user: EMPTY_USER_LIBRARY,
+      workspace: [{ file: '/ws/.sunbeam/prompts/rb.md', prompt: content('Review branch') }],
+      trusted: true,
+    });
+    const groups = promptGroups(l);
+    const builtin = groups.find((g) => g.kind === 'builtin')!;
+    const repo = groups.find((g) => g.kind === 'workspace')!;
+    assert.ok(builtin.prompts.some((p) => p.id === 'review-branch' && p.shadowedBy));
+    assert.deepEqual(
+      repo.prompts.map((p) => p.builtinId),
+      ['review-branch'],
+    );
+  });
+
+  test('grouped rows leave out the plain source tag but keep edited', () => {
+    const l = withAll();
+    const row = (id: string, grouped: boolean) =>
+      promptRow(
+        l.prompts.find((p) => p.id === id || p.name === id)!,
+        l,
+        grouped,
+      ).description;
+    assert.match(row('review-file', false), /built-in, edited/);
+    assert.match(row('review-file', true), /^required · edited$/);
+    assert.equal(row('Mine', false), 'user');
+    assert.equal(row('Mine', true), '');
+    assert.equal(row('Team', false), 'repository');
+    assert.equal(row('Team', true), '');
   });
 });
