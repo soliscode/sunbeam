@@ -469,9 +469,13 @@ the `delegation` tool group on the built-in MCP server (`list_agents`, `delegate
   - A follow-up turn on a resumed delegate sent the caller's prompt while the `rerunOnReconnect` startup commands
     (e.g. the Remote Control preset) still ran in the background (P1). `reconnect` takes `deferStartup`, and the
     runner awaits those commands with its cancellation check before the prompt.
+  - A caller closed or deleted while its delegate launched left the delegate running its task (P1): the caller
+    was already disconnected when the turn began, or never seen by the cleanup. `start` now records the caller and
+    checks it again after the launch: the new delegate is closed (caller closed) or forgotten (caller gone), and
+    `start` rejects before any startup command or prompt.
 - **Tests:** `test/unit/delegateSessions.test.ts` (mock agent: result fields, resume on `continue`, no-resume and
   caller lifetimes, caller close and delete, timeout, reload, cancel during startup, close mid-turn, fresh start,
-  reconnect commands awaited before a follow-up;
+  reconnect commands awaited before a follow-up, caller ending during launch;
   panel helpers), a delegate header case in `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts`
   (tree nesting, menus, `reveal`, read-only chat, the host refusing a prompt from a delegate chat, caller close
   cancelling a turn). New mock scenarios `delegate-edit` and `delegate-no-resume`.

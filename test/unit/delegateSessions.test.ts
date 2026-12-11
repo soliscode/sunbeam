@@ -259,6 +259,39 @@ suite('Delegate sessions (#29, mock agent)', function () {
     );
   });
 
+  test('a caller that closes or is deleted while its delegate launches stops it: nothing is sent', async () => {
+    r = rig(kv, path.join(dir, '.cache'), { startup: ['/setup'] });
+    const service = r.service;
+    const startSession = service.startSession.bind(service);
+    let during: (() => Promise<void>) | undefined;
+    let launched: string | undefined;
+    service.startSession = async (...args: Parameters<typeof startSession>) => {
+      const s = await startSession(...args);
+      launched = s.id;
+      await during?.();
+      return s;
+    };
+    const sent = (id: string) =>
+      (r!.store.getSession(id)?.transcript ?? []).flatMap((t) =>
+        t.kind === 'message' && t.role === 'user' ? [t.text] : [],
+      );
+
+    const closed = await r.service.startSession('temp-no-marker', dir);
+    during = () => r!.service.close(closed.id);
+    await assert.rejects(r.delegates.start(start(closed.id)), /caller session was closed/);
+    const kept = r.store.getSession(launched!)!;
+    assert.equal(kept.connected, false, 'the delegate was closed');
+    assert.equal(delegateOf(kept.record)?.callerId, closed.id, 'its record stays');
+    assert.deepEqual(sent(kept.id), []);
+    assert.equal(r.delegates.isRunning(kept.id), false);
+
+    const deleted = await r.service.startSession('temp-no-marker', dir);
+    during = () => r!.service.forget(deleted.id);
+    await assert.rejects(r.delegates.start(start(deleted.id)), /caller session is gone/);
+    await waitFor(() => !r!.store.getSession(launched!), 5000, 'the delegate forgotten');
+    assert.deepEqual(delegatesOf(r.store, deleted.id), []);
+  });
+
   test('Cancel during a startup command cancels the turn: no further command, no prompt', async () => {
     r = rig(kv, path.join(dir, '.cache'), { startup: ['/one', '/two'] });
     const caller = await r.service.startSession('temp-no-marker', dir);

@@ -169,6 +169,9 @@ export class DelegateSessions {
     const caller = store.getSession(request.callerId);
     if (!caller) throw new Error(`Unknown caller session ${request.callerId}`);
     const delegate: DelegateInfo = { callerId: request.callerId };
+    // Seen now: a caller deleted while the delegate launches still takes it along (`checkCallers`).
+    this.seenCallers.add(caller.id);
+    const callerConnected = caller.connected;
     const session = await sessions.startSession(
       request.harnessId,
       request.cwd,
@@ -176,8 +179,33 @@ export class DelegateSessions {
       request.origin ?? { baseRef: caller.record.baseRef, startCommit: caller.record.startCommit },
       { presetId: request.presetId, title: request.title, delegate },
     );
+    // The caller may have ended while the agent set up: nothing is sent to a delegate nobody waits for.
+    const now = store.getSession(request.callerId);
+    if (!now || (callerConnected && !now.connected)) {
+      await this.retire(session.id, !now);
+      throw new Error(
+        `The caller session ${now ? 'was closed' : 'is gone'}; the delegate was ${now ? 'closed' : 'removed'}.`,
+      );
+    }
     const done = this.begin(session.id, request.callerId, request.prompt, true);
     return { delegateId: session.id, done };
+  }
+
+  /** A new delegate whose caller ended during its launch: closed (caller closed) or forgotten (caller gone). */
+  private async retire(id: string, forget: boolean): Promise<void> {
+    const { store, sessions, logger } = this.options;
+    const pending = forget ? this.forgetting : this.closing;
+    if (pending.has(id)) return;
+    pending.add(id);
+    try {
+      if (forget) {
+        if (store.getSession(id)) await sessions.forget(id);
+      } else if (store.getSession(id)?.connected) await sessions.close(id);
+    } catch (err) {
+      logger.warn(`Delegate ${id} did not end cleanly: ${errorMessage(err)}`);
+    } finally {
+      pending.delete(id);
+    }
   }
 
   /**
