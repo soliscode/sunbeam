@@ -44,7 +44,7 @@ export interface ResolveMcpDeps {
   warn: (message: string) => void;
   /** Informational log lines (e.g. `.mcp.json` servers left out because they are not approved). */
   note: (message: string) => void;
-  /** The canonical path of a file (symlinks resolved), so approvals follow the real folder. */
+  /** The canonical path of a folder (symlinks resolved); approvals are kept per real session folder. */
   realpath: (file: string) => Promise<string>;
   /**
    * Asks for (or recalls) approval of a folder's `.mcp.json` servers: repository-supplied commands and endpoints
@@ -56,7 +56,11 @@ export interface ResolveMcpDeps {
 
 /** One `.mcp.json` to approve: the user decides on exactly this content of this file. */
 export interface McpJsonApprovalRequest {
-  /** The file's canonical path; approvals are stored per file. */
+  /**
+   * `.mcp.json` in the session folder's canonical path; approvals are stored per file. The folder is resolved,
+   * the file name is not: servers run from the session folder, so a `.mcp.json` symlinked to an approved file
+   * elsewhere is still asked about (review finding on #161).
+   */
   file: string;
   /** SHA-256 of the canonical JSON of its `mcpServers`: a different value asks again. */
   hash: string;
@@ -111,12 +115,16 @@ async function readMcpJsonServers(
   // `.mcp.json` is the first layer, so its `null` entries remove nothing; only real servers need approval.
   const servers = [...parsed.values()].filter((e): e is McpServerEntry => e !== null);
   if (!servers.length) return new Map();
-  let canonical = file;
+  // The real session folder plus the name as found, never the symlink target: relative commands and package
+  // runners (`npx`) resolve from the session folder, so an approval must not follow a symlinked file elsewhere.
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  let folder = cwd;
   try {
-    canonical = await deps.realpath(file);
+    folder = await deps.realpath(cwd);
   } catch {
     // Keep the path as found.
   }
+  const canonical = paths.join(folder, MCP_JSON);
   const approved = await deps.approveMcpJson({
     file: canonical,
     hash: mcpJsonHash(raw),

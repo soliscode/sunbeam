@@ -514,8 +514,11 @@ context tools, shared host for #29 and #158) follows. Decisions are recorded on 
   file's content.
   - A modal lists each server's command/args or URL, env and header keys, and the `${VAR}`s it would read
     (unexpanded).
-  - The decision is kept in `globalState`, keyed by the file's canonical path (symlinks resolved) and the SHA-256
-    of the canonical JSON of its `mcpServers`, so any change asks again.
+  - The decision is kept in `globalState`, keyed by `.mcp.json` in the session folder's canonical path and the
+    SHA-256 of the canonical JSON of its `mcpServers`, so any change asks again.
+  - Only the folder is resolved, never the file (review finding P1 on #161): servers run from the session folder
+    (relative commands, `npx` with the folder's `node_modules`), so a `.mcp.json` symlinked to a file approved in
+    another folder is asked about again. A session folder reached through a symlink is the same folder.
   - Declining (or closing the dialog) is remembered until the content changes, and nothing from the file is used.
   - Concurrent setups (reconnects after a reload) share one question per file and content.
   - `Sunbeam: Reset MCP Server Approvals` forgets all decisions.
