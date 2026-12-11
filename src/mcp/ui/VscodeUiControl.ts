@@ -32,7 +32,7 @@ export interface VscodeUiControlDeps {
   links: Pick<LinkService, 'openLocation' | 'openFileDiff' | 'openAllChanges' | 'openBranchGraph'>;
   openChat(id: string): void;
   revealSession(id: string): Promise<void>;
-  openNewSessionForm(prefill: FormPrefill): Promise<void>;
+  openNewSessionForm(prefill: FormPrefill): Promise<'opened' | 'busy'>;
   prompter(): Prompter;
 }
 
@@ -127,7 +127,7 @@ export class VscodeUiControl implements UiControlPort {
     }));
   }
 
-  openNewSessionForm(draft: NewSessionDraft): Promise<void> {
+  openNewSessionForm(draft: NewSessionDraft): Promise<'opened' | 'busy'> {
     return this.d.openNewSessionForm(draft);
   }
 

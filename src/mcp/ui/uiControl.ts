@@ -89,7 +89,8 @@ export interface UiControlPort {
   openChat(id: string): void;
   revealSession(id: string): Promise<void>;
   harnesses(): HarnessChoice[];
-  openNewSessionForm(draft: NewSessionDraft): Promise<void>;
+  /** Opens the New Session form prefilled; `busy` (nothing changed) when a form is already open. */
+  openNewSessionForm(draft: NewSessionDraft): Promise<'opened' | 'busy'>;
 
   openFile(file: string, line: number | undefined): Promise<void>;
   openFileDiff(sessionId: string, file: string): Promise<void>;

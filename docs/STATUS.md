@@ -436,7 +436,8 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
     - `start_session`: harness and preset are checked (an unknown one lists the choices). Then the New Session
       form opens with harness, preset, folder (default: the caller's), title and first prompt prefilled
       (`FormPrefill` gained `title` and `prompt`). The tool returns once the form is open; the user starts the
-      session.
+      session. A form the user already has open (being filled in, or creating a worktree) is never replaced: the
+      tool answers with an error instead (own review, P2).
   - Navigation, limited to the caller's roots (lexical check and `isAllowedPath` for symlinks): `open_file`
     (one-based line), `open_file_diff` (vs the caller's merge-base), `open_all_changes`, `open_branch_graph`.
 - **Calling session:** the host gets `caller()` per setup. Load and resume know the id; `session/new` fills it in

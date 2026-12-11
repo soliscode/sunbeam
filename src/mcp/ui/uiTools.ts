@@ -355,7 +355,8 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
       title: 'Start a session',
       description:
         "Opens Sunbeam's New Session form prefilled with a harness, start preset, folder, title and first " +
-        'prompt. The user reviews it and starts the session; this call returns once the form is open.',
+        'prompt. The user reviews it and starts the session; this call returns once the form is open. A form ' +
+        'the user already has open is never replaced.',
       inputSchema: z.object({
         harnessId: z
           .string()
@@ -395,13 +396,17 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
       const base = b.roots[0];
       if (!base) return toolError('This session has no folder.');
       const target = folder === undefined ? base : resolvePath(base, folder);
-      await port.openNewSessionForm({
+      const opened = await port.openNewSessionForm({
         folder: target,
         ...(harnessId !== undefined ? { harnessId } : {}),
         ...(presetId !== undefined ? { presetId } : {}),
         ...(title !== undefined ? { title } : {}),
         ...(prompt !== undefined ? { prompt } : {}),
       });
+      if (opened === 'busy')
+        return toolError(
+          'The user already has the New Session form open. Ask them to finish or close it first.',
+        );
       return ok('The New Session form is open; the user starts the session from there.');
     },
   );

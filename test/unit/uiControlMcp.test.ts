@@ -140,9 +140,11 @@ class FakePort implements UiControlPort {
       { id: 'codex-acp', name: 'Codex', presets: [] },
     ];
   }
-  openNewSessionForm(draft: NewSessionDraft): Promise<void> {
+  formOpen = false;
+  openNewSessionForm(draft: NewSessionDraft): Promise<'opened' | 'busy'> {
+    if (this.formOpen) return Promise.resolve('busy');
     this.forms.push(draft);
-    return Promise.resolve();
+    return Promise.resolve('opened');
   }
   openFile(file: string, line: number | undefined): Promise<void> {
     this.calls.push(`open ${file}${line ? `:${line}` : ''}`);
@@ -413,6 +415,13 @@ suite('built-in MCP (#158): UI control tools', function () {
       { harnessId: 'claude-acp', presetId: 'plan', folder: '/w/sub', title: 'T', prompt: 'P' },
       { folder: '/w' },
     ]);
+
+    // A form the user already has open is never replaced.
+    port.formOpen = true;
+    const busy = await client.call('start_session', { title: 'X' });
+    assert.equal(busy.isError, true);
+    assert.match(text(busy), /already has the New Session form open/);
+    assert.equal(port.forms.length, 2);
   });
 
   test("navigation: only the caller's folders, with its merge-base and branch", async () => {

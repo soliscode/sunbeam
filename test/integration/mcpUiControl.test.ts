@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
+import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
@@ -150,6 +151,29 @@ suite('Sunbeam MCP server: UI control (integration, #158)', function () {
     } finally {
       await vscode.commands.executeCommand('workbench.action.closeAllEditors');
       await fs.rm(file, { force: true });
+    }
+  });
+
+  test('start_session: opens the form prefilled, and never replaces a form the user has open', async () => {
+    const forms = api.sessionsPanel.newSessionForms;
+    const form = new FormDriver(api);
+    try {
+      assert.match(
+        await call('start_session', { title: 'From agent', prompt: 'Go' }),
+        /^tool:acp:/,
+      );
+      let r = await form.until((f) => f.fields.title.value === 'From agent', 'prefilled title');
+      assert.equal(r.fields.prompt.value, 'Go');
+      assert.equal(r.fields.folder.value, workspace);
+
+      // The user edits the open form; the agent's next start_session is refused and changes nothing.
+      await form.set('title', 'Mine');
+      const busy = await call('start_session', { title: 'Replaced' });
+      assert.match(busy, /^tool-error:acp:.*already has the New Session form open/);
+      r = await form.until((f) => f.fields.title.value === 'Mine', 'user title kept');
+      assert.ok(forms.isOpen);
+    } finally {
+      forms.dispose();
     }
   });
 
