@@ -215,7 +215,8 @@ Top-level sessions at the root; their subagents below them (#103). Each session 
 not session rows: they are listed, newest first, in a collapsible **Temporary** group after every other row and group,
 whatever the grouping, filter or archive toggle. The group starts collapsed and never expands by itself; its label
 counts the running ones ("Temporary (1 running)"). Row: title `<prompt> · <harness>`, the status icon of the run
-(live while it runs; then done `pass-filled`, failed or interrupted `error`, cancelled `circle-slash`), description
+(live while it runs; then done or cancelled `debug-disconnect` like any disconnected session, labelled
+"Disconnected — done" / "Disconnected — cancelled" (#156); failed or interrupted `error`), description
 `for <original> · <duration> · <cost>` (`—` when unknown), tooltip with the preset and the result ("2 findings",
 "Prompt replaced" or the error). Context menu: Open Chat, Reveal Original Session, Cancel Temporary Session (inline too,
 while it runs), Delete Temporary Session… (Sunbeam forgets it). No Archive, Group, Rename or drag and drop. Only the

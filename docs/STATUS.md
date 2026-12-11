@@ -67,6 +67,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Finished temporary sessions look disconnected (overview §6.1; #156)
+
+- A done or cancelled temporary session's row shows `debug-disconnect` ("Disconnected — done" / "Disconnected —
+  cancelled") instead of the green `pass-filled` / `circle-slash`; the green check read as a connected session's new
+  result. Failed and interrupted runs keep `error`. The sessions already disconnected; only the icon changed.
+
 ### 2026-12-10 — Antigravity prefers the local `agy acp` (overview D3; #150)
 
 - Built-in launch precedence: a `sunbeam.harnesses` `command`, then the harness's local CLI, then the ACP Registry.
