@@ -88,4 +88,24 @@ suite('configuration tools (#158): no secrets written by agents', () => {
     assert.match(text, /"idempotencyKey": "not-a-secret"/);
     assert.match(text, /token=«redacted»/);
   });
+
+  test('review P0: only values carried forward unchanged are exempt', () => {
+    assert.deepEqual(mapProblems('env', { API_KEY: 'old' }, { API_KEY: 'old' }), []);
+    assert.equal(mapProblems('env', { API_KEY: 'new' }, { API_KEY: 'old' }).length, 1);
+    assert.deepEqual(argsProblems('cl', ['x', '--token', 'old'], ['x', '--token', 'old']), []);
+    assert.equal(argsProblems('cl', ['x', '--token', 'new'], ['x', '--token', 'old']).length, 1);
+    assert.equal(
+      argsProblems('cl', ['--token', 'old'], ['x', '--token', 'old']).length,
+      1,
+      'moved',
+    );
+    assert.deepEqual(textProblems('url', 'https://a/?token=old', 'https://a/?token=old'), []);
+    assert.equal(textProblems('url', 'https://a/?token=new', 'https://a/?token=old').length, 1);
+    assert.deepEqual(jsonProblems('meta', { a: { apiKey: 'old' } }, { a: { apiKey: 'old' } }), []);
+    assert.equal(
+      jsonProblems('meta', { a: { apiKey: 'new' } }, { a: { apiKey: 'old' } }).length,
+      1,
+    );
+    assert.equal(jsonProblems('meta', { list: ['token=new'] }, { list: ['token=old'] }).length, 1);
+  });
 });

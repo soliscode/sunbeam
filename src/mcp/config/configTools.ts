@@ -122,11 +122,17 @@ function parseServer(name: string, raw: unknown): { entry?: McpServerEntry; prob
   return entry ? { entry, problems } : { problems: problems.length ? problems : ['invalid'] };
 }
 
-/** Secret problems of an MCP server entry. */
-function serverSecrets(e: McpServerEntry): string[] {
-  return e.transport === 'stdio'
-    ? [...argsProblems('command line', [e.command, ...e.args]), ...mapProblems('env', e.env)]
-    : [...textProblems('url', e.url), ...mapProblems('headers', e.headers)];
+/** Secret problems of an MCP server entry; values unchanged from `before` (the settings now) are not checked. */
+function serverSecrets(e: McpServerEntry, before: McpServerEntry | undefined): string[] {
+  if (e.transport === 'stdio') {
+    const b = before?.transport === 'stdio' ? before : undefined;
+    return [
+      ...argsProblems('command line', [e.command, ...e.args], b && [b.command, ...b.args]),
+      ...mapProblems('env', e.env, b?.env),
+    ];
+  }
+  const b = before && before.transport !== 'stdio' ? before : undefined;
+  return [...textProblems('url', e.url, b?.url), ...mapProblems('headers', e.headers, b?.headers)];
 }
 
 /** A harness entry's launch fields (settings JSON as typed: not checked, read leniently). */
@@ -143,34 +149,39 @@ function launchOf(entry: Raw | undefined) {
   return { command, args, env };
 }
 
-/** Secret problems of a harness entry's launch. */
-function harnessSecrets(entry: Raw | undefined): string[] {
+/** Secret problems of a harness entry's launch; values unchanged from `before` (the settings now) are not checked. */
+function harnessSecrets(entry: Raw, before: Raw | undefined): string[] {
   const { command, args, env } = launchOf(entry);
+  const old = launchOf(before);
   return [
-    ...(command ? argsProblems('command line', [command, ...args]) : argsProblems('args', args)),
-    ...mapProblems('env', env),
+    ...(command
+      ? argsProblems(
+          'command line',
+          [command, ...args],
+          old.command ? [old.command, ...old.args] : undefined,
+        )
+      : argsProblems('args', args, old.command ? undefined : old.args)),
+    ...mapProblems('env', env, old.env),
   ];
 }
 
-/** Secret problems of a raw preset. */
-function presetSecrets(raw: Raw | undefined): string[] {
-  if (!raw) return [];
-  const commands = Array.isArray(raw['startupCommands'])
-    ? (raw['startupCommands'] as unknown[])
-    : [];
+/** Secret problems of a raw preset; values unchanged from `before` (the settings now) are not checked. */
+function presetSecrets(raw: Raw, before: Raw | undefined): string[] {
+  const commandTexts = (r: Raw | undefined) =>
+    Array.isArray(r?.['startupCommands'])
+      ? (r['startupCommands'] as unknown[]).map((c) =>
+          typeof c === 'string'
+            ? c
+            : isRecord(c) && typeof c['text'] === 'string'
+              ? c['text']
+              : undefined,
+        )
+      : [];
+  const old = commandTexts(before);
   return [
-    ...jsonProblems('configOptions', raw['configOptions']),
-    ...jsonProblems('meta', raw['meta']),
-    ...commands.flatMap((c, i) =>
-      textProblems(
-        `startupCommands[${i}]`,
-        typeof c === 'string'
-          ? c
-          : isRecord(c) && typeof c['text'] === 'string'
-            ? c['text']
-            : undefined,
-      ),
-    ),
+    ...jsonProblems('configOptions', raw['configOptions'], before?.['configOptions']),
+    ...jsonProblems('meta', raw['meta'], before?.['meta']),
+    ...commandTexts(raw).flatMap((text, i) => textProblems(`startupCommands[${i}]`, text, old[i])),
   ];
 }
 
@@ -192,9 +203,6 @@ function shownJson(value: unknown, before: unknown, key = ''): unknown {
     );
   return value;
 }
-
-/** Problems in `after` that `before` (what the user has in the settings now) did not already have. */
-const introduced = (after: string[], before: string[]) => after.filter((p) => !before.includes(p));
 
 /**
  * The confirmation lines for a preset: every config option, every startup command with its reconnect behavior, and
@@ -398,10 +406,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const { entry, problems } = parseServer(name, raw);
       if (!entry) return refuse(problems);
       // Values kept from the settings are the user's own; only what this call brings in is checked.
-      const secrets = introduced(
-        serverSecrets(entry),
-        beforeEntry ? serverSecrets(beforeEntry) : [],
-      );
+      const secrets = serverSecrets(entry, beforeEntry);
       if (secrets.length) return refuse(secrets);
       if (before && same(before, raw))
         return ok(`"${name}" in ${scopeLabel(scope)} already has these values. Nothing changed.`);
@@ -596,7 +601,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         ...(args !== undefined ? { args } : {}),
         ...(env !== undefined ? { env } : {}),
       };
-      const secrets = introduced(harnessSecrets(entry), harnessSecrets(before));
+      const secrets = harnessSecrets(entry, before);
       if (secrets.length) return refuse(secrets);
       if (before && same(before, entry))
         return ok(`"${id}" already has these values. Nothing changed.`);
@@ -763,7 +768,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const [preset] = parseStartPresets([raw], 'preset', (m) => problems.push(m));
       if (!preset || problems.length)
         return refuse(problems.length ? problems : ['invalid preset']);
-      const secrets = introduced(presetSecrets(raw), presetSecrets(before));
+      const secrets = presetSecrets(raw, before);
       if (secrets.length) return refuse(secrets);
       if (before && same(before, raw))
         return ok(`The preset "${id}" already has these values. Nothing changed.`);

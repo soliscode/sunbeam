@@ -532,8 +532,11 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
   argument, URL or prompt text is redacted in trace output too. It runs per string (review finding P3): over the
   serialized JSON, its `name: value` rule also redacted `idempotencyKey`. `redact()` also masks the array element
   after a `--token` style flag (`SECRET_FLAG`, now in `redact.ts`; review finding P2), which has no token shape.
-- **Secrets already in the settings** (review finding P3): only problems a call introduces are refused, so a secret
-  the user typed themselves does not block changing something else in that entry.
+- **Secrets already in the settings** (review finding P3): a secret the user typed themselves does not block changing
+  something else in that entry. Each check takes the field's current settings value and skips only a value carried
+  forward unchanged (same place, same text); every changed value is checked. The first version compared the
+  problem messages instead, which name the field but not the value, so replacing a typed secret with another literal
+  in the same field passed (review finding P0). A value that moved (an argument at another index) is checked again.
 - **Workspace harness lists** (review finding P3): a user harness hidden from the registry by a workspace list is
   still found by `set_harness` (reported as a change) and `set_start_preset`.
 - **Groups:** `groups()` gained `configuration` (trust plus `sunbeam.mcp.configuration`); the port is bound at

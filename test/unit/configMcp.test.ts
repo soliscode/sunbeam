@@ -427,4 +427,42 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.doesNotMatch(detail, /user-typed-secret/);
     assert.match(detail, /model = b/);
   });
+
+  test('review P0: replacing a secret the user typed with another literal is refused', async () => {
+    port.settings.user.mcpServers = {
+      s: {
+        command: 'srv',
+        args: ['--api-key', 'old-literal-1'],
+        env: { API_KEY: 'old-literal-2' },
+      },
+      w: {
+        type: 'http',
+        url: 'https://x.test/?token=old3',
+        headers: { Authorization: 'Bearer old4' },
+      },
+    };
+    port.settings.user.harnesses = [
+      {
+        id: 'h',
+        command: 'h',
+        env: { TOKEN: 'old-literal-5' },
+        presets: [{ id: 'p', meta: { apiKey: 'old-literal-6' }, startupCommands: ['token=old7'] }],
+      },
+    ];
+    const refused: [string, Record<string, unknown>][] = [
+      ['set_mcp_server', { name: 's', env: { API_KEY: 'new-literal' } }],
+      ['set_mcp_server', { name: 's', args: ['--api-key', 'new-literal'] }],
+      ['set_mcp_server', { name: 'w', url: 'https://x.test/?token=new' }],
+      ['set_mcp_server', { name: 'w', headers: { Authorization: 'Bearer new' } }],
+      ['set_harness', { id: 'h', env: { TOKEN: 'new-literal' } }],
+      ['set_start_preset', { harnessId: 'h', id: 'p', meta: { apiKey: 'new-literal' } }],
+      ['set_start_preset', { harnessId: 'h', id: 'p', startupCommands: ['token=new'] }],
+    ];
+    for (const [tool, args] of refused) {
+      const r = await client.call(tool, args);
+      assert.equal(r.isError, true, `${tool} ${JSON.stringify(args)}: ${text(r)}`);
+    }
+    assert.equal(port.confirms.length, 0);
+    assert.equal(port.writes, 0);
+  });
 });
