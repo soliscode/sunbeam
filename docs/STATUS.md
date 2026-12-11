@@ -407,6 +407,12 @@ Branch: `feature/59-image-attachments`. Requirements and decisions: #59 and its 
   `sayPromptBlocks` reads PNG sizes from the header), images render inline and open in an editor, Explorer drops make
   an image block with its URI plus a resource link, an agent without image support shows the notice, and the v2
   `user_message` echo shows the image. Test-mode `testPaste` / `testDrop` dispatch real paste and drop events.
+- **Gate (2026-12-10):** `npm run check`, all 447 unit tests, `package:check` and `package:smoke` pass. Two full
+  `check:full` runs each had integration timeouts in different suites (2 and 4 of ~157), none in the image suite: the
+  first time Search Sessions and shell changes, the second time git merge-base (#109), shell "setting off" (#137) and
+  two Sessions panel tests. Each passed when rerun on its own or together with `chatImages`. The Sessions panel
+  suite run alone fails "a child's requires_action shows on the parent row" on `main` too (#142); Search Sessions
+  is #143.
 
 ## #140 — Badged prompt icons ✅
 
