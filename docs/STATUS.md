@@ -454,10 +454,23 @@ the `delegation` tool group on the built-in MCP server (`list_agents`, `delegate
     delete and bring back a forgotten session's transcript file.
   - `SessionService.close` no longer writes the record back when the session was forgotten while its process
     stopped.
+- **Review fixes:**
+  - "Ask agent to fix" in a delegate's (or temporary session's) chat prompted it directly (P2). Findings there are
+    not fixable now, and `ChatPanel.handle` refuses messages that prompt or reconfigure a session the user does
+    not drive (`userDriven`: send, use prompt, fix finding, settings, mode, reconnect, archive): the webview is
+    untrusted. The `sunbeam.changeSetting` command refuses them too, and their chat header settings are read-only.
+  - Cancel Turn during a delegate's startup commands only ended that command; the rest and the caller's prompt still
+    ran (P2). `SessionService.onDidRequestStop` (fired by `cancel` and `close`) marks the running turn cancelled,
+    and `runStartup` takes a `shouldContinue` check. Close Session on a working delegate is reported as cancelled
+    instead of failed (P3).
+  - A delegate that never ran a prompt reconnected as a plain session (P3): `startFresh` keeps `delegate`, leaves
+    the startup commands to the runner, and `DelegateSessions` moves the turn to the new id (the result carries it).
+  - A delegate whose caller's row is hidden (archived toggle, filter) was hidden too (P3): it shows at the root now.
 - **Tests:** `test/unit/delegateSessions.test.ts` (mock agent: result fields, resume on `continue`, no-resume and
-  caller lifetimes, caller close and delete, timeout, reload; panel helpers), a delegate header case in
-  `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts` (tree nesting, menus, `reveal`, read-only
-  chat, caller close cancelling a turn). New mock scenarios `delegate-edit` and `delegate-no-resume`.
+  caller lifetimes, caller close and delete, timeout, reload, cancel during startup, close mid-turn, fresh start;
+  panel helpers), a delegate header case in `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts`
+  (tree nesting, menus, `reveal`, read-only chat, the host refusing a prompt from a delegate chat, caller close
+  cancelling a turn). New mock scenarios `delegate-edit` and `delegate-no-resume`.
 
 ## #158 — Sunbeam MCP server: drive Sunbeam from chat (PR A of 2: UI control) 🚧
 

@@ -303,15 +303,25 @@ export class SessionsTreeProvider
 
   /** Top-level sessions after the archived toggle and the filter, in the manual order (#98). */
   visibleSessions(): SessionLive[] {
-    const all = this.store.topLevel().filter(
-      (s) =>
-        !isTemporary(s) &&
-        // Delegates (#29) show under their caller.
-        !nestedDelegate(this.store, s) &&
-        (this.showArchived || !s.record.archived) &&
-        matchesFilter(this.store, s, this.viewState.filter),
-    );
+    const all = this.store
+      .topLevel()
+      // Delegates (#29) show under their caller while its row is shown.
+      .filter((s) => this.rowShown(s) && !this.nested(s));
     return orderSessions(all, this.order);
+  }
+
+  /** Not temporary, and passes the archived toggle and the filter. */
+  private rowShown(s: SessionLive): boolean {
+    return (
+      !isTemporary(s) &&
+      (this.showArchived || !s.record.archived) &&
+      matchesFilter(this.store, s, this.viewState.filter)
+    );
+  }
+
+  /** A delegate in its caller's Delegates node (#29): the caller's row is shown. */
+  private nested(s: SessionLive): boolean {
+    return nestedDelegate(this.store, s, (caller) => this.rowShown(caller));
   }
 
   private groupContext() {
@@ -427,8 +437,7 @@ export class SessionsTreeProvider
     if (element.type === 'session') {
       const session = this.store.getSession(element.sessionId);
       const callerId = session && delegateOf(session.record)?.callerId;
-      if (session && callerId && nestedDelegate(this.store, session))
-        return this.delegatesElement(callerId);
+      if (session && callerId && this.nested(session)) return this.delegatesElement(callerId);
       const key = session ? this.groupKeyOf(session) : undefined;
       return key ? this.groupElement(key) : undefined;
     }

@@ -240,6 +240,9 @@ export class SessionService {
   private readonly replaceEmitter = new Emitter<SessionReplacement>();
   /** #152: a reconnect started a new session in place of one that never ran a prompt (chat tabs follow it). */
   readonly onDidReplaceSession = this.replaceEmitter.event;
+  private readonly stopEmitter = new Emitter<string>();
+  /** The user (or Sunbeam) asked a top-level session's turn to stop: Cancel or Close (#29 records it as cancelled). */
+  readonly onDidRequestStop = this.stopEmitter.event;
 
   constructor(private readonly options: SessionServiceOptions) {
     this.now = options.now ?? (() => new Date());
@@ -562,7 +565,12 @@ export class SessionService {
    */
   async runStartup(
     id: string,
-    options: { initialPrompt?: string | undefined; reconnect?: boolean } = {},
+    options: {
+      initialPrompt?: string | undefined;
+      reconnect?: boolean;
+      /** Checked before each command: false stops the startup (a delegate turn was cancelled, #29). */
+      shouldContinue?: (() => boolean) | undefined;
+    } = {},
   ): Promise<void> {
     const node = this.requireTopLevel(id, 'Starting');
     const { startupCommands } = this.startOptionsFor(
@@ -573,6 +581,7 @@ export class SessionService {
       ? startupCommands.filter((c) => c.rerunOnReconnect)
       : startupCommands;
     for (const command of commands) {
+      if (options.shouldContinue && !options.shouldContinue()) return;
       try {
         await this.prompt(id, command.text);
       } catch (err) {
@@ -968,7 +977,8 @@ export class SessionService {
           createdBranch: old.createdBranch,
           worktreeRepo: old.worktreeRepo,
         },
-        { presetId: old.startPresetId, title: old.titleOverride },
+        // A delegate (#29) stays one, under the same caller.
+        { presetId: old.startPresetId, title: old.titleOverride, delegate: delegateOf(old) },
       );
     } catch (err) {
       logger.warn(`Starting a new session in place of ${old.id} failed: ${errorMessage(err)}`);
@@ -993,9 +1003,11 @@ export class SessionService {
     logger.info(`Session ${old.id} never ran a prompt; started ${fresh.id} in its place`);
     store.addDivider(fresh.id, 'New session — the previous one never ran a prompt');
     this.replaceEmitter.fire({ oldId: old.id, newId: fresh.id });
-    this.runStartup(fresh.id).catch((err: unknown) => {
-      logger.warn(`Session ${fresh.id}: startup commands failed: ${errorMessage(err)}`);
-    });
+    // A delegate's runner sends them before its caller's prompt (#29).
+    if (!delegateOf(old))
+      this.runStartup(fresh.id).catch((err: unknown) => {
+        logger.warn(`Session ${fresh.id}: startup commands failed: ${errorMessage(err)}`);
+      });
     return 'startedFresh';
   }
 
@@ -1193,6 +1205,7 @@ export class SessionService {
     if (node.kind === 'session') this.options.store.restoreQueue(id);
     if (node.kind === 'subagent' && !node.canCancel)
       throw new Error(`Subagent ${id} cannot be cancelled`);
+    if (node.kind === 'session') this.stopEmitter.fire(id);
     await this.connectionFor(id).cancel(id);
   }
 
@@ -1264,6 +1277,7 @@ export class SessionService {
   async close(id: string): Promise<void> {
     const node = this.requireTopLevel(id, 'Closing');
     const connection = this.connections.get(id);
+    this.stopEmitter.fire(id);
     await connection?.shutdown();
     // Forgotten while its process stopped (a delegate whose caller was deleted): nothing to keep.
     if (!this.options.store.getSession(id)) return;
@@ -1331,6 +1345,7 @@ export class SessionService {
     for (const id of [...this.subscriptions.keys()]) this.detach(id);
     this.reconnectEmitter.dispose();
     this.replaceEmitter.dispose();
+    this.stopEmitter.dispose();
     await this.options.records.flush();
     await this.options.transcripts?.flush();
   }

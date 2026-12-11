@@ -59,7 +59,15 @@ export interface DelegateTurnResult {
 /** The parts of `SessionService` delegates use (tests fake them). */
 type DelegateHost = Pick<
   SessionService,
-  'startSession' | 'runStartup' | 'prompt' | 'cancel' | 'close' | 'reconnect' | 'forget'
+  | 'startSession'
+  | 'runStartup'
+  | 'prompt'
+  | 'cancel'
+  | 'close'
+  | 'reconnect'
+  | 'forget'
+  | 'onDidRequestStop'
+  | 'onDidReplaceSession'
 >;
 
 export interface DelegateSessionsOptions {
@@ -74,6 +82,7 @@ export interface DelegateSessionsOptions {
 }
 
 interface Turn {
+  /** Changes when a never-prompted delegate is started fresh on reconnect (#152). */
   delegateId: string;
   callerId: string;
   cancelled: boolean;
@@ -109,10 +118,20 @@ export class DelegateSessions {
    * restores, a delegate can arrive before its caller.
    */
   private readonly seenCallers = new Set<string>();
+  /** Sessions started fresh in place of a delegate on reconnect (#152): old id → new id. */
+  private readonly replaced = new Map<string, string>();
 
   constructor(private readonly options: DelegateSessionsOptions) {
     this.now = options.now ?? (() => new Date());
     this.disposables.push(
+      // Cancel or Close from anywhere (panel, chat, tools) ends the running turn as cancelled.
+      options.sessions.onDidRequestStop((id) => {
+        const turn = this.turns.get(id);
+        if (turn) turn.cancelled = true;
+      }),
+      options.sessions.onDidReplaceSession(({ oldId, newId }) => {
+        this.replaced.set(oldId, newId);
+      }),
       options.store.onDidChangeTree(() => {
         void this.checkCallers();
       }),
@@ -188,20 +207,20 @@ export class DelegateSessions {
     } as Turn;
     turn.done = this.execute(turn, prompt, first).then(
       (result) => {
-        this.turns.delete(delegateId);
-        this.results.set(delegateId, result);
+        this.turns.delete(turn.delegateId);
+        this.results.set(turn.delegateId, result);
         return result;
       },
       (err: unknown) => {
-        this.turns.delete(delegateId);
+        this.turns.delete(turn.delegateId);
         const result: DelegateTurnResult = {
-          delegateId,
+          delegateId: turn.delegateId,
           state: 'failed',
           error: errorMessage(err),
           changedFiles: [],
           durationMs: 0,
         };
-        this.results.set(delegateId, result);
+        this.results.set(turn.delegateId, result);
         return result;
       },
     );
@@ -227,7 +246,8 @@ export class DelegateSessions {
 
   private async execute(turn: Turn, prompt: string, first: boolean): Promise<DelegateTurnResult> {
     const { store, sessions } = this.options;
-    const id = turn.delegateId;
+    let id = turn.delegateId;
+    let startup = first;
     const started = this.now();
     const startedAt = started.toISOString();
     this.setTurnState(id, 'running', startedAt);
@@ -247,7 +267,14 @@ export class DelegateSessions {
 
     if (!store.getSession(id)?.connected) {
       const outcome = await sessions.reconnect(id);
-      if (!RESUMED.includes(outcome))
+      const fresh = outcome === 'startedFresh' ? this.replaced.get(id) : undefined;
+      if (fresh) {
+        // Nothing to resume (it never ran a prompt): a new session took its place; its startup runs here.
+        this.turns.delete(id);
+        this.turns.set(fresh, turn);
+        turn.delegateId = id = fresh;
+        startup = true;
+      } else if (!RESUMED.includes(outcome))
         return result({
           state: 'failed',
           error: `The delegate could not be resumed (${outcome}).`,
@@ -269,7 +296,7 @@ export class DelegateSessions {
         : undefined;
     let stopReason: string;
     try {
-      if (first) await sessions.runStartup(id);
+      if (startup) await sessions.runStartup(id, { shouldContinue: () => !isCancelled(turn) });
       if (isCancelled(turn)) return await this.finish(turn, result({ state: 'cancelled' }));
       stopReason = (await sessions.prompt(id, prompt)).stopReason ?? 'end_turn';
     } catch (err) {
@@ -288,7 +315,7 @@ export class DelegateSessions {
         const rel = path.relative(after.record.cwd, p);
         return rel && !leavesBase(rel) ? rel : p;
       });
-    const cost = turnCost(costBefore, after.usage?.cost, first);
+    const cost = turnCost(costBefore, after.usage?.cost, startup);
     const reply = lastReply(after) || undefined;
     const common = { reply, stopReason, changedFiles, ...(cost ? { cost } : {}) };
     if (turn.timedOut)

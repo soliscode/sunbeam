@@ -1,15 +1,23 @@
 /**
  * Delegate sessions in the Sessions panel (#29): a delegate is a session of its own, shown in a Delegates node under
- * the session that started it (its caller). A delegate whose caller is no longer in the store shows at the root,
- * like any session. VS Code-free.
+ * the session that started it (its caller). A delegate whose caller is no longer in the store, or whose caller's row
+ * is hidden, shows at the root like any session. VS Code-free.
  */
 import { type SessionStore } from '../model/SessionStore';
 import { delegateOf, type DelegateTurnState, type SessionLive } from '../model/types';
 
-/** A delegate nested under its caller: its caller is still in the store. */
-export function nestedDelegate(store: SessionStore, session: SessionLive): boolean {
+/**
+ * A delegate nested under its caller: its caller is still in the store and, with `callerShown`, its row is shown
+ * (not hidden by the archived toggle or the filter). Otherwise the delegate shows at the root.
+ */
+export function nestedDelegate(
+  store: SessionStore,
+  session: SessionLive,
+  callerShown: (caller: SessionLive) => boolean = () => true,
+): boolean {
   const info = delegateOf(session.record);
-  return info !== undefined && store.getSession(info.callerId) !== undefined;
+  const caller = info && store.getSession(info.callerId);
+  return caller !== undefined && callerShown(caller);
 }
 
 /** The delegates of a caller, oldest first (the order they were started in). */

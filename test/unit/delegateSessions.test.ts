@@ -43,7 +43,7 @@ interface Rig {
 function rig(
   kv: Map<string, unknown>,
   cacheDir: string,
-  o: { lifetime?: DelegateLifetime; timeoutMs?: number } = {},
+  o: { lifetime?: DelegateLifetime; timeoutMs?: number; startup?: string[] } = {},
 ): Rig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
@@ -66,6 +66,10 @@ function rig(
       1,
     ),
     transcripts: new TranscriptCache(cacheDir, logger, 1),
+    startOptions: () => ({
+      configOptions: [],
+      startupCommands: (o.startup ?? []).map((text) => ({ text, rerunOnReconnect: false })),
+    }),
     connections: {
       connect: async (harnessId, cwd) => {
         launches.push(harnessId);
@@ -225,6 +229,58 @@ suite('Delegate sessions (#29, mock agent)', function () {
     );
   });
 
+  test('Cancel during a startup command cancels the turn: no further command, no prompt', async () => {
+    r = rig(kv, path.join(dir, '.cache'), { startup: ['/one', '/two'] });
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId, done } = await r.delegates.start(start(caller.id, 'temp-slow'));
+    await waitFor(
+      () => r!.store.getSession(delegateId)?.state === 'running',
+      5000,
+      'startup command running',
+    );
+    // The panel's or the chat's Cancel Turn: the session service, not the runner.
+    await r.service.cancel(delegateId);
+    assert.equal((await done).state, 'cancelled');
+    const sent = (r.store.getSession(delegateId)?.transcript ?? []).flatMap((t) =>
+      t.kind === 'message' && t.role === 'user' ? [t.text] : [],
+    );
+    assert.deepEqual(sent, ['/one']);
+  });
+
+  test('Close on a working delegate ends its turn as cancelled', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId, done } = await r.delegates.start(start(caller.id, 'temp-slow'));
+    await waitFor(
+      () => r!.store.getSession(delegateId)?.state === 'running',
+      5000,
+      'delegate running',
+    );
+    await r.service.close(delegateId);
+    assert.equal((await done).state, 'cancelled');
+  });
+
+  test('a delegate that never ran a prompt is started fresh on continue and stays a delegate', async () => {
+    r = rig(kv, path.join(dir, '.cache'), { startup: ['/setup'] });
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId, done } = await r.delegates.start(start(caller.id));
+    await done;
+    // As if its first turn had failed before any prompt reached the agent.
+    r.store.updateRecord(delegateId, { neverPrompted: true });
+    const result = await r.delegates.continue(delegateId, 'Again.');
+    assert.equal(result.state, 'done', result.error);
+    assert.notEqual(result.delegateId, delegateId, 'a new session took its place');
+    assert.equal(r.store.getSession(delegateId), undefined);
+    const fresh = r.store.getSession(result.delegateId)!;
+    assert.equal(delegateOf(fresh.record)?.callerId, caller.id);
+    assert.equal(delegateOf(fresh.record)?.turn?.state, 'done');
+    const sent = fresh.transcript.flatMap((t) =>
+      t.kind === 'message' && t.role === 'user' ? [t.text] : [],
+    );
+    assert.deepEqual(sent, ['/setup', 'Again.'], 'startup commands once, before the prompt');
+    assert.equal(r.delegates.lastResult(result.delegateId)?.state, 'done');
+  });
+
   test('a turn timeout cancels the turn and says why', async () => {
     r = rig(kv, path.join(dir, '.cache'), { timeoutMs: 300 });
     const caller = await r.service.startSession('temp-no-marker', dir);
@@ -311,6 +367,11 @@ suite('Delegate sessions: panel rows (#29)', () => {
     );
     assert.equal(nestedDelegate(store, first), true);
     assert.equal(nestedDelegate(store, orphan), false, 'the caller was removed');
+    assert.equal(
+      nestedDelegate(store, first, () => false),
+      false,
+      "the caller's row is hidden",
+    );
     assert.equal(nestedDelegate(store, caller), false, 'not a delegate');
     assert.equal(delegatesNodeDescription([first, second]), '2 · 1 working');
     assert.equal(delegatesNodeDescription([second]), '1');

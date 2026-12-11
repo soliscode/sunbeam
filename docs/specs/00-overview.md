@@ -242,8 +242,8 @@ with `· <last turn>` (starting, working, finished, failed, cancelled, interrupt
 and no Config node (only the caller changes it). Context menu: Open Chat, Cancel Turn (inline too, while active),
 Close Session (while connected), Copy Session ID, Reveal Working Directory, Open Protocol Log. No Rename, Archive,
 Group, Reconnect or drag and drop; Archive All Idle and Close All skip delegates. A delegate whose caller was
-removed shows at the root like any session. Delegates raise the usual attention signals (§8); their cost is never
-added to the caller's.
+removed, or whose caller's row is hidden (archived toggle, filter), shows at the root like any session. Delegates
+raise the usual attention signals (§8); their cost is never added to the caller's.
 
 **Expanded children** (#103): a **Config** node (codicon `settings-gear`, collapsed) with the field rows below, and
 a **Subagents** node (codicon `type-hierarchy-sub`, expanded, description = count) shown only when the session has
@@ -376,7 +376,9 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   delegation tools. The delegate runs in the caller's folders (or a worktree created for it), one turn per caller
   prompt; each turn's answer, stop reason, changed files, cost and duration go back to the caller. Its chat shows
   "Delegate of \<caller> — \<last turn>, read-only · Open caller chat" and no composer: the user watches, answers its
-  permission requests and can cancel, but only the caller prompts it. Between turns the agent process ends (the
+  permission requests and can cancel, but only the caller prompts it (no Ask agent to fix, header settings read-only;
+  the host refuses such webview messages). Cancel Turn or Close Session from anywhere ends the turn as cancelled,
+  also while the preset's startup commands run. Between turns the agent process ends (the
   next turn resumes the session) unless the harness cannot resume. Closing or archiving the caller cancels a running
   turn and ends its delegates; deleting the caller forgets them. A window reload marks a running turn interrupted;
   delegates are never reconnected by a window load, and a caller replaced on reconnect (#152) keeps its delegates.
