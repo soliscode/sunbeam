@@ -234,6 +234,24 @@ function describePreset(preset: StartPreset, beforeRaw: Raw | undefined): string
 
 const stringMap = z.record(z.string(), z.string());
 
+/** Indexes of the entries (harnesses or presets) whose trimmed `id` is `id`. */
+function idIndexes(list: readonly unknown[], id: string): number[] {
+  return list.flatMap((e, i) =>
+    isRecord(e) && typeof e['id'] === 'string' && e['id'].trim() === id ? [i] : [],
+  );
+}
+
+/** An error when a harness entry has more than one preset with `id` (`mergePresets` uses the last). */
+function duplicatePresets(presets: readonly unknown[], id: string, harnessId: string) {
+  const n = idIndexes(presets, id).length;
+  return n > 1
+    ? toolError(
+        `The User settings entry of "${harnessId}" has ${n} presets with the id "${id}"; Sunbeam uses the last ` +
+          'one. Remove the duplicates in the settings first.',
+      )
+    : undefined;
+}
+
 /** Registers the configuration tools on `server`. */
 export function registerConfigTools(server: McpServer, port: ConfigControlPort): void {
   /** `sunbeam.mcpServers` in `scope` as an object, or an error message when it is something else. */
@@ -283,11 +301,24 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       ? [...(raw as unknown[])]
       : 'sunbeam.harnesses in User settings is not a list; fix it in the settings first.';
   };
-  const entryIndex = (list: readonly unknown[], id: string) =>
-    list.findIndex((e) => isRecord(e) && typeof e['id'] === 'string' && e['id'].trim() === id);
+  /** The index of the user entry for `id`: the last one, as the registry uses it (`buildHarnessDefinitions`). */
+  const entryIndex = (list: readonly unknown[], id: string) => idIndexes(list, id).at(-1) ?? -1;
   const userEntry = (list: readonly unknown[], id: string): Raw | undefined => {
     const e = list[entryIndex(list, id)];
     return isRecord(e) ? e : undefined;
+  };
+  /**
+   * An error when the user list has more than one entry for `id`. The registry uses the last; editing either would
+   * leave the other behind (and removing the last would bring the earlier one back), so agents leave it to the user.
+   */
+  const duplicateHarness = (list: readonly unknown[], id: string) => {
+    const n = idIndexes(list, id).length;
+    return n > 1
+      ? toolError(
+          `User settings have ${n} entries for the harness "${id}"; Sunbeam uses the last one. Remove the ` +
+            'duplicates in the settings first.',
+        )
+      : undefined;
   };
   /**
    * Re-reads the user's harness list after a confirmation and writes `update(list, index)` when the entry for `id`
@@ -302,6 +333,8 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
     serialized(async () => {
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
+      const duplicate = duplicateHarness(list, id);
+      if (duplicate) return duplicate;
       const index = entryIndex(list, id);
       if (!same(index < 0 ? undefined : list[index], shown))
         return changedMeanwhile(`The entry of "${id}" in User settings`);
@@ -625,6 +658,8 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const id = rawId.trim();
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
+      const duplicate = duplicateHarness(list, id);
+      if (duplicate) return duplicate;
       const before = userEntry(list, id);
       const view = port.harnesses().find((h) => h.id === id);
       if (!before && view && !view.builtin)
@@ -704,6 +739,8 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const id = rawId.trim();
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
+      const duplicate = duplicateHarness(list, id);
+      if (duplicate) return duplicate;
       const entry = userEntry(list, id);
       if (!entry) return toolError(`"${id}" has no entry in User settings.`);
       const view = port.harnesses().find((h) => h.id === id);
@@ -785,6 +822,8 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const id = input.id.trim();
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
+      const duplicate = duplicateHarness(list, harnessId);
+      if (duplicate) return duplicate;
       const shown = userEntry(list, harnessId);
       // A user entry counts even when a workspace harness list hides it from the registry here.
       const view = port.harnesses().find((h) => h.id === harnessId);
@@ -801,9 +840,9 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
           `The presets of "${harnessId}" in User settings are not a list; fix them first.`,
         );
       const presets = [...((entry['presets'] as unknown[] | undefined) ?? [])];
-      const at = presets.findIndex(
-        (p) => isRecord(p) && typeof p['id'] === 'string' && p['id'].trim() === id,
-      );
+      const duplicatePreset = duplicatePresets(presets, id, harnessId);
+      if (duplicatePreset) return duplicatePreset;
+      const at = idIndexes(presets, id).at(-1) ?? -1;
       const before = at >= 0 && isRecord(presets[at]) ? presets[at] : undefined;
       const builtinPreset = !before && !!view?.presets.some((p) => p.id === id);
       const raw: Raw = { ...(before ?? {}), id };
@@ -872,12 +911,14 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const presetId = rawPreset.trim();
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
+      const duplicate = duplicateHarness(list, harnessId);
+      if (duplicate) return duplicate;
       const shown = userEntry(list, harnessId);
       const presets =
         shown && Array.isArray(shown['presets']) ? [...(shown['presets'] as unknown[])] : [];
-      const at = presets.findIndex(
-        (p) => isRecord(p) && typeof p['id'] === 'string' && p['id'].trim() === presetId,
-      );
+      const duplicatePreset = duplicatePresets(presets, presetId, harnessId);
+      if (duplicatePreset) return duplicatePreset;
+      const at = idIndexes(presets, presetId).at(-1) ?? -1;
       const view = port.harnesses().find((h) => h.id === harnessId);
       if (!shown || at < 0)
         return toolError(

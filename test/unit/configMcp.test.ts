@@ -548,4 +548,48 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.equal(port.confirms.length, 0);
     assert.equal(port.writes, 0);
   });
+
+  test('review P2: duplicate harness or preset ids are refused, never half-edited', async () => {
+    port.settings.user.harnesses = [
+      { id: 'dup', command: 'first' },
+      { id: ' dup ', command: 'second' },
+      {
+        id: 'one',
+        command: 'o',
+        presets: [
+          { id: 'p', label: 'A' },
+          { id: 'p', label: 'B' },
+        ],
+      },
+    ];
+    const before = JSON.stringify(port.settings.user.harnesses);
+    const calls: [string, Record<string, unknown>, RegExp][] = [
+      ['set_harness', { id: 'dup', displayName: 'X' }, /2 entries for the harness "dup"/],
+      ['remove_harness', { id: 'dup' }, /2 entries for the harness "dup"/],
+      ['set_start_preset', { harnessId: 'dup', id: 'q' }, /2 entries for the harness "dup"/],
+      ['remove_start_preset', { harnessId: 'dup', presetId: 'q' }, /2 entries/],
+      ['set_start_preset', { harnessId: 'one', id: 'p', label: 'C' }, /2 presets with the id "p"/],
+      ['remove_start_preset', { harnessId: 'one', presetId: 'p' }, /2 presets with the id "p"/],
+    ];
+    for (const [tool, args, error] of calls) {
+      const r = await client.call(tool, args);
+      assert.equal(r.isError, true, `${tool}: ${text(r)}`);
+      assert.match(text(r), error);
+    }
+    assert.equal(port.confirms.length, 0);
+    assert.equal(JSON.stringify(port.settings.user.harnesses), before);
+
+    // A duplicate that appears while the dialog is open is caught before writing.
+    port.settings.user.harnesses = [{ id: 'solo', command: 's' }];
+    port.duringConfirm = () => {
+      port.settings.user.harnesses = [
+        { id: 'solo', command: 's' },
+        { id: 'solo', command: 't' },
+      ];
+    };
+    const late = await client.call('set_harness', { id: 'solo', displayName: 'S' });
+    assert.equal(late.isError, true);
+    assert.match(text(late), /2 entries for the harness "solo"/);
+    assert.equal(port.writes, 0);
+  });
 });

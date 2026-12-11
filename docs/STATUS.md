@@ -538,6 +538,11 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
   server, a `command` for a remote one) without `type` are refused instead of guessed. Only a new server's transport
   is inferred (`url` → http, else stdio). Switching between http and sse keeps `url` and `headers`; switching between
   stdio and remote starts from the given fields only.
+- **Duplicate ids** (review finding P2): the registry uses the last user entry with a trimmed id
+  (`buildHarnessDefinitions`), and the last preset with an id (`mergePresets`), while the tools edited the first.
+  So a write could succeed and change nothing that runs. The tools now look up the last entry, as the registry does,
+  and refuse to change a harness or preset whose id appears more than once, before the dialog and again before
+  writing. Editing only the last copy would leave the stale one behind, and removing it would bring that one back.
 - **Concurrent changes** (review finding P2): writes from all sessions run one at a time, and each re-reads the
   setting after the confirmation. It writes only when the target entry is still what the user was shown (else a
   tool error asks the agent to read again), and replaces only that entry, so other entries changed meanwhile stay.
