@@ -246,24 +246,64 @@ class NewSessionForm implements vscode.Disposable {
   }
 }
 
-/** Opens New Session forms; at most one at a time. */
+/**
+ * Opens New Session forms; at most one at a time. Building a form awaits file system and git lookups, so the slot
+ * is reserved before the first await (#158 review): `isOpen` is true from the moment an open starts, a newer open
+ * supersedes one still being built (that one then shows nothing), and a failed build releases the slot.
+ */
 export class NewSessionForms implements vscode.Disposable {
   private current: NewSessionForm | undefined;
+  /** The open being built, if any. */
+  private pending: { generation: number; done: Promise<boolean> } | undefined;
+  /** Bumped by every open and by dispose: a build whose generation is no longer current shows nothing. */
+  private generation = 0;
 
   constructor(private readonly deps: NewSessionFormsDeps) {}
 
   /**
-   * Opens the form (or reveals the open one). With `prefill` (#33) an open form is replaced, since it
-   * describes a different session.
+   * Opens the form (or reveals the open one, waiting for one being built). With `prefill` (#33) an open form is
+   * replaced, since it describes a different session.
    */
   async open(submit: SubmitPlan, prefill?: FormPrefill): Promise<void> {
-    if (this.current && !prefill) {
-      this.current.panel.reveal();
-      return;
+    if (!prefill) {
+      if (this.pending) await this.pending.done.catch(() => false);
+      if (this.current) {
+        this.current.panel.reveal();
+        return;
+      }
     }
+    await this.start(submit, prefill);
+  }
+
+  /**
+   * #158: opens the form only when none is open or being built (an agent must never replace the user's form).
+   * Resolves to whether this form was shown; false when another form holds the slot or superseded this one.
+   */
+  async openIfNone(submit: SubmitPlan, prefill: FormPrefill): Promise<boolean> {
+    if (this.isOpen) return false;
+    return this.start(submit, prefill);
+  }
+
+  /** Reserves the slot synchronously, then builds the form; the slot is released when the build ends. */
+  private start(submit: SubmitPlan, prefill: FormPrefill | undefined): Promise<boolean> {
+    const generation = ++this.generation;
     this.current?.panel.dispose();
+    const done = this.build(generation, submit, prefill).finally(() => {
+      if (this.pending?.generation === generation) this.pending = undefined;
+    });
+    this.pending = { generation, done };
+    return done;
+  }
+
+  private async build(
+    generation: number,
+    submit: SubmitPlan,
+    prefill: FormPrefill | undefined,
+  ): Promise<boolean> {
     const model = new NewSessionFormModel(await this.context(), this.lookups(), prefill);
     await model.init();
+    // A newer open (or dispose) came while this one was being built: it owns the slot.
+    if (generation !== this.generation) return false;
     const panel = vscode.window.createWebviewPanel(
       VIEW_TYPE,
       prefill?.replaces ? `New Session from ${prefill.replaces.title}` : 'New Session',
@@ -278,10 +318,12 @@ export class NewSessionForms implements vscode.Disposable {
       if (this.current === form) this.current = undefined;
     });
     this.current = form;
+    return true;
   }
 
+  /** A form is open, or being built. */
   get isOpen(): boolean {
-    return this.current !== undefined;
+    return this.current !== undefined || this.pending !== undefined;
   }
 
   /** Test mode: what the open form's webview last reported. */
@@ -340,6 +382,7 @@ export class NewSessionForms implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.generation++;
     this.current?.panel.dispose();
   }
 }

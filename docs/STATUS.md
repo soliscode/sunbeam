@@ -445,6 +445,11 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
       (`FormPrefill` gained `title` and `prompt`). The tool returns once the form is open; the user starts the
       session. A form the user already has open (being filled in, or creating a worktree) is never replaced: the
       tool answers with an error instead (own review, P2).
+      The slot is reserved before the first await (review finding P1): building a form awaits file system and git
+      lookups, so `isOpen` used to stay false meanwhile, and two concurrent opens could create two forms.
+      `NewSessionForms` now marks an open as pending at once and gives each a generation. A newer open supersedes a
+      pending one, which then shows nothing; a failed build releases the slot. Agents use `openIfNone`, which also
+      refuses while a form is being built. A user's plain open waits for a form being built and reveals it.
   - Navigation, limited to the caller's roots (lexical check and `isAllowedPath` for symlinks): `open_file`
     (one-based line), `open_file_diff` (vs the caller's merge-base), `open_all_changes`, `open_branch_graph`.
     `open_all_changes` (review finding P1): git lists the whole repository's changes, so a session started in a

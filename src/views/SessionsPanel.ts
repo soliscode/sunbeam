@@ -669,13 +669,13 @@ export class SessionsPanel implements vscode.Disposable {
   }
 
   /**
-   * #158: the New Session form prefilled by an agent (Sunbeam MCP server); the user starts the session. An open
-   * form is never replaced (the user may be filling it in, or it may be creating a worktree): `busy`.
+   * #158: the New Session form prefilled by an agent (Sunbeam MCP server); the user starts the session. A form that
+   * is open or still being built is never replaced (the user may be filling it in, or it may be creating a
+   * worktree): `busy`.
    */
   async openNewSessionForm(prefill: FormPrefill): Promise<'opened' | 'busy'> {
-    if (this.newSessionForms.isOpen) return 'busy';
-    await this.newSessionForms.open((plan) => this.submitPlan(plan), prefill);
-    return 'opened';
+    const shown = await this.newSessionForms.openIfNone((plan) => this.submitPlan(plan), prefill);
+    return shown ? 'opened' : 'busy';
   }
 
   private async submitPlan(plan: NewSessionPlan): Promise<boolean> {

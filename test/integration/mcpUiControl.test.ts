@@ -177,6 +177,41 @@ suite('Sunbeam MCP server: UI control (integration, #158)', function () {
     }
   });
 
+  test('New Session form: the slot is reserved while a form is still being built', async () => {
+    const forms = api.sessionsPanel.newSessionForms;
+    const formTabs = () =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .filter(
+          (t) =>
+            t.input instanceof vscode.TabInputWebview &&
+            t.input.viewType.endsWith('sunbeam.newSession'),
+        ).length;
+    try {
+      // Two agent calls in the same tick: the second sees the reservation, not an empty slot.
+      const [first, second] = await Promise.all([
+        api.sessionsPanel.openNewSessionForm({ folder: workspace, title: 'One' }),
+        api.sessionsPanel.openNewSessionForm({ folder: workspace, title: 'Two' }),
+      ]);
+      assert.deepEqual([first, second], ['opened', 'busy']);
+      await waitFor(() => forms.rendered()?.fields.title.value === 'One', 10_000, 'first form');
+      assert.equal(formTabs(), 1);
+      forms.dispose();
+      await waitFor(() => formTabs() === 0, 5000, 'form closed');
+
+      // The user opens the form while an agent's form is still being built: one form, the agent's.
+      const agent = api.sessionsPanel.openNewSessionForm({ folder: workspace, title: 'Agent' });
+      assert.equal(forms.isOpen, true, 'reserved before the first await');
+      await vscode.commands.executeCommand('sunbeam.newSession');
+      assert.equal(await agent, 'opened');
+      await waitFor(() => forms.rendered()?.fields.title.value === 'Agent', 10_000, 'agent form');
+      assert.equal(formTabs(), 1, 'no second, untracked form');
+    } finally {
+      forms.dispose();
+    }
+    await waitFor(() => !forms.isOpen, 5000, 'slot released');
+  });
+
   test('sunbeam.mcp.uiControl off: the tools are gone at the next call', async () => {
     await config().update('mcp.uiControl', false, vscode.ConfigurationTarget.Global);
     try {
