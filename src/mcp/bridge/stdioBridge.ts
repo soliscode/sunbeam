@@ -36,6 +36,56 @@ export function sseMessages(body: string): unknown[] {
   return out;
 }
 
+/** The `_meta` key a 2026-07-28 (modern) request names its protocol version under. */
+const PROTOCOL_VERSION_META_KEY = 'io.modelcontextprotocol/protocolVersion';
+
+/** Methods whose `Mcp-Name` header mirrors a `params` field (MCP 2026-07-28 HTTP transport). */
+const MCP_NAME_SOURCE: Readonly<Record<string, string>> = {
+  'tools/call': 'name',
+  'prompts/get': 'name',
+  'resources/read': 'uri',
+  'tasks/get': 'taskId',
+  'tasks/update': 'taskId',
+  'tasks/cancel': 'taskId',
+};
+
+function asObject(v: unknown): Json | undefined {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined;
+}
+
+/**
+ * A header value as MCP writes it: plain when it is visible ASCII without surrounding spaces, else
+ * `=?base64?<UTF-8 bytes>?=`.
+ */
+export function mcpHeaderValue(value: string): string {
+  const plain =
+    /^[\x20-\x7e]*$/.test(value) &&
+    value.trim() === value &&
+    !(value.startsWith('=?base64?') && value.endsWith('?='));
+  return plain ? value : `=?base64?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
+/**
+ * The standard headers HTTP needs for one JSON-RPC message. A modern message names its version in
+ * `params._meta`; its `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` are derived from it. Any other message
+ * is 2025-era traffic and carries the version negotiated in `initialize`, if any.
+ */
+export function mcpHeaders(message: Json, negotiated: string | undefined): Record<string, string> {
+  const method = message['method'];
+  const params = asObject(message['params']);
+  const claimed = asObject(params?.['_meta'])?.[PROTOCOL_VERSION_META_KEY];
+  if (typeof claimed !== 'string' || typeof method !== 'string')
+    return negotiated ? { 'mcp-protocol-version': negotiated } : {};
+  const headers: Record<string, string> = {
+    'mcp-protocol-version': claimed,
+    'mcp-method': method,
+  };
+  const field = Object.hasOwn(MCP_NAME_SOURCE, method) ? MCP_NAME_SOURCE[method] : undefined;
+  const name = field ? params?.[field] : undefined;
+  if (typeof name === 'string') headers['mcp-name'] = mcpHeaderValue(name);
+  return headers;
+}
+
 function errorReply(id: unknown, message: string): Json {
   return { jsonrpc: '2.0', id, error: { code: -32603, message } };
 }
@@ -43,7 +93,8 @@ function errorReply(id: unknown, message: string): Json {
 /** Relays until `input` ends and every request is answered. */
 export async function runBridge(o: BridgeOptions): Promise<void> {
   const doFetch = o.fetch ?? fetch;
-  // 2025-era clients negotiate a version in `initialize`; later HTTP requests must name it in a header.
+  // 2025-era clients negotiate a version in `initialize`; later HTTP requests must name it in a header. Modern
+  // (2026-07-28) clients name it in every request instead (`mcpHeaders`).
   let protocolVersion: string | undefined;
   const pending = new Set<Promise<void>>();
 
@@ -70,7 +121,7 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
           'content-type': 'application/json',
           accept: 'application/json, text/event-stream',
           authorization: `Bearer ${o.token}`,
-          ...(protocolVersion ? { 'mcp-protocol-version': protocolVersion } : {}),
+          ...mcpHeaders(message, protocolVersion),
         },
         body: line,
       });

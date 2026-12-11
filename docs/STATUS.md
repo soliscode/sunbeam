@@ -453,8 +453,13 @@ transports; all four tools; terminal runs scoped to session roots; output redact
     registration gets its own UUID route and a 256-bit bearer token, compared in constant time. Requests with a
     foreign `Host` or any `Origin` are refused.
   - **stdio bridge** (`dist/mcpBridge.js`, 2 KB): VS Code's runtime with `ELECTRON_RUN_AS_NODE=1` relays
-    newline-delimited JSON-RPC to that endpoint, remembering the negotiated version for the
-    `MCP-Protocol-Version` header. URL and token travel in `env`, so the protocol log redacts them.
+    newline-delimited JSON-RPC to that endpoint. URL and token travel in `env`, so the protocol log redacts them.
+    Headers (review finding P1 on #163): a 2026-07-28 message names its version in
+    `params._meta["io.modelcontextprotocol/protocolVersion"]`; the bridge mirrors it into `MCP-Protocol-Version`,
+    adds `Mcp-Method`, and `Mcp-Name` for `tools/call`, `prompts/get`, `resources/read` and `tasks/*` (Base64
+    sentinel for values that are not plain visible ASCII). Any other message is 2025-era traffic and carries the
+    version negotiated in `initialize`, as before. `Mcp-Param-*` headers are not derived: no Sunbeam tool declares
+    `x-mcp-header`.
 - **Lifecycle and safety:**
   - Registrations are disposed when the connection disconnects (one agent process per session).
   - The host is skipped unless the workspace is trusted and `sunbeam.mcp.ideContext` is on, both read at every
@@ -470,7 +475,8 @@ transports; all four tools; terminal runs scoped to session roots; output redact
 - **Tests:** `test/unit/builtinMcp.test.ts`:
   - scoping (paths, diagnostics, editors, terminal runs, redaction);
   - loopback auth (token, route, Host, Origin, dispose);
-  - the bridge (2025-era initialize, tools/list and tools/call against the loopback server);
+  - the bridge (2025-era initialize, and 2026-07-28 requests without it: tools/list and tools/call against the
+    loopback server; the derived headers);
   - end to end: the mock agent calls `get_diagnostics` through `SessionService` over acp, http and stdio, the
     outside-roots refusal, tokens redacted in the protocol log, and nothing declared when off.
 

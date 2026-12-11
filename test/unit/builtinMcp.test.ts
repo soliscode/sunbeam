@@ -9,7 +9,13 @@ import { TrafficLog } from '../../src/acp/TrafficLog';
 import { REDACTED } from '../../src/acp/redact';
 import { BuiltinMcpHost } from '../../src/mcp/BuiltinMcpHost';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
-import { runBridge, sseMessages } from '../../src/mcp/bridge/stdioBridge';
+import * as acp from '@agentclientprotocol/sdk/unstable';
+import {
+  mcpHeaders,
+  mcpHeaderValue,
+  runBridge,
+  sseMessages,
+} from '../../src/mcp/bridge/stdioBridge';
 import {
   appendRunOutput,
   keepInRealRoots,
@@ -351,6 +357,72 @@ suite('built-in MCP (#66): loopback HTTP and stdio bridge', () => {
     const text = (byId.get(3)?.result['content'] as { text: string }[])[0]?.text ?? '';
     assert.match(text, /Cannot find name x/);
     assert.doesNotMatch(text, /outside/);
+  });
+
+  test('bridge: 2026-07-28 tools/list and tools/call over stdio (review finding on #163)', async () => {
+    const reg = await loopback.register(() =>
+      createSunbeamMcpServer({ roots: ['/w'], source: fakeSource('/w'), version: '0' }),
+    );
+    const input = new PassThrough();
+    const lines: string[] = [];
+    const done = runBridge({ url: reg.url, token: reg.token, input, write: (l) => lines.push(l) });
+    const modern = (params: Record<string, unknown>) =>
+      acp.withMcpRequestMeta(params, { clientInfo: { name: 't', version: '1' } });
+    input.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: modern({}) })}\n`,
+    );
+    input.write(
+      `${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: modern({ name: 'get_diagnostics', arguments: {} }),
+      })}\n`,
+    );
+    input.end();
+    await done;
+    const byId = new Map(
+      lines
+        .map(
+          (l) => JSON.parse(l) as { id: number; result?: Record<string, unknown>; error?: unknown },
+        )
+        .map((m) => [m.id, m]),
+    );
+    assert.equal(byId.get(1)?.error, undefined, lines.join('\n'));
+    assert.deepEqual(
+      (byId.get(1)?.result?.['tools'] as { name: string }[]).map((t) => t.name).sort(),
+      ['get_active_editor', 'get_diagnostics', 'get_open_editors', 'get_terminal_output'],
+    );
+    const text = (byId.get(2)?.result?.['content'] as { text: string }[] | undefined)?.[0]?.text;
+    assert.match(text ?? lines.join('\n'), /Cannot find name x/);
+  });
+
+  test('bridge headers: modern requests mirror their envelope; legacy ones keep the negotiated version', () => {
+    const meta = { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } };
+    assert.deepEqual(
+      mcpHeaders(
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { ...meta, name: 'get_x' } },
+        '2025-11-25',
+      ),
+      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'get_x' },
+    );
+    assert.deepEqual(
+      mcpHeaders(
+        { jsonrpc: '2.0', id: 1, method: 'resources/read', params: { ...meta, uri: 'file:///ä' } },
+        undefined,
+      )['mcp-name'],
+      `=?base64?${Buffer.from('file:///ä').toString('base64')}?=`,
+    );
+    assert.deepEqual(
+      mcpHeaders({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: meta }, undefined),
+      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/list' },
+    );
+    assert.deepEqual(mcpHeaders({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, '2025-11-25'), {
+      'mcp-protocol-version': '2025-11-25',
+    });
+    assert.deepEqual(mcpHeaders({ jsonrpc: '2.0', id: 0, method: 'initialize' }, undefined), {});
+    assert.equal(mcpHeaderValue('plain'), 'plain');
+    assert.equal(mcpHeaderValue(' x'), `=?base64?${Buffer.from(' x').toString('base64')}?=`);
   });
 
   test('sseMessages reads the data lines of each event', () => {
