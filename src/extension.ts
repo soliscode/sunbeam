@@ -432,6 +432,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     library: promptLibrary,
     editors: promptLibraryEditors,
     links,
+    temporaryRunsFor: (id) => temps.runningFor(id),
     openChat: (id) => {
       chat.open(id);
     },

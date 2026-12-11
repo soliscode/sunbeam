@@ -72,6 +72,7 @@ const session = (over: Partial<SessionInfo> & { id: string }): SessionInfo => ({
   cwd: '/w',
   additionalDirectories: [],
   archived: false,
+  temporaryRuns: 0,
   ...over,
 });
 
@@ -191,8 +192,11 @@ class FakePort implements UiControlPort {
     this.calls.push(`graph ${sessionId}`);
     return Promise.resolve();
   }
-  confirm(message: string): Promise<boolean> {
+  /** The details of the confirmations asked. */
+  confirmDetails: string[] = [];
+  confirm(message: string, detail: string): Promise<boolean> {
     this.confirms.push(message);
+    this.confirmDetails.push(detail);
     return Promise.resolve(this.confirmAnswer);
   }
 }
@@ -474,6 +478,41 @@ suite('built-in MCP (#158): UI control tools', function () {
     await client.call('archive_session', { sessionId: 's3', archived: false });
     assert.deepEqual(port.calls, ['archived s2 true', 'archived s3 false']);
     assert.equal(port.confirms.length, 2, 'restoring asks nothing');
+  });
+
+  test('archive_session: an idle session with temporary runs is archived only after confirmation', async () => {
+    port.sessionList.push(session({ id: 's4', title: 'Reviewed', temporaryRuns: 2 }));
+    const listed = parsed(await client.call('list_sessions'))['sessions'] as Record<
+      string,
+      unknown
+    >[];
+    assert.equal(listed.find((s) => s['id'] === 's4')?.['runningTemporarySessions'], 2);
+    assert.equal(listed.find((s) => s['id'] === 's2')?.['runningTemporarySessions'], undefined);
+
+    port.confirmAnswer = false;
+    assert.equal(
+      parsed(await client.call('archive_session', { sessionId: 's4' }))['cancelled'],
+      true,
+    );
+    assert.deepEqual(port.calls, [], 'declined: nothing archived, the runs go on');
+    assert.match(port.confirms[0] ?? '', /archive "Reviewed"/);
+    assert.equal(
+      port.confirmDetails[0],
+      'That session has temporary sessions running for it. Archiving cancels 2 temporary sessions running ' +
+        'for it and closes it.',
+    );
+    port.confirmAnswer = true;
+    await client.call('archive_session', { sessionId: 's4' });
+    assert.deepEqual(port.calls, ['archived s4 true']);
+
+    // Working and with a run: one confirmation naming both.
+    port.sessionList[1] = session({ id: 's2', title: 'Busy', state: 'running', temporaryRuns: 1 });
+    await client.call('archive_session', { sessionId: 's2' });
+    assert.equal(
+      port.confirmDetails[2],
+      'That session is still working. Archiving stops its turn, cancels 1 temporary session running for it ' +
+        'and closes it.',
+    );
   });
 
   test('archive_session: a temporary session never archives the session it runs for', async () => {

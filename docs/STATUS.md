@@ -442,6 +442,10 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
       temporary session (#134: closing the original cancels its runs; own review, P3). A running session or one
       waiting for input is archived only after confirmation, like the panel's Archive. Restoring asks nothing.
       Unlike the panel, no worktree cleanup is offered.
+      Temporary runs count too (review finding P2): a session can be idle while a Run With… review or an Improve
+      runs for it, and archiving it cancels them. `SessionInfo.temporaryRuns` comes from
+      `TemporarySessions.runningFor`; `list_sessions` shows it as `runningTemporarySessions`, and the confirmation
+      names the runs it cancels.
     - `open_session_chat` and `reveal_session` (Show in Session Info).
     - `start_session`: harness and preset are checked (an unknown one lists the choices). Then the New Session
       form opens with harness, preset, folder (default: the caller's), title and first prompt prefilled

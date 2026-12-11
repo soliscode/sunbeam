@@ -10,6 +10,8 @@ import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 const HARNESS = 'mock-mcp-ui';
+/** A temporary-run harness whose turn runs until cancelled. */
+const SLOW = 'mock-mcp-ui-slow';
 
 /**
  * #158: an agent drives Sunbeam through the built-in MCP server's UI control tools (mock agent, MCP over ACP):
@@ -53,6 +55,7 @@ suite('Sunbeam MCP server: UI control (integration, #158)', function () {
     api.setPrompter(prompter);
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     const launch = mockLaunch('mcp-ui-control');
+    const slow = mockLaunch('temp-slow');
     await config().update(
       'harnesses',
       [
@@ -62,6 +65,13 @@ suite('Sunbeam MCP server: UI control (integration, #158)', function () {
           command: launch.command,
           args: launch.args,
           env: launch.env,
+        },
+        {
+          id: SLOW,
+          displayName: 'Mock slow',
+          command: slow.command,
+          args: slow.args,
+          env: slow.env,
         },
       ],
       vscode.ConfigurationTarget.Global,
@@ -169,6 +179,46 @@ suite('Sunbeam MCP server: UI control (integration, #158)', function () {
       );
     } finally {
       library.save = save;
+    }
+  });
+
+  test('archive_session: an idle session with a temporary run asks first', async () => {
+    const target = (await api.sessions.startSession(HARNESS, workspace)).id;
+    const run = api.temporarySessions.start({
+      originId: target,
+      harnessId: SLOW,
+      harnessName: 'Mock slow',
+      promptName: 'Review',
+      purpose: 'review',
+      text: 'Review this.',
+    });
+    try {
+      await waitFor(
+        () =>
+          api.store
+            .topLevel()
+            .some((s) => s.record.temporary?.originId === target && s.state === 'running'),
+        10_000,
+        'temporary run going',
+      );
+      assert.equal(api.store.aggregateState(target), 'idle', 'the original itself is idle');
+
+      prompter.confirmAnswer = false;
+      assert.equal(result(await call('archive_session', { sessionId: target }))['cancelled'], true);
+      assert.match(
+        prompter.confirms[0]?.detail ?? '',
+        /cancels 1 temporary session running for it/,
+      );
+      assert.equal(api.store.getSession(target)!.record.archived, false);
+      assert.equal(api.temporarySessions.runningFor(target), 1, 'the run goes on');
+
+      prompter.confirmAnswer = true;
+      assert.equal(result(await call('archive_session', { sessionId: target }))['ok'], true);
+      assert.equal(api.store.getSession(target)!.record.archived, true);
+      assert.equal((await run.done).state, 'cancelled');
+    } finally {
+      if (api.temporarySessions.runningFor(target)) await api.temporarySessions.cancel(run.runId);
+      await run.done.catch(() => undefined);
     }
   });
 

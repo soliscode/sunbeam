@@ -31,6 +31,8 @@ export interface VscodeUiControlDeps {
   library: PromptLibrary;
   editors: Pick<PromptLibraryEditors, 'propose'>;
   links: Pick<LinkService, 'openLocation' | 'openFileDiff' | 'openAllChanges' | 'openBranchGraph'>;
+  /** Temporary runs (#134) for a session that have not ended (`TemporarySessions.runningFor`). */
+  temporaryRunsFor(id: string): number;
   openChat(id: string): void;
   revealSession(id: string): Promise<void>;
   openNewSessionForm(prefill: FormPrefill): Promise<'opened' | 'busy'>;
@@ -97,6 +99,7 @@ export class VscodeUiControl implements UiControlPort {
         model: modelLabel(s),
         archived: s.record.archived,
         group: s.record.group,
+        temporaryRuns: this.d.temporaryRunsFor(s.id),
       }));
   }
 

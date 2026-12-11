@@ -51,6 +51,11 @@ export interface SessionInfo {
   model?: string | undefined;
   archived: boolean;
   group?: string | undefined;
+  /**
+   * Temporary sessions (#134: Run With…, Improve) running for this one. The session itself may be idle meanwhile,
+   * but closing it cancels them.
+   */
+  temporaryRuns: number;
 }
 
 /** A harness the New Session form can start, with its start presets. */

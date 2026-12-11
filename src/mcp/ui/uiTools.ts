@@ -55,6 +55,7 @@ function sessionSummary(s: SessionInfo, caller: string | undefined) {
     ...(s.model ? { model: s.model } : {}),
     archived: s.archived,
     ...(s.group ? { group: s.group } : {}),
+    ...(s.temporaryRuns ? { runningTemporarySessions: s.temporaryRuns } : {}),
     ...(s.id === caller ? { isCurrentSession: true } : {}),
   };
 }
@@ -301,8 +302,9 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
     {
       title: 'Archive session',
       description:
-        'Archives another session (closes it and hides it from the Sessions panel) or restores an archived one. A session ' +
-        'that is working is archived only after the user confirms. A session cannot archive itself.',
+        'Archives another session (closes it and hides it from the Sessions panel) or restores an archived one. A ' +
+        'session that is working, or has temporary sessions running for it, is archived only after the user ' +
+        'confirms. A session cannot archive itself.',
       inputSchema: z.object({
         sessionId: z.string().describe('A session id from list_sessions.'),
         archived: z
@@ -326,16 +328,26 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
         return toolError(
           'A temporary session cannot archive the session it runs for: that would cancel this run.',
         );
-      if (
-        archive &&
-        (s.state === 'running' || s.state === 'requires_action') &&
-        !(await port.confirm(
-          `An agent wants to archive "${s.title}".`,
-          'That session is still working. Archiving stops its turn and closes it.',
-          'Archive Session',
-        ))
-      )
-        return cancelled('The user declined. Nothing changed.');
+      // Working, or idle while temporary runs (#134) go on for it: archiving stops them, so the user decides.
+      const working = s.state === 'running' || s.state === 'requires_action';
+      const runs = s.temporaryRuns;
+      if (archive && (working || runs > 0)) {
+        const stops = [
+          ...(working ? ['stops its turn'] : []),
+          ...(runs > 0
+            ? [`cancels ${runs} temporary session${runs === 1 ? '' : 's'} running for it`]
+            : []),
+        ].join(', ');
+        const what = working ? 'is still working' : 'has temporary sessions running for it';
+        if (
+          !(await port.confirm(
+            `An agent wants to archive "${s.title}".`,
+            `That session ${what}. Archiving ${stops} and closes it.`,
+            'Archive Session',
+          ))
+        )
+          return cancelled('The user declined. Nothing changed.');
+      }
       await port.setArchived(s.id, archive);
       return ok(`"${s.title}" was ${archive ? 'archived' : 'unarchived'}.`);
     },
