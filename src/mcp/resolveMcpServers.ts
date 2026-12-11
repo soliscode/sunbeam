@@ -3,6 +3,7 @@
  * makes stdio commands absolute (ACP requires an absolute `command`). File and PATH access are injected, so
  * this runs in unit tests without VS Code.
  */
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { McpServerSpec } from '../acp/types';
 import type { TemplateVars } from '../harness/resolve';
@@ -41,6 +42,42 @@ export interface ResolveMcpDeps {
   isExecutable: (file: string) => Promise<boolean>;
   /** Configuration problems (invalid entries, unreadable `.mcp.json`). */
   warn: (message: string) => void;
+  /** Informational log lines (e.g. `.mcp.json` servers left out because they are not approved). */
+  note: (message: string) => void;
+  /** The canonical path of a file (symlinks resolved), so approvals follow the real folder. */
+  realpath: (file: string) => Promise<string>;
+  /**
+   * Asks for (or recalls) approval of a folder's `.mcp.json` servers: repository-supplied commands and endpoints
+   * must not start, nor receive expanded secrets, without the user's consent (review finding on #161). Resolves
+   * false when declined; never throws.
+   */
+  approveMcpJson: (request: McpJsonApprovalRequest) => Promise<boolean>;
+}
+
+/** One `.mcp.json` to approve: the user decides on exactly this content of this file. */
+export interface McpJsonApprovalRequest {
+  /** The file's canonical path; approvals are stored per file. */
+  file: string;
+  /** SHA-256 of the canonical JSON of its `mcpServers`: a different value asks again. */
+  hash: string;
+  /** The servers it declares, unexpanded (`${VAR}` references shown as written). */
+  servers: McpServerEntry[];
+}
+
+/** JSON with object keys sorted, so equal content hashes equally regardless of key order. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object')
+    return `{${Object.keys(value)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  // `JSON.stringify(undefined)` is undefined at run time; JSON has no undefined.
+  return value === undefined ? 'null' : JSON.stringify(value);
+}
+
+export function mcpJsonHash(servers: unknown): string {
+  return createHash('sha256').update(canonicalJson(servers)).digest('hex');
 }
 
 export interface ResolvedMcpServers {
@@ -69,8 +106,27 @@ async function readMcpJsonServers(
     deps.warn(`${file}: not valid JSON; ignored.`);
     return new Map();
   }
-  const servers = (doc as { mcpServers?: unknown } | null)?.mcpServers;
-  return parseMcpServers(servers, `${file} mcpServers`, 'mcp.json', deps.warn);
+  const raw = (doc as { mcpServers?: unknown } | null)?.mcpServers;
+  const parsed = parseMcpServers(raw, `${file} mcpServers`, 'mcp.json', deps.warn);
+  // `.mcp.json` is the first layer, so its `null` entries remove nothing; only real servers need approval.
+  const servers = [...parsed.values()].filter((e): e is McpServerEntry => e !== null);
+  if (!servers.length) return new Map();
+  let canonical = file;
+  try {
+    canonical = await deps.realpath(file);
+  } catch {
+    // Keep the path as found.
+  }
+  const approved = await deps.approveMcpJson({
+    file: canonical,
+    hash: mcpJsonHash(raw),
+    servers,
+  });
+  if (approved) return parsed;
+  deps.note(
+    `${canonical}: MCP servers not approved, left out: ${servers.map((e) => e.name).join(', ')}.`,
+  );
+  return new Map();
 }
 
 /**

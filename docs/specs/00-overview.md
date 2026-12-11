@@ -448,8 +448,9 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
   for tasks of 3 or more steps; empty = off; #55), `mcpServers` (MCP servers by name, `.mcp.json` shape:
   stdio `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; passed on new, load and
-  resume; a server the agent has no transport for, or whose command is not on PATH, is skipped with one warning per
-  harness and server; #66),
+  resume; a session folder's `.mcp.json` servers only after the user approves that file's content, asked again
+  when it changes; a server the agent has no transport for, or whose command is not on PATH, is skipped with one
+  warning per harness and server; #66),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
   `temporarySessions.keep` (default 10, #134), `notifications`,
