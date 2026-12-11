@@ -35,6 +35,8 @@ import {
   type QueuedPrompt,
   type SessionLive,
   type SessionRecord,
+  type DelegateInfo,
+  delegateOf,
   type TemporaryInfo,
   temporaryOf,
 } from './types';
@@ -356,6 +358,8 @@ export class SessionService {
       title?: string | undefined;
       /** A temporary session (#134). */
       temporary?: TemporaryInfo | undefined;
+      /** A delegate session (#29). */
+      delegate?: DelegateInfo | undefined;
     } = {},
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
@@ -373,6 +377,7 @@ export class SessionService {
       presetId?: string | undefined;
       title?: string | undefined;
       temporary?: TemporaryInfo | undefined;
+      delegate?: DelegateInfo | undefined;
     },
   ): Promise<SessionLive> {
     const opts = this.startOptionsFor(harnessId, start.presetId);
@@ -422,6 +427,7 @@ export class SessionService {
       // #34: new sessions keep the title they were created with; the agent's title is not used.
       ...(start.title?.trim() ? { titleOverride: start.title.trim() } : {}),
       ...(start.temporary ? { temporary: start.temporary } : {}),
+      ...(start.delegate ? { delegate: start.delegate } : {}),
       ...(connection.launchVariant ? { launchVariant: connection.launchVariant } : {}),
       fixedTitle: true,
       archived: false,
@@ -439,6 +445,7 @@ export class SessionService {
         quota: connection.capabilities.quota,
         steering: connection.capabilities.steering,
         images: connection.capabilities.promptImage,
+        resume: connection.capabilities.resumeSession || connection.capabilities.loadSession,
       },
       agentInstructions: instructions.state,
       connected: true,
@@ -717,11 +724,24 @@ export class SessionService {
         };
         records.upsert(record);
       }
+      // A delegate's turn still running in the window that closed is interrupted (#29). Delegates are taken up again
+      // only by their caller (`continue`), never by a window load or Open Chat.
+      const delegate = delegateOf(record);
+      if (delegate?.turn?.state === 'running') {
+        record = {
+          ...record,
+          delegate: {
+            ...delegate,
+            turn: { ...delegate.turn, state: 'interrupted', finishedAt: this.now().toISOString() },
+          },
+        };
+        records.upsert(record);
+      }
       store.addSession(record, { connected: false });
       // #152: a session whose resume failed before shows why and waits for a manual Reconnect.
       const failed = reconnectFailureOf(record);
       if (failed) store.setIssue(record.id, { kind: 'failed', message: failed.message });
-      else if (!temporary) this.restored.add(record.id);
+      else if (!temporary && !delegate) this.restored.add(record.id);
     }
     await Promise.all(
       store.topLevel().map(async (s) => {
@@ -747,6 +767,7 @@ export class SessionService {
           !s.connected &&
           !s.record.archived &&
           !s.record.temporary &&
+          !s.record.delegate &&
           s.issue?.kind !== 'missingFolder' &&
           !(options.auto && reconnectFailureOf(s.record)),
       );
@@ -873,6 +894,7 @@ export class SessionService {
           quota: connection.capabilities.quota,
           steering: connection.capabilities.steering,
           images: connection.capabilities.promptImage,
+          resume: connection.capabilities.resumeSession || connection.capabilities.loadSession,
         },
         agentInstructions: instructions.state,
         connected: true,
@@ -959,6 +981,12 @@ export class SessionService {
       fixedTitle: old.fixedTitle,
       ...(old.title !== undefined ? { title: old.title } : {}),
     });
+    // Its delegates (#29) follow it: a caller that is gone takes its delegates with it.
+    for (const s of store.topLevel()) {
+      const info = delegateOf(s.record);
+      if (info?.callerId === old.id)
+        store.updateRecord(s.id, { delegate: { ...info, callerId: fresh.id } });
+    }
     store.removeSession(old.id);
     records.remove(old.id);
     await transcripts?.remove(old.id);
@@ -1237,8 +1265,10 @@ export class SessionService {
     const node = this.requireTopLevel(id, 'Closing');
     const connection = this.connections.get(id);
     await connection?.shutdown();
+    // Forgotten while its process stopped (a delegate whose caller was deleted): nothing to keep.
+    if (!this.options.store.getSession(id)) return;
     this.options.store.setConnected(id, false);
-    this.options.records.upsert(node.record);
+    this.options.records.upsert(this.options.store.getSession(id)?.record ?? node.record);
   }
 
   /**

@@ -1,0 +1,23 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-delegate", "title": "Mock Delegate", "version": "1.0.0" },
+  "prompt": {
+    "v1": [
+      { "writeFile": { "path": "${cwd}/delegated.txt", "content": "written by the delegate\n" } },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "Done: wrote delegated.txt." }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 1000,
+          "size": 200000,
+          "cost": { "amount": 0.02, "currency": "USD" }
+        }
+      }
+    ]
+  }
+}

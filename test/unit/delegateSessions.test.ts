@@ -1,0 +1,271 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { AcpConnection } from '../../src/acp/AcpConnection';
+import { TrafficLog } from '../../src/acp/TrafficLog';
+import {
+  type DelegateLifetime,
+  DelegateSessions,
+  delegatesOf,
+} from '../../src/model/DelegateSessions';
+import { RecordPersistence, RECORDS_KEY, TranscriptCache } from '../../src/model/persistence';
+import { SessionService } from '../../src/model/SessionService';
+import { SessionStore } from '../../src/model/SessionStore';
+import { TrackingBroker } from '../../src/model/TrackingBroker';
+import { delegateOf, type SessionRecord } from '../../src/model/types';
+import {
+  MemoryLogger,
+  MemorySink,
+  NodeFileAccess,
+  ScriptedBroker,
+  waitFor,
+} from '../support/fakes';
+import { mockLaunch } from '../support/mockAgent';
+
+interface Rig {
+  service: SessionService;
+  store: SessionStore;
+  delegates: DelegateSessions;
+  connections: AcpConnection[];
+  launches: string[];
+}
+
+/** A window over shared persistence. The harness id is the mock scenario name. */
+function rig(
+  kv: Map<string, unknown>,
+  cacheDir: string,
+  o: { lifetime?: DelegateLifetime; timeoutMs?: number } = {},
+): Rig {
+  const logger = new MemoryLogger();
+  const store = new SessionStore({ logger, debounceMs: 1 });
+  const broker = new ScriptedBroker();
+  const tracking = new TrackingBroker(store, broker);
+  tracking.setInner(broker);
+  const connections: AcpConnection[] = [];
+  const launches: string[] = [];
+  const service = new SessionService({
+    store,
+    logger,
+    records: new RecordPersistence(
+      {
+        get: (k) => kv.get(k),
+        update: (k, v) => {
+          kv.set(k, v);
+          return Promise.resolve();
+        },
+      },
+      1,
+    ),
+    transcripts: new TranscriptCache(cacheDir, logger, 1),
+    connections: {
+      connect: async (harnessId, cwd) => {
+        launches.push(harnessId);
+        const c = await AcpConnection.start({
+          harnessId,
+          harnessName: harnessId,
+          launch: mockLaunch(harnessId),
+          processCwd: cwd,
+          preferV2: false,
+          clientInfo: { name: 'test', title: 'Test', version: '0' },
+          trafficLog: new TrafficLog(
+            harnessId,
+            connections.length + 1,
+            () => new MemorySink(),
+            () => 'off',
+          ),
+          files: new NodeFileAccess(),
+          broker: () => tracking,
+          logger,
+        });
+        connections.push(c);
+        return c;
+      },
+    },
+  });
+  const delegates = new DelegateSessions({
+    store,
+    sessions: service,
+    logger,
+    lifetime: () => o.lifetime ?? 'turn',
+    turnTimeoutMs: () => o.timeoutMs ?? 0,
+  });
+  return { service, store, delegates, connections, launches };
+}
+
+async function closeRig(r: Rig): Promise<void> {
+  r.delegates.dispose();
+  await r.service.dispose();
+  for (const c of r.connections) await c.shutdown();
+}
+
+suite('Delegate sessions (#29, mock agent)', function () {
+  this.timeout(30_000);
+  let dir: string;
+  let kv: Map<string, unknown>;
+  let r: Rig | undefined;
+
+  setup(async () => {
+    dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-delegate-')));
+    kv = new Map();
+  });
+
+  teardown(async () => {
+    if (r) await closeRig(r);
+    r = undefined;
+    // A delegate forgotten in the background may still be deleting its cache file.
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  });
+
+  const start = (callerId: string, harnessId = 'delegate-edit') => ({
+    callerId,
+    harnessId,
+    cwd: dir,
+    additionalDirectories: [],
+    title: 'Fix the parser · Mock Delegate',
+    prompt: 'Write delegated.txt.',
+  });
+
+  test('a turn returns the answer, changed files, cost and duration; the process ends after it', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir, [], { baseRef: 'main' });
+    const { delegateId, done } = await r.delegates.start(start(caller.id));
+    assert.equal(r.delegates.isRunning(delegateId), true);
+    assert.equal(r.delegates.runningFor(caller.id), 1);
+    const result = await done;
+    assert.equal(result.state, 'done', result.error);
+    assert.match(result.reply ?? '', /Done: wrote delegated\.txt\.$/);
+    assert.equal(result.stopReason, 'end_turn');
+    assert.deepEqual(result.changedFiles, ['delegated.txt']);
+    assert.deepEqual(result.cost, { amount: 0.02, currency: 'USD' });
+    assert.ok(result.durationMs >= 0);
+    const node = r.store.getSession(delegateId)!;
+    assert.equal(node.connected, false, 'turn lifetime: the process ended (the agent can resume)');
+    assert.equal(node.record.baseRef, 'main', "the caller's base ref");
+    assert.equal(node.record.titleOverride, 'Fix the parser · Mock Delegate');
+    assert.equal(delegateOf(node.record)?.callerId, caller.id);
+    assert.equal(delegateOf(node.record)?.turn?.state, 'done');
+    assert.deepEqual(
+      delegatesOf(r.store, caller.id).map((s) => s.id),
+      [delegateId],
+    );
+    assert.equal(caller.usage, undefined, "the delegate's cost is not added to the caller");
+    assert.equal(r.delegates.lastResult(delegateId)?.reply, result.reply);
+  });
+
+  test('continue resumes the delegate for a follow-up turn', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId, done } = await r.delegates.start(start(caller.id));
+    await done;
+    const launchesBefore = r.launches.length;
+    const second = await r.delegates.continue(delegateId, 'Again.');
+    assert.equal(second.state, 'done', second.error);
+    assert.equal(r.launches.length, launchesBefore + 1, 'relaunched and resumed');
+    assert.match(second.reply ?? '', /Done: wrote delegated\.txt\.$/);
+    assert.equal(r.store.getSession(delegateId)?.connected, false);
+  });
+
+  test('a harness that cannot resume keeps its delegate alive; so does the caller lifetime', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const live = await r.delegates.start(start(caller.id, 'delegate-no-resume'));
+    assert.equal((await live.done).reply, 'live delegate answer');
+    assert.equal(r.store.getSession(live.delegateId)?.connected, true);
+    const again = await r.delegates.continue(live.delegateId, 'More.');
+    assert.equal(again.state, 'done');
+    await closeRig(r);
+
+    r = rig(kv, path.join(dir, '.cache2'), { lifetime: 'caller' });
+    const caller2 = await r.service.startSession('temp-no-marker', dir);
+    const kept = await r.delegates.start(start(caller2.id));
+    await kept.done;
+    assert.equal(r.store.getSession(kept.delegateId)?.connected, true, 'caller lifetime');
+    await r.delegates.end(kept.delegateId);
+    assert.equal(r.store.getSession(kept.delegateId)?.connected, false, 'end_delegate');
+  });
+
+  test('closing the caller cancels a running turn; deleting it forgets its delegates', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId, done } = await r.delegates.start(start(caller.id, 'temp-slow'));
+    await waitFor(
+      () => r!.store.getSession(delegateId)?.state === 'running',
+      5000,
+      'delegate running',
+    );
+    await r.service.close(caller.id);
+    const result = await done;
+    assert.equal(result.state, 'cancelled');
+    assert.equal(r.delegates.isRunning(delegateId), false);
+
+    const cacheDir = path.join(dir, '.cache');
+    await r.service.forget(caller.id);
+    await waitFor(() => !r!.store.getSession(delegateId), 5000, 'delegate forgotten');
+    let left: string[] = [];
+    for (let i = 0; i < 50; i++) {
+      left = await fs.readdir(cacheDir).catch(() => []);
+      if (!left.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.deepEqual(left, [], 'no transcript cache is written back after forgetting');
+    await r.service.dispose();
+    assert.deepEqual(
+      ((kv.get(RECORDS_KEY) as SessionRecord[] | undefined) ?? []).map((x) => x.id),
+      [],
+      'no record is written back after forgetting',
+    );
+  });
+
+  test('a turn timeout cancels the turn and says why', async () => {
+    r = rig(kv, path.join(dir, '.cache'), { timeoutMs: 300 });
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const result = await (await r.delegates.start(start(caller.id, 'temp-slow'))).done;
+    assert.equal(result.state, 'cancelled');
+    assert.match(result.error ?? '', /turnTimeoutMinutes/);
+  });
+
+  test('a reload marks a running turn interrupted and never reconnects delegates by itself', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId } = await r.delegates.start(start(caller.id, 'temp-slow'));
+    await waitFor(
+      () => r!.store.getSession(delegateId)?.state === 'running',
+      5000,
+      'delegate running',
+    );
+    // The window closes mid-turn: the persisted record still says running.
+    r.store.flush();
+    await new Promise((res) => setTimeout(res, 20));
+    const old = r;
+    r = undefined;
+    old.delegates.dispose();
+    await old.service.dispose();
+    for (const c of old.connections) c.dispose();
+    const records = [...((kv.get(RECORDS_KEY) as SessionRecord[] | undefined) ?? [])];
+    assert.equal(
+      delegateOf(records.find((x) => x.id === delegateId)!)?.turn?.state,
+      'running',
+      'persisted while running',
+    );
+    kv.set(RECORDS_KEY, records.reverse());
+
+    r = rig(kv, path.join(dir, '.cache'));
+    // The delegate's record comes before its caller's here: it must not be forgotten.
+    await r.service.restore();
+    const restored = r.store.getSession(delegateId);
+    assert.ok(restored, 'kept');
+    assert.equal(delegateOf(restored.record)?.turn?.state, 'interrupted');
+    const outcomes = await r.service.reconnectAll({ auto: true });
+    assert.equal(
+      r.store.getSession(delegateId)?.connected,
+      false,
+      'not reconnected by a window load',
+    );
+    assert.equal(outcomes.length, 1, 'only the caller');
+    // A caller that never ran a prompt reconnects as a new session (#152): its delegates follow it.
+    const callerId = delegateOf(r.store.getSession(delegateId)!.record)?.callerId;
+    assert.ok(callerId && r.store.getSession(callerId), 'the delegate points at a live caller');
+    assert.equal(outcomes[0] === 'startedFresh', callerId !== caller.id);
+  });
+});
