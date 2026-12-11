@@ -86,6 +86,9 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return isString(m['itemId']) && typeof m['index'] === 'number' && Number.isInteger(m['index'])
         ? { type: m['type'], itemId: m['itemId'], index: m['index'] }
         : undefined;
+    case 'openTemporary':
+    case 'cancelTemporary':
+      return isString(m['itemId']) ? { type: m['type'], itemId: m['itemId'] } : undefined;
     case 'changeSetting':
       return isString(m['optionId'])
         ? { type: 'changeSetting', optionId: m['optionId'] }
@@ -243,10 +246,15 @@ export function parsePromptMessage(raw: unknown): PromptWebviewMessage | undefin
     case 'ready':
     case 'cancel':
     case 'dictate':
+    case 'cancelImprove':
       return { type: m['type'] };
     case 'send':
       return isString(m['text'])
         ? { type: 'send', text: m['text'], ...(m['steer'] === true ? { steer: true } : {}) }
+        : undefined;
+    case 'improve':
+      return isString(m['text'])
+        ? { type: 'improve', text: m['text'], ...(m['runWith'] === true ? { runWith: true } : {}) }
         : undefined;
     case 'setFormat':
       return isPromptFormat(m['format']) ? { type: 'setFormat', format: m['format'] } : undefined;

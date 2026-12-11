@@ -19,6 +19,8 @@ export interface PromptEditorStatus {
   canSteer?: boolean | undefined;
   /** Why Send is disabled (disconnected, reconnecting, read-only, gone). */
   disabledReason?: string | undefined;
+  /** Improve is offered (#134): the library has a transform prompt (one using `{{input}}`). */
+  canImprove?: boolean | undefined;
 }
 
 /** The webview state kept across hiding and window reloads (`vscode.setState`). */
@@ -39,6 +41,12 @@ export type PromptHostMessage =
       testMode: boolean;
     }
   | { type: 'status'; status: PromptEditorStatus }
+  /** Improve (#134): send the text for a run (`runWith`: ask for the harness first), as an `improve` message. */
+  | { type: 'improveRequest'; runWith: boolean }
+  /** Improve (#134): a run started (`label`: "Improving with Codex…", the editor is locked) or ended. */
+  | { type: 'improveState'; running: boolean; label?: string | undefined }
+  /** Improve (#134): the new text, as one undoable change. */
+  | { type: 'replaceText'; text: string }
   /** Test mode only: click an element, or set the text and the selection. */
   | { type: 'testClick'; seq: number; selector: string }
   | { type: 'testSetText'; seq: number; text: string; from: number; to: number }
@@ -50,6 +58,10 @@ export type PromptWebviewMessage =
   /** `steer`: into the running turn (#84) instead of sending or queueing. */
   | { type: 'send'; text: string; steer?: boolean | undefined }
   | { type: 'cancel' }
+  /** Improve (#134): run a transform prompt on `text`; `runWith`: ask for the harness and preset first. */
+  | { type: 'improve'; text: string; runWith?: boolean | undefined }
+  /** Cancel the running Improve. */
+  | { type: 'cancelImprove' }
   /** The mic button (#89, #128): start the OS dictation (the input has the focus). */
   | { type: 'dictate' }
   | { type: 'setFormat'; format: PromptFormatId }
@@ -73,6 +85,10 @@ export interface RenderedPromptEditor {
   /** Markdown syntax is highlighted (some text has a highlighting class). */
   highlighted: boolean;
   send: { disabled: boolean; title: string };
+  /** The Improve button (#134), and while a run goes on its progress label and whether the editor is locked. */
+  improve: { hidden: boolean; disabled: boolean; title: string; context: string };
+  improving: string;
+  readOnly: boolean;
   /** The Steer button (#84), when shown; `leftOfSend`: directly left of Send. */
   steer?: { disabled: boolean; title: string; icon: string; leftOfSend: boolean } | undefined;
   reason: string;

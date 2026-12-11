@@ -4,6 +4,7 @@ import { renderCode, renderMarkdown } from './markdown';
 import {
   type ChatItem,
   type ElicitationFieldView,
+  type DelegationState,
   type ReviewPart,
   type ToolBlock,
   type WebviewMessage,
@@ -746,6 +747,65 @@ function reviewPart(ctx: RenderContext, itemId: string, part: ReviewPart): HTMLE
   return card;
 }
 
+const DELEGATION_ICONS: Record<DelegationState, string> = {
+  running: 'loading~spin',
+  waiting: 'question',
+  done: 'pass-filled',
+  failed: 'error',
+  cancelled: 'circle-slash',
+  interrupted: 'error',
+};
+
+/**
+ * A prompt run on a temporary session (#134): its state, Open and Cancel, and for a finished review the answer
+ * with its finding cards ("Ask agent to fix" goes to this chat's agent).
+ */
+function delegationCard(
+  ctx: RenderContext,
+  item: Extract<ChatItem, { kind: 'delegation' }>,
+): HTMLElement {
+  const head = h(
+    'div',
+    { class: 'delegation-head' },
+    icon(DELEGATION_ICONS[item.state]),
+    ' ',
+    h('strong', {}, item.title),
+  );
+  const actions: HTMLElement[] = [];
+  if (item.canOpen) {
+    const open = link(
+      item.state === 'waiting' ? 'Answer' : 'Open',
+      () => {
+        ctx.post({ type: 'openTemporary', itemId: item.id });
+      },
+      'Open the temporary session',
+    );
+    open.setAttribute('data-action', 'open-temporary');
+    actions.push(open);
+  }
+  if (item.canCancel) {
+    const cancel = link(
+      'Cancel',
+      () => {
+        ctx.post({ type: 'cancelTemporary', itemId: item.id });
+      },
+      'Cancel the temporary session',
+    );
+    cancel.setAttribute('data-action', 'cancel-temporary');
+    actions.push(cancel);
+  }
+  if (actions.length)
+    head.append(
+      ' · ',
+      ...actions.flatMap((a, i) => (i ? [document.createTextNode(' · '), a] : [a])),
+    );
+  const card = h('div', { class: `card delegation state-${item.state}` }, head);
+  if (item.detail) card.append(h('div', { class: 'muted delegation-detail' }, item.detail));
+  if (item.review) card.append(...item.review.map((p) => reviewPart(ctx, item.id, p)));
+  else if (item.text) card.append(md(ctx, item.text));
+  return card;
+}
+
 /** One transcript item as a DOM element (`data-id` = item id). */
 export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
   let el: HTMLElement;
@@ -873,6 +933,9 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
       break;
     case 'divider':
       el = h('div', { class: 'divider', role: 'separator' }, `— ${item.label} —`);
+      break;
+    case 'delegation':
+      el = delegationCard(ctx, item);
       break;
     case 'unknown':
       el = h('div', { class: 'muted' }, item.variant);

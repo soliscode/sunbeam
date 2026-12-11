@@ -33,9 +33,12 @@ import { nodeTitle } from './chat/chatPresentation';
 import { PromptRunner } from './chat/promptRunner';
 import { PromptLibrary, USER_LIBRARY_KEY } from './prompts/PromptLibrary';
 import { composerPrompts } from './prompts/presentation';
+import { transformPrompts } from './prompts/libraryModel';
 import { PromptLibraryEditors } from './views/PromptLibraryEditors';
 import { PromptLibraryPanel } from './views/PromptLibraryPanel';
 import { type ConnectionIssue } from './model/types';
+import { DEFAULT_TEMPORARY_KEEP, TemporarySessions } from './model/TemporarySessions';
+import { TemporaryRuns } from './chat/temporaryRuns';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
 export interface SunbeamApi {
@@ -57,6 +60,9 @@ export interface SunbeamApi {
   dictation: Dictation;
   /** Code review actions (#82). */
   review: ReviewActions;
+  /** Temporary sessions (#134): the runs, and starting them from the UI. */
+  temporarySessions: TemporarySessions;
+  temporaryRuns: TemporaryRuns;
   /** The Prompt Library (#131). */
   promptLibrary: PromptLibrary;
   /** Fills a library prompt's variables for a session (#131). */
@@ -162,6 +168,17 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
         settings().get<string>('agentInstructions', DEFAULT_AGENT_INSTRUCTIONS),
       ),
   });
+  const temps = new TemporarySessions({
+    store,
+    sessions,
+    logger: log,
+    keep: () => settings().get<number>('temporarySessions.keep', DEFAULT_TEMPORARY_KEEP),
+  });
+  context.subscriptions.push({
+    dispose: () => {
+      temps.dispose();
+    },
+  });
   const errors = new ErrorNotifier({
     log,
     title: (id) => nodeTitle(store, id),
@@ -173,6 +190,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const sessionService = sessions;
   const restoreAndReconnect = async (): Promise<{ reconnected: Promise<unknown> }> => {
     await sessionService.restore();
+    temps.markInterrupted();
     if (!settings().get<boolean>('reconnectOnStartup', true))
       return { reconnected: Promise.resolve() };
     if (!vscode.workspace.isTrusted) {
@@ -266,6 +284,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       const prompt = promptLibrary.get(promptId);
       return prompt ? promptRunner.resolve(id, prompt) : undefined;
     },
+    cancelTemporary: (runId) => temps.cancel(runId),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   const promptEditors: PromptEditors = new PromptEditors({
@@ -275,7 +294,20 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     log,
     dictate: (): Promise<void> => dictation.start(),
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
+    improve: {
+      prompts: () => transformPrompts(promptLibrary.current()),
+      // Created below; read when Improve is used.
+      get runs(): TemporaryRuns {
+        return temporaryRuns;
+      },
+      prompter: () => prompter,
+    },
   });
+  context.subscriptions.push(
+    promptLibrary.onDidChange(() => {
+      promptEditors.refreshStatus();
+    }),
+  );
   const dictation = new Dictation(log);
   let prompter: Prompter = new VscodePrompter();
   const ideActions = new IdeActions({
@@ -286,6 +318,26 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   });
   const promptRunner = new PromptRunner({ store, git: gitService, prompter: () => prompter });
   context.subscriptions.push(promptRunner);
+  const temporaryRuns = new TemporaryRuns({
+    store,
+    temps,
+    runner: promptRunner,
+    prompter: () => prompter,
+    harnesses: () =>
+      registry.getAll().map((h) => ({
+        id: h.id,
+        name: h.displayName,
+        presets: (h.startPresets ?? []).map((p) => ({
+          id: p.id,
+          label: p.label,
+          description: p.description,
+        })),
+        launchError: h.launchError,
+      })),
+    openChat: (id) => {
+      chat.open(id);
+    },
+  });
   const review: ReviewActions = new ReviewActions({
     store,
     sessions,
@@ -298,6 +350,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     openChat: (id) => {
       chat.open(id);
     },
+    temporary: temporaryRuns,
   });
   const promptLibraryEditors = new PromptLibraryEditors({
     library: promptLibrary,
@@ -331,6 +384,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     globalState: context.globalState,
     extensionUri: context.extensionUri,
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
+    temporary: { cancel: (id) => temps.cancel(id), delete: (id) => temps.delete(id) },
   });
   const attention = new AttentionService({
     store,
@@ -422,6 +476,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     promptEditors,
     dictation,
     review,
+    temporarySessions: temps,
+    temporaryRuns,
     promptLibrary,
     promptRunner,
     promptLibraryEditors,

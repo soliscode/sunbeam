@@ -8,6 +8,7 @@ import { type Prompter } from '../views/Prompter';
 import { type PickItem } from '../views/sessionPresentation';
 import { nodeTitle } from './chatPresentation';
 import { type PromptRunner } from './promptRunner';
+import { type TemporaryRuns } from './temporaryRuns';
 
 export type ReviewKind = keyof typeof REVIEW_PROMPT_IDS;
 
@@ -23,6 +24,8 @@ export interface ReviewActionsDeps {
   /** The session the palette commands use: the chat in use, else the selected session. */
   currentSession(): string | undefined;
   openChat(sessionId: string): void;
+  /** Run With… (#134): reviews on a temporary session of another harness or preset. */
+  temporary?: TemporaryRuns | undefined;
 }
 
 function isUri(v: unknown): v is vscode.Uri {
@@ -56,20 +59,50 @@ export class ReviewActions implements vscode.Disposable {
       vscode.commands.registerCommand('sunbeam.review', (arg?: unknown) =>
         this.run(this.sessionOf(arg)),
       ),
+      // The chat's Review button context menu (`webview/context`, #134), Session Info and the palette.
+      vscode.commands.registerCommand('sunbeam.review.runWith', (arg?: unknown) =>
+        this.runWith(this.sessionOf(arg)),
+      ),
     ];
   }
 
-  /** A Session Info row (`{nodeId}`), a session id, or nothing (the current session); subagents → their session. */
+  /**
+   * A Session Info row (`{nodeId}`), a webview context menu's context (`{sessionId}`, #134), a session id, or
+   * nothing (the current session); subagents → their session.
+   */
   private sessionOf(arg: unknown): string | undefined {
+    const field = (name: string): string | undefined => {
+      const v: unknown =
+        typeof arg === 'object' && arg !== null
+          ? (arg as Record<string, unknown>)[name]
+          : undefined;
+      return typeof v === 'string' ? v : undefined;
+    };
     const id =
       typeof arg === 'string'
         ? arg
-        : typeof arg === 'object' &&
-            arg !== null &&
-            typeof (arg as { nodeId?: unknown }).nodeId === 'string'
-          ? (arg as { nodeId: string }).nodeId
-          : this.deps.currentSession();
+        : (field('nodeId') ?? field('sessionId') ?? this.deps.currentSession());
     return id ? this.deps.store.rootOf(id)?.id : undefined;
+  }
+
+  /**
+   * Run With… (#134): asks for a harness + start preset, then which review, and runs it on a temporary session
+   * in the session's folders. The findings come back to this session's chat.
+   */
+  async runWith(sessionId: string | undefined): Promise<void> {
+    const temporary = this.deps.temporary;
+    const session = sessionId ? this.deps.store.getSession(sessionId) : undefined;
+    if (!sessionId || !session || !temporary || session.record.temporary) {
+      void vscode.window.showInformationMessage('Select a session to review its changes.');
+      return;
+    }
+    const target = await temporary.pickTarget(sessionId, 'Review');
+    if (!target) return;
+    const kind = await this.pickKind(sessionId);
+    if (!kind) return;
+    await this.deps.library.ready();
+    const prompt = this.deps.library.forBuiltin(REVIEW_PROMPT_IDS[kind]);
+    if (prompt) await temporary.review(sessionId, prompt, target);
   }
 
   /** Runs a review on `sessionId`; asks which one when `kind` is not given (the composer's Review button). */

@@ -6,9 +6,13 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { type SessionStore } from '../model/SessionStore';
+import { type LibraryPrompt } from '../prompts/types';
+import { bodySummary } from '../prompts/variables';
+import { type Prompter } from '../views/Prompter';
 import { turnActive } from '../model/stateDeriver';
 import { type Logger } from '../util/logger';
 import { composerDisabledReason, nodeTitle } from './chatPresentation';
+import { type TemporaryRuns } from './temporaryRuns';
 import { parsePromptMessage } from './webviewMessages';
 import {
   isPromptFormat,
@@ -46,6 +50,8 @@ export interface PromptEditorDeps {
   dictate?(): Promise<void>;
   /** Integration tests: the webview reports what it shows and accepts `test*` messages. */
   testMode?: boolean | undefined;
+  /** Improve (#134): the transform prompts, and runs on temporary sessions. */
+  improve?: { prompts(): LibraryPrompt[]; runs: TemporaryRuns; prompter(): Prompter } | undefined;
 }
 
 /** The format the last panel used (`sunbeam.chat.promptFormat`). */
@@ -86,6 +92,10 @@ class PromptPanel {
   /** Sent or cancelled: closing must not touch the composer. */
   done = false;
   rendered: RenderedPromptEditor | undefined;
+  /** Improve (#134) is running; `runId` once its temporary session's run started. */
+  improving = false;
+  improveRun: string | undefined;
+  disposed = false;
   private readonly testMessages = new Map<number, PromptHostMessage>();
   private testSeq = 0;
 
@@ -98,6 +108,15 @@ class PromptPanel {
     /** The composer's text when Edit was clicked (empty after a reload: unknown). */
     readonly original: string,
   ) {}
+
+  /** Read through a call: these change while Improve awaits, which narrowing does not see. */
+  isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  isImproving(): boolean {
+    return this.improving;
+  }
 
   post(message: PromptHostMessage): void {
     if (!this.ready) return;
@@ -147,6 +166,15 @@ export class PromptEditors implements vscode.Disposable {
       }),
       // The editor's own shortcuts (Cmd+B, Cmd+Z, …) also reach the workbench: these keybindings swallow them.
       vscode.commands.registerCommand('sunbeam.promptEditor.handledInWebview', () => undefined),
+      // Right-click on Improve (#134): the webview sends its text back with `runWith`.
+      vscode.commands.registerCommand('sunbeam.promptEditor.improveWith', (arg?: unknown) => {
+        const id =
+          typeof arg === 'object' && arg !== null
+            ? (arg as Record<string, unknown>)['sessionId']
+            : undefined;
+        const panel = typeof id === 'string' ? this.panels.get(id) : undefined;
+        panel?.post({ type: 'improveRequest', runWith: true });
+      }),
       deps.store.onDidChangeSession((c) => {
         const panel = this.panels.get(c.sessionId);
         if (panel) this.updateStatus(panel);
@@ -211,6 +239,7 @@ export class PromptEditors implements vscode.Disposable {
       this.handle(prompt, msg);
     });
     panel.onDidDispose(() => {
+      prompt.disposed = true;
       subscription.dispose();
       if (this.panels.get(sessionId) === prompt) this.panels.delete(sessionId);
       // Closed without Send: the editor's text is dropped; the composer keeps (or gets back) what it had.
@@ -239,9 +268,11 @@ export class PromptEditors implements vscode.Disposable {
     if (!session)
       return { title: sessionId, canSend: false, disabledReason: 'This session no longer exists.' };
     const reason = composerDisabledReason(session);
+    const canImprove = !session.record.temporary && (this.deps.improve?.prompts().length ?? 0) > 0;
     return {
       title: nodeTitle(this.deps.store, sessionId),
       canSend: reason === undefined,
+      canImprove,
       canSteer:
         reason === undefined && session.capabilities?.steering === true && turnActive(session),
       disabledReason: reason,
@@ -284,6 +315,12 @@ export class PromptEditors implements vscode.Disposable {
       case 'dictate':
         if (this.deps.dictate) void this.deps.dictate();
         return;
+      case 'improve':
+        void this.improve(prompt, msg.text, msg.runWith === true);
+        return;
+      case 'cancelImprove':
+        if (prompt.improveRun) void this.deps.improve?.runs.cancel(prompt.improveRun);
+        return;
       case 'setFormat':
         void vscode.workspace
           .getConfiguration('sunbeam')
@@ -299,6 +336,73 @@ export class PromptEditors implements vscode.Disposable {
         }
         return;
     }
+  }
+
+  /**
+   * Improve (#134): runs a transform prompt on the editor's text in a temporary session (the session's own
+   * harness with its defaults, or with `runWith` a picked harness and preset), with the editor locked, and
+   * replaces the text with the result as one undoable step. A failure leaves the text as it was.
+   */
+  private async improve(panel: PromptPanel, text: string, runWith: boolean): Promise<void> {
+    const improve = this.deps.improve;
+    if (!improve || panel.improving || !text.trim()) return;
+    const { sessionId } = panel;
+    const prompt = await this.pickTransform(improve.prompts(), improve.prompter());
+    if (!prompt) return;
+    const target = runWith
+      ? await improve.runs.pickTarget(sessionId, prompt.name)
+      : improve.runs.defaultTarget(sessionId);
+    if (!target || panel.isDisposed() || panel.isImproving()) return;
+    panel.improving = true;
+    panel.post({
+      type: 'improveState',
+      running: true,
+      label: `${prompt.name} with ${target.harnessName}…`,
+    });
+    try {
+      const result = await improve.runs.transform(sessionId, prompt, text, target, (runId) => {
+        panel.improveRun = runId;
+      });
+      if (result?.state !== 'done' || result.result === undefined) return;
+      if (panel.isDisposed()) {
+        improve.runs.setOutcome(result, 'Prompt editor closed; text not replaced');
+        return;
+      }
+      panel.post({ type: 'replaceText', text: result.result });
+      improve.runs.setOutcome(result, 'Prompt replaced');
+    } finally {
+      panel.improving = false;
+      panel.improveRun = undefined;
+      panel.post({ type: 'improveState', running: false });
+    }
+  }
+
+  /** The transform to run: the only one, else a QuickPick. */
+  private async pickTransform(
+    prompts: LibraryPrompt[],
+    prompter: Prompter,
+  ): Promise<LibraryPrompt | undefined> {
+    if (prompts.length <= 1) {
+      if (!prompts.length)
+        void vscode.window.showInformationMessage(
+          'No prompt in the Prompt Library uses {{input}}, so there is nothing to improve with.',
+        );
+      return prompts[0];
+    }
+    const picked = await prompter.pick(
+      prompts.map((p) => ({
+        label: p.name,
+        description: p.description.trim() || bodySummary(p.body),
+        value: p.id,
+      })),
+      { title: 'Improve', placeholder: 'Which prompt should rewrite the text?' },
+    );
+    return prompts.find((p) => p.id === picked?.value);
+  }
+
+  /** Re-sends every panel's status (the Prompt Library changed: Improve may come or go). */
+  refreshStatus(): void {
+    for (const panel of this.panels.values()) this.updateStatus(panel);
   }
 
   /** Shows the session's prompt editor with focus; false when it is not open. */

@@ -14,6 +14,7 @@ import { TrackingBroker } from '../../src/model/TrackingBroker';
 import { transcriptForPrompt } from '../../src/model/transcriptText';
 import {
   type SessionLive,
+  type TemporaryInfo,
   type TemporaryState,
   temporaryOf,
   type TranscriptItem,
@@ -40,6 +41,16 @@ import {
   ScriptedBroker,
   waitFor,
 } from '../support/fakes';
+import {
+  formatDuration,
+  runTargetItems,
+  runTargetOf,
+  temporaryContextValue,
+  temporaryDescription,
+  temporaryGroupLabel,
+  temporarySessions,
+  temporaryTooltipLines,
+} from '../../src/views/temporaryPresentation';
 import { mockLaunch } from '../support/mockAgent';
 
 const msg = (role: 'user' | 'agent' | 'thought', text: string): TranscriptItem => ({
@@ -466,5 +477,104 @@ suite('Temporary sessions: runs (#134, mock agent)', function () {
       ],
     } as unknown as SessionLive;
     assert.equal(lastReply(live), 'a2\n\na3');
+  });
+});
+
+suite('Temporary sessions: panel rows and Run With… (#134)', () => {
+  const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+  const at = '2026-12-10T10:00:00.000Z';
+  store.addSession(
+    {
+      id: 'origin',
+      harnessId: 'claude',
+      cwd: '/w/app',
+      additionalDirectories: [],
+      titleOverride: 'Fix login',
+      archived: false,
+      createdAt: at,
+      lastSeenAt: at,
+    },
+    { connected: true },
+  );
+  const temp = (id: string, info: Partial<TemporaryInfo>, createdAt = at) =>
+    store.addSession(
+      {
+        id,
+        harnessId: 'codex',
+        cwd: '/w/app',
+        additionalDirectories: [],
+        titleOverride: 'Review branch · Codex',
+        archived: false,
+        createdAt,
+        lastSeenAt: createdAt,
+        temporary: {
+          originId: 'origin',
+          promptName: 'Review branch',
+          purpose: 'review',
+          state: 'done',
+          ...info,
+        },
+      },
+      { connected: false },
+    );
+
+  test('durations, the group label and the newest-first order', () => {
+    assert.equal(formatDuration(4_400), '4s');
+    assert.equal(formatDuration(125_000), '2m');
+    assert.equal(formatDuration(3_900_000), '1h 5m');
+    const done = temp('t1', {
+      finishedAt: '2026-12-10T10:02:00.000Z',
+      cost: { amount: 0.04, currency: 'USD' },
+    });
+    temp('t2', { state: 'running' }, '2026-12-10T10:05:00.000Z');
+    assert.deepEqual(
+      temporarySessions(store).map((s) => s.id),
+      ['t2', 't1'],
+    );
+    assert.equal(temporaryGroupLabel(temporarySessions(store)), 'Temporary (1 running)');
+    assert.equal(
+      temporaryDescription(store, done, new Date('2026-12-10T11:00:00Z'), 'en-US'),
+      'for Fix login · 2m · $0.04',
+    );
+    const lines = Object.fromEntries(temporaryTooltipLines(store, done, 'Codex', 'en-US'));
+    assert.equal(lines['Preset'], 'Default');
+    assert.equal(lines['State'], 'Done');
+    assert.equal(temporaryContextValue(true), 'sunbeam.temporarySession running');
+  });
+
+  test('a temporary session of a removed original says so; unknown cost is a dash', () => {
+    const orphan = temp('t3', { originId: 'gone', state: 'failed', result: 'boom' });
+    assert.match(
+      temporaryDescription(store, orphan, new Date(at)),
+      /^for a removed session · 0s · —$/,
+    );
+    assert.equal(
+      Object.fromEntries(temporaryTooltipLines(store, orphan, 'Codex'))['Result'],
+      'boom',
+    );
+  });
+
+  test('Run With… lists each harness and its presets, the current harness first', () => {
+    const harnesses = [
+      { id: 'codex', name: 'Codex', presets: [{ id: 'fast', label: 'Fast', description: 'mini' }] },
+      { id: 'claude', name: 'Claude', presets: [], launchError: 'Not installed' },
+    ];
+    const items = runTargetItems(harnesses, 'codex');
+    assert.deepEqual(
+      items.map((i) => (i.separator ? '—' : i.label)),
+      ['$(hubot) Codex', '$(blank) Codex · Fast', '—', '$(hubot) Claude'],
+    );
+    assert.equal(items[3]?.detail, '⚠ Not installed');
+    assert.deepEqual(runTargetOf(harnesses, items[1]?.value), {
+      harnessId: 'codex',
+      harnessName: 'Codex',
+      presetId: 'fast',
+      presetLabel: 'Fast',
+    });
+    assert.deepEqual(runTargetOf(harnesses, 'claude'), {
+      harnessId: 'claude',
+      harnessName: 'Claude',
+    });
+    assert.equal(runTargetOf(harnesses, 'nope'), undefined);
   });
 });

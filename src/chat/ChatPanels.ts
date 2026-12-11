@@ -14,6 +14,7 @@ import {
   chatItemIdOf,
   chatItems,
   chatView,
+  delegationOf,
   nodeTitle,
   reviewFinding,
   walkthroughFile,
@@ -142,6 +143,8 @@ export interface ChatPanelDeps {
   onDidChangePrompts?: vscode.Event<void> | undefined;
   /** A prompt's text for the session, its variables filled; undefined when cancelled or impossible (#131). */
   usePrompt?(sessionId: string, promptId: string): Promise<string | undefined>;
+  /** Cancels a temporary session's run (#134), by run id: the card's Cancel. */
+  cancelTemporary?(runId: string): Promise<void>;
   /** Integration tests: webviews report what they render and accept `test*` messages. */
   testMode?: boolean | undefined;
 }
@@ -623,6 +626,18 @@ class ChatPanel implements vscode.Disposable {
       case 'openChat':
         if (deps.store.get(msg.sessionId)) this.openChat(msg.sessionId);
         return;
+      case 'openTemporary': {
+        const node = this.node();
+        const card = node && delegationOf(node, msg.itemId);
+        if (card?.tempId && deps.store.get(card.tempId)) this.openChat(card.tempId);
+        return;
+      }
+      case 'cancelTemporary': {
+        const node = this.node();
+        const card = node && delegationOf(node, msg.itemId);
+        if (card?.state === 'running') await deps.cancelTemporary?.(card.runId);
+        return;
+      }
       case 'openParent': {
         const node = this.node();
         if (node?.kind === 'subagent') this.openChat(node.parentId);

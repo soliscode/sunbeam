@@ -19,7 +19,7 @@ import {
 } from './types';
 
 /** Closed temporary sessions kept by default (setting `sunbeam.temporarySessions.keep`). */
-const DEFAULT_TEMPORARY_KEEP = 10;
+export const DEFAULT_TEMPORARY_KEEP = 10;
 
 export interface TemporaryRunRequest {
   originId: string;

@@ -100,6 +100,13 @@ const theme = EditorView.theme({
 });
 
 const language = new Compartment();
+/** Locked while Improve runs (#134). */
+const lock = new Compartment();
+let improving = '';
+
+function lockFor(locked: boolean) {
+  return [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
+}
 
 function languageFor(f: PromptFormatId) {
   return f === 'markdown'
@@ -162,6 +169,7 @@ const view = new EditorView({
       EditorView.lineWrapping,
       keymap.of([...shortcuts, indentWithTab, ...defaultKeymap, ...historyKeymap]),
       language.of(languageFor(format)),
+      lock.of(lockFor(false)),
       placeholderText('Write the prompt…'),
       EditorView.cspNonce.of(document.currentScript?.nonce ?? ''),
       theme,
@@ -272,6 +280,29 @@ const sendButton = h(
 sendButton.addEventListener('click', () => {
   send();
 });
+/**
+ * Improve (#134): rewrites the text with a transform prompt on a temporary session. Right-click shows Run With…
+ * (`webview/context`), which asks for the harness and preset.
+ */
+const improveButton = h(
+  'button',
+  { class: 'button secondary improve', 'data-action': 'improve', hidden: true },
+  icon('sparkle'),
+  ' Improve',
+);
+improveButton.addEventListener('click', () => {
+  improve(false);
+});
+const progress = h('span', { class: 'improving', hidden: true });
+const cancelImproveButton = h(
+  'button',
+  { class: 'button secondary', 'data-action': 'cancel-improve', hidden: true },
+  'Cancel',
+);
+cancelImproveButton.title = 'Stop improving; the text stays as it is';
+cancelImproveButton.addEventListener('click', () => {
+  post({ type: 'cancelImprove' });
+});
 /** Sends the prompt into the running turn (#84); shown while a turn runs and the agent can steer. */
 const steerButton = h(
   'button',
@@ -286,7 +317,10 @@ const bottomBar = h(
   'footer',
   { class: 'bottom-bar' },
   reason,
+  progress,
   h('span', { class: 'spacer' }),
+  cancelImproveButton,
+  improveButton,
   cancelButton,
   steerButton,
   sendButton,
@@ -296,10 +330,26 @@ document.body.append(toolbar, editorHost, preview, bottomBar);
 
 // ---------------- behavior ----------------
 
+/** Improve (#134): the host picks the prompt (and with `runWith` the harness) and runs it. */
+function improve(runWith: boolean): void {
+  const text = view.state.doc.toString();
+  if (improving || !status.canImprove || !text.trim()) return;
+  post({ type: 'improve', text, ...(runWith ? { runWith: true } : {}) });
+}
+
+function setImproving(running: boolean, label: string | undefined): void {
+  improving = running ? (label ?? 'Improving…') : '';
+  view.dispatch({ effects: lock.reconfigure(lockFor(running)) });
+  progress.replaceChildren(...(running ? [icon('loading~spin'), ` ${improving}`] : []));
+  progress.hidden = !running;
+  cancelImproveButton.hidden = !running;
+  renderStatus();
+}
+
 /** Send (queued while a turn runs) or, with `steer`, into the running turn (#84). */
 function send(steer = false): void {
   const text = view.state.doc.toString();
-  if (!status.canSend || !text.trim()) return;
+  if (improving || !status.canSend || !text.trim()) return;
   if (steer && !status.canSteer) return;
   post({ type: 'send', text, ...(steer ? { steer: true } : {}) });
 }
@@ -337,7 +387,15 @@ function setPreview(on: boolean): void {
 }
 
 function renderStatus(): void {
-  sendButton.disabled = !status.canSend;
+  sendButton.disabled = !status.canSend || improving !== '';
+  improveButton.hidden = status.canImprove !== true || improving !== '';
+  improveButton.title =
+    'Improve the prompt with a temporary session (right-click: Run With… another harness)';
+  improveButton.dataset['vscodeContext'] = JSON.stringify({
+    webviewSection: 'improve',
+    sessionId,
+    preventDefaultContextMenuItems: true,
+  });
   sendButton.title = status.canSend
     ? `Send to ${status.title} (${MOD}+Enter)`
     : (status.disabledReason ?? 'Cannot send');
@@ -394,6 +452,14 @@ function report(): void {
     editorStyled: getComputedStyle(view.dom).display === 'flex',
     highlighted: view.contentDOM.querySelector('[class*="md-"]') !== null,
     send: { disabled: sendButton.disabled, title: sendButton.title },
+    improve: {
+      hidden: improveButton.hidden === true,
+      disabled: improveButton.disabled,
+      title: improveButton.title,
+      context: improveButton.dataset['vscodeContext'] ?? '',
+    },
+    improving,
+    readOnly: view.state.readOnly,
     steer: steerButton.hidden
       ? undefined
       : {
@@ -439,6 +505,21 @@ window.addEventListener('message', (event: MessageEvent<PromptHostMessage>) => {
     case 'status':
       status = msg.status;
       renderStatus();
+      return;
+    case 'improveRequest':
+      improve(msg.runWith);
+      return;
+    case 'improveState':
+      setImproving(msg.running, msg.label);
+      return;
+    case 'replaceText':
+      // One transaction: a single Undo brings the old text back.
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: msg.text },
+        selection: EditorSelection.cursor(msg.text.length),
+        userEvent: 'input.improve',
+      });
+      view.focus();
       return;
     case 'testClick':
       if (!testMode) return;
