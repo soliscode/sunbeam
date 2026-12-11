@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
@@ -46,8 +47,11 @@ suite('Delegate sessions (integration, #29)', function () {
 
   suiteTeardown(async () => {
     for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    // Every session this suite started (callers in subfolders, delegates in worktrees too): later suites list
+    // the worktrees Sunbeam created.
+    const ours = (cwd: string) => cwd === dir || cwd.startsWith(`${dir}${path.sep}`);
     for (const s of api.store.topLevel())
-      if (s.record.cwd === dir && !s.record.delegate) await api.sessions.forget(s.id);
+      if (ours(s.record.cwd) && api.store.getSession(s.id)) await api.sessions.forget(s.id);
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -140,5 +144,62 @@ suite('Delegate sessions (integration, #29)', function () {
     assert.equal(delegateOf(api.store.getSession(delegateId)!.record)?.turn?.state, 'cancelled');
     await api.sessions.forget(caller);
     await waitFor(() => !api.store.getSession(delegateId), 10_000, 'delegate removed');
+  });
+  test("the delegation tools' port: in the caller's folder, or in a new worktree off its branch", async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo');
+    await fs.mkdir(path.join(repo, 'sub'), { recursive: true });
+    git(repo, 'init', '-q', '-b', 'feature');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'sub', 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    const caller = (await api.sessions.startSession('mock-delegate-caller', path.join(repo, 'sub')))
+      .id;
+    const port = api.delegation;
+    assert.ok(port.agents().some((a) => a.id === 'mock-delegate-codex'));
+    assert.equal(port.isDelegate(caller), false);
+
+    const here = await port.start(caller, {
+      harnessId: 'mock-delegate-codex',
+      prompt: 'Write delegated.txt.',
+      title: 'In place · Mock Delegate',
+      worktree: false,
+    });
+    assert.equal((await here.done).state, 'done');
+    assert.equal(api.store.getSession(here.delegateId)?.record.cwd, path.join(repo, 'sub'));
+    assert.equal(port.isDelegate(here.delegateId), true);
+    // Resume is known now: the mock delegate's agent can load sessions.
+    assert.equal(
+      port.agents().find((a) => a.id === 'mock-delegate-codex')?.keepsDelegateAlive,
+      false,
+    );
+
+    const isolated = await port.start(caller, {
+      harnessId: 'mock-delegate-codex',
+      prompt: 'Write delegated.txt.',
+      title: 'Isolated · Mock Delegate',
+      worktree: true,
+    });
+    assert.equal((await isolated.done).state, 'done');
+    const [first, second] = port.delegates(caller);
+    assert.equal(first?.id, here.delegateId);
+    assert.equal(second?.id, isolated.delegateId);
+    assert.ok(second.worktree, 'the worktree is recorded for cleanup');
+    const record = api.store.getSession(isolated.delegateId)!.record;
+    assert.equal(record.cwd, path.join(second.worktree.path, 'sub'), "the caller's subfolder");
+    assert.equal(record.baseRef, 'feature');
+    assert.match(second.worktree.branch, /^agent\/mock-delegate-codex-/);
+    assert.equal(
+      git(second.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD'),
+      second.worktree.branch,
+    );
+    await fs.access(path.join(second.worktree.path, 'sub', 'delegated.txt'));
+
+    await port.end(isolated.delegateId);
+    assert.equal(api.store.getSession(isolated.delegateId)?.connected, false);
+    await api.sessions.close(caller);
   });
 });

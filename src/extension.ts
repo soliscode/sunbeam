@@ -11,6 +11,8 @@ import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/
 import { McpServerSettings } from './mcp/McpServerSettings';
 import { BuiltinMcpHost } from './mcp/BuiltinMcpHost';
 import { type UiControlPort } from './mcp/ui/uiControl';
+import { type DelegationPort } from './mcp/delegation/delegationControl';
+import { VscodeDelegation } from './mcp/delegation/VscodeDelegation';
 import { VscodeConfigControl } from './mcp/config/VscodeConfigControl';
 import { VscodeUiControl } from './mcp/ui/VscodeUiControl';
 import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
@@ -73,6 +75,8 @@ export interface SunbeamApi {
   temporaryRuns: TemporaryRuns;
   /** Delegate sessions (#29). */
   delegateSessions: DelegateSessions;
+  /** What the delegation MCP tools call (#29). */
+  delegation: DelegationPort;
   /** The Prompt Library (#131). */
   promptLibrary: PromptLibrary;
   /** Fills a library prompt's variables for a session (#131). */
@@ -167,7 +171,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const loopback = new LoopbackMcpServer(log);
   context.subscriptions.push(ideContext, { dispose: () => void loopback.dispose() });
   // #158: the UI control tools reach the views, which are created below.
-  const late: { uiControl?: UiControlPort } = {};
+  const late: { uiControl?: UiControlPort; delegation?: DelegationPort } = {};
   const builtinMcp = new BuiltinMcpHost({
     groups: () => {
       const trusted = vscode.workspace.isTrusted;
@@ -175,11 +179,15 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
         ideContext: trusted && settings().get<boolean>('mcp.ideContext', true),
         uiControl: trusted && settings().get<boolean>('mcp.uiControl', true),
         configuration: trusted && settings().get<boolean>('mcp.configuration', true),
+        delegation: trusted && settings().get<boolean>('mcp.delegation', true),
       };
     },
     source: ideContext,
     ui: () => late.uiControl,
     config: new VscodeConfigControl({ registry, prompter: () => prompter }),
+    delegation: () => late.delegation,
+    delegationWaitMs: () =>
+      Math.max(1, settings().get<number>('delegation.waitSeconds', 45)) * 1000,
     loopback,
     bridge: {
       command: process.execPath,
@@ -209,7 +217,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     onMcpServersSkipped: (harnessId, skipped) => {
       mcpSettings.skipped(harnessId, skipped);
     },
-    builtinMcp: (connection, roots, caller) => builtinMcp.attach(connection, roots, caller),
+    builtinMcp: (connection, roots, session) => builtinMcp.attach(connection, roots, session),
   });
   const temps = new TemporarySessions({
     store,
@@ -217,8 +225,16 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     logger: log,
     keep: () => settings().get<number>('temporarySessions.keep', DEFAULT_TEMPORARY_KEEP),
   });
-  // Delegate sessions (#29): another harness runs a task for a session. The MCP tools that start them follow.
-  const delegates = new DelegateSessions({ store, sessions, logger: log });
+  // Delegate sessions (#29): another harness runs a task for a session, started by the delegation MCP tools.
+  const delegates = new DelegateSessions({
+    store,
+    sessions,
+    logger: log,
+    lifetime: () =>
+      settings().get<string>('delegation.lifetime', 'turn') === 'caller' ? 'caller' : 'turn',
+    turnTimeoutMs: () =>
+      Math.max(0, settings().get<number>('delegation.turnTimeoutMinutes', 0)) * 60_000,
+  });
   context.subscriptions.push({
     dispose: () => {
       temps.dispose();
@@ -419,6 +435,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   });
   context.subscriptions.push(promptLibraryEditors, promptLibraryPanel);
   const worktrees = new WorktreeService(gitService, log);
+  late.delegation = new VscodeDelegation({ store, registry, delegates, worktrees });
   const sessionsPanel = new SessionsPanel({
     store,
     sessions,
@@ -552,6 +569,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     temporarySessions: temps,
     temporaryRuns,
     delegateSessions: delegates,
+    delegation: late.delegation,
     promptLibrary,
     promptRunner,
     promptLibraryEditors,

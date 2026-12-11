@@ -1,7 +1,7 @@
 /**
  * The built-in Sunbeam MCP server (#66): one `McpServer` per request (as the MCP SDK requires), with the tools of
- * the enabled groups bound to one session's roots. Groups: IDE context (#66, read-only), UI control and configuration (#158);
- * #29 (delegation) adds its own.
+ * the enabled groups bound to one session's roots. Groups: IDE context (#66, read-only), UI control and configuration
+ * (#158), delegation (#29).
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
@@ -20,6 +20,8 @@ import { type UiControlBinding } from '../ui/uiControl';
 import { registerUiControlTools } from '../ui/uiTools';
 import { type ConfigControlPort } from '../config/configControl';
 import { registerConfigTools } from '../config/configTools';
+import { type DelegationBinding } from '../delegation/delegationControl';
+import { registerDelegationTools } from '../delegation/delegationTools';
 
 /** Server name in `mcpServers` and the agent's tool names (`mcp__sunbeam__…` in Claude Code). */
 export const SUNBEAM_MCP_NAME = 'sunbeam';
@@ -33,6 +35,8 @@ export interface IdeServerOptions {
   ui?: UiControlBinding | undefined;
   /** Configuration tools (#158); left out when that group is off. */
   config?: ConfigControlPort | undefined;
+  /** Delegation tools (#29); left out when that group is off and for delegates (depth 1). */
+  delegation?: DelegationBinding | undefined;
   version: string;
 }
 
@@ -144,5 +148,6 @@ export function createSunbeamMcpServer(o: IdeServerOptions): McpServer {
   if (o.source) registerIdeContextTools(server, { roots: o.roots, source: o.source });
   if (o.ui) registerUiControlTools(server, o.ui);
   if (o.config) registerConfigTools(server, o.config);
+  if (o.delegation) registerDelegationTools(server, o.delegation);
   return server;
 }

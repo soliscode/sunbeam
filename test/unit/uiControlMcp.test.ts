@@ -632,7 +632,7 @@ suite('built-in MCP (#158): tool groups on the host', function () {
 
   test('each group is read at every request; all off declares no server', async () => {
     const loopback = new LoopbackMcpServer(new MemoryLogger());
-    const groups = { ideContext: false, uiControl: true, configuration: false };
+    const groups = { ideContext: false, uiControl: true, configuration: false, delegation: false };
     let registered: Parameters<LoopbackMcpServer['register']>[0] | undefined;
     const register = loopback.register.bind(loopback);
     loopback.register = async (factory) => {
@@ -657,7 +657,7 @@ suite('built-in MCP (#158): tool groups on the host', function () {
     const spec = await host.attach(
       connection,
       { cwd: '/w', additionalDirectories: [] },
-      () => 's1',
+      { caller: () => 's1', delegate: false },
     );
     assert.equal(spec?.transport, 'http');
     assert.ok(registered);
