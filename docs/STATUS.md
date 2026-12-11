@@ -67,6 +67,13 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Antigravity prefers the local `agy acp` (overview D3; #150)
+
+- Built-in launch precedence: a `sunbeam.harnesses` `command`, then the harness's local CLI, then the ACP Registry.
+- **User decisions (#150, 2026-12-10):** look up `agy` on PATH, then `~/.local/bin`; use it when `agy acp --help`
+  exits 0, without a version comparison; keep `agy`'s default data dir (`~/.gemini/antigravity-cli`, shared with the
+  CLI); partial settings `args` are appended after `acp`; the registry entry still supplies icon and description.
+
 ### 2026-12-10 — Reconnecting sessions the agent cannot resume (overview §5, §8 Persistence; #152)
 
 - New record fields `neverPrompted` and `reconnectFailed`. A session that never ran a prompt is started fresh on
@@ -379,6 +386,26 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #150 — Antigravity: prefer the local `agy acp` ✅
+
+Branch: `feature/150-agy-acp`. The ACP Registry's `antigravity-acp` is still 1.5.2 (`agy_acp_server.par`, 3 slash
+commands, `authenticate` on every connection). The Antigravity CLI 1.5.26 ships `agy acp` with 13 commands and
+skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/new` without `authenticate`, v1).
+
+- `BuiltinHarness.localCli` (data, overview D3): Antigravity → `agy`, args `acp`, probe `acp --help`, home dir
+  `.local/bin`. `harness/localCli.ts` finds it (PATH, then the home dirs; `agy.exe` on Windows) and runs the probe
+  (5 s timeout). `HarnessRegistry.refresh` detects alongside the registry load (window load, Refresh Registry,
+  registry URL change) and logs the CLI it uses; `rebuild` passes the result to `buildHarnessDefinitions`.
+- A detected CLI gives the harness `source: 'local'` and replaces the registry launch and binary install; it also
+  works offline and on platforms with no registry binary (Windows). The registry metadata stays, without
+  `distributionKind`; Show Harnesses hides the registry version for a local harness.
+- **Implementation choices:**
+  - Detection runs per registry refresh, not per settings change; installing `agy` takes effect after a reload or
+    Refresh Registry.
+  - Antigravity sessions created with the registry binary live in `~/.gemini/antigravity-acp` and are refused by
+    `agy acp`; #152's remembered failure shows Start new session here.
+- **Gate (2026-12-10):** pending.
 
 ## #152 — Codex session with no turns cannot be reconnected ✅
 
