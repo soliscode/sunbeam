@@ -424,6 +424,9 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
       keeps the fields it leaves out. `target` is `user` or `workspace`; the requested target is listed first.
       The call waits for Save (returns the id) or close (returns cancelled). If an editor for that prompt is already
       open, it answers with an error, so the user's unsaved edits are never replaced.
+    - Closing the editor while Save is still writing (review finding P2) no longer reports cancelled: the panel keeps
+      the in-flight save, and the proposal settles from its result (saved with the id, or cancelled when the write
+      fails). Nothing is posted to a closed editor's webview.
     - Bounded wait (own review, P3): a call waits at most 45 seconds (`PROPOSAL_WAIT_MS`, below the common 60 s MCP
       client timeouts, e.g. Codex's default `tool_timeout_sec`). If the user has not decided by then, it answers
       `pending` with a `proposalId`; the editor stays open.

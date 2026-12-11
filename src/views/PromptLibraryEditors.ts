@@ -142,6 +142,8 @@ class EditorPanel {
   ready = false;
   rendered: RenderedLibraryEditor | undefined;
   proposal: Proposal | undefined;
+  /** A Save still writing the prompt: closing the editor meanwhile must not report the proposal cancelled. */
+  saving: Promise<ProposalOutcome> | undefined;
   private readonly testMessages = new Map<number, LibraryEditorHostMessage>();
   private testSeq = 0;
 
@@ -244,7 +246,21 @@ export class PromptLibraryEditors implements vscode.Disposable {
     panel.onDidDispose(() => {
       subscription.dispose();
       if (this.panels.get(editor.key) === editor) this.panels.delete(editor.key);
-      editor.proposal?.settle({ outcome: 'cancelled' });
+      // Nothing more goes to the webview (a Save failing after the close would post its error).
+      editor.ready = false;
+      const proposal = editor.proposal;
+      if (!proposal) return;
+      // Closed while a Save is writing (#158 review): the write decides, so the agent hears "saved" when it was.
+      if (editor.saving)
+        void editor.saving.then(
+          (outcome) => {
+            proposal.settle(outcome);
+          },
+          () => {
+            proposal.settle({ outcome: 'cancelled' });
+          },
+        );
+      else proposal.settle({ outcome: 'cancelled' });
     });
     return editor;
   }
@@ -333,16 +349,18 @@ export class PromptLibraryEditors implements vscode.Disposable {
           editor.post({ type: 'error', message: problem });
           return;
         }
-        const savedId = await library.save(
-          id,
-          {
-            ...msg.fields,
-            name: msg.fields.name.trim(),
-            description: msg.fields.description.trim(),
-          },
-          target,
-        );
-        editor.proposal?.settle({ outcome: 'saved', id: savedId, name: msg.fields.name.trim() });
+        const name = msg.fields.name.trim();
+        const saving = library
+          .save(id, { ...msg.fields, name, description: msg.fields.description.trim() }, target)
+          .then((savedId): ProposalOutcome => ({ outcome: 'saved', id: savedId, name }));
+        editor.saving = saving;
+        let outcome: ProposalOutcome;
+        try {
+          outcome = await saving;
+        } finally {
+          editor.saving = undefined;
+        }
+        editor.proposal?.settle(outcome);
         editor.panel.dispose();
         return;
       }

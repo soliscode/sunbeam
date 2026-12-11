@@ -124,6 +124,54 @@ suite('Sunbeam MCP server: UI control (integration, #158)', function () {
     assert.equal(api.promptLibrary.get(id), undefined);
   });
 
+  test('propose_prompt: closing the editor while Save is writing reports what the write did', async () => {
+    const library = api.promptLibrary;
+    const save = library.save.bind(library);
+    let started = false;
+    let fail = false;
+    let release: () => void = () => undefined;
+    // Holds every save until released, so the editor can be closed in the middle.
+    library.save = async (...args: Parameters<typeof save>) => {
+      started = true;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      if (fail) throw new Error('disk full');
+      return save(...args);
+    };
+    const closeDuringSave = async (name: string) => {
+      started = false;
+      const pending = call('propose_prompt', { name, body: 'B' });
+      await waitFor(() => api.promptLibraryEditors.rendered()?.name === name, 10_000, 'editor');
+      api.promptLibraryEditors.test(undefined, {
+        type: 'testClick',
+        selector: '[data-action="save"]',
+      });
+      await waitFor(() => started, 5000, 'save started');
+      api.promptLibraryEditors.dispose();
+      assert.equal(api.promptLibraryEditors.isOpen(), false, 'closed while the save runs');
+      release();
+      return result(await pending);
+    };
+    try {
+      const saved = await closeDuringSave('Slow save');
+      const id = (saved['saved'] as { id: string } | undefined)?.id;
+      assert.ok(id, `saved, not cancelled: ${JSON.stringify(saved)}`);
+      assert.equal(library.get(id)?.name, 'Slow save');
+      await library.delete(id);
+
+      fail = true;
+      const failed = await closeDuringSave('Failing save');
+      assert.equal(failed['cancelled'], true, 'a failed write is reported as nothing changed');
+      assert.equal(
+        library.current().prompts.some((p) => p.name === 'Failing save'),
+        false,
+      );
+    } finally {
+      library.save = save;
+    }
+  });
+
   test("list_sessions and rename_session: this session's own entry", async () => {
     const sessions = result(await call('list_sessions'))['sessions'] as Record<string, unknown>[];
     const own = sessions.find((s) => s['id'] === sessionId);
