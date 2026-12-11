@@ -431,6 +431,11 @@ transports; all four tools; terminal runs scoped to session roots; output redact
   - `get_terminal_output`: `limit` (default 5, at most 20) newest runs whose cwd is in the roots; command line
     and output pass through `redactSecrets`.
   - Paths outside the session's roots are refused with a tool error.
+- **Symlinks (review finding P0 on #163):** every tool result (diagnostic and editor paths, terminal cwds) must
+  also pass `isAllowedPath` (`src/util/roots.ts`, the check `fs/*` requests use) before the lexical scoping.
+  `isAllowedPath` resolves symlinks in the path and the roots, so a file opened through a symlink inside a root
+  that points outside it is dropped. `keepInRealRoots` checks each distinct path once per tool call; a check
+  that fails drops the item.
 - **Terminal redaction (review finding P0 on #163):**
   - **Quoted values:** the shared `redactText` now handles quoted values: `TOKEN="…"`, `KEY='…'`,
     `password: "…"`, escaped quotes inside, values left unterminated by a cut, and JSON-escaped `\"` as in

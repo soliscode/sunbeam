@@ -4,6 +4,7 @@
  */
 import path from 'node:path';
 import { redactSecrets } from '../../acp/redact';
+import { isAllowedPath } from '../../util/roots';
 
 /** One-based line and column, as editors show them. */
 interface Position {
@@ -88,6 +89,34 @@ function isWithin(root: string, file: string, paths: path.PlatformPath = path): 
 
 function inRoots(roots: readonly string[], file: string, paths: path.PlatformPath = path): boolean {
   return roots.some((r) => isWithin(r, file, paths));
+}
+
+/** Whether `file` lies in `roots` once symlinks are resolved. */
+export type RootCheck = (file: string, roots: readonly string[]) => Promise<boolean>;
+
+/**
+ * The items whose path (`pathOf`; undefined drops the item) lies in `roots` both as written and after resolving
+ * symlinks, as `fs/*` requests are checked: a symlink inside a root that points outside it must not leak the
+ * target's selection, diagnostics or terminal output (review finding on #163). Each distinct path is checked once.
+ */
+export async function keepInRealRoots<T>(
+  items: readonly T[],
+  pathOf: (item: T) => string | undefined,
+  roots: readonly string[],
+  check: RootCheck = isAllowedPath,
+): Promise<T[]> {
+  const seen = new Map<string, Promise<boolean>>();
+  const allowed = (file: string | undefined): Promise<boolean> => {
+    if (file === undefined) return Promise.resolve(false);
+    let result = seen.get(file);
+    if (!result) {
+      result = check(file, roots).catch(() => false);
+      seen.set(file, result);
+    }
+    return result;
+  };
+  const keep = await Promise.all(items.map((item) => allowed(pathOf(item))));
+  return items.filter((_, i) => keep[i]);
 }
 
 /**

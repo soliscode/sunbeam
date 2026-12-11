@@ -12,6 +12,7 @@ import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
 import { runBridge, sseMessages } from '../../src/mcp/bridge/stdioBridge';
 import {
   appendRunOutput,
+  keepInRealRoots,
   MAX_RUN_OUTPUT_CHARS,
   plainTerminalText,
   resolveInRoots,
@@ -179,6 +180,56 @@ suite('built-in MCP (#66): scoping', () => {
     assert.equal(plainTerminalText(`${esc}[31m` + `red${esc}[0m\r\n${esc}]633;C\x07ok`), 'red\nok');
     assert.deepEqual(tail('abcdef', 3), { text: 'def', truncated: true });
     assert.deepEqual(tail('ab', 3), { text: 'ab', truncated: false });
+  });
+
+  test('symlinks inside a root that point outside it are dropped (review finding on #163)', async () => {
+    const tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-mcp-link-')));
+    try {
+      const root = path.join(tmp, 'root');
+      const outside = path.join(tmp, 'outside');
+      await fs.mkdir(path.join(root, 'src'), { recursive: true });
+      await fs.mkdir(outside);
+      await fs.writeFile(path.join(root, 'src', 'a.ts'), '');
+      await fs.writeFile(path.join(outside, 'secret.ts'), '');
+      await fs.symlink(outside, path.join(root, 'link'));
+      await fs.symlink(path.join(outside, 'secret.ts'), path.join(root, 'secret.ts'));
+      const files = [
+        path.join(root, 'src', 'a.ts'),
+        path.join(root, 'link', 'secret.ts'),
+        path.join(root, 'secret.ts'),
+        path.join(root, 'link'),
+        path.join(root, 'new-file.ts'),
+        path.join(outside, 'secret.ts'),
+        undefined,
+      ];
+      const kept = await keepInRealRoots(files, (f) => f, [root]);
+      assert.deepEqual(kept, [path.join(root, 'src', 'a.ts'), path.join(root, 'new-file.ts')]);
+
+      // A root given through a symlink still matches the files it really contains.
+      const viaLink = path.join(tmp, 'root-link');
+      await fs.symlink(root, viaLink);
+      assert.deepEqual(
+        await keepInRealRoots([path.join(viaLink, 'src', 'a.ts')], (f) => f, [viaLink]),
+        [path.join(viaLink, 'src', 'a.ts')],
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('root check: each path checked once, and a failing check drops the item', async () => {
+    const calls: string[] = [];
+    const kept = await keepInRealRoots(
+      ['/w/a', '/w/a', '/w/boom'],
+      (f) => f,
+      ['/w'],
+      (f) => {
+        calls.push(f);
+        return f === '/w/boom' ? Promise.reject(new Error('EACCES')) : Promise.resolve(true);
+      },
+    );
+    assert.deepEqual(kept, ['/w/a', '/w/a']);
+    assert.deepEqual(calls, ['/w/a', '/w/boom']);
   });
 });
 

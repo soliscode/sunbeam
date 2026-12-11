@@ -6,6 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import {
+  keepInRealRoots,
   MAX_SELECTION_CHARS,
   scopeActiveEditor,
   scopeOpenEditors,
@@ -37,6 +38,10 @@ function toolError(message: string) {
 
 /** Registers the IDE-context tools on `server`. */
 function registerIdeContextTools(server: McpServer, o: IdeServerOptions): void {
+  // Every result passes the symlink-aware check before the lexical scoping below (review finding on #163).
+  const real = <T>(items: readonly T[], pathOf: (item: T) => string | undefined) =>
+    keepInRealRoots(items, pathOf, o.roots);
+
   server.registerTool(
     'get_diagnostics',
     {
@@ -57,8 +62,9 @@ function registerIdeContextTools(server: McpServer, o: IdeServerOptions): void {
       }),
       annotations: READ_ONLY,
     },
-    ({ path, minSeverity, limit }) => {
-      const r = selectDiagnostics(o.source.diagnostics(), o.roots, {
+    async ({ path, minSeverity, limit }) => {
+      const all = await real(o.source.diagnostics(), (d) => d.path);
+      const r = selectDiagnostics(all, o.roots, {
         path,
         minSeverity: minSeverity as (typeof SEVERITIES)[number] | undefined,
         limit: limit ?? 200,
@@ -77,8 +83,10 @@ function registerIdeContextTools(server: McpServer, o: IdeServerOptions): void {
       inputSchema: z.object({}),
       annotations: READ_ONLY,
     },
-    () => {
-      const editor = scopeActiveEditor(o.source.activeEditor(), o.roots);
+    async () => {
+      const active = o.source.activeEditor();
+      const [inRoots] = await real(active ? [active] : [], (e) => e.path);
+      const editor = scopeActiveEditor(inRoots, o.roots);
       return json(
         editor ?? { activeEditor: null, reason: "No active editor in this session's folders." },
       );
@@ -93,7 +101,10 @@ function registerIdeContextTools(server: McpServer, o: IdeServerOptions): void {
       inputSchema: z.object({}),
       annotations: READ_ONLY,
     },
-    () => json({ editors: scopeOpenEditors(o.source.openEditors(), o.roots) }),
+    async () => {
+      const editors = await real(o.source.openEditors(), (e) => e.path);
+      return json({ editors: scopeOpenEditors(editors, o.roots) });
+    },
   );
 
   server.registerTool(
@@ -115,7 +126,10 @@ function registerIdeContextTools(server: McpServer, o: IdeServerOptions): void {
       }),
       annotations: READ_ONLY,
     },
-    ({ limit }) => json({ runs: scopeTerminalRuns(o.source.terminalRuns(), o.roots, limit ?? 5) }),
+    async ({ limit }) => {
+      const runs = await real(o.source.terminalRuns(), (r) => r.cwd);
+      return json({ runs: scopeTerminalRuns(runs, o.roots, limit ?? 5) });
+    },
   );
 }
 
