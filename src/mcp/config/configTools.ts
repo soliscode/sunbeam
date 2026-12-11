@@ -2,19 +2,29 @@
  * The `configuration` tools of the built-in Sunbeam MCP server (#158): MCP servers (`sunbeam.mcpServers`), harnesses
  * and start presets (`sunbeam.harnesses`). Rules (decisions on #158):
  * - Reads run directly; they show env and header names, never their values.
- * - Every write and removal asks the user first, showing the exact command line, URL and env/header names. Declining
- *   changes nothing and answers cancelled.
- * - Secret-looking values must be `${env:NAME}` templates (`configSecrets`); literal ones are refused.
+ * - Every write and removal asks the user first, showing everything it changes: the command line, URL, env and
+ *   header values, `_meta`. Declining changes nothing and answers cancelled.
+ * - Secret-looking values must be `${env:NAME}` templates (`configSecrets`); literal ones are refused. Values the
+ *   user typed into the settings are kept and masked in dialogs and listings.
  * - MCP servers go to user settings, or the workspace's on request; harnesses and presets only to user settings,
  *   because VS Code does not merge the `sunbeam.harnesses` list across scopes.
+ * - Writes are serialized and re-read the setting after the confirmation: when the entry changed meanwhile (another
+ *   session, the user in another window), nothing is written.
  */
 import { type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import { redactSecrets } from '../../acp/redact';
+import { formatPayload } from '../../acp/trafficFormat';
 import { parseStartPresets } from '../../harness/startOptions';
 import { parseMcpServers, type McpServerEntry } from '../mcpServers';
 import { json, toolError } from '../toolResults';
-import { argsProblems, jsonProblems, mapProblems, textProblems } from './configSecrets';
+import {
+  argsProblems,
+  jsonProblems,
+  mapProblems,
+  shownArgs,
+  shownValue,
+  textProblems,
+} from './configSecrets';
 import { type ConfigControlPort, type SettingsScope } from './configControl';
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
@@ -25,6 +35,8 @@ const REMOVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: fals
 const RESERVED_SERVER = 'sunbeam';
 /** Ids agents may give new harnesses and presets. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** Longest `_meta` shown in a confirmation. */
+const MAX_META_CHARS = 2000;
 
 type Raw = Record<string, unknown>;
 
@@ -32,26 +44,44 @@ function isRecord(v: unknown): v is Raw {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 const ok = (message: string) => json({ ok: true, message });
 const cancelled = () =>
   json({ ok: false, cancelled: true, message: 'The user declined. Nothing changed.' });
+const changedMeanwhile = (what: string) =>
+  toolError(
+    `${what} changed while the user was being asked, so nothing was written. Read it again and retry.`,
+  );
 
 const scopeLabel = (scope: SettingsScope) =>
   scope === 'user' ? 'User settings' : 'Workspace settings';
 
-/** A command line as the user would type it. */
-function commandLine(command: string, args: readonly string[]): string {
-  return [command, ...args]
-    .map((a) => (/[\s"'\\]/.test(a) || !a ? JSON.stringify(a) : a))
-    .join(' ');
+/**
+ * Settings writes from every session run one at a time (module-wide: each request builds its own server), so a
+ * re-read and its write are never interleaved with another's.
+ */
+let writes: Promise<unknown> = Promise.resolve();
+function serialized<T>(fn: () => Promise<T>): Promise<T> {
+  const run = writes.then(fn, fn);
+  writes = run.catch(() => undefined);
+  return run;
 }
 
-/** Env or header names; `${env:…}` references are shown (they hold no secret), other values are not. */
-function describeNames(map: Readonly<Record<string, string>>): string {
-  const names = Object.entries(map).map(([k, v]) =>
-    /^\$\{env:[A-Za-z_][A-Za-z0-9_]*\}$/.test(v) ? `${k} = ${v}` : k,
-  );
-  return names.length ? names.join(', ') : 'none';
+/** Values joined as the user would type them, quoted where needed. */
+const quoted = (values: readonly string[]) =>
+  values.map((a) => (/[\s"'\\]/.test(a) || !a ? JSON.stringify(a) : a)).join(' ');
+
+/** A command line for display; secret flag values the user typed are masked. */
+const commandLine = (command: string, args: readonly string[]) =>
+  quoted(shownArgs([command, ...args]));
+
+/** Env or header entries, one per line, values shown (secret-named literals masked). */
+function describeMap(label: string, map: Readonly<Record<string, string>>): string[] {
+  const entries = Object.entries(map);
+  return entries.length
+    ? [`${label}:`, ...entries.map(([k, v]) => `  ${k} = ${shownValue(k, v)}`)]
+    : [`${label}: none`];
 }
 
 /** The confirmation lines for an MCP server entry. */
@@ -60,9 +90,13 @@ function describeServer(e: McpServerEntry): string[] {
     ? [
         'Type: stdio (Sunbeam starts this command for every session)',
         `Command: ${commandLine(e.command, e.args)}`,
-        `Environment variables: ${describeNames(e.env)}`,
+        ...describeMap('Environment variables', e.env),
       ]
-    : [`Type: ${e.transport}`, `URL: ${e.url}`, `Headers: ${describeNames(e.headers)}`];
+    : [
+        `Type: ${e.transport}`,
+        `URL: ${shownValue('url', e.url)}`,
+        ...describeMap('Headers', e.headers),
+      ];
 }
 
 /** What `list_mcp_servers` shows for an entry: names only for env and headers, secret text redacted. */
@@ -71,14 +105,14 @@ function serverSummary(e: McpServerEntry) {
     ? {
         name: e.name,
         type: e.transport,
-        command: redactSecrets(e.command),
-        args: e.args.map(redactSecrets),
+        command: shownArgs([e.command])[0],
+        args: shownArgs([e.command, ...e.args]).slice(1),
         envNames: Object.keys(e.env),
       }
     : {
         name: e.name,
         type: e.transport,
-        url: redactSecrets(e.url),
+        url: shownValue('url', e.url),
         headerNames: Object.keys(e.headers),
       };
 }
@@ -90,6 +124,61 @@ function parseServer(name: string, raw: unknown): { entry?: McpServerEntry; prob
   const entry = parsed.get(name.trim());
   return entry ? { entry, problems } : { problems: problems.length ? problems : ['invalid'] };
 }
+
+/** Secret problems of an MCP server entry. */
+function serverSecrets(e: McpServerEntry): string[] {
+  return e.transport === 'stdio'
+    ? [...argsProblems('command line', [e.command, ...e.args]), ...mapProblems('env', e.env)]
+    : [...textProblems('url', e.url), ...mapProblems('headers', e.headers)];
+}
+
+/** A harness entry's launch fields (settings JSON as typed: not checked, read leniently). */
+function launchOf(entry: Raw | undefined) {
+  const args = Array.isArray(entry?.['args'])
+    ? (entry['args'] as unknown[]).filter((a): a is string => typeof a === 'string')
+    : [];
+  const env = isRecord(entry?.['env'])
+    ? Object.fromEntries(
+        Object.entries(entry['env']).filter((e): e is [string, string] => typeof e[1] === 'string'),
+      )
+    : {};
+  const command = typeof entry?.['command'] === 'string' ? entry['command'] : undefined;
+  return { command, args, env };
+}
+
+/** Secret problems of a harness entry's launch. */
+function harnessSecrets(entry: Raw | undefined): string[] {
+  const { command, args, env } = launchOf(entry);
+  return [
+    ...(command ? argsProblems('command line', [command, ...args]) : argsProblems('args', args)),
+    ...mapProblems('env', env),
+  ];
+}
+
+/** Secret problems of a raw preset. */
+function presetSecrets(raw: Raw | undefined): string[] {
+  if (!raw) return [];
+  const commands = Array.isArray(raw['startupCommands'])
+    ? (raw['startupCommands'] as unknown[])
+    : [];
+  return [
+    ...jsonProblems('configOptions', raw['configOptions']),
+    ...jsonProblems('meta', raw['meta']),
+    ...commands.flatMap((c, i) =>
+      textProblems(
+        `startupCommands[${i}]`,
+        typeof c === 'string'
+          ? c
+          : isRecord(c) && typeof c['text'] === 'string'
+            ? c['text']
+            : undefined,
+      ),
+    ),
+  ];
+}
+
+/** Problems in `after` that `before` (what the user has in the settings now) did not already have. */
+const introduced = (after: string[], before: string[]) => after.filter((p) => !before.includes(p));
 
 const stringMap = z.record(z.string(), z.string());
 
@@ -103,7 +192,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       ? raw
       : `sunbeam.mcpServers in ${scopeLabel(scope)} is not an object; fix it in the settings first.`;
   };
-  /** The user's `sunbeam.harnesses` list, or an error message when it is something else. */
+  /** The user's `sunbeam.harnesses` list (a copy), or an error message when it is something else. */
   const userHarnesses = (): unknown[] | string => {
     const raw = port.harnessSettings('user');
     if (raw === undefined || raw === null) return [];
@@ -113,6 +202,29 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
   };
   const entryIndex = (list: readonly unknown[], id: string) =>
     list.findIndex((e) => isRecord(e) && typeof e['id'] === 'string' && e['id'].trim() === id);
+  const userEntry = (list: readonly unknown[], id: string): Raw | undefined => {
+    const e = list[entryIndex(list, id)];
+    return isRecord(e) ? e : undefined;
+  };
+  /**
+   * Re-reads the user's harness list after a confirmation and writes `update(list, index)` when the entry for `id`
+   * is still what the user was shown (`shown`; undefined: there was none). Serialized with all other writes.
+   */
+  const commitHarness = (
+    id: string,
+    shown: Raw | undefined,
+    update: (list: unknown[], index: number) => unknown[] | undefined,
+    done: string,
+  ) =>
+    serialized(async () => {
+      const list = userHarnesses();
+      if (typeof list === 'string') return toolError(list);
+      const index = entryIndex(list, id);
+      if (!same(index < 0 ? undefined : list[index], shown))
+        return changedMeanwhile(`The entry of "${id}" in User settings`);
+      await port.writeUserHarnesses(update(list, index));
+      return ok(done);
+    });
   /** Added to confirmations: a workspace harness list hides the user's in this workspace. */
   const shadowNote = (): string[] =>
     Array.isArray(port.harnessSettings('workspace'))
@@ -179,10 +291,10 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       title: 'Add or change an MCP server',
       description:
         'Adds an MCP server to `sunbeam.mcpServers`, or changes one, after the user confirms (the dialog shows ' +
-        'the command line or URL and the env/header names). stdio servers need a `command`; http and sse ' +
-        'servers a `url`. When changing a server of the same type, fields you leave out keep their value. ' +
-        'Secrets are never written: secret-looking env, header or argument values must be `${env:NAME}` ' +
-        'templates. Sessions get the server when they start, load or resume.',
+        'the command line or URL, env and headers). stdio servers need a `command`; http and sse servers a ' +
+        '`url`. When changing a server of the same type, fields you leave out keep their value. Secrets are ' +
+        'never written: secret-looking env, header or argument values must be `${env:NAME}` templates. ' +
+        'Sessions get the server when they start, load or resume.',
       inputSchema: z.object({
         name: z.string(),
         type: z
@@ -211,62 +323,68 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         return toolError('No workspace folder is open, so workspace settings cannot be written.');
       const current = serversIn(scope);
       if (typeof current === 'string') return toolError(current);
-      const before = isRecord(current[name]) ? current[name] : undefined;
+      const shown = current[name];
+      const before = isRecord(shown) ? shown : undefined;
       const beforeEntry = before ? parseServer(name, before).entry : undefined;
       const transport =
         type ??
         (url !== undefined ? 'http' : command !== undefined ? 'stdio' : beforeEntry?.transport) ??
         'stdio';
       // Fields left out keep their value only when the type stays the same.
-      const keep = beforeEntry?.transport === transport ? beforeEntry : undefined;
-      const raw: Raw =
-        transport === 'stdio'
-          ? {
-              command: command ?? (keep?.transport === 'stdio' ? keep.command : undefined),
-              ...((args ?? (keep?.transport === 'stdio' ? keep.args : [])).length
-                ? { args: args ?? (keep?.transport === 'stdio' ? keep.args : []) }
-                : {}),
-              ...(Object.keys(env ?? (keep?.transport === 'stdio' ? keep.env : {})).length
-                ? { env: env ?? (keep?.transport === 'stdio' ? keep.env : {}) }
-                : {}),
-            }
-          : {
-              type: transport,
-              url: url ?? (keep && keep.transport !== 'stdio' ? keep.url : undefined),
-              ...(Object.keys(headers ?? (keep && keep.transport !== 'stdio' ? keep.headers : {}))
-                .length
-                ? { headers: headers ?? (keep && keep.transport !== 'stdio' ? keep.headers : {}) }
-                : {}),
-            };
+      const keepStdio =
+        beforeEntry?.transport === 'stdio' && transport === 'stdio' ? beforeEntry : undefined;
+      const keepRemote =
+        beforeEntry && beforeEntry.transport !== 'stdio' && beforeEntry.transport === transport
+          ? beforeEntry
+          : undefined;
+      let raw: Raw;
+      if (transport === 'stdio') {
+        const a = args ?? keepStdio?.args ?? [];
+        const e = env ?? keepStdio?.env ?? {};
+        raw = {
+          command: command ?? keepStdio?.command,
+          ...(a.length ? { args: a } : {}),
+          ...(Object.keys(e).length ? { env: e } : {}),
+        };
+      } else {
+        const h = headers ?? keepRemote?.headers ?? {};
+        raw = {
+          type: transport,
+          url: url ?? keepRemote?.url,
+          ...(Object.keys(h).length ? { headers: h } : {}),
+        };
+      }
       const { entry, problems } = parseServer(name, raw);
       if (!entry) return refuse(problems);
-      const secrets =
-        entry.transport === 'stdio'
-          ? [
-              ...argsProblems('command line', [entry.command, ...entry.args]),
-              ...mapProblems('env', entry.env),
-            ]
-          : [...textProblems('url', entry.url), ...mapProblems('headers', entry.headers)];
+      // Values kept from the settings are the user's own; only what this call brings in is checked.
+      const secrets = introduced(
+        serverSecrets(entry),
+        beforeEntry ? serverSecrets(beforeEntry) : [],
+      );
       if (secrets.length) return refuse(secrets);
-      if (before && JSON.stringify(before) === JSON.stringify(raw))
+      if (before && same(before, raw))
         return ok(`"${name}" in ${scopeLabel(scope)} already has these values. Nothing changed.`);
       const detail = [
         ...describeServer(entry),
         ...(beforeEntry ? ['', 'Currently:', ...describeServer(beforeEntry)] : []),
       ].join('\n');
-      const verb = before ? 'change' : 'add';
       if (
         !(await port.confirm(
-          `An agent wants to ${verb} the MCP server "${name}" in ${scopeLabel(scope)}.`,
+          `An agent wants to ${before ? 'change' : 'add'} the MCP server "${name}" in ${scopeLabel(scope)}.`,
           detail,
           before ? 'Change MCP Server' : 'Add MCP Server',
         ))
       )
         return cancelled();
-      await port.writeMcpServers(scope, { ...current, [name]: raw });
-      return ok(
-        `"${name}" saved in ${scopeLabel(scope)}. Sessions get it when they start, load or resume.`,
-      );
+      return serialized(async () => {
+        const now = serversIn(scope);
+        if (typeof now === 'string') return toolError(now);
+        if (!same(now[name], shown)) return changedMeanwhile(`"${name}" in ${scopeLabel(scope)}`);
+        await port.writeMcpServers(scope, { ...now, [name]: raw });
+        return ok(
+          `"${name}" saved in ${scopeLabel(scope)}. Sessions get it when they start, load or resume.`,
+        );
+      });
     },
   );
 
@@ -288,7 +406,8 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const scope = rawScope ?? 'user';
       const current = serversIn(scope);
       if (typeof current === 'string') return toolError(current);
-      if (!isRecord(current[name])) {
+      const shown = current[name];
+      if (!isRecord(shown)) {
         const other: SettingsScope = scope === 'user' ? 'workspace' : 'user';
         const elsewhere = serversIn(other);
         return toolError(
@@ -298,7 +417,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
                 'changed by this tool.',
         );
       }
-      const { entry } = parseServer(name, current[name]);
+      const { entry } = parseServer(name, shown);
       if (
         !(await port.confirm(
           `An agent wants to remove the MCP server "${name}" from ${scopeLabel(scope)}.`,
@@ -307,9 +426,14 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         ))
       )
         return cancelled();
-      const rest = Object.fromEntries(Object.entries(current).filter(([k]) => k !== name));
-      await port.writeMcpServers(scope, Object.keys(rest).length ? rest : undefined);
-      return ok(`"${name}" removed from ${scopeLabel(scope)}.`);
+      return serialized(async () => {
+        const now = serversIn(scope);
+        if (typeof now === 'string') return toolError(now);
+        if (!same(now[name], shown)) return changedMeanwhile(`"${name}" in ${scopeLabel(scope)}`);
+        const rest = Object.fromEntries(Object.entries(now).filter(([k]) => k !== name));
+        await port.writeMcpServers(scope, Object.keys(rest).length ? rest : undefined);
+        return ok(`"${name}" removed from ${scopeLabel(scope)}.`);
+      });
     },
   );
 
@@ -329,11 +453,11 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const list = userHarnesses();
       const user = typeof list === 'string' ? [] : list;
       const harnesses = port.harnesses().map((h) => {
-        const entry = user[entryIndex(user, h.id)];
+        const entry = userEntry(user, h.id);
         const userPresets = new Set(
-          isRecord(entry) && Array.isArray(entry['presets'])
+          entry && Array.isArray(entry['presets'])
             ? (entry['presets'] as unknown[]).flatMap((p) =>
-                isRecord(p) && typeof p['id'] === 'string' ? [p['id']] : [],
+                isRecord(p) && typeof p['id'] === 'string' ? [p['id'].trim()] : [],
               )
             : [],
         );
@@ -342,11 +466,14 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
           name: h.name,
           builtin: h.builtin,
           ...(h.command
-            ? { command: redactSecrets(h.command), args: h.args.map(redactSecrets) }
+            ? {
+                command: shownArgs([h.command])[0],
+                args: shownArgs([h.command, ...h.args]).slice(1),
+              }
             : {}),
           ...(h.envNames.length ? { envNames: h.envNames } : {}),
           ...(h.launchError ? { launchError: h.launchError } : {}),
-          inUserSettings: isRecord(entry),
+          inUserSettings: !!entry,
           presets: h.presets.map((p) => ({ ...p, inUserSettings: userPresets.has(p.id) })),
         };
       });
@@ -354,15 +481,37 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
     },
   );
 
+  /** The confirmation lines for a harness entry's launch. */
+  const describeLaunch = (entry: Raw, builtin: boolean): string[] => {
+    const { command, args, env } = launchOf(entry);
+    return [
+      command
+        ? `Command: ${commandLine(command, args)}${builtin ? ' (replaces its usual launch)' : ''}`
+        : 'Command: the built-in launch',
+      ...(!command && args.length
+        ? [
+            `Arguments: ${quoted(shownArgs(args))} (replace the built-in arguments; a local CLI keeps ` +
+              'its ACP subcommand and gets them appended)',
+          ]
+        : []),
+      ...describeMap(
+        builtin && !command
+          ? 'Environment variables (added to the built-in ones)'
+          : 'Environment variables',
+        env,
+      ),
+    ];
+  };
+
   server.registerTool(
     'set_harness',
     {
       title: 'Add or change a harness',
       description:
         "Adds a custom command harness, or changes a harness's display name, command, args or env, in user " +
-        'settings, after the user confirms (the dialog shows the command line and env names). For a built-in ' +
-        'harness a command replaces its usual launch. Fields you leave out keep their value. Secret-looking ' +
-        'values must be `${env:NAME}` templates.',
+        'settings, after the user confirms (the dialog shows the command line and env). For a built-in harness a ' +
+        'command replaces its usual launch. Fields you leave out keep their value. Secret-looking values must be ' +
+        '`${env:NAME}` templates.',
       inputSchema: z.object({
         id: z.string(),
         displayName: z.string().optional(),
@@ -379,13 +528,13 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const id = rawId.trim();
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
-      const index = entryIndex(list, id);
+      const before = userEntry(list, id);
       const view = port.harnesses().find((h) => h.id === id);
-      if (index < 0 && view && !view.builtin)
+      if (!before && view && !view.builtin)
         return toolError(
           `"${id}" is defined in workspace settings; agents only change user settings. Edit it there.`,
         );
-      if (index < 0 && !view) {
+      if (!before && !view) {
         if (!ID.test(id))
           return toolError('A new harness id uses letters, digits, ".", "_" or "-" (at most 64).');
         if (!command?.trim()) return toolError('A new harness needs a command.');
@@ -399,7 +548,6 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         env === undefined
       )
         return toolError('Nothing to change: give a displayName, command, args or env.');
-      const before = isRecord(list[index]) ? list[index] : undefined;
       const entry: Raw = {
         ...(before ?? { id }),
         ...(displayName !== undefined ? { displayName } : {}),
@@ -407,28 +555,21 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         ...(args !== undefined ? { args } : {}),
         ...(env !== undefined ? { env } : {}),
       };
-      const entryCommand = typeof entry['command'] === 'string' ? entry['command'] : undefined;
-      const entryArgs = Array.isArray(entry['args']) ? (entry['args'] as string[]) : [];
-      const entryEnv = isRecord(entry['env']) ? (entry['env'] as Record<string, string>) : {};
-      const secrets = [
-        ...(entryCommand ? argsProblems('command line', [entryCommand, ...entryArgs]) : []),
-        ...mapProblems('env', entryEnv),
-      ];
+      const secrets = introduced(harnessSecrets(entry), harnessSecrets(before));
       if (secrets.length) return refuse(secrets);
-      if (before && JSON.stringify(before) === JSON.stringify(entry))
+      if (before && same(before, entry))
         return ok(`"${id}" already has these values. Nothing changed.`);
+      const builtin = !!view?.builtin;
       const name =
         (typeof entry['displayName'] === 'string' && entry['displayName']) || view?.name || id;
+      const adding = !before && !builtin;
       const detail = [
         ...(view?.builtin ? [`Built-in harness: ${view.name}`] : []),
         `Display name: ${name}`,
-        entryCommand
-          ? `Command: ${commandLine(entryCommand, entryArgs)}${view?.builtin ? ' (replaces its usual launch)' : ''}`
-          : 'Command: the built-in launch',
-        `Environment variables: ${describeNames(entryEnv)}`,
+        ...describeLaunch(entry, builtin),
+        ...(before ? ['', 'Currently:', ...describeLaunch(before, builtin)] : []),
         ...shadowNote(),
       ].join('\n');
-      const adding = !view;
       if (
         !(await port.confirm(
           adding
@@ -439,10 +580,16 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         ))
       )
         return cancelled();
-      if (index >= 0) list[index] = entry;
-      else list.push(entry);
-      await port.writeUserHarnesses(list);
-      return ok(`"${name}" saved in User settings. New sessions use it.`);
+      return commitHarness(
+        id,
+        before,
+        (fresh, index) => {
+          if (index >= 0) fresh[index] = entry;
+          else fresh.push(entry);
+          return fresh;
+        },
+        `"${name}" saved in User settings. New sessions use it.`,
+      );
     },
   );
 
@@ -460,11 +607,10 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const id = rawId.trim();
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
-      const index = entryIndex(list, id);
-      if (index < 0) return toolError(`"${id}" has no entry in User settings.`);
+      const entry = userEntry(list, id);
+      if (!entry) return toolError(`"${id}" has no entry in User settings.`);
       const view = port.harnesses().find((h) => h.id === id);
       const name = view?.name ?? id;
-      const entry = list[index] as Raw;
       const parts = [
         'command',
         'args',
@@ -488,13 +634,26 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         ))
       )
         return cancelled();
-      list.splice(index, 1);
-      await port.writeUserHarnesses(list.length ? list : undefined);
-      return ok(view?.builtin ? `"${name}" is back to its defaults.` : `"${name}" was removed.`);
+      return commitHarness(
+        id,
+        entry,
+        (fresh, index) => {
+          fresh.splice(index, 1);
+          return fresh.length ? fresh : undefined;
+        },
+        view?.builtin ? `"${name}" is back to its defaults.` : `"${name}" was removed.`,
+      );
     },
   );
 
   // ---------------- Start presets ----------------
+
+  /** A harness's name for messages: the registry's, else the user entry's display name, else its id. */
+  const harnessName = (id: string, entry: Raw | undefined) =>
+    port.harnesses().find((h) => h.id === id)?.name ??
+    (typeof entry?.['displayName'] === 'string' && entry['displayName']
+      ? entry['displayName']
+      : id);
 
   server.registerTool(
     'set_start_preset',
@@ -526,26 +685,29 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
     async (input) => {
       const harnessId = input.harnessId.trim();
       const id = input.id.trim();
-      const view = port.harnesses().find((h) => h.id === harnessId);
-      if (!view) return toolError(`No harness "${harnessId}". Use list_harnesses.`);
-      if (!ID.test(id))
-        return toolError('A preset id uses letters, digits, ".", "_" or "-" (at most 64).');
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
-      const index = entryIndex(list, harnessId);
-      if (index < 0 && !view.builtin)
+      const shown = userEntry(list, harnessId);
+      // A user entry counts even when a workspace harness list hides it from the registry here.
+      const view = port.harnesses().find((h) => h.id === harnessId);
+      if (!view && !shown) return toolError(`No harness "${harnessId}". Use list_harnesses.`);
+      if (!ID.test(id))
+        return toolError('A preset id uses letters, digits, ".", "_" or "-" (at most 64).');
+      if (!shown && view && !view.builtin)
         return toolError(
           `"${harnessId}" is defined in workspace settings; agents only change user settings. Edit it there.`,
         );
-      const entry: Raw = isRecord(list[index]) ? { ...list[index] } : { id: harnessId };
+      const entry: Raw = shown ? { ...shown } : { id: harnessId };
       if (entry['presets'] !== undefined && !Array.isArray(entry['presets']))
         return toolError(
           `The presets of "${harnessId}" in User settings are not a list; fix them first.`,
         );
       const presets = [...((entry['presets'] as unknown[] | undefined) ?? [])];
-      const at = presets.findIndex((p) => isRecord(p) && p['id'] === id);
+      const at = presets.findIndex(
+        (p) => isRecord(p) && typeof p['id'] === 'string' && p['id'].trim() === id,
+      );
       const before = at >= 0 && isRecord(presets[at]) ? presets[at] : undefined;
-      const builtinPreset = !before && view.presets.some((p) => p.id === id);
+      const builtinPreset = !before && !!view?.presets.some((p) => p.id === id);
       const raw: Raw = { ...(before ?? {}), id };
       for (const key of [
         'label',
@@ -560,27 +722,25 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const [preset] = parseStartPresets([raw], 'preset', (m) => problems.push(m));
       if (!preset || problems.length)
         return refuse(problems.length ? problems : ['invalid preset']);
-      const secrets = [
-        ...jsonProblems('configOptions', raw['configOptions']),
-        ...jsonProblems('meta', raw['meta']),
-        ...preset.startupCommands.flatMap((c, i) => textProblems(`startupCommands[${i}]`, c.text)),
-      ];
+      const secrets = introduced(presetSecrets(raw), presetSecrets(before));
       if (secrets.length) return refuse(secrets);
-      if (before && JSON.stringify(before) === JSON.stringify(raw))
+      if (before && same(before, raw))
         return ok(`The preset "${id}" already has these values. Nothing changed.`);
+      const name = harnessName(harnessId, shown);
       const detail = [
-        `Harness: ${view.name}`,
+        `Harness: ${name}`,
         `Label: ${preset.label}`,
         ...(preset.description ? [`Description: ${preset.description}`] : []),
-        `Config options: ${preset.configOptions.map((o) => `${o.configId} = ${String(o.value)}`).join(', ') || 'none'}`,
+        `Config options: ${preset.configOptions.map((o) => `${o.configId} = ${shownValue(o.configId, String(o.value))}`).join(', ') || 'none'}`,
         `Startup commands: ${preset.startupCommands.map((c) => c.text).join(' | ') || 'none'}`,
-        `_meta: ${preset.meta ? Object.keys(preset.meta).join(', ') : 'none'}`,
+        // `_meta` goes to the agent with every setup request and can carry agent options: shown in full.
+        preset.meta ? `_meta:\n${formatPayload(preset.meta, MAX_META_CHARS)}` : '_meta: none',
         ...(builtinPreset ? ['', 'Replaces the built-in preset with this id.'] : []),
         ...shadowNote(),
       ].join('\n');
       if (
         !(await port.confirm(
-          `An agent wants to ${before ? 'change' : 'add'} the start preset "${preset.label}" for ${view.name}.`,
+          `An agent wants to ${before ? 'change' : 'add'} the start preset "${preset.label}" for ${name}.`,
           detail,
           before ? 'Change Preset' : 'Add Preset',
         ))
@@ -589,10 +749,16 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       if (at >= 0) presets[at] = raw;
       else presets.push(raw);
       entry['presets'] = presets;
-      if (index >= 0) list[index] = entry;
-      else list.push(entry);
-      await port.writeUserHarnesses(list);
-      return ok(`The preset "${preset.label}" is saved for ${view.name} in User settings.`);
+      return commitHarness(
+        harnessId,
+        shown,
+        (fresh, index) => {
+          if (index >= 0) fresh[index] = entry;
+          else fresh.push(entry);
+          return fresh;
+        },
+        `The preset "${preset.label}" is saved for ${name} in User settings.`,
+      );
     },
   );
 
@@ -611,36 +777,45 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const presetId = rawPreset.trim();
       const list = userHarnesses();
       if (typeof list === 'string') return toolError(list);
-      const index = entryIndex(list, harnessId);
-      const entry = isRecord(list[index]) ? { ...list[index] } : undefined;
+      const shown = userEntry(list, harnessId);
       const presets =
-        entry && Array.isArray(entry['presets']) ? [...(entry['presets'] as unknown[])] : [];
-      const at = presets.findIndex((p) => isRecord(p) && p['id'] === presetId);
+        shown && Array.isArray(shown['presets']) ? [...(shown['presets'] as unknown[])] : [];
+      const at = presets.findIndex(
+        (p) => isRecord(p) && typeof p['id'] === 'string' && p['id'].trim() === presetId,
+      );
       const view = port.harnesses().find((h) => h.id === harnessId);
-      if (!entry || at < 0)
+      if (!shown || at < 0)
         return toolError(
           view?.presets.some((p) => p.id === presetId)
-            ? `"${presetId}" is a built-in preset of ${view.name}; built-in presets cannot be removed.`
+            ? `"${presetId}" is not in User settings: it is a built-in preset of ${view.name} (built-in presets ` +
+                'cannot be removed) or comes from workspace settings.'
             : `No preset "${presetId}" for "${harnessId}" in User settings.`,
         );
+      const preset = presets[at];
       const label =
-        isRecord(presets[at]) && typeof presets[at]['label'] === 'string'
-          ? presets[at]['label']
-          : presetId;
+        isRecord(preset) && typeof preset['label'] === 'string' ? preset['label'] : presetId;
+      const name = harnessName(harnessId, shown);
       if (
         !(await port.confirm(
-          `An agent wants to remove the start preset "${label}" from ${view?.name ?? harnessId}.`,
+          `An agent wants to remove the start preset "${label}" from ${name}.`,
           ['From User settings.', ...shadowNote()].join('\n'),
           'Remove Preset',
         ))
       )
         return cancelled();
       presets.splice(at, 1);
+      const entry: Raw = { ...shown };
       if (presets.length) entry['presets'] = presets;
       else delete entry['presets'];
-      list[index] = entry;
-      await port.writeUserHarnesses(list);
-      return ok(`The preset "${label}" was removed.`);
+      return commitHarness(
+        harnessId,
+        shown,
+        (fresh, index) => {
+          fresh[index] = entry;
+          return fresh;
+        },
+        `The preset "${label}" was removed.`,
+      );
     },
   );
 }

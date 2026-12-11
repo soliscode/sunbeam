@@ -508,17 +508,29 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
     defaults, listing what its entry held).
   - Start presets: `set_start_preset` (validated with `parseStartPresets`; one with a built-in preset's id replaces
     it), `remove_start_preset` (only presets in user settings; built-ins cannot be removed).
-- **Confirmation:** every write and removal asks first (`Prompter.confirm`). The dialog shows the command line (args
-  quoted when needed) or URL, env and header names (a `${env:NAME}` value is shown, others are not), and for a
-  change what is there now. When the workspace sets its own `sunbeam.harnesses`, harness and preset dialogs say the
-  change does not apply in this workspace. Declining answers `{ ok: false, cancelled: true }` and writes nothing;
-  an unchanged value is reported without asking.
+- **Confirmation:** every write and removal asks first (`Prompter.confirm`). The dialog shows everything the change
+  sets: the command line (args quoted when needed) or URL, env and header values, a built-in harness's argument and
+  env overrides, a preset's config options, startup commands and full `_meta`; for a change, also what is there now.
+  Values cannot be hidden (review finding P1): new values have passed the secret checks, and a non-secret one can
+  still run code (`NODE_OPTIONS`, `LD_PRELOAD`) or change agent options (`_meta`). Only secrets the user typed into
+  the settings are masked (`shownValue`, `shownArgs`), in dialogs and listings. When the workspace sets its own
+  `sunbeam.harnesses`, harness and preset dialogs say the change does not apply in this workspace. Declining answers
+  `{ ok: false, cancelled: true }` and writes nothing; an unchanged value is reported without asking.
+- **Concurrent changes** (review finding P2): writes from all sessions run one at a time, and each re-reads the
+  setting after the confirmation. It writes only when the target entry is still what the user was shown (else a
+  tool error asks the agent to read again), and replaces only that entry, so other entries changed meanwhile stay.
 - **Secrets** (`src/mcp/config/configSecrets.ts`): a value under a secret-looking name (env, header, the argument
   after a `--token`-style flag) must be a `${env:NAME}` template, optionally after a scheme word (`Bearer …`); any
   other value, URL, startup command or `_meta`/config option string with a token shape or `name=secret` text is
   refused. Refusals name the field, never the value, and happen before the confirmation.
-- **Protocol log:** `formatPayload` now runs `redactSecrets` over the serialized payload, so a token inside an
-  argument, URL or prompt text is redacted in trace output too.
+- **Protocol log:** `formatPayload` now runs `redactSecrets` over every string in the payload, so a token inside an
+  argument, URL or prompt text is redacted in trace output too. It runs per string (review finding P3): over the
+  serialized JSON, its `name: value` rule also redacted `idempotencyKey`. `redact()` also masks the array element
+  after a `--token` style flag (`SECRET_FLAG`, now in `redact.ts`; review finding P2), which has no token shape.
+- **Secrets already in the settings** (review finding P3): only problems a call introduces are refused, so a secret
+  the user typed themselves does not block changing something else in that entry.
+- **Workspace harness lists** (review finding P3): a user harness hidden from the registry by a workspace list is
+  still found by `set_harness` (reported as a change) and `set_start_preset`.
 - **Groups:** `groups()` gained `configuration` (trust plus `sunbeam.mcp.configuration`); the port is bound at
   activation (it needs only settings, the registry and the prompter).
 - **Tests:** `test/unit/configSecrets.test.ts`; `test/unit/configMcp.test.ts` (every tool against a fake port:

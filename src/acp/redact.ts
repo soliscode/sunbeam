@@ -9,6 +9,16 @@ export function isSecretKey(key: string): boolean {
   return !NOT_SECRET.has(key) && SECRET_KEY.test(key);
 }
 
+/** A command-line flag whose next argument is a secret: `--api-key`, `--token`, `-password` (#158). */
+export const SECRET_FLAG =
+  /^--?[A-Za-z0-9_-]*(?:token|key|secret|password|passwd|credential)[A-Za-z0-9_-]*$/i;
+
+/** Whether `items[i]` follows a secret flag (`["--token", "<secret>"]`). */
+function afterSecretFlag(items: readonly unknown[], i: number): boolean {
+  const previous = i > 0 ? items[i - 1] : undefined;
+  return typeof previous === 'string' && SECRET_FLAG.test(previous);
+}
+
 /** Redacts every value of an `env` container: `{NAME: value}` maps and `[{name, value}]` arrays. */
 function redactEnv(env: unknown): unknown {
   if (Array.isArray(env)) {
@@ -26,11 +36,14 @@ function redactEnv(env: unknown): unknown {
 
 /**
  * Returns a deep copy with secret-looking values and all `env` values (and HTTP `headers` values)
- * replaced by a marker. Never mutates the input.
+ * replaced by a marker, and the array element after a `--token` style flag (#158). Never mutates the input.
  */
 export function redact(value: unknown, depth = 0): unknown {
   if (depth > 64) return '…';
-  if (Array.isArray(value)) return value.map((v) => redact(v, depth + 1));
+  if (Array.isArray(value))
+    return value.map((v, i) =>
+      typeof v === 'string' && afterSecretFlag(value, i) ? REDACTED : redact(v, depth + 1),
+    );
   if (!value || typeof value !== 'object') return value;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {

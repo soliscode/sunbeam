@@ -64,7 +64,12 @@ suite('configuration tools (#158): no secrets written by agents', () => {
           name: 'set_mcp_server',
           arguments: {
             name: 'gh',
-            args: ['--token=ghp_abcdefghijklmnopqrstuv', 'sk-abcdefghijklmnopqrstuv'],
+            args: [
+              '--token=ghp_abcdefghijklmnopqrstuv',
+              'sk-abcdefghijklmnopqrstuv',
+              '--api-key',
+              'plain-secret-1',
+            ],
             url: 'https://x.test/mcp?api_key=abc123',
             env: { GITHUB_TOKEN: 'ghp_abcdefghijklmnopqrstuv' },
             headers: { Authorization: 'Bearer abc' },
@@ -72,8 +77,15 @@ suite('configuration tools (#158): no secrets written by agents', () => {
         },
       },
     });
-    assert.doesNotMatch(text, /ghp_|sk-abc|abc123|Bearer abc/);
+    // Review P2: the value after a `--api-key` style flag has no token shape but is redacted too.
+    assert.doesNotMatch(text, /ghp_|sk-abc|abc123|Bearer abc|plain-secret/);
     assert.ok(text.includes(REDACTED));
     assert.match(text, /"name": "set_mcp_server"/, 'the rest stays readable');
+  });
+
+  test('review P3: per-string redaction keeps protocol identifiers', () => {
+    const text = formatPayload({ params: { idempotencyKey: 'not-a-secret', note: 'token=abc' } });
+    assert.match(text, /"idempotencyKey": "not-a-secret"/);
+    assert.match(text, /token=«redacted»/);
   });
 });

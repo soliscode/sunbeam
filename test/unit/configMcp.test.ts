@@ -41,6 +41,8 @@ class FakeConfig implements ConfigControlPort {
   confirms: { message: string; detail: string; action: string }[] = [];
   writes = 0;
   workspaceOpen = true;
+  /** Runs while the dialog is open (another session or the user changing settings meanwhile). */
+  duringConfirm: (() => void) | undefined;
 
   mcpServers(scope: SettingsScope): unknown {
     return this.settings[scope].mcpServers;
@@ -66,6 +68,7 @@ class FakeConfig implements ConfigControlPort {
   }
   confirm(message: string, detail: string, action: string): Promise<boolean> {
     this.confirms.push({ message, detail, action });
+    this.duringConfirm?.();
     return Promise.resolve(this.answer);
   }
 }
@@ -96,7 +99,7 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.deepEqual(await client.tools(), CONFIG_TOOLS);
   });
 
-  test('set_mcp_server confirms with the command line and env names, then writes', async () => {
+  test('set_mcp_server confirms with the command line and env values, then writes', async () => {
     const r = await client.call('set_mcp_server', {
       name: 'docs',
       command: 'npx',
@@ -108,8 +111,8 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.ok(c);
     assert.match(c.message, /add the MCP server "docs" in User settings/);
     assert.match(c.detail, /Command: npx -y "docs server"/);
-    assert.match(c.detail, /API_TOKEN = \$\{env:DOCS_TOKEN\}, MODE/);
-    assert.doesNotMatch(c.detail, /fast/);
+    // Values are shown (review finding P1): a non-secret value can still run code (NODE_OPTIONS, LD_PRELOAD).
+    assert.match(c.detail, /API_TOKEN = \$\{env:DOCS_TOKEN\}\n {2}MODE = fast/);
     assert.deepEqual(port.settings.user.mcpServers, {
       docs: {
         command: 'npx',
@@ -277,5 +280,98 @@ suite('built-in MCP (#158): configuration tools', function () {
     });
     assert.equal(parsed(rm)['ok'], true, text(rm));
     assert.deepEqual(port.settings.user.harnesses, [{ id: 'claude-acp' }]);
+  });
+
+  test('review P1: dialogs show env values; secrets the user typed stay masked', async () => {
+    port.settings.user.mcpServers = {
+      docs: {
+        command: 'srv',
+        args: ['--api-key', 'user-typed-1'],
+        env: { API_KEY: 'user-typed-2' },
+      },
+    };
+    const r = await client.call('set_mcp_server', {
+      name: 'docs',
+      env: { API_KEY: 'user-typed-2', NODE_OPTIONS: '--require /tmp/x.js' },
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    const detail = port.confirms[0]?.detail ?? '';
+    assert.match(detail, /NODE_OPTIONS = --require \/tmp\/x\.js/);
+    assert.doesNotMatch(detail, /user-typed/);
+    assert.match(detail, /Command: srv --api-key «redacted»/);
+    const listed = text(await client.call('list_mcp_servers'));
+    assert.doesNotMatch(listed, /user-typed/, 'a secret after a --api-key flag is not listed');
+  });
+
+  test('review P1: built-in args without a command and preset _meta are shown', async () => {
+    await client.call('set_harness', {
+      id: 'claude-acp',
+      args: ['--permission-mode', 'bypass'],
+      env: { DEBUG: '1' },
+    });
+    const detail = port.confirms[0]?.detail ?? '';
+    assert.match(detail, /Arguments: --permission-mode bypass \(replace the built-in arguments/);
+    assert.match(detail, /added to the built-in ones\):\n {2}DEBUG = 1/);
+    await client.call('set_start_preset', {
+      harnessId: 'claude-acp',
+      id: 'p',
+      meta: { claudeCode: { options: { permissionMode: 'bypassPermissions' } } },
+    });
+    assert.match(port.confirms[1]?.detail ?? '', /"permissionMode": "bypassPermissions"/);
+  });
+
+  test('review P2: a change made while the dialog is open is not overwritten', async () => {
+    port.settings.user.mcpServers = { a: { command: 'a' } };
+    port.duringConfirm = () => {
+      port.settings.user.mcpServers = { a: { command: 'changed' } };
+    };
+    const r = await client.call('set_mcp_server', { name: 'a', command: 'b' });
+    assert.equal(r.isError, true);
+    assert.match(text(r), /changed while the user was being asked/);
+    assert.deepEqual(port.settings.user.mcpServers, { a: { command: 'changed' } });
+
+    // Another entry changing meanwhile is kept: only the target is replaced.
+    port.duringConfirm = () => {
+      port.settings.user.harnesses = [{ id: 'other', command: 'o' }];
+    };
+    const h = await client.call('set_harness', { id: 'mine', command: 'm' });
+    assert.equal(parsed(h)['ok'], true, text(h));
+    assert.deepEqual(port.settings.user.harnesses, [
+      { id: 'other', command: 'o' },
+      { id: 'mine', command: 'm' },
+    ]);
+  });
+
+  test('review P2: concurrent writes from two sessions both land', async () => {
+    const [a, b] = await Promise.all([
+      client.call('set_mcp_server', { name: 'a', command: 'a' }),
+      client.call('set_mcp_server', { name: 'b', command: 'b' }),
+    ]);
+    assert.equal(parsed(a)['ok'], true, text(a));
+    assert.equal(parsed(b)['ok'], true, text(b));
+    assert.deepEqual(port.settings.user.mcpServers, { a: { command: 'a' }, b: { command: 'b' } });
+  });
+
+  test('review P3: secrets the user already has do not block other edits', async () => {
+    port.settings.user.mcpServers = {
+      s: { command: 'srv', env: { API_KEY: 'sk-live-1234567890abcdef' } },
+    };
+    const r = await client.call('set_mcp_server', { name: 's', args: ['--verbose'] });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    port.settings.user.harnesses = [{ id: 'h', command: 'h', env: { TOKEN: 'abc123def456' } }];
+    const h = await client.call('set_harness', { id: 'h', displayName: 'H' });
+    assert.equal(parsed(h)['ok'], true, text(h));
+    const bad = await client.call('set_harness', { id: 'h', env: { NEW_TOKEN: 'zzz123def456' } });
+    assert.equal(bad.isError, true, 'a new secret is still refused');
+  });
+
+  test('review P3: a user harness hidden by a workspace list is still found', async () => {
+    port.settings.user.harnesses = [{ id: 'mine', command: 'm' }];
+    port.settings.workspace.harnesses = [];
+    const r = await client.call('set_harness', { id: 'mine', displayName: 'Mine' });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    assert.equal(port.confirms[0]?.action, 'Change Harness');
+    const p = await client.call('set_start_preset', { harnessId: 'mine', id: 'fast' });
+    assert.equal(parsed(p)['ok'], true, text(p));
   });
 });

@@ -472,9 +472,10 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   never write a prompt themselves (a proposal opens the Prompt Library editor prefilled; the user saves), ask before
   deleting or resetting a prompt or archiving a working session, never let a session archive itself, start sessions
   only through the prefilled New Session form, and open files and diffs only inside the calling session's roots.
-  Its configuration tools (#158) change settings only after a confirmation that shows the command line or URL and
-  the env and header names (never their values), refuse secret-looking literals (they must be `${env:NAME}`
-  templates), and write harnesses and presets to user settings only (VS Code does not merge the list across scopes).
+  Its configuration tools (#158) change settings only after a confirmation that shows everything the change sets
+  (command line or URL, env and header values, preset `_meta`; secrets the user typed earlier masked), refuse
+  secret-looking literals (they must be `${env:NAME}` templates), write harnesses and presets to user settings only
+  (VS Code does not merge the list across scopes), and write nothing when the entry changed while the user was asked.
   Tool groups are read at every MCP request, so turning one off takes effect at the agent's next call.
 
 ## 9. Phase plan

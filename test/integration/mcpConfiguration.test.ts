@@ -97,7 +97,7 @@ suite('Sunbeam MCP server: configuration (integration, #158)', function () {
     assert.equal(declined['cancelled'], true);
     assert.equal(userServers(), undefined);
     assert.match(prompter.confirms[0]!.detail, /Command: npx -y docs-mcp/);
-    assert.match(prompter.confirms[0]!.detail, /Environment variables: MODE/);
+    assert.match(prompter.confirms[0]!.detail, /Environment variables:\n {2}MODE = fast/);
 
     prompter.confirmAnswer = true;
     assert.equal(result(await call('set_mcp_server', server))['ok'], true);

@@ -1609,7 +1609,7 @@
         "sunbeam.mcp.configuration": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Give every session tools on Sunbeam's built-in MCP server (`sunbeam`) to change Sunbeam's configuration from the chat: list, add, change and remove MCP servers (`#sunbeam.mcpServers#`, user or workspace settings), harnesses and their start presets (`#sunbeam.harnesses#`, user settings). Every change asks you first and shows the command line or URL and the env and header names. Secret-looking values are refused unless written as `${env:NAME}`. Never in untrusted workspaces."
+          "markdownDescription": "Give every session tools on Sunbeam's built-in MCP server (`sunbeam`) to change Sunbeam's configuration from the chat: list, add, change and remove MCP servers (`#sunbeam.mcpServers#`, user or workspace settings), harnesses and their start presets (`#sunbeam.harnesses#`, user settings). Every change asks you first and shows what it sets: the command line or URL, env and header values, and preset options. Secret-looking values are refused unless written as `${env:NAME}`. Never in untrusted workspaces."
         },
         "sunbeam.registryUrl": {
           "type": "string",

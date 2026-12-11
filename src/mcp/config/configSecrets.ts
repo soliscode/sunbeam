@@ -4,14 +4,10 @@
  * template; an auth scheme word such as `Bearer` may stay literal. No value, argument or URL may contain a
  * secret-looking literal (`TOKEN=…`, `sk-…`, `ghp_…`, private keys …). Pure.
  */
-import { isSecretKey, redactSecrets } from '../../acp/redact';
+import { isSecretKey, REDACTED, redactSecrets, SECRET_FLAG } from '../../acp/redact';
 
 const ENV_TEMPLATE = /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}/g;
 const SCHEME_ONLY = /^\s*(?:Bearer|Basic|Token|Bot)?\s*$/i;
-/** `--api-key`, `--token`, `-password`: the next argument is a secret. */
-const SECRET_FLAG =
-  /^--?[A-Za-z0-9_-]*(?:token|key|secret|password|passwd|credential)[A-Za-z0-9_-]*$/i;
-
 const HOW =
   'put it in an environment variable and write `${env:NAME}` instead (e.g. "Bearer ${env:GITHUB_TOKEN}"); ' +
   'VS Code must be started with NAME set.';
@@ -63,4 +59,24 @@ export function jsonProblems(where: string, value: unknown, depth = 0): string[]
       ? (valueProblem(`${where}.${k}`, isSecretKey(k) ? k : undefined, v) ?? [])
       : jsonProblems(`${where}.${k}`, v, depth + 1),
   );
+}
+
+/**
+ * A value as shown to the user or an agent: a secret-named literal is masked (an `${env:NAME}` template, with an
+ * optional scheme word, is shown), other secret-looking text redacted. New values have passed the checks above, so
+ * this only hides what a user typed into the settings themselves.
+ */
+export function shownValue(name: string, value: string): string {
+  if (isSecretKey(name) && valueProblem('', name, value)) return REDACTED;
+  return redactSecrets(value);
+}
+
+/** Command-line values for display: the value after a `--token` style flag masked as in `shownValue`. */
+export function shownArgs(values: readonly string[]): string[] {
+  return values.map((v, i) => {
+    const previous = i > 0 ? values[i - 1] : undefined;
+    return previous !== undefined && SECRET_FLAG.test(previous)
+      ? shownValue(previous, v)
+      : redactSecrets(v);
+  });
 }
