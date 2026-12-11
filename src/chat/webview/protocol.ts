@@ -43,6 +43,9 @@ export interface ConnectionBanner {
   canReconnect: boolean;
   /** A reconnect is in progress (spinner, no button). */
   busy: boolean;
+  /** #152: a failed reconnect offers "Start new session here" (New Session from this one) and Archive. */
+  canStartNew?: boolean | undefined;
+  canArchive?: boolean | undefined;
 }
 
 export interface ComposerCommand {
@@ -656,6 +659,9 @@ export type WebviewMessage =
   | { type: 'togglePlans' }
   | { type: 'openParent' }
   | { type: 'reconnect' }
+  /** #152: the banner's "Start new session here" / "Archive" after a failed reconnect. */
+  | { type: 'newSessionHere' }
+  | { type: 'archive' }
   | { type: 'answerPermission'; key: string; optionId: string }
   | {
       type: 'answerElicitation';

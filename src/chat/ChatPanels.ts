@@ -742,6 +742,14 @@ class ChatPanel implements vscode.Disposable {
       case 'reconnect':
         if (deps.store.getSession(this.sessionId)) await deps.sessions.reconnect(this.sessionId);
         return;
+      case 'newSessionHere':
+        if (deps.store.getSession(this.sessionId))
+          await vscode.commands.executeCommand('sunbeam.newSessionFromSession', this.sessionId);
+        return;
+      case 'archive':
+        if (deps.store.getSession(this.sessionId))
+          await vscode.commands.executeCommand('sunbeam.archiveSession', this.sessionId);
+        return;
       case 'toggleToolCalls':
         await toggleChatFlag(SHOW_TOOL_CALLS);
         return;

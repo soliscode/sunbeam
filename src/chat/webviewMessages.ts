@@ -41,6 +41,8 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
     case 'togglePlans':
     case 'openParent':
     case 'reconnect':
+    case 'newSessionHere':
+    case 'archive':
       return { type: m['type'] };
     case 'send':
       return isString(m['text']) &&

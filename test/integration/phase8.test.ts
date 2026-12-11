@@ -49,6 +49,7 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
         harness('mock-none', 'reconnect-none'),
         harness('mock-crash-mid', 'crash-mid-turn'),
         harness('mock-stream', 'stream'),
+        harness('mock-no-rollout', 'reconnect-no-rollout'),
       ],
       vscode.ConfigurationTarget.Global,
     );
@@ -228,5 +229,59 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
       `Info tree refreshed ${infoRefreshes} times (bound ${bound})`,
     );
     for (const id of ids) await api.sessions.close(id);
+  });
+
+  test('#152: an empty session is started fresh in its chat tab; a failed resume offers Archive', async () => {
+    const empty = await api.sessions.startSession('mock-no-rollout', workspace);
+    const used = await api.sessions.startSession('mock-no-rollout', workspace);
+    await api.sessions.prompt(used.id, 'hi');
+    api.chat.open(empty.id);
+    await waitFor(() => rendered(empty.id) !== undefined, 10_000, 'chat rendered');
+    await config().update('reconnectOnStartup', false, vscode.ConfigurationTarget.Global);
+    await (
+      await api.simulateReload()
+    ).reconnected;
+    await waitFor(
+      () => (rendered(empty.id)?.banner ?? '').includes('Disconnected'),
+      10_000,
+      'disconnected banner',
+    );
+
+    // Reconnect from the chat: a new session takes the old one's place, and the tab follows it.
+    const replaced: string[] = [];
+    const sub = api.sessions.onDidReplaceSession((e) => {
+      if (e.oldId === empty.id) replaced.push(e.newId);
+    });
+    try {
+      api.chat.testClick(empty.id, '[data-action="reconnect"]');
+      await waitFor(() => replaced.length === 1, 10_000, 'replaced');
+    } finally {
+      sub.dispose();
+    }
+    const freshId = replaced[0]!;
+    assert.equal(api.store.get(empty.id), undefined);
+    assert.equal(api.store.getSession(freshId)?.connected, true);
+    await waitFor(() => api.chat.isOpen(freshId), 10_000, 'the tab shows the new session');
+    assert.equal(api.chat.isOpen(empty.id), false);
+    await waitFor(
+      () => rendered(freshId)?.composerEnabled === true,
+      10_000,
+      'the new session can be prompted',
+    );
+
+    // A prompted session whose resume fails: the reason, no automatic retry, and Archive in the banner.
+    api.chat.open(used.id);
+    await waitFor(
+      () => (rendered(used.id)?.banner ?? '').includes('Sunbeam will not retry automatically'),
+      10_000,
+      'failure banner',
+    );
+    assert.match(rendered(used.id)?.banner ?? '', /no rollout found for thread id/);
+    api.chat.testClick(used.id, '[data-action="archive"]');
+    await waitFor(
+      () => api.store.getSession(used.id)?.record.archived === true,
+      10_000,
+      'archived',
+    );
   });
 });

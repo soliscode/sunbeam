@@ -330,6 +330,17 @@ suite('phase 8: pure parts', () => {
     assert.match(banner()?.message ?? '', /\/gone no longer exists/);
     store.setIssue('s', { kind: 'failed', message: 'nope' });
     assert.equal(issueLabel(s.issue), 'reconnect failed');
+    assert.deepEqual(banner(), {
+      message: 'Reconnecting failed: nope',
+      canReconnect: true,
+      busy: false,
+      canStartNew: true,
+      canArchive: true,
+    });
+    // #152: a remembered failure says it is not retried; archived sessions offer no Archive.
+    store.updateRecord('s', { reconnectFailed: { at: 'x', message: 'nope' }, archived: true });
+    assert.match(banner()?.message ?? '', /nope\. Sunbeam will not retry automatically\./);
+    assert.equal(banner()?.canArchive, false);
 
     store.setConnected('s', true);
     assert.equal(s.issue, undefined, 'connecting clears the issue');
@@ -824,5 +835,39 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     const issue = after.store.getSession(used.id)?.issue;
     assert.ok(issue?.kind === 'failed');
     assert.match(issue.message, /^Internal error: no rollout found for thread id /);
+    assert.equal(after.store.getSession(used.id)?.record.reconnectFailed?.message, issue.message);
+    await after.service.setArchived(newId, true); // keep it out of the next window's reconnects
+    await closeWindow(after);
+
+    // The next window shows the failure at once and does not retry it automatically.
+    const third = open(kv);
+    await third.service.restore();
+    const restored = third.store.getSession(used.id)!;
+    assert.deepEqual(restored.issue, { kind: 'failed', message: issue.message });
+    assert.equal(
+      third.service.reconnectIfRestored(used.id),
+      undefined,
+      'no reconnect on Open Chat',
+    );
+    assert.deepEqual(await third.service.reconnectAll({ auto: true }), []);
+    assert.equal(third.launches, 0);
+    // Reconnect All (the command) and Reconnect still try.
+    assert.deepEqual(await third.service.reconnectAll(), ['failed']);
+    assert.equal(third.launches, 1);
+  });
+
+  test('a successful reconnect clears a remembered failure (#152)', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv);
+    const s = await before.service.startSession('reconnect-resume', dir);
+    await before.service.prompt(s.id, 'hello');
+    before.store.updateRecord(s.id, { reconnectFailed: { at: 'x', message: 'earlier' } });
+    await closeWindow(before);
+    const after = open(kv);
+    await after.service.restore();
+    assert.equal(after.store.getSession(s.id)?.issue?.kind, 'failed');
+    assert.equal(await after.service.reconnect(s.id), 'resumed');
+    assert.equal(after.store.getSession(s.id)?.record.reconnectFailed, undefined);
+    assert.equal(after.store.getSession(s.id)?.issue, undefined);
   });
 });

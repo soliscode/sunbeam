@@ -197,7 +197,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       log.info('Reconnecting sessions waits for workspace trust.');
       return { reconnected: Promise.resolve() };
     }
-    const reconnected = sessionService.reconnectAll().then((outcomes) => {
+    const reconnected = sessionService.reconnectAll({ auto: true }).then((outcomes) => {
       const failed = outcomes.filter((o) => o === 'failed').length;
       if (failed)
         void vscode.window.showWarningMessage(
@@ -209,7 +209,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   void restoreAndReconnect();
   context.subscriptions.push(
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
-      if (settings().get<boolean>('reconnectOnStartup', true)) void sessionService.reconnectAll();
+      if (settings().get<boolean>('reconnectOnStartup', true))
+        void sessionService.reconnectAll({ auto: true });
     }),
   );
   // An agent that exits unexpectedly: a throttled toast (the chat shows a banner with Reconnect).

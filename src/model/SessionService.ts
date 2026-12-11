@@ -95,6 +95,14 @@ function errorCode(err: unknown): number | undefined {
   return typeof code === 'number' ? code : undefined;
 }
 
+/** #152: the persisted resume failure of a record, if it is well-formed (records come from storage). */
+function reconnectFailureOf(record: SessionRecord): { at: string; message: string } | undefined {
+  const f: unknown = record.reconnectFailed;
+  if (!f || typeof f !== 'object') return undefined;
+  const { at, message } = f as Record<string, unknown>;
+  return typeof at === 'string' && typeof message === 'string' ? { at, message } : undefined;
+}
+
 async function isDirectory(p: string): Promise<boolean> {
   try {
     return (await fs.stat(p)).isDirectory();
@@ -609,7 +617,10 @@ export class SessionService {
         records.upsert(record);
       }
       store.addSession(record, { connected: false });
-      if (!temporary) this.restored.add(record.id);
+      // #152: a session whose resume failed before shows why and waits for a manual Reconnect.
+      const failed = reconnectFailureOf(record);
+      if (failed) store.setIssue(record.id, { kind: 'failed', message: failed.message });
+      else if (!temporary) this.restored.add(record.id);
     }
     await Promise.all(
       store.topLevel().map(async (s) => {
@@ -623,8 +634,11 @@ export class SessionService {
     );
   }
 
-  /** Reconnects every non-archived, disconnected session (at most `reconnectConcurrency` launches at once). */
-  async reconnectAll(): Promise<ReconnectOutcome[]> {
+  /**
+   * Reconnects every non-archived, disconnected session (at most `reconnectConcurrency` launches at once). With
+   * `auto` (window load, workspace trust), sessions whose last resume failed are skipped (#152).
+   */
+  async reconnectAll(options: { auto?: boolean } = {}): Promise<ReconnectOutcome[]> {
     const targets = this.options.store
       .topLevel()
       .filter(
@@ -632,7 +646,8 @@ export class SessionService {
           !s.connected &&
           !s.record.archived &&
           !s.record.temporary &&
-          s.issue?.kind !== 'missingFolder',
+          s.issue?.kind !== 'missingFolder' &&
+          !(options.auto && reconnectFailureOf(s.record)),
       );
     return Promise.all(targets.map((s) => this.reconnect(s.id)));
   }
@@ -753,6 +768,7 @@ export class SessionService {
         connected: true,
       });
       store.setConnected(id, true);
+      if (current.record.reconnectFailed) store.updateRecord(id, { reconnectFailed: undefined });
       this.applySetup({ ...setup, sessionId: id });
       store.addDivider(id, replay ? 'History replayed by the agent — reconnected' : 'Reconnected');
       this.scheduleCache(id);
@@ -770,6 +786,12 @@ export class SessionService {
       if (replay) await this.rehydrate(id);
       store.setConnected(id, false);
       store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
+      // #152: the agent refused (e.g. codex-acp "no rollout found"); retrying on every load would fail again.
+      // A crash or a closed connection has no JSON-RPC error code and may well work next time.
+      if (errorCode(err) !== undefined)
+        store.updateRecord(id, {
+          reconnectFailed: { at: this.now().toISOString(), message: errorMessage(err) },
+        });
       return 'failed';
     }
   }

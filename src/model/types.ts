@@ -47,6 +47,11 @@ export interface SessionRecord {
    * instead of resuming it. Cleared by the first prompt; absent on older records (treated as prompted).
    */
   neverPrompted?: true | undefined;
+  /**
+   * #152: the last reconnect failed with an error from the agent (`session/resume` / `session/load`). Window loads
+   * and Open Chat no longer reconnect it automatically; a manual Reconnect that succeeds clears it.
+   */
+  reconnectFailed?: { at: string; message: string } | undefined;
 }
 
 /** What a temporary session is for (#134): a review whose findings go back, or a transform of the editor's text. */
