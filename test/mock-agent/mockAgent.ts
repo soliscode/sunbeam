@@ -150,6 +150,8 @@ export interface Scenario {
    * with this text in `data.details` (`${sessionId}` is expanded).
    */
   resumeError?: string | undefined;
+  /** Ignores `session/cancel`: a prompt waiting for a cancel never ends (an agent that hangs, #29). */
+  ignoreCancel?: boolean | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -809,7 +811,7 @@ const v1Agent = v1
     };
   })
   .onNotification(v1.methods.agent.session.cancel, ({ params }) =>
-    sessions.get(params.sessionId)?.cancel?.(),
+    scenario.ignoreCancel ? undefined : sessions.get(params.sessionId)?.cancel?.(),
   )
   .onRequest(
     '_session/steering',
@@ -973,7 +975,7 @@ const v2Agent = v2
     return { messageId };
   })
   .onNotification(v2.methods.agent.session.cancel, ({ params }) =>
-    sessions.get(params.sessionId)?.cancel?.(),
+    scenario.ignoreCancel ? undefined : sessions.get(params.sessionId)?.cancel?.(),
   );
 
 // ---------------- wiring ----------------

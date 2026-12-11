@@ -1,0 +1,19 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-delegate-live",
+    "title": "Mock Delegate (no resume)",
+    "version": "1.0.0"
+  },
+  "agentCapabilities": { "loadSession": false, "sessionCapabilities": {} },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "live delegate answer" }
+        }
+      }
+    ]
+  }
+}

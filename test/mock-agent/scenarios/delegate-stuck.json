@@ -1,0 +1,25 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-delegate-stuck",
+    "title": "Mock Stuck Delegate",
+    "version": "1.0.0"
+  },
+  "ignoreCancel": true,
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Working…"
+          }
+        }
+      },
+      {
+        "waitForCancel": true
+      }
+    ]
+  }
+}

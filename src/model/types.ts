@@ -42,6 +42,11 @@ export interface SessionRecord {
   /** A temporary session (#134): one Prompt Library prompt run for another session. Validate with `temporaryOf`. */
   temporary?: TemporaryInfo | undefined;
   /**
+   * A delegate session (#29): started by another session (its caller) through the delegation tools, shown nested
+   * under it. Validate with `delegateOf`.
+   */
+  delegate?: DelegateInfo | undefined;
+  /**
    * #152: Sunbeam started this session and no prompt was sent yet. Agents may keep nothing for such a session
    * (codex-acp writes its rollout only at the first turn), so a reconnect starts a new session in its place
    * instead of resuming it. Cleared by the first prompt; absent on older records (treated as prompted).
@@ -110,6 +115,50 @@ export function temporaryOf(record: SessionRecord): TemporaryInfo | undefined {
     ...(typeof r['finishedAt'] === 'string' ? { finishedAt: r['finishedAt'] } : {}),
     ...(typeof cost?.['amount'] === 'number' && typeof cost['currency'] === 'string'
       ? { cost: { amount: cost['amount'], currency: cost['currency'] } }
+      : {}),
+  };
+}
+
+/**
+ * Whether the user prompts and configures the session: not a temporary session (#134, one prompt) nor a delegate
+ * (#29, only its caller prompts it). Those chats are read-only: the user watches, answers requests and cancels.
+ */
+export function userDriven(record: SessionRecord): boolean {
+  return !record.temporary && !record.delegate;
+}
+
+/** How a delegate's last turn stands (#29). `interrupted`: the window reloaded while it ran. */
+export type DelegateTurnState = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+
+const DELEGATE_TURN_STATES: readonly DelegateTurnState[] = TEMPORARY_STATES;
+
+/** Persisted with a delegate session's record (#29). */
+export interface DelegateInfo {
+  /** The session that started it; it is shown under that session. */
+  callerId: string;
+  /** The last turn the caller started (persisted, so that a window reload reports it interrupted). */
+  turn?:
+    { state: DelegateTurnState; startedAt: string; finishedAt?: string | undefined } | undefined;
+}
+
+/** A record's delegate info when it is well-formed (records are untrusted stored data). */
+export function delegateOf(record: SessionRecord): DelegateInfo | undefined {
+  const d: unknown = record.delegate;
+  if (typeof d !== 'object' || d === null) return undefined;
+  const r = d as Record<string, unknown>;
+  if (typeof r['callerId'] !== 'string' || !r['callerId']) return undefined;
+  const t = r['turn'] as Record<string, unknown> | undefined;
+  const state = DELEGATE_TURN_STATES.find((s) => s === t?.['state']);
+  return {
+    callerId: r['callerId'],
+    ...(state && typeof t?.['startedAt'] === 'string'
+      ? {
+          turn: {
+            state,
+            startedAt: t['startedAt'],
+            ...(typeof t['finishedAt'] === 'string' ? { finishedAt: t['finishedAt'] } : {}),
+          },
+        }
       : {}),
   };
 }
@@ -523,6 +572,8 @@ interface SessionCapabilities {
   steering?: boolean | undefined;
   /** Prompts can carry images (#59): `image` in v1 `promptCapabilities` / v2 `session.prompt`. */
   images?: boolean | undefined;
+  /** The session can be taken up again after its process ends: `session/resume` or `session/load` (#29). */
+  resume?: boolean | undefined;
 }
 
 /**

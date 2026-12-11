@@ -35,6 +35,8 @@ import {
   type QueuedPrompt,
   type SessionLive,
   type SessionRecord,
+  type DelegateInfo,
+  delegateOf,
   type TemporaryInfo,
   temporaryOf,
 } from './types';
@@ -229,6 +231,8 @@ export class SessionService {
    */
   private readonly runId = Date.now().toString(36);
   private readonly reconnects = new Map<string, Promise<ReconnectOutcome>>();
+  /** Sessions whose reconnect leaves the `rerunOnReconnect` commands to the caller (#29). */
+  private readonly deferredStartup = new Set<string>();
   /** Sessions restored from an earlier window that no reconnect was attempted for yet. */
   private readonly restored = new Set<string>();
   private readonly limiter: Limiter;
@@ -238,6 +242,9 @@ export class SessionService {
   private readonly replaceEmitter = new Emitter<SessionReplacement>();
   /** #152: a reconnect started a new session in place of one that never ran a prompt (chat tabs follow it). */
   readonly onDidReplaceSession = this.replaceEmitter.event;
+  private readonly stopEmitter = new Emitter<string>();
+  /** The user (or Sunbeam) asked a top-level session's turn to stop: Cancel or Close (#29 records it as cancelled). */
+  readonly onDidRequestStop = this.stopEmitter.event;
 
   constructor(private readonly options: SessionServiceOptions) {
     this.now = options.now ?? (() => new Date());
@@ -356,6 +363,8 @@ export class SessionService {
       title?: string | undefined;
       /** A temporary session (#134). */
       temporary?: TemporaryInfo | undefined;
+      /** A delegate session (#29). */
+      delegate?: DelegateInfo | undefined;
     } = {},
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
@@ -373,6 +382,7 @@ export class SessionService {
       presetId?: string | undefined;
       title?: string | undefined;
       temporary?: TemporaryInfo | undefined;
+      delegate?: DelegateInfo | undefined;
     },
   ): Promise<SessionLive> {
     const opts = this.startOptionsFor(harnessId, start.presetId);
@@ -422,6 +432,7 @@ export class SessionService {
       // #34: new sessions keep the title they were created with; the agent's title is not used.
       ...(start.title?.trim() ? { titleOverride: start.title.trim() } : {}),
       ...(start.temporary ? { temporary: start.temporary } : {}),
+      ...(start.delegate ? { delegate: start.delegate } : {}),
       ...(connection.launchVariant ? { launchVariant: connection.launchVariant } : {}),
       fixedTitle: true,
       archived: false,
@@ -439,6 +450,7 @@ export class SessionService {
         quota: connection.capabilities.quota,
         steering: connection.capabilities.steering,
         images: connection.capabilities.promptImage,
+        resume: connection.capabilities.resumeSession || connection.capabilities.loadSession,
       },
       agentInstructions: instructions.state,
       connected: true,
@@ -555,7 +567,12 @@ export class SessionService {
    */
   async runStartup(
     id: string,
-    options: { initialPrompt?: string | undefined; reconnect?: boolean } = {},
+    options: {
+      initialPrompt?: string | undefined;
+      reconnect?: boolean;
+      /** Checked before each command: false stops the startup (a delegate turn was cancelled, #29). */
+      shouldContinue?: (() => boolean) | undefined;
+    } = {},
   ): Promise<void> {
     const node = this.requireTopLevel(id, 'Starting');
     const { startupCommands } = this.startOptionsFor(
@@ -566,6 +583,7 @@ export class SessionService {
       ? startupCommands.filter((c) => c.rerunOnReconnect)
       : startupCommands;
     for (const command of commands) {
+      if (options.shouldContinue && !options.shouldContinue()) return;
       try {
         await this.prompt(id, command.text);
       } catch (err) {
@@ -717,11 +735,24 @@ export class SessionService {
         };
         records.upsert(record);
       }
+      // A delegate's turn still running in the window that closed is interrupted (#29). Delegates are taken up again
+      // only by their caller (`continue`), never by a window load or Open Chat.
+      const delegate = delegateOf(record);
+      if (delegate?.turn?.state === 'running') {
+        record = {
+          ...record,
+          delegate: {
+            ...delegate,
+            turn: { ...delegate.turn, state: 'interrupted', finishedAt: this.now().toISOString() },
+          },
+        };
+        records.upsert(record);
+      }
       store.addSession(record, { connected: false });
       // #152: a session whose resume failed before shows why and waits for a manual Reconnect.
       const failed = reconnectFailureOf(record);
       if (failed) store.setIssue(record.id, { kind: 'failed', message: failed.message });
-      else if (!temporary) this.restored.add(record.id);
+      else if (!temporary && !delegate) this.restored.add(record.id);
     }
     await Promise.all(
       store.topLevel().map(async (s) => {
@@ -747,6 +778,7 @@ export class SessionService {
           !s.connected &&
           !s.record.archived &&
           !s.record.temporary &&
+          !s.record.delegate &&
           s.issue?.kind !== 'missingFolder' &&
           !(options.auto && reconnectFailureOf(s.record)),
       );
@@ -758,7 +790,9 @@ export class SessionService {
    * with history replay) or else `session/load` (history replay). An agent with neither marks the session
    * "cannot reconnect" and its cached transcript stays read-only. Concurrent calls share one attempt.
    */
-  reconnect(id: string): Promise<ReconnectOutcome> {
+  reconnect(id: string, options: { deferStartup?: boolean } = {}): Promise<ReconnectOutcome> {
+    // #29: a delegate runs the reconnect startup commands itself, awaited before its prompt.
+    if (options.deferStartup) this.deferredStartup.add(id);
     const running = this.reconnects.get(id);
     if (running) return running;
     this.restored.delete(id);
@@ -778,6 +812,7 @@ export class SessionService {
       )
       .finally(() => {
         this.reconnects.delete(id);
+        this.deferredStartup.delete(id);
         this.reconnectEmitter.fire();
       });
     this.reconnects.set(id, attempt);
@@ -873,6 +908,7 @@ export class SessionService {
           quota: connection.capabilities.quota,
           steering: connection.capabilities.steering,
           images: connection.capabilities.promptImage,
+          resume: connection.capabilities.resumeSession || connection.capabilities.loadSession,
         },
         agentInstructions: instructions.state,
         connected: true,
@@ -885,10 +921,14 @@ export class SessionService {
       this.applySetup({ ...setup, sessionId: id });
       store.addDivider(id, replay ? 'History replayed by the agent — reconnected' : 'Reconnected');
       this.scheduleCache(id);
-      // State that ended with the old process (e.g. Remote Control): not awaited, a turn may take long.
-      this.runStartup(id, { reconnect: true }).catch((err: unknown) => {
-        logger.warn(`Session ${id}: startup commands after reconnect failed: ${errorMessage(err)}`);
-      });
+      // State that ended with the old process (e.g. Remote Control): not awaited, a turn may take long. A caller
+      // that asked to defer them (a delegate, #29) runs and awaits them itself.
+      if (!this.deferredStartup.has(id))
+        this.runStartup(id, { reconnect: true }).catch((err: unknown) => {
+          logger.warn(
+            `Session ${id}: startup commands after reconnect failed: ${errorMessage(err)}`,
+          );
+        });
       return method === 'load' ? 'loaded' : 'resumed';
     } catch (err) {
       logger.warn(`Reconnecting ${id} (${method}) failed: ${errorMessage(err)}`);
@@ -946,7 +986,8 @@ export class SessionService {
           createdBranch: old.createdBranch,
           worktreeRepo: old.worktreeRepo,
         },
-        { presetId: old.startPresetId, title: old.titleOverride },
+        // A delegate (#29) stays one, under the same caller.
+        { presetId: old.startPresetId, title: old.titleOverride, delegate: delegateOf(old) },
       );
     } catch (err) {
       logger.warn(`Starting a new session in place of ${old.id} failed: ${errorMessage(err)}`);
@@ -959,15 +1000,23 @@ export class SessionService {
       fixedTitle: old.fixedTitle,
       ...(old.title !== undefined ? { title: old.title } : {}),
     });
+    // Its delegates (#29) follow it: a caller that is gone takes its delegates with it.
+    for (const s of store.topLevel()) {
+      const info = delegateOf(s.record);
+      if (info?.callerId === old.id)
+        store.updateRecord(s.id, { delegate: { ...info, callerId: fresh.id } });
+    }
     store.removeSession(old.id);
     records.remove(old.id);
     await transcripts?.remove(old.id);
     logger.info(`Session ${old.id} never ran a prompt; started ${fresh.id} in its place`);
     store.addDivider(fresh.id, 'New session — the previous one never ran a prompt');
     this.replaceEmitter.fire({ oldId: old.id, newId: fresh.id });
-    this.runStartup(fresh.id).catch((err: unknown) => {
-      logger.warn(`Session ${fresh.id}: startup commands failed: ${errorMessage(err)}`);
-    });
+    // A delegate's runner sends them before its caller's prompt (#29).
+    if (!delegateOf(old))
+      this.runStartup(fresh.id).catch((err: unknown) => {
+        logger.warn(`Session ${fresh.id}: startup commands failed: ${errorMessage(err)}`);
+      });
     return 'startedFresh';
   }
 
@@ -1165,6 +1214,7 @@ export class SessionService {
     if (node.kind === 'session') this.options.store.restoreQueue(id);
     if (node.kind === 'subagent' && !node.canCancel)
       throw new Error(`Subagent ${id} cannot be cancelled`);
+    if (node.kind === 'session') this.stopEmitter.fire(id);
     await this.connectionFor(id).cancel(id);
   }
 
@@ -1236,9 +1286,12 @@ export class SessionService {
   async close(id: string): Promise<void> {
     const node = this.requireTopLevel(id, 'Closing');
     const connection = this.connections.get(id);
+    this.stopEmitter.fire(id);
     await connection?.shutdown();
+    // Forgotten while its process stopped (a delegate whose caller was deleted): nothing to keep.
+    if (!this.options.store.getSession(id)) return;
     this.options.store.setConnected(id, false);
-    this.options.records.upsert(node.record);
+    this.options.records.upsert(this.options.store.getSession(id)?.record ?? node.record);
   }
 
   /**
@@ -1301,6 +1354,7 @@ export class SessionService {
     for (const id of [...this.subscriptions.keys()]) this.detach(id);
     this.reconnectEmitter.dispose();
     this.replaceEmitter.dispose();
+    this.stopEmitter.dispose();
     await this.options.records.flush();
     await this.options.transcripts?.flush();
   }

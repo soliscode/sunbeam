@@ -83,28 +83,31 @@ export class VscodeUiControl implements UiControlPort {
 
   sessions(): SessionInfo[] {
     const { store, registry } = this.d;
-    return store
-      .topLevel()
-      .filter((s) => !s.record.temporary)
-      .map((s) => ({
-        id: s.id,
-        title: sessionTitle(s),
-        harnessId: s.record.harnessId,
-        harness:
-          s.agentInfo?.title ??
-          s.agentInfo?.name ??
-          registry.get(s.record.harnessId)?.displayName ??
-          s.record.harnessId,
-        state: store.aggregateState(s.id) ?? 'unknown',
-        connected: s.connected,
-        cwd: s.record.cwd,
-        additionalDirectories: [...s.record.additionalDirectories],
-        branch: s.branch,
-        model: modelLabel(s),
-        archived: s.record.archived,
-        group: s.record.group,
-        temporaryRuns: this.d.temporaryRunsFor(s.id),
-      }));
+    return (
+      store
+        .topLevel()
+        // Temporary and delegate sessions (#134, #29) are driven by their own tools, not these.
+        .filter((s) => !s.record.temporary && !s.record.delegate)
+        .map((s) => ({
+          id: s.id,
+          title: sessionTitle(s),
+          harnessId: s.record.harnessId,
+          harness:
+            s.agentInfo?.title ??
+            s.agentInfo?.name ??
+            registry.get(s.record.harnessId)?.displayName ??
+            s.record.harnessId,
+          state: store.aggregateState(s.id) ?? 'unknown',
+          connected: s.connected,
+          cwd: s.record.cwd,
+          additionalDirectories: [...s.record.additionalDirectories],
+          branch: s.branch,
+          model: modelLabel(s),
+          archived: s.record.archived,
+          group: s.record.group,
+          temporaryRuns: this.d.temporaryRunsFor(s.id),
+        }))
+    );
   }
 
   originOf(id: string): string | undefined {

@@ -137,6 +137,11 @@ const arrayOr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 export class TranscriptCache {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly latest = new Map<string, () => CachedHistory>();
+  /**
+   * The tail of each session's write chain: writes run one at a time (they share the `.tmp` file), and `remove`
+   * and `flush` wait for all of them, so a forgotten session's file is not written back.
+   */
+  private readonly writing = new Map<string, Promise<void>>();
 
   constructor(
     private readonly dir: string,
@@ -152,7 +157,7 @@ export class TranscriptCache {
   schedule(sessionId: string, snapshot: () => CachedHistory): void {
     this.latest.set(sessionId, snapshot);
     if (this.timers.has(sessionId)) return;
-    const t = setTimeout(() => void this.write(sessionId), this.debounceMs);
+    const t = setTimeout(() => void this.track(sessionId), this.debounceMs);
     t.unref();
     this.timers.set(sessionId, t);
   }
@@ -165,8 +170,20 @@ export class TranscriptCache {
     this.latest.delete(sessionId);
   }
 
-  private async write(sessionId: string): Promise<void> {
+  private track(sessionId: string): Promise<void> {
+    // A new schedule starts a new debounce window while this write waits for the previous one.
     this.timers.delete(sessionId);
+    const previous = this.writing.get(sessionId) ?? Promise.resolve();
+    const done = previous
+      .then(() => this.write(sessionId))
+      .finally(() => {
+        if (this.writing.get(sessionId) === done) this.writing.delete(sessionId);
+      });
+    this.writing.set(sessionId, done);
+    return done;
+  }
+
+  private async write(sessionId: string): Promise<void> {
     const snapshot = this.latest.get(sessionId);
     this.latest.delete(sessionId);
     if (!snapshot) return;
@@ -222,13 +239,15 @@ export class TranscriptCache {
 
   async remove(sessionId: string): Promise<void> {
     this.cancel(sessionId);
+    await this.writing.get(sessionId);
     await fs.rm(this.file(sessionId), { force: true });
   }
 
-  /** Writes every pending cache file now. */
+  /** Writes every pending cache file now and waits for writes already running. */
   async flush(): Promise<void> {
     const ids = [...this.timers.keys()];
     for (const id of ids) clearTimeout(this.timers.get(id));
-    await Promise.all(ids.map((id) => this.write(id)));
+    for (const id of ids) void this.track(id);
+    await Promise.all(this.writing.values());
   }
 }

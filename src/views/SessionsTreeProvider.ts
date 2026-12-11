@@ -1,6 +1,13 @@
 import * as vscode from 'vscode';
 import { type ChangeKey, type SessionStore } from '../model/SessionStore';
-import { type SessionLive, type SessionNode } from '../model/types';
+import { delegateOf, type SessionLive, type SessionNode } from '../model/types';
+import {
+  delegateContextValue,
+  delegatesNodeDescription,
+  delegatesUnder,
+  delegateTurnLabel,
+  nestedDelegate,
+} from './delegatePresentation';
 import {
   agentInstructionsRow,
   fieldRows,
@@ -50,6 +57,8 @@ export type SessionsElement =
   | { type: 'config'; sessionId: string }
   /** The Subagents node (#103): the node's direct children. */
   | { type: 'subagents'; sessionId: string }
+  /** The Delegates node (#29): sessions this one started on other harnesses; `sessionId` is the caller's. */
+  | { type: 'delegates'; sessionId: string }
   /** A subagent row; `sessionId` is the subagent's own id. */
   | { type: 'subagent'; sessionId: string }
   | { type: 'field'; sessionId: string; field: FieldKind }
@@ -268,6 +277,10 @@ export class SessionsTreeProvider
     return this.element(`n:${id}`, () => ({ type: 'subagents', sessionId: id }));
   }
 
+  delegatesElement(id: string): SessionsElement {
+    return this.element(`d:${id}`, () => ({ type: 'delegates', sessionId: id }));
+  }
+
   private fieldElement(sessionId: string, field: FieldKind): SessionsElement {
     return this.element(`f:${sessionId}:${field}`, () => ({ type: 'field', sessionId, field }));
   }
@@ -292,13 +305,23 @@ export class SessionsTreeProvider
   visibleSessions(): SessionLive[] {
     const all = this.store
       .topLevel()
-      .filter(
-        (s) =>
-          !isTemporary(s) &&
-          (this.showArchived || !s.record.archived) &&
-          matchesFilter(this.store, s, this.viewState.filter),
-      );
+      // Delegates (#29) show under their caller while its row is shown.
+      .filter((s) => this.rowShown(s) && !this.nested(s));
     return orderSessions(all, this.order);
+  }
+
+  /** Not temporary, and passes the archived toggle and the filter. */
+  private rowShown(s: SessionLive): boolean {
+    return (
+      !isTemporary(s) &&
+      (this.showArchived || !s.record.archived) &&
+      matchesFilter(this.store, s, this.viewState.filter)
+    );
+  }
+
+  /** A delegate in its caller's Delegates node (#29): the caller's row is shown. */
+  private nested(s: SessionLive): boolean {
+    return nestedDelegate(this.store, s, (caller) => this.rowShown(caller));
   }
 
   private groupContext() {
@@ -355,13 +378,21 @@ export class SessionsTreeProvider
         // Temporary sessions (#134) are single rows.
         if (node.kind === 'session' && isTemporary(node)) return [];
         return [
-          ...(this.fields(node).length ? [this.configElement(node.id)] : []),
+          // A delegate's settings are not the user's to change (#29): only its caller prompts it.
+          ...(this.fields(node).length && !(node.kind === 'session' && delegateOf(node.record))
+            ? [this.configElement(node.id)]
+            : []),
           ...(this.shownChildren(node.id).length ? [this.subagentsElement(node.id)] : []),
+          ...(node.kind === 'session' && delegatesUnder(this.store, node.id).length
+            ? [this.delegatesElement(node.id)]
+            : []),
         ];
       case 'config':
         return this.fields(node).map((r) => this.fieldElement(node.id, r.field));
       case 'subagents':
         return this.shownChildren(node.id).map((c) => this.subagentElement(c.id));
+      case 'delegates':
+        return delegatesUnder(this.store, node.id).map((d) => this.sessionElement(d.id));
       case 'field': {
         if (element.field === 'other') {
           return [
@@ -405,6 +436,8 @@ export class SessionsTreeProvider
     if (element.type === 'group') return undefined;
     if (element.type === 'session') {
       const session = this.store.getSession(element.sessionId);
+      const callerId = session && delegateOf(session.record)?.callerId;
+      if (session && callerId && this.nested(session)) return this.delegatesElement(callerId);
       const key = session ? this.groupKeyOf(session) : undefined;
       return key ? this.groupElement(key) : undefined;
     }
@@ -412,7 +445,7 @@ export class SessionsTreeProvider
       const node = this.store.get(element.sessionId);
       return node?.kind === 'subagent' ? this.subagentsElement(node.parentId) : undefined;
     }
-    if (element.type === 'config' || element.type === 'subagents')
+    if (element.type === 'config' || element.type === 'subagents' || element.type === 'delegates')
       return this.nodeElement(element.sessionId);
     if (element.type === 'field') return this.configElement(element.sessionId);
     if (element.type === 'quota') return this.fieldElement(element.sessionId, 'limits');
@@ -433,6 +466,8 @@ export class SessionsTreeProvider
         return this.configItem(node);
       case 'subagents':
         return this.subagentsItem(node);
+      case 'delegates':
+        return this.delegatesItem(node);
       case 'field':
         return this.fieldItem(node, element.field);
       case 'otherOption':
@@ -461,6 +496,17 @@ export class SessionsTreeProvider
     item.tooltip = `${count} subagent${count === 1 ? '' : 's'}`;
     item.iconPath = new vscode.ThemeIcon('type-hierarchy-sub');
     item.contextValue = 'sunbeam.subagents';
+    return item;
+  }
+
+  private delegatesItem(node: SessionNode): vscode.TreeItem {
+    const item = new vscode.TreeItem('Delegates', vscode.TreeItemCollapsibleState.Expanded);
+    const delegates = delegatesUnder(this.store, node.id);
+    item.id = `delegates:${node.id}`;
+    item.description = delegatesNodeDescription(delegates);
+    item.tooltip = `${delegates.length} delegate session${delegates.length === 1 ? '' : 's'}: tasks this session handed to other agents`;
+    item.iconPath = new vscode.ThemeIcon('git-pull-request-go-to-changes');
+    item.contextValue = 'sunbeam.delegates';
     return item;
   }
 
@@ -542,9 +588,13 @@ export class SessionsTreeProvider
     const status = statusOf(this.store, session);
     const item = new vscode.TreeItem(title, vscode.TreeItemCollapsibleState.Collapsed);
     item.id = `session:${session.id}`;
+    const delegate = delegateOf(session.record);
     item.description = sessionDescription(session, harness);
+    if (delegate) item.description += ` · ${delegateTurnLabel(session)}`;
     item.iconPath = this.statusIcon(status);
-    item.contextValue = sessionContextValue(this.store, session);
+    item.contextValue = delegate
+      ? delegateContextValue(session)
+      : sessionContextValue(this.store, session);
     const tooltip = new vscode.MarkdownString(undefined, true);
     for (const [label, value] of sessionTooltipLines(this.store, session, harness, this.locale)) {
       tooltip.appendMarkdown(`**${label}:** `);
@@ -552,7 +602,9 @@ export class SessionsTreeProvider
       tooltip.appendMarkdown('  \n');
     }
     item.tooltip = tooltip;
-    item.accessibilityInformation = { label: `${title}, ${status.label}, ${harness}` };
+    item.accessibilityInformation = {
+      label: `${title}, ${delegate ? 'delegate session, ' : ''}${status.label}, ${harness}`,
+    };
     item.command = { command: INTERNAL_CLICK, title: 'Select', arguments: [session.id] };
     return item;
   }

@@ -1180,6 +1180,41 @@
           "command": "sunbeam.temporary.delete",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.temporarySession\\b/",
           "group": "2_session@2"
+        },
+        {
+          "command": "sunbeam.cancelTurn",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/ && viewItem =~ /\\bactive\\b/",
+          "group": "inline"
+        },
+        {
+          "command": "sunbeam.openChat",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "sunbeam.cancelTurn",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/ && viewItem =~ /\\bactive\\b/",
+          "group": "2_session@1"
+        },
+        {
+          "command": "sunbeam.closeSession",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/ && viewItem =~ /\\bconnected\\b/",
+          "group": "2_session@2"
+        },
+        {
+          "command": "sunbeam.copySessionId",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/",
+          "group": "4_info@1"
+        },
+        {
+          "command": "sunbeam.revealWorkingDirectory",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/",
+          "group": "4_info@2"
+        },
+        {
+          "command": "sunbeam.openSessionProtocolLog",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/",
+          "group": "4_info@3"
         }
       ],
       "editor/context": [

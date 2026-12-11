@@ -15,7 +15,13 @@ import { type KeyValueStore } from '../model/persistence';
 import { getConfig, getOtherConfig, LEGACY_MODE_OPTION_ID, type ConfigView } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
-import { type SessionLive, type SessionRecord, temporaryOf } from '../model/types';
+import {
+  delegateOf,
+  type SessionLive,
+  type SessionRecord,
+  temporaryOf,
+  userDriven,
+} from '../model/types';
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
 import { inheritedOrigin } from '../model/replaceSession';
@@ -86,6 +92,8 @@ export interface SessionsPanelDeps {
   testMode?: boolean | undefined;
   /** Temporary sessions (#134): Cancel and Delete on their rows. */
   temporary?: { cancel(id: string): Promise<void>; delete(id: string): Promise<void> } | undefined;
+  /** Delegates (#29): Cancel Turn also stops a turn waiting for its delegate to reconnect. */
+  delegates?: { cancel(id: string): Promise<void> } | undefined;
 }
 
 /** A command argument: a tree element (menus), a session id (internal calls) or nothing (palette, keys). */
@@ -204,8 +212,11 @@ export class SessionsPanel implements vscode.Disposable {
   private async dropSessions(ids: string[], target: SessionsElement | undefined): Promise<void> {
     const { store, sessions } = this.deps;
     // Rows inside a session (Config, Subagents, #103) count as the session.
-    const targetSession =
+    const targetRoot =
       target && target.type !== 'group' ? store.rootOf(target.sessionId) : undefined;
+    // A delegate's row (#29) counts as its caller's.
+    const targetCaller = targetRoot && delegateOf(targetRoot.record)?.callerId;
+    const targetSession = (targetCaller && store.getSession(targetCaller)) || targetRoot;
     const targetGroup =
       target?.type === 'group'
         ? target.key
@@ -216,7 +227,8 @@ export class SessionsPanel implements vscode.Disposable {
     if (targetGroup === TEMPORARY_GROUP) return;
     let moving = ids.filter((id) => {
       const session = store.getSession(id);
-      return session !== undefined && !session.record.temporary;
+      // Delegates (#29) stay under their caller.
+      return session !== undefined && !session.record.temporary && !session.record.delegate;
     });
     if (targetGroup !== undefined) {
       if (this.provider.state.groupBy === 'custom') {
@@ -489,7 +501,11 @@ export class SessionsPanel implements vscode.Disposable {
     );
     register('sunbeam.cancelTurn', async (arg: SessionArg) => {
       const session = this.session(arg);
-      if (session) await this.run('Cancel', () => sessions.cancel(session.id));
+      if (!session) return;
+      const { delegates } = this.deps;
+      if (delegates && delegateOf(session.record))
+        await this.run('Cancel', () => delegates.cancel(session.id));
+      else await this.run('Cancel', () => sessions.cancel(session.id));
     });
     register('sunbeam.closeSession', async (arg: SessionArg) => {
       const session = this.session(arg);
@@ -616,6 +632,12 @@ export class SessionsPanel implements vscode.Disposable {
     const session = this.deps.store.getSession(sessionId);
     const view = session ? this.configView(session, optionId) : undefined;
     if (!session || !view) return;
+    if (!userDriven(session.record)) {
+      void vscode.window.showInformationMessage(
+        'This session keeps the settings it was started with: only the session that started it drives it.',
+      );
+      return;
+    }
     if (!session.connected) {
       void vscode.window.showInformationMessage('The session is not connected.');
       return;
@@ -812,7 +834,7 @@ export class SessionsPanel implements vscode.Disposable {
     const { store, sessions } = this.deps;
     const idle = store
       .topLevel()
-      .filter((s) => !s.record.archived && !s.record.temporary)
+      .filter((s) => !s.record.archived && !s.record.temporary && !s.record.delegate)
       .filter((s) => {
         const state = store.aggregateState(s.id);
         return state !== 'running' && state !== 'requires_action';
@@ -834,8 +856,10 @@ export class SessionsPanel implements vscode.Disposable {
 
   private async closeAll(): Promise<void> {
     const { store, sessions } = this.deps;
-    // Temporary sessions (#134) close by themselves after their turn.
-    const open = store.topLevel().filter((s) => s.connected && !s.record.temporary);
+    // Temporary sessions (#134) close by themselves after their turn; delegates (#29) with their caller.
+    const open = store
+      .topLevel()
+      .filter((s) => s.connected && !s.record.temporary && !s.record.delegate);
     if (!open.length) {
       void vscode.window.showInformationMessage('No connected sessions.');
       return;
