@@ -23,6 +23,7 @@ import {
   type TerminalExitStatus,
   type TerminalState,
   type CachedHistory,
+  type DelegationCard,
   type QuotaSnapshot,
   type ShellChanges,
   type ToolCall,
@@ -413,6 +414,29 @@ export class SessionStore {
     if (!node) return;
     this.pushTranscript(node, { kind: 'divider', label });
     this.changed(id, 'transcript');
+  }
+
+  /** Adds the card of a temporary session's run (#134) to the original session's chat. */
+  addDelegation(originId: string, card: DelegationCard): void {
+    const node = this.getSession(originId);
+    if (!node) return;
+    this.pushTranscript(node, { kind: 'delegation', ...card });
+    this.changed(originId, 'transcript');
+  }
+
+  /**
+   * Updates the card of run `runId` in place (its chat item keeps its identity). An empty patch only re-renders it
+   * (the temporary session's state, which the card shows, changed).
+   */
+  updateDelegation(originId: string, runId: string, patch: Partial<DelegationCard>): void {
+    const node = this.getSession(originId);
+    const item = node?.transcript.find(
+      (t): t is Extract<TranscriptItem, { kind: 'delegation' }> =>
+        t.kind === 'delegation' && t.runId === runId,
+    );
+    if (!item) return;
+    Object.assign(item, patch);
+    this.changed(originId, 'transcript');
   }
 
   /** Connection up/down for a top-level session's whole tree. Down → every session in the tree is `unknown`. */

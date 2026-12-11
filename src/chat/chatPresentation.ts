@@ -745,6 +745,7 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
       case 'divider':
         items.push({ id, kind: 'divider', label: t.label });
         break;
+      case 'delegation': // The run card (#134) is drawn from the next commit on.
       case 'unknown':
         break;
     }

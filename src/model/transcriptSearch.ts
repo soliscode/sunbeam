@@ -87,6 +87,11 @@ function searchable(
       return { kind: 'notice', text: [t.title, t.description ?? ''].join(' ') };
     case 'compaction':
       return t.summary ? { kind: 'compaction', text: t.summary } : undefined;
+    case 'delegation':
+      return {
+        kind: 'notice',
+        text: [t.promptName, t.harness, t.reply ?? t.error ?? ''].join(' '),
+      };
     case 'plan':
     case 'subagent':
     case 'interaction':
@@ -184,6 +189,8 @@ function sameContent(a: TranscriptItem, b: TranscriptItem): boolean {
         b.kind === 'compaction' &&
         (a.summary !== undefined ? a.summary === b.summary : a.compactionId === b.compactionId)
       );
+    case 'delegation':
+      return b.kind === 'delegation' && a.runId === b.runId;
     case 'plan':
     case 'subagent':
     case 'interaction':

@@ -39,6 +39,85 @@ export interface SessionRecord {
   lastSeenAt: string;
   /** When the user last viewed a finished turn (chat tab visible after the turn ended), ISO time (§6.4, #16). */
   lastViewedTurnAt?: string | undefined;
+  /** A temporary session (#134): one Prompt Library prompt run for another session. Validate with `temporaryOf`. */
+  temporary?: TemporaryInfo | undefined;
+}
+
+/** What a temporary session is for (#134): a review whose findings go back, or a transform of the editor's text. */
+export type TemporaryPurpose = 'review' | 'transform';
+
+/**
+ * How a temporary session's run stands (#134). `interrupted`: the window reloaded while it ran (never reconnected).
+ */
+export type TemporaryState = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+
+const TEMPORARY_STATES: readonly TemporaryState[] = [
+  'running',
+  'done',
+  'failed',
+  'cancelled',
+  'interrupted',
+];
+
+/** Persisted with a temporary session's record (#134). */
+export interface TemporaryInfo {
+  /** The session the prompt was run for. */
+  originId: string;
+  promptName: string;
+  purpose: TemporaryPurpose;
+  /** The start preset's label, when one was chosen. */
+  presetLabel?: string | undefined;
+  state: TemporaryState;
+  /** For the tooltip: "4 findings", "Prompt replaced", or the error. */
+  result?: string | undefined;
+  finishedAt?: string | undefined;
+  /** The run's cost when it ended (the agent's last report; the live usage is not kept across reloads). */
+  cost?: Cost | undefined;
+}
+
+/** A record's temporary-session info when it is well-formed (records are untrusted stored data). */
+export function temporaryOf(record: SessionRecord): TemporaryInfo | undefined {
+  const t: unknown = record.temporary;
+  if (typeof t !== 'object' || t === null) return undefined;
+  const r = t as Record<string, unknown>;
+  const state = TEMPORARY_STATES.find((s) => s === r['state']);
+  if (typeof r['originId'] !== 'string' || typeof r['promptName'] !== 'string' || !state)
+    return undefined;
+  const cost = r['cost'] as Record<string, unknown> | undefined;
+  return {
+    originId: r['originId'],
+    promptName: r['promptName'],
+    purpose: r['purpose'] === 'transform' ? 'transform' : 'review',
+    ...(typeof r['presetLabel'] === 'string' ? { presetLabel: r['presetLabel'] } : {}),
+    state,
+    ...(typeof r['result'] === 'string' ? { result: r['result'] } : {}),
+    ...(typeof r['finishedAt'] === 'string' ? { finishedAt: r['finishedAt'] } : {}),
+    ...(typeof cost?.['amount'] === 'number' && typeof cost['currency'] === 'string'
+      ? { cost: { amount: cost['amount'], currency: cost['currency'] } }
+      : {}),
+  };
+}
+
+/**
+ * The card of a temporary session's run in the original session's chat (#134; chat-only, never sent to the agent).
+ * Updated in place while the run goes on.
+ */
+export interface DelegationCard {
+  /** Stable for the run, also before the temporary session exists. */
+  runId: string;
+  /** The temporary session, once started (absent when starting it failed). */
+  tempId?: string | undefined;
+  /** The harness's display name. */
+  harness: string;
+  promptName: string;
+  purpose: TemporaryPurpose;
+  state: TemporaryState;
+  /** The agent's answer (reviews: shown with finding cards). */
+  reply?: string | undefined;
+  /** What went wrong, for `failed` / `interrupted`. */
+  error?: string | undefined;
+  /** Transforms: what became of the editor's text ("Prompt replaced"). */
+  outcome?: string | undefined;
 }
 
 export type ConfigCategory =
@@ -354,6 +433,8 @@ export type TranscriptItem =
   | { kind: 'turnEnd'; stopReason?: string | undefined; summary?: TurnSummary | undefined }
   /** A marker line in the chat: where cached history ends, where a reconnect happened (phase 8). */
   | { kind: 'divider'; label: string }
+  /** A prompt run on a temporary session for this one (#134). */
+  | ({ kind: 'delegation' } & DelegationCard)
   | { kind: 'unknown'; variant: string; raw: unknown };
 
 /** State reported by the agent (v2 `state_update`, or a subagent's `state`). */

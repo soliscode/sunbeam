@@ -43,7 +43,8 @@ export function summarize(store: SessionStore, titleOf: (id: string) => string):
     reconnecting: store.reconnectingCount(),
   };
   for (const session of store.topLevel()) {
-    if (session.record.archived) continue;
+    // Temporary sessions (#134) raise nothing of their own: the card in the original chat covers them.
+    if (session.record.archived || session.record.temporary) continue;
     summary.sessions++;
     for (const id of store.subtree(session.id)) {
       const node = store.get(id);
@@ -144,6 +145,7 @@ export class TransitionTracker {
     const states = new Map<string, RunState | undefined>();
     const turnEnds = new Map<string, string | undefined>();
     for (const session of store.topLevel()) {
+      if (session.record.temporary) continue;
       turnEnds.set(session.id, session.lastTurnEndedAt);
       const before = this.turnEnds.get(session.id);
       if (
