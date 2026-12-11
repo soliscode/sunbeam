@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Prompt Library view grouped by source (chat spec §4a; #146)
+
+- The Prompt Library view groups prompts as Built-in, User, Repository and Not used, with a title-bar toggle to a
+  flat list.
+
 ### 2026-12-10 — Image attachments and inline images (chat spec §2, §4; #59)
 
 - Pasted and dropped images become image attachments sent as ACP `image` blocks when the agent accepts images; image
@@ -367,6 +372,22 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #146 — Prompt Library view grouped by source ✅
+
+Branch: `feature/146-prompt-library-grouping`. Requirements and decisions (user, recorded in #146).
+
+- **Decisions (user):** groups Built-in, User, Repository (the existing word for workspace prompts), then a separate
+  Not used group for ignored repository files; empty groups hidden; grouped by default; one title-bar toggle,
+  remembered per workspace (`workspaceState` key `sunbeam.prompts.grouped`, like the Sessions view's group-by).
+- **Implementation choices:** grouping is pure (`promptGroups` in `src/prompts/presentation.ts`). The toggle is two
+  commands, `sunbeam.prompts.groupBySource` (`list-tree`) and `sunbeam.prompts.showAsList` (`list-flat`), swapped by
+  the context key `sunbeam.prompts.grouped`, as in VS Code's own tree/list toggles. Groups start expanded with stable
+  ids (`group:<source>`) so VS Code keeps their collapse state; a group's description is its row count. Edited
+  built-ins and shadowed user-level prompts stay in their own group; a repository prompt replacing a built-in is in
+  Repository. Grouped rows drop the plain source tag (`edited` stays); the flat list is unchanged.
+- **Tests:** unit (group order, hidden empty groups, shadowing, row tags); integration (default grouped, toggle both
+  ways, persisted value, Not used group).
 
 ## #59 — Chat: image paste, drag-and-drop and inline images ✅
 

@@ -360,7 +360,9 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 - **Prompt Library view** (`sunbeam.prompts`, under AI Sessions): every prompt with its source (lock icon for
   required ones; replaced built-ins crossed out) and the files not used. Click or Edit opens the editor; Add Prompt
   in the title; Delete (not for required prompts) asks first, and a repository prompt's file goes to the trash;
-  Open Prompt File for repository prompts.
+  Open Prompt File for repository prompts. Grouped by source by default (#146): Built-in, User, Repository, then
+  Not used (empty groups hidden; the row tags then leave out the plain source). A title-bar button switches between
+  the groups and a flat list; the choice is kept per workspace.
 - **Editor** (webview `sunbeam.promptLibraryEditor`, user decision #131): name, description, "Save to" User or
   Repository for a new prompt, tabs for Default and each override (Add override for… lists the configured
   harnesses), a CodeMirror Markdown editor, the variables (click inserts), and Reset to Default (built-ins),

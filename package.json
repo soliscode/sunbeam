@@ -291,6 +291,18 @@
         "icon": "$(sunbeam-prompt-code-review)"
       },
       {
+        "command": "sunbeam.prompts.groupBySource",
+        "title": "Group by Source",
+        "category": "Sunbeam",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "sunbeam.prompts.showAsList",
+        "title": "Show as List",
+        "category": "Sunbeam",
+        "icon": "$(list-flat)"
+      },
+      {
         "command": "sunbeam.prompts.add",
         "title": "Add Prompt",
         "category": "Sunbeam",
@@ -861,6 +873,16 @@
           "command": "sunbeam.prompts.add",
           "when": "view == sunbeam.prompts",
           "group": "navigation@1"
+        },
+        {
+          "command": "sunbeam.prompts.groupBySource",
+          "when": "view == sunbeam.prompts && !sunbeam.prompts.grouped",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sunbeam.prompts.showAsList",
+          "when": "view == sunbeam.prompts && sunbeam.prompts.grouped",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
