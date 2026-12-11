@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import * as vscode from 'vscode';
+import { type SunbeamApi } from '../../src/extension';
+import { waitFor } from '../support/fakes';
+import { mockLaunch } from '../support/mockAgent';
+import { ScriptedPrompter } from '../support/prompter';
+
+const EXTENSION_ID = 'soliscode.sunbeam';
+const HARNESS = 'mock-mcp-ui';
+
+/**
+ * #158: an agent drives Sunbeam through the built-in MCP server's UI control tools (mock agent, MCP over ACP):
+ * a proposed prompt opens the Prompt Library editor prefilled and is saved only by the user, a delete asks first,
+ * navigation stays in the session's folders, and `sunbeam.mcp.uiControl` turns the group off.
+ */
+suite('Sunbeam MCP server: UI control (integration, #158)', function () {
+  this.timeout(60_000);
+  let api: SunbeamApi;
+  let sessionId: string;
+  let workspace: string;
+  const prompter = new ScriptedPrompter();
+  const config = () => vscode.workspace.getConfiguration('sunbeam');
+
+  const echoes = () =>
+    api.store
+      .getSession(sessionId)!
+      .transcript.flatMap((t) =>
+        t.kind === 'message' && t.role === 'agent' ? t.text.split('\n') : [],
+      )
+      .filter((l) => l.startsWith('tool'));
+
+  /** Starts one tool call (one prompt); resolves with the agent's echo of the result. */
+  function call(name: string, args: Record<string, unknown> = {}): Promise<string> {
+    const before = echoes().length;
+    return api.sessions
+      .prompt(sessionId, JSON.stringify({ name, arguments: args }))
+      .then(async () => {
+        await waitFor(() => echoes().length > before, 10_000, `${name} answered`);
+        return echoes()[before]!;
+      });
+  }
+  const result = (echo: string) =>
+    JSON.parse(echo.replace(/^tool(-error)?:acp:/, '')) as Record<string, unknown>;
+
+  suiteSetup(async () => {
+    const ext = vscode.extensions.getExtension<SunbeamApi>(EXTENSION_ID);
+    assert.ok(ext);
+    api = await ext.activate();
+    api.setInteractionBroker(undefined);
+    api.setPrompter(prompter);
+    workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    const launch = mockLaunch('mcp-ui-control');
+    await config().update(
+      'harnesses',
+      [
+        {
+          id: HARNESS,
+          displayName: 'Mock MCP UI',
+          command: launch.command,
+          args: launch.args,
+          env: launch.env,
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    await waitFor(() => !!api.registry.get(HARNESS), 5000, 'harness');
+    sessionId = (await api.sessions.startSession(HARNESS, workspace)).id;
+  });
+
+  suiteTeardown(async () => {
+    for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    await config().update('mcp.uiControl', undefined, vscode.ConfigurationTarget.Global);
+    api.promptLibraryEditors.dispose();
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  });
+
+  setup(() => {
+    prompter.reset();
+  });
+
+  test('propose_prompt: the editor opens prefilled; only Save writes the prompt', async () => {
+    const pending = call('propose_prompt', { name: 'From agent', body: 'Explain {{file}}.' });
+    await waitFor(
+      () => api.promptLibraryEditors.rendered()?.name === 'From agent',
+      10_000,
+      'prefilled editor',
+    );
+    assert.equal(api.promptLibraryEditors.rendered()!.body, 'Explain {{file}}.');
+    assert.equal(
+      api.promptLibrary.current().prompts.some((p) => p.name === 'From agent'),
+      false,
+      'nothing saved before the user clicks Save',
+    );
+    api.promptLibraryEditors.test(undefined, {
+      type: 'testClick',
+      selector: '[data-action="save"]',
+    });
+    const saved = result(await pending);
+    const id = (saved['saved'] as { id: string }).id;
+    assert.equal(api.promptLibrary.get(id)?.body, 'Explain {{file}}.');
+
+    // Closing the editor without saving: cancelled, nothing changed.
+    const closed = call('propose_prompt', { id, body: 'Changed.' });
+    await waitFor(
+      () => api.promptLibraryEditors.rendered(id)?.body === 'Changed.',
+      10_000,
+      'edit prefilled',
+    );
+    api.promptLibraryEditors.test(id, { type: 'testClick', selector: '[data-action="cancel"]' });
+    assert.equal(result(await closed)['cancelled'], true);
+    assert.equal(api.promptLibrary.get(id)?.body, 'Explain {{file}}.');
+
+    // delete_prompt asks first: declined keeps it, accepted deletes it.
+    prompter.confirmAnswer = false;
+    assert.equal(result(await call('delete_prompt', { id }))['cancelled'], true);
+    assert.ok(api.promptLibrary.get(id));
+    assert.match(prompter.confirms[0]?.message ?? '', /delete the prompt "From agent"/);
+    prompter.confirmAnswer = true;
+    assert.equal(result(await call('delete_prompt', { id }))['ok'], true);
+    assert.equal(api.promptLibrary.get(id), undefined);
+  });
+
+  test("list_sessions and rename_session: this session's own entry", async () => {
+    const sessions = result(await call('list_sessions'))['sessions'] as Record<string, unknown>[];
+    const own = sessions.find((s) => s['id'] === sessionId);
+    assert.equal(own?.['isCurrentSession'], true);
+    await call('rename_session', { title: 'Renamed by agent' });
+    assert.equal(api.store.getSession(sessionId)!.record.titleOverride, 'Renamed by agent');
+  });
+
+  test("open_file: files in the session's folders open; others are refused", async () => {
+    const file = path.join(workspace, 'mcp-ui-open.txt');
+    await fs.writeFile(file, 'a\nb\nc\n');
+    try {
+      const ok = await call('open_file', { path: 'mcp-ui-open.txt', line: 2 });
+      assert.match(ok, /^tool:acp:/);
+      await waitFor(
+        () => vscode.window.activeTextEditor?.document.uri.fsPath === file,
+        5000,
+        'file opened',
+      );
+      assert.equal(vscode.window.activeTextEditor!.selection.active.line, 1);
+      const outside = await call('open_file', {
+        path: path.join(path.dirname(workspace), 'elsewhere.txt'),
+      });
+      assert.match(outside, /^tool-error:acp:.*outside the session's folders/);
+    } finally {
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      await fs.rm(file, { force: true });
+    }
+  });
+
+  test('sunbeam.mcp.uiControl off: the tools are gone at the next call', async () => {
+    await config().update('mcp.uiControl', false, vscode.ConfigurationTarget.Global);
+    try {
+      const echo = await call('list_sessions');
+      assert.match(echo, /^tool-error:acp:/);
+      assert.doesNotMatch(echo, /isCurrentSession/);
+    } finally {
+      await config().update('mcp.uiControl', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
+});

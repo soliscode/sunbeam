@@ -56,6 +56,8 @@ export type Step =
    * `tool:<transport>:<first text content>`, `tool-error:<transport>:<text>` or `tool-missing`.
    */
   | { callSunbeamTool: { name: string; arguments?: Json } }
+  /** #158: like `callSunbeamTool`, with the call taken from the prompt text (`{"name": …, "arguments": …}`). */
+  | { callSunbeamToolFromPrompt: true }
   /**
    * Say `prompt-blocks:<list>` (#59): the last prompt's blocks, `text`, `resource_link`, … and images as
    * `image/png:<width>x<height>` (PNG size from its header; `?` for other types), with `@<uri>` when present.
@@ -258,6 +260,12 @@ async function runSteps(
       } else if ('callSunbeamTool' in step) {
         // One line per call: the echoes of consecutive steps join into one agent message.
         await say(`${await callSunbeamTool(peer, sessionId, step.callSunbeamTool)}\n`);
+      } else if ('callSunbeamToolFromPrompt' in step) {
+        const call = JSON.parse(promptText(session.lastPrompt ?? [])) as {
+          name: string;
+          arguments?: Json;
+        };
+        await say(`${await callSunbeamTool(peer, sessionId, call)}\n`);
       } else if ('sayMcpServers' in step) {
         const servers = sessions.get(sessionId)?.mcpServers;
         await say(`mcp-servers:${servers === undefined ? 'none' : JSON.stringify(servers)}`);
