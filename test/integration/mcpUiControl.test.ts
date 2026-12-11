@@ -219,6 +219,9 @@ suite('Sunbeam MCP server: UI control (integration, #158)', function () {
     } finally {
       if (api.temporarySessions.runningFor(target)) await api.temporarySessions.cancel(run.runId);
       await run.done.catch(() => undefined);
+      // Leave no temporary session behind: later suites snapshot the Sessions panel's groups.
+      for (const s of api.store.topLevel())
+        if (s.record.temporary?.originId === target) await api.temporarySessions.delete(s.id);
     }
   });
 
