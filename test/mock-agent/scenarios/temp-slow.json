@@ -1,0 +1,24 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-temp",
+    "title": "Mock Temp",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Starting the review…"
+          }
+        }
+      },
+      {
+        "waitForCancel": true
+      }
+    ]
+  }
+}

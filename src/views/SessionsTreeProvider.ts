@@ -21,6 +21,15 @@ import {
 } from './sessionPresentation';
 import { orderSessions } from './sessionOrder';
 import {
+  isTemporary,
+  temporaryContextValue,
+  temporaryDescription,
+  temporaryGroupLabel,
+  temporarySessions,
+  temporaryStatus,
+  temporaryTooltipLines,
+} from './temporaryPresentation';
+import {
   containingFolder,
   defaultViewState,
   groupOf,
@@ -60,6 +69,8 @@ const ROOT_KEYS: ReadonlySet<ChangeKey> = new Set([
 ]);
 
 export const INTERNAL_CLICK = 'sunbeam.internal.click';
+/** The key of the Temporary group (#134), shown last whatever the grouping. */
+export const TEMPORARY_GROUP = 'temporary';
 export const CHANGE_SETTING = 'sunbeam.changeSetting';
 export const COPY_SESSION_ID = 'sunbeam.copySessionId';
 
@@ -172,10 +183,25 @@ export class SessionsTreeProvider
   /** Order, visibility and grouping of rows: a change needs a root refresh. */
   private rootSignature(): string {
     const sessions = this.visibleSessions();
-    if (this.viewState.groupBy === 'none') return sessions.map((s) => s.id).join('\n');
-    return this.groups(sessions)
-      .map((g) => `${g.key}:${g.sessions.map((s) => s.id).join(',')}`)
-      .join('\n');
+    const temporary = `${TEMPORARY_GROUP}:${this.temporary()
+      .map((s) => s.id)
+      .join(',')}`;
+    if (this.viewState.groupBy === 'none')
+      return [...sessions.map((s) => s.id), temporary].join('\n');
+    return [
+      ...this.groups(sessions).map((g) => `${g.key}:${g.sessions.map((s) => s.id).join(',')}`),
+      temporary,
+    ].join('\n');
+  }
+
+  /** The temporary sessions (#134), newest first; never filtered, archived or grouped. */
+  private temporary(): SessionLive[] {
+    return temporarySessions(this.store);
+  }
+
+  /** The Temporary group, when there are temporary sessions. */
+  private temporaryGroup(): SessionsElement[] {
+    return this.temporary().length ? [this.groupElement(TEMPORARY_GROUP)] : [];
   }
 
   setViewState(state: SessionsViewState): void {
@@ -268,6 +294,7 @@ export class SessionsTreeProvider
       .topLevel()
       .filter(
         (s) =>
+          !isTemporary(s) &&
           (this.showArchived || !s.record.archived) &&
           matchesFilter(this.store, s, this.viewState.filter),
       );
@@ -293,6 +320,7 @@ export class SessionsTreeProvider
 
   /** The key of the group the session is shown in; undefined without grouping. */
   groupKeyOf(session: SessionLive): string | undefined {
+    if (isTemporary(session)) return TEMPORARY_GROUP;
     const groupBy = this.viewState.groupBy;
     if (groupBy === 'none') return undefined;
     return groupOf(this.store, session, groupBy, this.groupContext()).key;
@@ -306,9 +334,15 @@ export class SessionsTreeProvider
     if (!element) {
       const sessions = this.visibleSessions();
       this.lastRootIds = this.rootSignature();
-      if (this.viewState.groupBy === 'none') return sessions.map((s) => this.sessionElement(s.id));
-      return this.groups(sessions).map((g) => this.groupElement(g.key));
+      if (this.viewState.groupBy === 'none')
+        return [...sessions.map((s) => this.sessionElement(s.id)), ...this.temporaryGroup()];
+      return [
+        ...this.groups(sessions).map((g) => this.groupElement(g.key)),
+        ...this.temporaryGroup(),
+      ];
     }
+    if (element.type === 'group' && element.key === TEMPORARY_GROUP)
+      return this.temporary().map((s) => this.sessionElement(s.id));
     if (element.type === 'group') {
       const group = this.groups(this.visibleSessions()).find((g) => g.key === element.key);
       return (group?.sessions ?? []).map((s) => this.sessionElement(s.id));
@@ -318,6 +352,8 @@ export class SessionsTreeProvider
     switch (element.type) {
       case 'session':
       case 'subagent':
+        // Temporary sessions (#134) are single rows.
+        if (node.kind === 'session' && isTemporary(node)) return [];
         return [
           ...(this.fields(node).length ? [this.configElement(node.id)] : []),
           ...(this.shownChildren(node.id).length ? [this.subagentsElement(node.id)] : []),
@@ -389,7 +425,8 @@ export class SessionsTreeProvider
     if (!node) return new vscode.TreeItem('(removed)');
     switch (element.type) {
       case 'session':
-        return node.kind === 'session' ? this.sessionItem(node) : new vscode.TreeItem('(removed)');
+        if (node.kind !== 'session') return new vscode.TreeItem('(removed)');
+        return isTemporary(node) ? this.temporaryItem(node) : this.sessionItem(node);
       case 'subagent':
         return this.subagentItem(node);
       case 'config':
@@ -442,7 +479,46 @@ export class SessionsTreeProvider
     return item;
   }
 
+  /** The Temporary group (#134): collapsed until the user opens it; counts the running ones. */
+  private temporaryGroupItem(): vscode.TreeItem {
+    const sessions = this.temporary();
+    const item = new vscode.TreeItem(
+      temporaryGroupLabel(sessions),
+      vscode.TreeItemCollapsibleState.Collapsed,
+    );
+    item.id = `group:${TEMPORARY_GROUP}`;
+    item.description = String(sessions.length);
+    item.tooltip = `Temporary sessions: prompts run for another session (${sessions.length})`;
+    item.contextValue = 'sunbeam.group temporary';
+    item.iconPath = new vscode.ThemeIcon('history');
+    return item;
+  }
+
+  /** A temporary session's row (#134). */
+  private temporaryItem(session: SessionLive): vscode.TreeItem {
+    const title = sessionTitle(session);
+    const harness = this.harness(session);
+    const status = temporaryStatus(this.store, session);
+    const running = session.record.temporary?.state === 'running';
+    const item = new vscode.TreeItem(title, vscode.TreeItemCollapsibleState.None);
+    item.id = `session:${session.id}`;
+    item.description = temporaryDescription(this.store, session, new Date(), this.locale);
+    item.iconPath = this.statusIcon(status);
+    item.contextValue = temporaryContextValue(running);
+    const tooltip = new vscode.MarkdownString(undefined, true);
+    for (const [label, value] of temporaryTooltipLines(this.store, session, harness, this.locale)) {
+      tooltip.appendMarkdown(`**${label}:** `);
+      tooltip.appendText(value);
+      tooltip.appendMarkdown('  \n');
+    }
+    item.tooltip = tooltip;
+    item.accessibilityInformation = { label: `${title}, temporary session, ${status.label}` };
+    item.command = { command: INTERNAL_CLICK, title: 'Select', arguments: [session.id] };
+    return item;
+  }
+
   private groupItem(key: string): vscode.TreeItem {
+    if (key === TEMPORARY_GROUP) return this.temporaryGroupItem();
     const group = this.groups(this.visibleSessions()).find((g) => g.key === key);
     const item = new vscode.TreeItem(
       group?.label ?? '(empty)',

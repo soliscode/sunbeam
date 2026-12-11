@@ -16,6 +16,8 @@ import {
   type Interaction,
   type SessionLive,
   type SessionNode,
+  type TemporaryInfo,
+  temporaryOf,
   type TerminalState,
   type ToolCall,
   type TranscriptItem,
@@ -423,11 +425,15 @@ export function reviewFinding(
   const roots = ctx.store.effectiveRoots(node.id);
   let inReview = false;
   for (const t of node.transcript.slice(clearedFrom(node.transcript))) {
-    if (t.kind !== 'message') continue;
-    if (t.role === 'user') inReview = isReviewPrompt(t.text);
-    if (t.role !== 'agent' || idOf(t) !== itemId) continue;
-    if (!inReview) return undefined;
-    const finding = parseReview(t.text)?.flatMap((s) => (s.kind === 'finding' ? [s.finding] : []))[
+    // A review run on a temporary session (#134): its answer is on the card.
+    const delegated = t.kind === 'delegation' && t.purpose === 'review' && t.state === 'done';
+    if (t.kind !== 'message' && !delegated) continue;
+    if (t.kind === 'message' && t.role === 'user') inReview = isReviewPrompt(t.text);
+    if (idOf(t) !== itemId) continue;
+    const answer =
+      t.kind === 'delegation' ? t.reply : t.role === 'agent' && inReview ? t.text : undefined;
+    if (answer === undefined) return undefined;
+    const finding = parseReview(answer)?.flatMap((s) => (s.kind === 'finding' ? [s.finding] : []))[
       index
     ];
     if (!finding) return undefined;
@@ -435,6 +441,81 @@ export function reviewFinding(
     return { finding, ...(abs ? { path: abs } : {}), roots: rootList(roots) };
   }
   return undefined;
+}
+
+type DelegationItem = Extract<TranscriptItem, { kind: 'delegation' }>;
+
+/** The card of temporary-session run `itemId` in a node's chat (#134). */
+export function delegationOf(node: SessionNode, itemId: string): DelegationItem | undefined {
+  return node.transcript.find(
+    (t): t is DelegationItem => t.kind === 'delegation' && idOf(t) === itemId,
+  );
+}
+
+/** The number of findings in a review answer (#134: the temporary session's result line). */
+export function findingCount(answer: string): number {
+  return parseReview(answer)?.filter((s) => s.kind === 'finding').length ?? 0;
+}
+
+/** What a temporary session's run card shows (#134); its state is read live from the temporary session. */
+function delegationItem(
+  ctx: ChatContext,
+  roots: Roots,
+  t: DelegationItem,
+): Omit<Extract<ChatItem, { kind: 'delegation' }>, 'id'> {
+  const temp = t.tempId ? ctx.store.getSession(t.tempId) : undefined;
+  const pending = temp?.pendingRequests.find((r) => !r.async);
+  const review = t.purpose === 'review';
+  const running = t.state === 'running';
+  const base = { kind: 'delegation' as const, canOpen: temp !== undefined, canCancel: running };
+  if (running && pending)
+    return {
+      ...base,
+      title: `${t.harness} is waiting for you`,
+      state: 'waiting',
+      detail: `${pending.title} — open the temporary session to answer.`,
+    };
+  switch (t.state) {
+    case 'running':
+      return {
+        ...base,
+        title: review ? `${t.harness} is reviewing…` : `${t.harness} is running "${t.promptName}"…`,
+        state: 'running',
+      };
+    case 'done': {
+      if (!review)
+        return {
+          ...base,
+          title: `${t.promptName} · ${t.harness}`,
+          state: 'done',
+          detail: t.outcome ?? 'Result received',
+        };
+      const reply = t.reply ?? '';
+      const parts = reviewParts(ctx, roots, reply, true);
+      return {
+        ...base,
+        title: `Review from ${t.harness}`,
+        state: 'done',
+        ...(parts ? { review: parts } : { text: reply || '(The agent did not answer.)' }),
+      };
+    }
+    case 'failed':
+      return {
+        ...base,
+        title: `${t.promptName} · ${t.harness} failed`,
+        state: 'failed',
+        detail: t.error ?? 'The run failed.',
+      };
+    case 'cancelled':
+      return { ...base, title: `${t.promptName} · ${t.harness} was cancelled`, state: 'cancelled' };
+    case 'interrupted':
+      return {
+        ...base,
+        title: `${t.promptName} · ${t.harness} was interrupted`,
+        state: 'interrupted',
+        detail: t.error ?? 'Interrupted by a window reload.',
+      };
+  }
 }
 
 function locations(tc: ToolCall, cwd: string | undefined): ChatLocation[] {
@@ -745,6 +826,9 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
       case 'divider':
         items.push({ id, kind: 'divider', label: t.label });
         break;
+      case 'delegation':
+        items.push({ id, ...delegationItem(ctx, roots, t) });
+        break;
       case 'unknown':
         break;
     }
@@ -925,6 +1009,21 @@ function headerSettings(node: SessionNode, editable: boolean): HeaderSetting[] {
   });
 }
 
+/** The banner of a temporary session's chat (#134). */
+function temporaryBanner(
+  store: SessionStore,
+  info: TemporaryInfo,
+): { originId: string; originTitle: string; state: string } {
+  const origin = store.getSession(info.originId);
+  const state =
+    info.state === 'running' ? 'running' : info.state === 'done' ? 'finished' : info.state;
+  return {
+    originId: info.originId,
+    originTitle: origin ? nodeTitle(store, origin.id) : 'a removed session',
+    state,
+  };
+}
+
 /** Why a session's composer is disabled (disconnected, reconnecting, read-only); undefined when it is enabled. */
 export function composerDisabledReason(session: SessionLive): string | undefined {
   if (session.connected) return undefined;
@@ -954,6 +1053,7 @@ export function chatView(
   // An async question left open after the turn (#84) is not a running turn.
   const running = turnActive(node);
   const isSession = node.kind === 'session';
+  const temporary = node.kind === 'session' ? temporaryOf(node.record) : undefined;
   const inFlight = node.kind === 'session' && node.promptInFlight;
   return {
     sessionId: node.id,
@@ -976,10 +1076,12 @@ export function chatView(
         node.kind === 'subagent'
           ? { parentId: node.parentId, parentTitle: nodeTitle(store, node.parentId) }
           : undefined,
-      connection: node.kind === 'session' ? connectionBanner(node) : undefined,
+      temporaryOf: temporary ? temporaryBanner(store, temporary) : undefined,
+      connection: node.kind === 'session' && !temporary ? connectionBanner(node) : undefined,
     },
     composer: {
-      visible: isSession,
+      // A temporary session takes one prompt (#134): no composer.
+      visible: isSession && !temporary,
       // While a turn runs the composer stays open: prompts sent then are queued (see `SessionService.submit`).
       enabled: isSession && connected,
       disabledReason: root ? composerDisabledReason(root) : undefined,

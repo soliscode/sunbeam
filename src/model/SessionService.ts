@@ -31,6 +31,8 @@ import {
   type QueuedPrompt,
   type SessionLive,
   type SessionRecord,
+  type TemporaryInfo,
+  temporaryOf,
 } from './types';
 
 /**
@@ -256,7 +258,12 @@ export class SessionService {
       SessionRecord,
       'baseRef' | 'startCommit' | 'createdWorktree' | 'createdBranch' | 'worktreeRepo'
     > = {},
-    start: { presetId?: string | undefined; title?: string | undefined } = {},
+    start: {
+      presetId?: string | undefined;
+      title?: string | undefined;
+      /** A temporary session (#134). */
+      temporary?: TemporaryInfo | undefined;
+    } = {},
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
     const opts = this.startOptionsFor(harnessId, start.presetId);
@@ -294,6 +301,7 @@ export class SessionService {
       ...(start.presetId ? { startPresetId: start.presetId } : {}),
       // #34: new sessions keep the title they were created with; the agent's title is not used.
       ...(start.title?.trim() ? { titleOverride: start.title.trim() } : {}),
+      ...(start.temporary ? { temporary: start.temporary } : {}),
       fixedTitle: true,
       archived: false,
       createdAt: at,
@@ -524,10 +532,25 @@ export class SessionService {
    */
   async restore(): Promise<void> {
     const { store, records, transcripts } = this.options;
-    for (const record of records.load()) {
-      if (store.get(record.id)) continue;
+    for (const loaded of records.load()) {
+      if (store.get(loaded.id)) continue;
+      let record = loaded;
+      // A temporary session still running in the window that closed is interrupted, never reconnected (#134).
+      const temporary = temporaryOf(record);
+      if (temporary?.state === 'running') {
+        record = {
+          ...record,
+          temporary: {
+            ...temporary,
+            state: 'interrupted',
+            result: 'Interrupted by a window reload',
+            finishedAt: this.now().toISOString(),
+          },
+        };
+        records.upsert(record);
+      }
       store.addSession(record, { connected: false });
-      this.restored.add(record.id);
+      if (!temporary) this.restored.add(record.id);
     }
     await Promise.all(
       store.topLevel().map(async (s) => {
@@ -545,7 +568,13 @@ export class SessionService {
   async reconnectAll(): Promise<ReconnectOutcome[]> {
     const targets = this.options.store
       .topLevel()
-      .filter((s) => !s.connected && !s.record.archived && s.issue?.kind !== 'missingFolder');
+      .filter(
+        (s) =>
+          !s.connected &&
+          !s.record.archived &&
+          !s.record.temporary &&
+          s.issue?.kind !== 'missingFolder',
+      );
     return Promise.all(targets.map((s) => this.reconnect(s.id)));
   }
 
@@ -559,6 +588,9 @@ export class SessionService {
     if (running) return running;
     this.restored.delete(id);
     const node = this.options.store.getSession(id);
+    // One turn each (#134): a temporary session is never resumed. Return before it is marked reconnecting, which
+    // nothing would clear.
+    if (node?.record.temporary && !node.connected) return Promise.resolve('cannotReconnect');
     // Shown as reconnecting while it waits for a launch slot too.
     if (node && !node.connected) this.options.store.setIssue(id, { kind: 'reconnecting' });
     const attempt = this.limiter
@@ -949,6 +981,40 @@ export class SessionService {
     const connection = this.connectionFor(id);
     await connection.deleteSession(id);
     await connection.shutdown();
+    this.detach(id);
+    this.options.store.removeSession(id);
+    this.options.records.remove(id);
+    await this.options.transcripts?.remove(id);
+  }
+
+  /**
+   * Ends a temporary session after its turn (#134): `session/delete` where the agent supports it, so the session
+   * does not show in the agent's history or Import Sessions, else `session/close`; then the agent process stops.
+   * The record and the transcript stay, so its chat remains readable.
+   */
+  async endTemporary(id: string): Promise<void> {
+    const node = this.requireTopLevel(id, 'Ending');
+    const connection = this.connections.get(id);
+    if (connection?.isConnected && node.capabilities?.delete) {
+      try {
+        await connection.deleteSession(id);
+      } catch (err) {
+        this.options.logger.warn(
+          `Temporary session ${id}: session/delete failed: ${errorMessage(err)}`,
+        );
+      }
+    }
+    await this.close(id);
+    this.scheduleCache(id);
+  }
+
+  /**
+   * Forgets a session Sunbeam created without asking the agent (#134: the oldest temporary sessions beyond the
+   * cap, or Delete on one): stops its process if it runs, and removes the record and the transcript cache.
+   */
+  async forget(id: string): Promise<void> {
+    this.requireTopLevel(id, 'Forgetting');
+    await this.connections.get(id)?.shutdown();
     this.detach(id);
     this.options.store.removeSession(id);
     this.options.records.remove(id);

@@ -1,5 +1,5 @@
 /** How Prompt Library prompts (#131) are shown in the composer's `//` list and the Prompt Library view. Pure. */
-import { activePrompts, type EffectiveLibrary } from './libraryModel';
+import { activePrompts, type EffectiveLibrary, isTransformPrompt } from './libraryModel';
 import { type IgnoredPrompt, type LibraryPrompt } from './types';
 import { bodySummary } from './variables';
 
@@ -20,16 +20,21 @@ function promptDescription(p: LibraryPrompt): string {
   return p.description.trim() || bodySummary(p.body);
 }
 
-/** The composer's `//` list: the prompts in use, not those hidden by a repository prompt. */
+/**
+ * The composer's `//` list: the prompts in use, not those hidden by a repository prompt, nor transforms (#134:
+ * they need the prompt editor's text).
+ */
 export function composerPrompts(
   lib: EffectiveLibrary,
 ): { id: string; name: string; description: string; source: string }[] {
-  return activePrompts(lib).map((p) => ({
-    id: p.id,
-    name: p.name,
-    description: promptDescription(p),
-    source: sourceLabel(p),
-  }));
+  return activePrompts(lib)
+    .filter((p) => !isTransformPrompt(p))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: promptDescription(p),
+      source: sourceLabel(p),
+    }));
 }
 
 /** A row of the Prompt Library view. */

@@ -73,7 +73,8 @@ body {
   outline-offset: -1px;
 }
 
-.reason {
+.reason,
+.improving {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

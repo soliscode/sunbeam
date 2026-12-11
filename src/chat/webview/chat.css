@@ -321,6 +321,33 @@ code {
   background: var(--vscode-editorWidget-background);
 }
 
+/* A prompt run on a temporary session (#134): its state on the left edge; a review's findings inside. */
+.card.delegation {
+  margin: 6px 0;
+  border-left: 3px solid var(--delegation-color, var(--vscode-charts-blue));
+}
+
+.card.delegation.state-waiting {
+  --delegation-color: var(--vscode-charts-yellow);
+}
+
+.card.delegation.state-done {
+  --delegation-color: var(--vscode-charts-green);
+}
+
+.card.delegation.state-failed,
+.card.delegation.state-interrupted {
+  --delegation-color: var(--vscode-errorForeground);
+}
+
+.card.delegation.state-cancelled {
+  --delegation-color: var(--vscode-descriptionForeground);
+}
+
+.delegation-detail {
+  margin-top: 2px;
+}
+
 /* Review findings (#82): a card per finding, its severity on a colored badge and left edge. */
 .card.finding {
   margin: 6px 0;

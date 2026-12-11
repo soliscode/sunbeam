@@ -519,6 +519,36 @@
         "command": "sunbeam.promptEditor.handledInWebview",
         "title": "Prompt Editor Shortcut (handled in the editor)",
         "category": "Sunbeam"
+      },
+      {
+        "command": "sunbeam.temporary.revealOrigin",
+        "title": "Reveal Original Session",
+        "category": "Sunbeam",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "sunbeam.temporary.cancel",
+        "title": "Cancel Temporary Session",
+        "category": "Sunbeam",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "sunbeam.temporary.delete",
+        "title": "Delete Temporary Session…",
+        "category": "Sunbeam",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "sunbeam.review.runWith",
+        "title": "Run Review With…",
+        "category": "Sunbeam",
+        "icon": "$(code-review)"
+      },
+      {
+        "command": "sunbeam.promptEditor.improveWith",
+        "title": "Run Improve With…",
+        "category": "Sunbeam",
+        "icon": "$(sparkle)"
       }
     ],
     "menus": {
@@ -688,6 +718,22 @@
         },
         {
           "command": "sunbeam.prompts.openFile",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.temporary.revealOrigin",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.temporary.cancel",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.temporary.delete",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.promptEditor.improveWith",
           "when": "false"
         }
       ],
@@ -1038,6 +1084,31 @@
           "command": "sunbeam.prompts.delete",
           "when": "view == sunbeam.prompts && viewItem =~ /^sunbeam\\.prompt\\..*\\.deletable/",
           "group": "2_delete@1"
+        },
+        {
+          "command": "sunbeam.temporary.cancel",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.temporarySession\\b/ && viewItem =~ /\\brunning\\b/",
+          "group": "inline"
+        },
+        {
+          "command": "sunbeam.openChat",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.temporarySession\\b/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "sunbeam.temporary.revealOrigin",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.temporarySession\\b/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "sunbeam.temporary.cancel",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.temporarySession\\b/ && viewItem =~ /\\brunning\\b/",
+          "group": "2_session@1"
+        },
+        {
+          "command": "sunbeam.temporary.delete",
+          "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.temporarySession\\b/",
+          "group": "2_session@2"
         }
       ],
       "editor/context": [
@@ -1141,6 +1212,16 @@
           "command": "sunbeam.review.file",
           "when": "resourceScheme == file",
           "group": "9_sunbeam@1"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "sunbeam.review.runWith",
+          "when": "webviewId == 'sunbeam.chat' && webviewSection == 'review'"
+        },
+        {
+          "command": "sunbeam.promptEditor.improveWith",
+          "when": "webviewId == 'sunbeam.promptEditor' && webviewSection == 'improve'"
         }
       ]
     },
@@ -1365,6 +1446,13 @@
           "default": 1048576,
           "minimum": 1024,
           "markdownDescription": "Terminal output kept per tool call in the chat, in characters (default 1 MiB). Earlier output is dropped and marked as truncated."
+        },
+        "sunbeam.temporarySessions.keep": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Closed temporary sessions to keep (prompts run for another session, e.g. a review on another harness). Older ones are removed from Sunbeam; running ones are always kept."
         },
         "sunbeam.log.level": {
           "type": "string",

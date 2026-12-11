@@ -20,6 +20,8 @@ interface ChatHeader {
   canCancel: boolean;
   /** Subagent tabs: "Subagent of <parent> — read-only". */
   subagentOf?: { parentId: string; parentTitle: string } | undefined;
+  /** Temporary sessions (#134): "Temporary session for <original> — read-only", and how its run stands. */
+  temporaryOf?: { originId: string; originTitle: string; state: string } | undefined;
   /** Top-level sessions that are not connected: why, and whether "Reconnect" is offered (phase 8). */
   connection?: ConnectionBanner | undefined;
 }
@@ -180,6 +182,10 @@ export type ElicitationFieldView = {
   | { type: 'multi'; options: { value: string; label: string }[]; default?: string[] | undefined }
 );
 
+/** How a temporary session's run stands on its card (#134). */
+export type DelegationState =
+  'running' | 'waiting' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+
 /** A piece of a review answer (#82): Markdown, or one finding card. */
 export type ReviewPart =
   | { kind: 'text'; text: string }
@@ -272,6 +278,22 @@ export type ChatItem = { id: string } &
         open: boolean;
       }
     | { kind: 'divider'; label: string }
+    /**
+     * A prompt run on a temporary session (#134): `waiting` = the temporary session waits for the user. A finished
+     * review carries the answer (`review` with finding cards, else `text`).
+     */
+    | {
+        kind: 'delegation';
+        title: string;
+        state: DelegationState;
+        /** The error, the outcome ("Prompt replaced") or what the temporary session waits for. */
+        detail?: string | undefined;
+        review?: ReviewPart[] | undefined;
+        text?: string | undefined;
+        /** The temporary session exists: Open shows its chat. */
+        canOpen: boolean;
+        canCancel: boolean;
+      }
     | {
         kind: 'permission';
         key: string;
@@ -542,6 +564,9 @@ export type WebviewMessage =
   /** A changed file of a walkthrough (#73): diff vs merge-base. */
   | { type: 'openTurnFile'; itemId: string; index: number }
   | { type: 'fixFinding'; itemId: string; index: number }
+  /** A temporary session's card (#134): open its chat, or cancel its run. */
+  | { type: 'openTemporary'; itemId: string }
+  | { type: 'cancelTemporary'; itemId: string }
   /** The composer's Review button (#82): the host asks which review to run. */
   | { type: 'review' }
   /**

@@ -51,3 +51,24 @@ export function redactText(text: string): string {
     (_m, name: string, sep: string) => `${name}${sep}${REDACTED}`,
   );
 }
+
+// cspell:ignore glpat bxox abprs AKIA
+/** Well-known token shapes (API keys, GitHub/GitLab/Slack tokens, AWS key ids, JWTs, private key blocks). */
+const TOKEN_SHAPES: readonly RegExp[] = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b/g,
+  /\b(?:(?:ghp|gho|ghu|ghs|ghr|github_pat)_|glpat-)[A-Za-z0-9_-]{16,}\b/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+];
+
+/**
+ * `redactText` plus well-known token shapes, for free text that leaves Sunbeam again (#134: a session's
+ * transcript sent to another agent).
+ */
+export function redactSecrets(text: string): string {
+  let out = redactText(text);
+  for (const shape of TOKEN_SHAPES) out = out.replace(shape, REDACTED);
+  return out;
+}

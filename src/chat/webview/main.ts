@@ -322,7 +322,23 @@ function renderHeader(v: ChatView): void {
 }
 
 function renderBanner(hd: ChatView['header']): void {
-  renderKeyed(banner, JSON.stringify([hd.subagentOf ?? null, hd.connection ?? null]), () => {
+  const key = [hd.subagentOf ?? null, hd.temporaryOf ?? null, hd.connection ?? null];
+  renderKeyed(banner, JSON.stringify(key), () => {
+    if (hd.temporaryOf) {
+      const t = hd.temporaryOf;
+      const origin = h('a', { href: '#', class: 'link' }, 'Open original chat');
+      origin.addEventListener('click', (e) => {
+        e.preventDefault();
+        post({ type: 'openChat', sessionId: t.originId });
+      });
+      banner.className = 'banner';
+      banner.hidden = false;
+      return [
+        icon('history'),
+        ` Temporary session for ${t.originTitle} — ${t.state}, read-only · `,
+        origin,
+      ];
+    }
     if (hd.subagentOf) {
       const parent = h('a', { href: '#', class: 'link' }, 'Open parent chat');
       parent.addEventListener('click', (e) => {
@@ -640,6 +656,18 @@ const reviewButton = iconButton('code-review', 'Review changes…', () => {
   post({ type: 'review' });
 });
 reviewButton.dataset['action'] = 'review';
+
+/**
+ * Right-click on Review (#134): VS Code shows the `webview/context` menu (Run With…) for this section. The context
+ * names the session, since the menu command does not know which chat tab it came from.
+ */
+function setReviewContext(sessionId: string): void {
+  reviewButton.dataset['vscodeContext'] = JSON.stringify({
+    webviewSection: 'review',
+    sessionId,
+    preventDefaultContextMenuItems: true,
+  });
+}
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
@@ -1671,6 +1699,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'snapshot':
       view = msg.view;
+      setReviewContext(msg.view.sessionId);
       restoreDraft(msg.view.sessionId);
       saveDraft();
       for (const el of elements.values()) {

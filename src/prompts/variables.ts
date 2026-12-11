@@ -3,6 +3,9 @@
  *
  * `{{findings}}` expands to the findings-format block of the code review (#82). A prompt that uses it is a review
  * turn: the block's first line is how the reply is recognized for finding cards, also after a reload.
+ *
+ * `{{input}}` (#134) is the prompt editor's text. A prompt that uses it is a transform: the editor's Improve menu
+ * lists it and the composer's `//` list leaves it out. Its answer is taken from `<result>…</result>`.
  */
 
 /** The findings block's first line; also how a review turn is recognized again after a reload. */
@@ -41,6 +44,16 @@ export const PROMPT_VARIABLES = [
   {
     name: 'findings',
     description: 'How to report review findings; marks the prompt as a code review',
+  },
+  {
+    name: 'input',
+    description:
+      "The prompt editor's text; marks the prompt as a transform for the editor's Improve menu",
+  },
+  {
+    name: 'transcript',
+    description:
+      "The session's user and agent messages since the last /clear (newest 100,000 characters, secrets redacted)",
   },
 ] as const;
 
@@ -87,4 +100,30 @@ export function bodySummary(body: string, max = 120): string {
       .map((l) => l.trim())
       .find((l) => l !== '') ?? '';
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** Whether a prompt body is a transform (#134): it uses `{{input}}`. */
+export function isTransformBody(body: string): boolean {
+  return usedVariables(body).includes('input');
+}
+
+/** What Sunbeam appends to a transform prompt (#134): where the answer goes, so it can be taken out. */
+export const RESULT_INSTRUCTION = [
+  'Answer with the complete new text between <result> and </result> on their own lines, and nothing else',
+  'inside them. Do not change any files.',
+].join(' ');
+
+/**
+ * The text inside the last `<result>…</result>` of an answer (#134), without the line breaks right inside the
+ * markers; undefined when the answer has none.
+ */
+export function extractResult(answer: string): string | undefined {
+  const start = answer.lastIndexOf('<result>');
+  if (start < 0) return undefined;
+  const end = answer.indexOf('</result>', start);
+  if (end < 0) return undefined;
+  return answer
+    .slice(start + '<result>'.length, end)
+    .replace(/^[ \t]*\r?\n/, '')
+    .replace(/\r?\n[ \t]*$/, '');
 }

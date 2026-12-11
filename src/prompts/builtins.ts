@@ -9,6 +9,9 @@ export interface BuiltinPrompt extends PromptContent {
   required: boolean;
 }
 
+/** The built-in transform the prompt editor's Improve button runs by default (#134). */
+export const IMPROVE_PROMPT_ID = 'improve-prompt';
+
 /** Ids of the prompts the Review actions send. */
 export const REVIEW_PROMPT_IDS = {
   uncommitted: 'review-uncommitted',
@@ -64,6 +67,20 @@ export const BUILTIN_PROMPTS: readonly BuiltinPrompt[] = [
       'Review this project as a whole. Look at its structure and architecture, then for bugs, risky code, ' +
       'security problems and important gaps in the tests. Focus on what matters most; skip style nits.\n\n' +
       '{{findings}}\n',
+    overrides: {},
+    required: false,
+  },
+  {
+    id: IMPROVE_PROMPT_ID,
+    name: 'Improve prompt',
+    description:
+      'Rewrite the prompt editor text into a clearer, more complete prompt for a coding agent',
+    body:
+      'Improve the prompt below, which I am about to send to an AI coding agent working in this repository. ' +
+      'Make it clear, specific and complete: state the goal, the relevant files or code, constraints, edge ' +
+      'cases and how to check the result. Keep my intent, language and any details I gave; do not invent ' +
+      'requirements. Look at the code if it helps you be specific, but do not modify any files.\n\n' +
+      '<prompt>\n{{input}}\n</prompt>\n',
     overrides: {},
     required: false,
   },

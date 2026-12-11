@@ -159,6 +159,11 @@ interface SessionRecord {            // persisted
   createdAt: string;
   lastSeenAt: string;                // last activity received from the session
   lastViewedTurnAt?: string;         // last time the user viewed a finished turn (§6.4 "unseen")
+  temporary?: {                      // #134: a temporary session (one prompt run for another session)
+    originId: string; promptName: string; purpose: 'review' | 'transform'; presetLabel?: string;
+    state: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+    result?: string; finishedAt?: string; cost?: { amount: number; currency: string };
+  };
 }
 interface SessionLive {              // runtime
   record: SessionRecord;
@@ -202,6 +207,18 @@ Top-level sessions at the root; their subagents below them (#103). Each session 
   moves rows (dragged down: after the target, up: before it; empty space or a group header: to the end). Pinning
   does not change the order. Grouped by custom group, a drop in another group moves the session into it; other
   groupings ignore drops across groups. The order is kept in `workspaceState` (`sunbeam.sessionOrder`).
+
+**Temporary group** (#134): temporary sessions (a Prompt Library prompt run once for another session, §6.3) are
+not session rows: they are listed, newest first, in a collapsible **Temporary** group after every other row and group,
+whatever the grouping, filter or archive toggle. The group starts collapsed and never expands by itself; its label
+counts the running ones ("Temporary (1 running)"). Row: title `<prompt> · <harness>`, the status icon of the run
+(live while it runs; then done `pass-filled`, failed or interrupted `error`, cancelled `circle-slash`), description
+`for <original> · <duration> · <cost>` (`—` when unknown), tooltip with the preset and the result ("2 findings",
+"Prompt replaced" or the error). Context menu: Open Chat, Reveal Original Session, Cancel Temporary Session (inline too,
+while it runs), Delete Temporary Session… (Sunbeam forgets it). No Archive, Group, Rename or drag and drop. Only the
+newest `sunbeam.temporarySessions.keep` (default 10) closed ones are kept; older ones are forgotten (Sunbeam created
+them). Temporary sessions are never reconnected and raise no attention signals (§8): the card in the original chat
+covers them.
 
 **Expanded children** (#103): a **Config** node (codicon `settings-gear`, collapsed) with the field rows below, and
 a **Subagents** node (codicon `type-hierarchy-sub`, expanded, description = count) shown only when the session has
@@ -322,9 +339,20 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   required Review prompts that the Review actions send; users edit them and add their own (synced with Settings
   Sync) or share them in the repository (`.sunbeam/prompts/`). A Prompt Library view under AI Sessions and a form
   editor (webview) manage them.
+- Temporary sessions (#134; chat spec §4a): right-click on Review (chat) or Improve (prompt editor) shows **Run
+  With…**, a QuickPick of harness + start preset. The prompt (the target harness's body, the variables from the
+  original session) runs in a **temporary session** in the original's working directory and additional directories,
+  in the harness's normal mode or the preset's (never auto-approved), for **one turn**: then Sunbeam deletes the
+  agent's copy (`session/delete` where supported, else `session/close`) and keeps the transcript. The original chat
+  gets one card per run (chat-only): progress with Open and Cancel, a link to a pending permission request, errors,
+  and for a review "Review from \<harness>" with finding cards whose Ask agent to fix goes to the original agent.
+  Closing or deleting the original cancels its runs; a window reload marks running ones interrupted.
 - Prompt editor (#97): the composer's Edit button opens its text in a CodeMirror editor tab right of the chat tab
   (webview `sunbeam.promptEditor`, one per session), in Plain text or Markdown (toolbar list, remembered), with
   Markdown buttons and a preview. Send sends it like the composer and closes the tab; Cancel or closing discards it.
+  **Improve** (#134) runs a transform prompt (one using `{{input}}`, e.g. the built-in Improve prompt) on a temporary
+  session of the session's own harness (right-click: Run With…), with the editor locked, and replaces the text with
+  the answer's `<result>` in one undoable step; a missing marker is an error card and leaves the text.
 - Walkthrough (#73): each turn that changed files, ran commands or completed plan steps ends with a card listing them
   (files link to their diff vs merge-base), the subagents it started and its cost difference (`—` when unknown)
   and context change. Derived from the session's own records; chat-only and replayed turns get none. A header
@@ -404,7 +432,8 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   turns it off), `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
   for tasks of 3 or more steps; empty = off; #55),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
-  `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB), `notifications`,
+  `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
+  `temporarySessions.keep` (default 10, #134), `notifications`,
   `notifyOnTurnEnd` (default `false`), `doubleClickMs` (default 400),
   `worktrees.location` (default `${repoParent}/${repoName}.worktrees`),
   `modifiedFiles.defaultView` (`agent | branch`), `log.level` (`off|info|trace`).
