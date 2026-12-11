@@ -8,6 +8,7 @@ import {
   type InitialConfigEntry,
   type InitializeOutcome,
   type ListSessionsResult,
+  type McpServerSpec,
   type NewSessionParams,
   type PromptInput,
   type PromptResult,
@@ -20,6 +21,7 @@ import {
 import {
   isAsyncElicitation,
   metaField,
+  namedValues,
   present,
   systemPromptField,
   toQuotaSnapshot,
@@ -30,6 +32,38 @@ import {
   type DriverOptions,
   type ProtocolDriver,
 } from './driver';
+
+/**
+ * `mcpServers` for a v2 setup request (#66): every entry carries `type`; empty `args`/`env`/`headers` are left
+ * out, and so is the field when there are no servers. v2 has no `sse`; the servers are already filtered.
+ */
+export function toV2McpServers(servers: readonly McpServerSpec[] | undefined): {
+  mcpServers?: acp.McpServer[];
+} {
+  const list = (servers ?? []).flatMap((s): acp.McpServer[] => {
+    if (s.transport === 'stdio')
+      return [
+        {
+          type: 'stdio',
+          name: s.name,
+          command: s.command,
+          ...(s.args.length ? { args: s.args } : {}),
+          ...(Object.keys(s.env).length ? { env: namedValues(s.env) } : {}),
+        },
+      ];
+    if (s.transport === 'http')
+      return [
+        {
+          type: 'http',
+          name: s.name,
+          url: s.url,
+          ...(Object.keys(s.headers).length ? { headers: namedValues(s.headers) } : {}),
+        },
+      ];
+    return [];
+  });
+  return list.length ? { mcpServers: list } : {};
+}
 
 /** `session/update` variants known to the stable v2 schema of the SDK version we ship. */
 const V2_KNOWN_UPDATES: ReadonlySet<string> = new Set([
@@ -223,6 +257,7 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
     const params: acp.ResumeSessionRequest = {
       sessionId,
       cwd: roots.cwd,
+      ...toV2McpServers(extras.mcpServers),
       ...additional(roots.additionalDirectories),
       ...(replay ? { replayFrom: { type: 'start' } } : {}),
       ...systemPrompt(extras.systemPrompt),
@@ -299,6 +334,12 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           // A client may send `session/prompt` in any state; the agent inserts it into the running work (#84).
           steering: true,
           systemPrompt: present(session?.systemPrompt),
+          // v2 has no SSE transport.
+          mcp: {
+            stdio: present(session?.mcp?.stdio),
+            http: present(session?.mcp?.http),
+            sse: false,
+          },
         },
         authMethods,
       };
@@ -311,6 +352,7 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
     async newSession(p: NewSessionParams) {
       const params: acp.NewSessionRequest = {
         cwd: p.cwd,
+        ...toV2McpServers(p.mcpServers),
         ...additional(p.additionalDirectories),
         ...initialOptions(p.configOptions),
         ...systemPrompt(p.systemPrompt),

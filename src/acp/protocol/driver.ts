@@ -122,6 +122,11 @@ export function systemPromptField(
     : {};
 }
 
+/** A `{NAME: value}` map as the `{name, value}` list ACP uses for MCP `env` and `headers` (#66). */
+export function namedValues(record: Record<string, string>): { name: string; value: string }[] {
+  return Object.entries(record).map(([name, value]) => ({ name, value }));
+}
+
 /** Whether an elicitation's raw params mark it as non-blocking (Codex async questions, #84). */
 export function isAsyncElicitation(params: unknown): boolean {
   const meta = (params as { _meta?: unknown } | null | undefined)?._meta;

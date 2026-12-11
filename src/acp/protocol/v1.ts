@@ -6,6 +6,7 @@ import {
   type InitialConfigEntry,
   type InitializeOutcome,
   type ListSessionsResult,
+  type McpServerSpec,
   type NewSessionParams,
   type PromptInput,
   type PromptResult,
@@ -19,6 +20,7 @@ import {
   advertisesSteering,
   isAsyncElicitation,
   metaField,
+  namedValues,
   present,
   systemPromptField,
   toQuotaSnapshot,
@@ -27,6 +29,18 @@ import {
   type DriverOptions,
   type ProtocolDriver,
 } from './driver';
+
+/**
+ * `mcpServers` for a v1 setup request (#66): stdio entries carry no `type`; `args`, `env` and `headers` are
+ * required. The servers are already filtered to the advertised transports.
+ */
+export function toV1McpServers(servers: readonly McpServerSpec[] | undefined): acp.McpServer[] {
+  return (servers ?? []).map((s) =>
+    s.transport === 'stdio'
+      ? { name: s.name, command: s.command, args: s.args, env: namedValues(s.env) }
+      : { type: s.transport, name: s.name, url: s.url, headers: namedValues(s.headers) },
+  );
+}
 
 /** `session/update` variants known to the stable v1 schema of the SDK version we ship. */
 const V1_KNOWN_UPDATES: ReadonlySet<string> = new Set([
@@ -288,6 +302,12 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
           // Extension (#84): top-level `_meta`, a sibling of `agentCapabilities`.
           steering: advertisesSteering(res),
           systemPrompt: present(sc.systemPrompt),
+          // stdio is baseline in v1.
+          mcp: {
+            stdio: true,
+            http: !!capabilities.mcpCapabilities?.http,
+            sse: !!capabilities.mcpCapabilities?.sse,
+          },
         },
         authMethods,
       };
@@ -301,7 +321,7 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       // Stable request plus the unstable `configOptions` (the binding sends params as given).
       const params: acp.NewSessionRequest & Pick<acpUnstable.NewSessionRequest, 'configOptions'> = {
         cwd: p.cwd,
-        mcpServers: [],
+        mcpServers: toV1McpServers(p.mcpServers),
         ...additional(p.additionalDirectories),
         ...initialOptions(p.configOptions),
         ...systemPrompt(p.systemPrompt),
@@ -315,7 +335,7 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       const res = await agent.request(acp.methods.agent.session.load, {
         sessionId,
         cwd: roots.cwd,
-        mcpServers: [],
+        mcpServers: toV1McpServers(extras.mcpServers),
         ...additional(roots.additionalDirectories),
         ...systemPrompt(extras.systemPrompt),
         ...metaField(extras.meta),
@@ -327,7 +347,7 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
       const res = await agent.request(acp.methods.agent.session.resume, {
         sessionId,
         cwd: roots.cwd,
-        mcpServers: [],
+        mcpServers: toV1McpServers(extras.mcpServers),
         ...additional(roots.additionalDirectories),
         ...systemPrompt(extras.systemPrompt),
         ...metaField(extras.meta),

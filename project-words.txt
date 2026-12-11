@@ -25,6 +25,7 @@ lezer
 licence
 llms
 markdownlint
+modelcontextprotocol
 nounsanitized
 novalidate
 ollama

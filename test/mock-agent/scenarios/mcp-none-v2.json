@@ -1,0 +1,5 @@
+{
+  "protocolVersions": [2],
+  "agentInfo": { "name": "mock-no-mcp", "title": "Mock Without MCP", "version": "1.0.0" },
+  "prompt": { "v2": [{ "sayMcpServers": true }] }
+}

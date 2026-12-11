@@ -54,6 +54,9 @@ Verify against <https://agentclientprotocol.com> (index: `/llms.txt`, schema: `/
 `systemPrompt` (`append` mode only, never `override`) on `session/new`, `session/load` and `session/resume`
 when the agent advertises `sessionCapabilities.systemPrompt` (v2 `session.systemPrompt`), carrying the agent
 instructions (#55);
+`mcpServers` on `session/new`, `session/load` and `session/resume` carry the configured MCP servers (#66), filtered
+to the transports the agent advertises (v1: stdio baseline, `mcpCapabilities.http`/`.sse`; v2:
+`session.mcp.stdio`/`.http`, no SSE; v2 leaves the field out when empty);
 `session/load`, `session/resume`, `session/list` (returns `SessionInfo`: `sessionId`, `cwd`, `title`,
 `updatedAt`, `additionalDirectories`), `session/close`, `session/delete`, `session/prompt` →
 `stopReason`, `session/cancel`, `session/set_mode`, `session/set_config_option`.
@@ -124,6 +127,7 @@ extension.ts
  │                 decorations, context keys; newSession/: New Session form (webview tab, #32)
  ├─ chat/          ChatPanelManager (WebviewPanel per session), serializer, webview app; prompt editor tab (#97)
  ├─ prompts/       Prompt Library (#131): built-ins, user library (synced), repository prompts, variables
+ ├─ mcp/           MCP servers passed on session setup (#66): settings, `.mcp.json`, resolution, filtering
  ├─ links/         LinkService: openBranchGraph, openFileDiff, openAllChanges, openFile, reveal…
  └─ attention/     badge, status bar item, notifications
 ```
@@ -439,8 +443,13 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
 - **Settings** (namespace `sunbeam`): `harnesses` (array of harness overrides/custom commands, each with
   optional `startOptions` and `presets` for session start options, #28; `env` merges over a built-in's default env,
   e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53; `agentInstructions` overrides the global one, `""`
-  turns it off), `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
-  for tasks of 3 or more steps; empty = off; #55),
+  turns it off; `mcpServers` adds to or overrides the global servers, `null` removes one; `readMcpJson` decides
+  whether the session folder's `.mcp.json` is passed, default every harness but Claude Agent, #66),
+  `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
+  for tasks of 3 or more steps; empty = off; #55), `mcpServers` (MCP servers by name, `.mcp.json` shape:
+  stdio `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; passed on new, load and
+  resume; a server the agent has no transport for, or whose command is not on PATH, is skipped with one warning per
+  harness and server; #66),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
   `temporarySessions.keep` (default 10, #134), `notifications`,

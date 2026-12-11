@@ -1,0 +1,6 @@
+{
+  "protocolVersions": [2],
+  "agentInfo": { "name": "mock-mcp", "title": "Mock MCP", "version": "1.0.0" },
+  "mcp": { "stdio": true, "http": true },
+  "prompt": { "v2": [{ "sayMcpServers": true }] }
+}

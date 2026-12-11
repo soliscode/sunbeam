@@ -1468,6 +1468,64 @@
                 "type": "string",
                 "editPresentation": "multilineText",
                 "markdownDescription": "Overrides `#sunbeam.agentInstructions#` for this harness. An empty string turns the instructions off for this harness."
+              },
+              "mcpServers": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "stdio",
+                            "http",
+                            "sse"
+                          ],
+                          "description": "Transport. Defaults to `stdio` with a `command`, `http` with a `url`."
+                        },
+                        "command": {
+                          "type": "string",
+                          "description": "stdio: the server executable. A bare name is looked up on PATH (ACP needs an absolute path); a relative path resolves against the session folder. Supports ${env:NAME}, ${userHome}, ${workspaceFolder} and ${cwd}."
+                        },
+                        "args": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "env": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "stdio: environment variables. Use ${env:NAME} for secrets; values are redacted in the protocol log."
+                        },
+                        "url": {
+                          "type": "string",
+                          "description": "http/sse: the server URL."
+                        },
+                        "headers": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "http/sse: request headers, e.g. `Authorization: Bearer ${env:GITHUB_TOKEN}`. Values are redacted in the protocol log."
+                        }
+                      }
+                    },
+                    {
+                      "type": "null",
+                      "description": "Removes a server of this name defined by an earlier source."
+                    }
+                  ]
+                },
+                "markdownDescription": "MCP servers for this harness's sessions, added to `#sunbeam.mcpServers#` (same shape; an entry here wins on a name clash, `null` removes one)."
+              },
+              "readMcpJson": {
+                "type": "boolean",
+                "markdownDescription": "Whether this harness's sessions get the servers in the session folder's `.mcp.json`. Default: every harness except Claude Agent, which reads `.mcp.json` itself."
               }
             }
           }
@@ -1477,6 +1535,61 @@
           "default": "IMPORTANT: The user follows your progress through your checklist. Before you start any task that takes 3 or more steps (reading or searching several files counts), your FIRST action must be to create a checklist of the steps with your task/todo tool (if it is deferred, load it first, e.g. with ToolSearch). Keep exactly one item in progress, and mark each item completed as soon as it is done, not in a batch at the end.",
           "editPresentation": "multilineText",
           "markdownDescription": "Instructions Sunbeam appends to the system prompt of every session it starts, loads or resumes (ACP `systemPrompt`, `append` mode; the agent keeps its own instructions). The default asks agents to keep a checklist, so plan steps show in Session Info. Sent only to agents that advertise support. Clear the text to turn it off. Override per harness with `agentInstructions` in `#sunbeam.harnesses#`. A resumed Claude Agent session keeps the text recorded with the conversation until its next compaction."
+        },
+        "sunbeam.mcpServers": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "stdio",
+                      "http",
+                      "sse"
+                    ],
+                    "description": "Transport. Defaults to `stdio` with a `command`, `http` with a `url`."
+                  },
+                  "command": {
+                    "type": "string",
+                    "description": "stdio: the server executable. A bare name is looked up on PATH (ACP needs an absolute path); a relative path resolves against the session folder. Supports ${env:NAME}, ${userHome}, ${workspaceFolder} and ${cwd}."
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "env": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "stdio: environment variables. Use ${env:NAME} for secrets; values are redacted in the protocol log."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "http/sse: the server URL."
+                  },
+                  "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "http/sse: request headers, e.g. `Authorization: Bearer ${env:GITHUB_TOKEN}`. Values are redacted in the protocol log."
+                  }
+                }
+              },
+              {
+                "type": "null",
+                "description": "Removes a server of this name defined by an earlier source."
+              }
+            ]
+          },
+          "markdownDescription": "MCP servers passed to every session Sunbeam starts, loads or resumes (ACP `mcpServers`), by name: `{\"github\": {\"type\": \"http\", \"url\": \"https://api.githubcopilot.com/mcp/\", \"headers\": {\"Authorization\": \"Bearer ${env:GITHUB_TOKEN}\"}}}` or `{\"playwright\": {\"command\": \"npx\", \"args\": [\"@playwright/mcp@latest\"]}}`. User and workspace values are merged. Servers in the session folder's `.mcp.json` are added too (except for Claude Agent, which reads it itself; see `readMcpJson` in `#sunbeam.harnesses#`), and a harness's own `mcpServers` win on a name clash. Servers using a transport the agent does not advertise are skipped with a warning."
         },
         "sunbeam.registryUrl": {
           "type": "string",

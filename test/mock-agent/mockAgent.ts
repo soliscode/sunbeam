@@ -10,6 +10,7 @@
  * Strings in steps may use `${cwd}` and `${sessionId}`.
  */
 import { readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 // Unstable entries: their request schemas keep initial `configOptions` (#28), which the stable ones strip.
 import * as v1 from '@agentclientprotocol/sdk/unstable';
@@ -46,6 +47,8 @@ export type Step =
   | { quotaUpdate: Json }
   /** Say `system-prompt:<json>` with the `systemPrompt` of the session's last setup request (#55), or `none`. */
   | { saySystemPrompt: true }
+  /** Say `mcp-servers:<json>` with the `mcpServers` of the session's last setup request (#66), or `none`. */
+  | { sayMcpServers: true }
   /**
    * Say `prompt-blocks:<list>` (#59): the last prompt's blocks, `text`, `resource_link`, … and images as
    * `image/png:<width>x<height>` (PNG size from its header; `?` for other types), with `@<uri>` when present.
@@ -125,6 +128,12 @@ export interface Scenario {
    * only. Without it, a setup request carrying `systemPrompt` fails with -32602, as do `override` and empty content.
    */
   systemPrompt?: boolean | undefined;
+  /**
+   * MCP transports to advertise (#66). v1: `http`/`sse` in `mcpCapabilities` (stdio is baseline); v2: `stdio`/`http`
+   * in `session.mcp`. A setup request with a server of another transport, a relative stdio `command` or a duplicate
+   * name fails with -32602, as the spec requires.
+   */
+  mcp?: { stdio?: boolean; http?: boolean; sse?: boolean } | undefined;
   /** Advertise image prompts (#59; v1 `promptCapabilities.image`, v2 `session.prompt.image`). */
   images?: boolean | undefined;
   /**
@@ -152,6 +161,8 @@ const sessions = new Map<
     steered?: ((text: string) => void) | undefined;
     /** `systemPrompt` of the last setup request (#55). */
     systemPrompt?: unknown;
+    /** `mcpServers` of the last setup request (#66). */
+    mcpServers?: unknown;
     /** Blocks of the last `session/prompt` (#59). */
     lastPrompt?: readonly unknown[] | undefined;
   }
@@ -237,6 +248,9 @@ async function runSteps(
         );
       } else if ('sayPromptBlocks' in step) {
         await say(`prompt-blocks:${(session.lastPrompt ?? []).map(describeBlock).join(',')}`);
+      } else if ('sayMcpServers' in step) {
+        const servers = sessions.get(sessionId)?.mcpServers;
+        await say(`mcp-servers:${servers === undefined ? 'none' : JSON.stringify(servers)}`);
       } else if ('saySystemPrompt' in step) {
         const sp = sessions.get(sessionId)?.systemPrompt;
         await say(`system-prompt:${sp === undefined ? 'none' : JSON.stringify(sp)}`);
@@ -353,6 +367,9 @@ function v1Capabilities(): Json {
         ...(scenario.sessionOptions ? { options: {} } : {}),
         ...(scenario.systemPrompt ? { systemPrompt: {} } : {}),
       },
+      ...(scenario.mcp
+        ? { mcpCapabilities: { http: !!scenario.mcp.http, sse: !!scenario.mcp.sse } }
+        : {}),
       ...(scenario.quota ? { quota: {} } : {}),
     }
   );
@@ -367,10 +384,46 @@ function v2Capabilities(): Json {
         additionalDirectories: {},
         ...(scenario.sessionOptions ? { options: {} } : {}),
         ...(scenario.systemPrompt ? { systemPrompt: {} } : {}),
+        ...(scenario.mcp
+          ? {
+              mcp: {
+                ...(scenario.mcp.stdio ? { stdio: {} } : {}),
+                ...(scenario.mcp.http ? { http: {} } : {}),
+              },
+            }
+          : {}),
       },
       ...(scenario.quota ? { quota: {} } : {}),
     }
   );
+}
+
+/**
+ * Checks a setup request's `mcpServers` as an agent must (#66): advertised transports only (v1: stdio is baseline
+ * and has no `type`), an absolute stdio `command`, unique names. Returns the list to keep, or an error message.
+ */
+function checkMcpServers(params: unknown, version: 1 | 2): { value?: unknown; error?: string } {
+  const servers = (params as { mcpServers?: unknown } | null)?.mcpServers;
+  if (servers === undefined) return {};
+  if (!Array.isArray(servers)) return { error: 'mcpServers must be an array' };
+  const names = new Set<string>();
+  for (const raw of servers as Json[]) {
+    const name = raw['name'];
+    if (typeof name !== 'string' || names.has(name))
+      return { error: `duplicate or missing MCP server name ${String(name)}` };
+    names.add(name);
+    const type =
+      typeof raw['type'] === 'string' ? raw['type'] : version === 1 ? 'stdio' : undefined;
+    const advertised =
+      type === 'stdio'
+        ? version === 1 || !!scenario.mcp?.stdio
+        : !!scenario.mcp?.[type as 'http' | 'sse'];
+    if (version === 2 && type === 'sse') return { error: 'sse is not a v2 MCP transport' };
+    if (!advertised) return { error: `MCP transport ${type ?? '(none)'} is not supported` };
+    if (type === 'stdio' && !isAbsolute(String(raw['command'])))
+      return { error: `MCP server ${name}: command must be absolute` };
+  }
+  return { value: servers };
 }
 
 /**
@@ -475,12 +528,19 @@ const v1Agent = v1
     if (!authenticated) throw v1.RequestError.authRequired();
     const sp = checkSystemPrompt(params);
     if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
+    const mcp = checkMcpServers(params, 1);
+    if (mcp.error) throw v1.RequestError.invalidParams(undefined, mcp.error);
     const sessionId = newSessionId();
     afterSetup(1, client, sessionId, params.cwd, scenario.afterNew);
     const config = scenario.configOptions
       ? (JSON.parse(JSON.stringify(scenario.configOptions)) as Json[])
       : undefined;
-    sessions.set(sessionId, { cwd: params.cwd, config, systemPrompt: sp.value });
+    sessions.set(sessionId, {
+      cwd: params.cwd,
+      config,
+      systemPrompt: sp.value,
+      mcpServers: mcp.value,
+    });
     applyInitialOptions(params, config);
     return {
       sessionId,
@@ -498,7 +558,13 @@ const v1Agent = v1
     if (!v1Capabilities()['loadSession']) throw v1.RequestError.methodNotFound('session/load');
     const sp = checkSystemPrompt(params);
     if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
-    sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });
+    const mcp = checkMcpServers(params, 1);
+    if (mcp.error) throw v1.RequestError.invalidParams(undefined, mcp.error);
+    sessions.set(params.sessionId, {
+      cwd: params.cwd,
+      systemPrompt: sp.value,
+      mcpServers: mcp.value,
+    });
     afterSetup(1, client, params.sessionId, params.cwd);
     if (scenario.replayDelayMs) await sleep(scenario.replayDelayMs);
     for (const update of expand(scenario.replay?.v1 ?? [], {
@@ -519,7 +585,13 @@ const v1Agent = v1
       });
     const sp = checkSystemPrompt(params);
     if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
-    sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });
+    const mcp = checkMcpServers(params, 1);
+    if (mcp.error) throw v1.RequestError.invalidParams(undefined, mcp.error);
+    sessions.set(params.sessionId, {
+      cwd: params.cwd,
+      systemPrompt: sp.value,
+      mcpServers: mcp.value,
+    });
     afterSetup(1, client, params.sessionId, params.cwd);
     return {};
   })
@@ -623,15 +695,23 @@ const v2Agent = v2
     if (!authenticated) throw v2.RequestError.authRequired();
     const sp = checkSystemPrompt(params);
     if (sp.error) throw v2.RequestError.invalidParams(undefined, sp.error);
+    const mcp = checkMcpServers(params, 2);
+    if (mcp.error) throw v2.RequestError.invalidParams(undefined, mcp.error);
     const sessionId = newSessionId();
     afterSetup(2, client, sessionId, params.cwd, scenario.afterNew);
-    sessions.set(sessionId, { cwd: params.cwd, systemPrompt: sp.value });
+    sessions.set(sessionId, { cwd: params.cwd, systemPrompt: sp.value, mcpServers: mcp.value });
     return { sessionId };
   })
   .onRequest(v2.methods.agent.session.resume, async ({ params, client }) => {
     const sp = checkSystemPrompt(params);
     if (sp.error) throw v2.RequestError.invalidParams(undefined, sp.error);
-    sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });
+    const mcp = checkMcpServers(params, 2);
+    if (mcp.error) throw v2.RequestError.invalidParams(undefined, mcp.error);
+    sessions.set(params.sessionId, {
+      cwd: params.cwd,
+      systemPrompt: sp.value,
+      mcpServers: mcp.value,
+    });
     if (params.replayFrom) {
       for (const update of expand(scenario.replay?.v2 ?? [], {
         cwd: params.cwd,
