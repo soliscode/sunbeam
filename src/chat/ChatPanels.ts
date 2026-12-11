@@ -12,7 +12,7 @@ import { type PromptAttachment, type QueuedPrompt, type SessionNode } from '../m
 import { type TranscriptTarget } from '../model/transcriptSearch';
 import { errorMessage, type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
-import { ImageRegistry } from './imageRegistry';
+import { ImageRegistry, imageSync } from './imageRegistry';
 import {
   chatImageKeys,
   chatItemIdOf,
@@ -378,9 +378,9 @@ class ChatPanel implements vscode.Disposable {
     const items = chatItems(this.ctx, node);
     this.sent = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
     this.sentOrder = items.map((i) => i.id);
-    // A snapshot follows a (re)load of the webview: it has no image data yet.
+    // A snapshot renders the chat afresh: the webview starts its image data over too.
     this.sentImages.clear();
-    this.sendImages(items);
+    this.sendImages(items, items, true);
     this.post({ type: 'snapshot', view: this.view(node), items });
     this.postAttachments();
     if (this.pendingInput) {
@@ -412,7 +412,7 @@ class ChatPanel implements vscode.Disposable {
       order.length !== this.sentOrder.length || order.some((id, i) => this.sentOrder[i] !== id);
     this.sent = next;
     this.sentOrder = order;
-    this.sendImages(changed);
+    this.sendImages(items, changed);
     this.post({
       type: 'update',
       view: this.view(node),
@@ -525,17 +525,32 @@ class ChatPanel implements vscode.Disposable {
     if (draft) this.restoreInput(draft);
   }
 
-  /** Image data the items show that the webview does not have yet (#59), before the items themselves. */
-  private sendImages(items: readonly ChatItem[]): void {
+  /**
+   * Image data (#59), before the items that show it: what the changed items show that the webview does not have
+   * yet, and which keys no item shows any more (the webview drops their data). `reset`: a snapshot, the webview
+   * starts over.
+   */
+  private sendImages(
+    items: readonly ChatItem[],
+    changed: readonly ChatItem[],
+    reset = false,
+  ): void {
+    const { send, drop } = imageSync(this.sentImages, chatImageKeys(items), chatImageKeys(changed));
     const images: { key: string; mimeType: string; data: string }[] = [];
-    for (const key of chatImageKeys(items)) {
-      if (this.sentImages.has(key)) continue;
+    for (const key of send) {
       const image = this.ctx.images?.get(key);
       if (!image) continue;
       this.sentImages.add(key);
       images.push({ key, ...image });
     }
-    if (images.length) this.post({ type: 'images', images });
+    for (const key of drop) this.sentImages.delete(key);
+    if (images.length || drop.length || reset)
+      this.post({
+        type: 'images',
+        images,
+        ...(drop.length ? { drop } : {}),
+        ...(reset ? { reset: true } : {}),
+      });
   }
 
   private postAttachments(): void {

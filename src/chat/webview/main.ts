@@ -1701,6 +1701,7 @@ function reportRendered(): void {
       inline: list.querySelectorAll('img.inline-image').length,
       placeholders: list.querySelectorAll('.image-placeholder').length,
       thumbnails: chips.querySelectorAll('img.chip-thumb').length,
+      stored: imageData.size,
     },
     untitledButtons: untitledButtons(document),
     markdown: renderedMarkdown(),
@@ -1873,6 +1874,8 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       reportRendered();
       return;
     case 'images':
+      if (msg.reset) imageData.clear();
+      for (const key of msg.drop ?? []) imageData.delete(key);
       for (const i of msg.images) imageData.set(i.key, { mimeType: i.mimeType, data: i.data });
       return;
     case 'prepareImage':

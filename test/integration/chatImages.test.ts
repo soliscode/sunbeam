@@ -87,6 +87,11 @@ suite('Chat images (integration, #59)', function () {
     // Two thumbnails in the user message, the tool call's screenshot and the agent's image.
     await waitFor(() => rendered(id)?.images?.inline === 4, 10_000, 'inline images');
     assert.equal(rendered(id)?.images?.placeholders, 0);
+    // The agent re-sent the screenshot (same image in a later tool_call_update) and showed it again in its
+    // message: the webview keeps one copy per distinct image (pasted, resized, screenshot), none twice.
+    await waitFor(() => agentSaid(id, 'Screenshot re-sent.'), 10_000, 'the re-send arrived');
+    assert.equal(rendered(id)?.images?.inline, 4);
+    assert.equal(rendered(id)?.images?.stored, 3);
 
     // Clicking an image opens it in VS Code (a temp file under sunbeam-images).
     api.chat.testClick(id, '.message.agent .image-button');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type ChatContext, chatImageKeys, chatItems } from '../../src/chat/chatPresentation';
 import { imageAttachmentProblem } from '../../src/chat/imageAttachments';
-import { ImageRegistry } from '../../src/chat/imageRegistry';
+import { ImageRegistry, imageSync } from '../../src/chat/imageRegistry';
 import {
   extensionForMime,
   formatBytes,
@@ -172,13 +172,16 @@ suite('Image attachments in the chat (#59)', () => {
     assert.equal(formatBytes(1.25 * 1024 * 1024), '1.3 MB');
   });
 
-  test('ImageRegistry: one key per block, weakly held, invalid images get none', () => {
+  test('ImageRegistry: keys follow the content, invalid images get none', () => {
     const images = new ImageRegistry();
     const block = { type: 'image', data: png, mimeType: 'image/PNG' };
     const key = images.key(block);
     assert.ok(key);
+    assert.match(key, /^img-png-[\w-]{22}$/);
     assert.equal(images.key(block), key, 'same block, same key');
-    assert.notEqual(images.key({ ...block }), key, 'keys follow block identity');
+    assert.equal(images.key({ ...block }), key, 'a re-sent copy keeps the key');
+    assert.notEqual(images.key({ ...block, data: 'YWJj' }), key, 'other data, other key');
+    assert.notEqual(images.key({ ...block, mimeType: 'image/webp' }), key, 'other type, other key');
     assert.deepEqual(images.get(key), { mimeType: 'image/png', data: png });
     assert.equal(images.key({ type: 'image', data: png, mimeType: 'image/svg+xml' }), undefined);
     assert.equal(images.key({ type: 'image', mimeType: 'image/png', bytes: 3 }), undefined);
@@ -248,6 +251,33 @@ suite('Image attachments in the chat (#59)', () => {
       'user, agent and tool image (no key for the placeholder)',
     );
     assert.ok(!JSON.stringify(items).includes('YWJj'), 'items carry keys, not image data');
+
+    // The agent re-sends the tool call's content (new block objects, same image): the item does not change.
+    const before = JSON.stringify(items.find((i) => i.kind === 'tool'));
+    store.apply('s', [
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 'c1',
+        replace: false,
+        patch: { content: [{ type: 'content', content: { ...image } }] },
+      },
+    ]);
+    const after = chatItems(ctx, store.get('s')!).find((i) => i.kind === 'tool');
+    assert.ok(after?.kind === 'tool');
+    assert.equal(after.blocks[0]?.type === 'image' && after.blocks[0].key, key, 'same key');
+    assert.notEqual(JSON.stringify(after), before, 'the placeholder block went away');
+  });
+
+  test('imageSync: send what the webview lacks, drop what no item shows', () => {
+    assert.deepEqual(imageSync(new Set(), ['a', 'b'], ['a', 'b', 'a']), {
+      send: ['a', 'b'],
+      drop: [],
+    });
+    assert.deepEqual(imageSync(new Set(['a', 'b']), ['a', 'c'], ['c']), {
+      send: ['c'],
+      drop: ['b'],
+    });
+    assert.deepEqual(imageSync(new Set(['a']), ['a'], ['a']), { send: [], drop: [] });
   });
 
   test('webview messages: image attach, drops and open are validated', () => {

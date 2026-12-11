@@ -438,6 +438,8 @@ export interface RenderedImages {
   placeholders: number;
   /** Thumbnails in the composer's attachment chips. */
   thumbnails: number;
+  /** Images whose data the webview holds (one per distinct image the chat shows). */
+  stored: number;
 }
 
 /** The composer's button row (#91, integration tests). */
@@ -534,8 +536,16 @@ export type HostMessage =
   /** `order`: all item ids in order (only when it changed); `items`: new or changed items. */
   | { type: 'update'; view: ChatView; items: ChatItem[]; order?: string[] | undefined }
   | { type: 'attachments'; attachments: AttachmentView[] }
-  /** Image data for `ImageView.key`s (#59), sent before the first item that shows them. */
-  | { type: 'images'; images: { key: string; mimeType: string; data: string }[] }
+  /**
+   * Image data for `ImageView.key`s (#59), sent before the first item that shows them. `drop`: keys no item shows
+   * any more; `reset`: a snapshot follows, forget all other image data first.
+   */
+  | {
+      type: 'images';
+      images: { key: string; mimeType: string; data: string }[];
+      drop?: string[] | undefined;
+      reset?: boolean | undefined;
+    }
   /** An image file dropped from the Explorer (#59), read by the host: downscale it and send `attachImage`. */
   | { type: 'prepareImage'; name: string; mimeType: string; data: string; uri: string }
   /** A short notice under the composer (#59), e.g. why an image was not attached. */

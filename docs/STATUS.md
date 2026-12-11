@@ -397,13 +397,18 @@ Branch: `feature/59-image-attachments`. Requirements and decisions: #59 and its 
   `application/vnd.code.uri-list` or `text/uri-list`: the host reads image files (refused over 40 MB before reading)
   and hands them back (`prepareImage`) for the same resize path. Notices show under the composer for 8 s.
 - **Rendering:** chat items are compared as JSON on every update, so they carry `ImageView { mimeType, key?, bytes? }`
-  instead of data. `ImageRegistry` (shared by all panels) keys image blocks by object identity and holds them weakly;
-  each panel sends an image's data once (`images` message) before the items that show it, and again after a webview
-  reload. A block without data, or of a type that is not accepted, shows a placeholder. Opening writes the image to
+  instead of data. `ImageRegistry` (shared by all panels) keys image blocks by content (`img-<type>-<sha256 prefix>`,
+  hashed once per block object) and holds them weakly. Each panel sends an image's data once (`images` message)
+  before the items that show it; the same message lists keys no item shows any more (`drop`), and a snapshot resets
+  the webview's image data (`reset`), so the webview holds one copy per distinct image the chat shows. A block
+  without data, or of a type that is not accepted, shows a placeholder. Opening writes the image to
   `<tmpdir>/sunbeam-images/<sha256 prefix>.<ext>` and runs `vscode.open`.
-- **Small decisions (Claude):** a tool call update that re-sends its content creates new block objects, so that image
-  is keyed and sent again (rare). The webview keeps received image data for the life of the page. Paste keeps the
-  clipboard's text when it has both text and an image (e.g. copied from a browser) and attaches the image too.
+- **Re-sent images (review finding, 2026-12-10):** keys used to follow block object identity, so a `tool_call_update`
+  or v2 message upsert re-sending the same image got a new key, changed the item and sent the data again, and the
+  webview never dropped old copies. Keys now follow the content and the webview prunes unused data; the v1 mock
+  scenario re-sends its screenshot and the integration test checks one copy per distinct image.
+- **Small decisions (Claude):** paste keeps the clipboard's text when it has both text and an image (e.g. copied
+  from a browser) and attaches the image too.
 - **Not verified by eye:** dropping from Finder or the Explorer in a real window (VS Code may need Shift held to drop
   into a webview instead of opening the file); thumbnails and inline images in Light+, Dark+ and high contrast.
 - **Tests:** unit `images.test.ts` (image blocks and capability fallback, base64 sizes, cache stripping, adapter

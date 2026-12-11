@@ -1,8 +1,11 @@
 /**
  * Image data for the chat webviews (#59). Chat items are compared as JSON on every update, so they carry only a
- * short key per image; each panel sends an image's data once (`images` message). Keys follow the content block
- * objects in the store (by identity), and the registry holds them weakly: images leave memory with their session.
+ * short key per image; each panel sends an image's data once (`images` message). Keys follow the image's content
+ * (type and a hash of the data), so an agent re-sending the same image (a `tool_call_update` with the same content,
+ * a v2 message upsert) keeps its key: the item's JSON does not change and the data is not sent again. The hash is
+ * computed once per block object. Blocks are held weakly: images leave memory with their session.
  */
+import { createHash } from 'node:crypto';
 import { imageDataUri } from './webview/images';
 
 /** Dead references are swept after this many new keys. */
@@ -11,28 +14,27 @@ const SWEEP_EVERY = 64;
 export class ImageRegistry {
   /** Block → key; '' for blocks that are not acceptable images (checked once, the data can be large). */
   private readonly keys = new WeakMap<object, string>();
+  /** Key → a live block with that content (any of them: they hold the same data). */
   private readonly blocks = new Map<string, WeakRef<Record<string, unknown>>>();
-  private seq = 0;
+  private added = 0;
 
   /** The key of an image block with valid data of an accepted type; undefined otherwise. */
   key(block: Record<string, unknown>): string | undefined {
-    const known = this.keys.get(block);
-    if (known !== undefined) return known || undefined;
-    const { data, mimeType } = block;
-    const ok =
-      typeof data === 'string' && typeof mimeType === 'string' && !!imageDataUri(mimeType, data);
-    if (!ok) {
-      this.keys.set(block, '');
-      return undefined;
+    let key = this.keys.get(block);
+    if (key === undefined) {
+      key = contentKey(block);
+      this.keys.set(block, key);
     }
-    const key = `img${++this.seq}`;
-    this.keys.set(block, key);
-    this.blocks.set(key, new WeakRef(block));
-    if (this.seq % SWEEP_EVERY === 0) this.sweep();
+    if (!key) return undefined;
+    // The block the key points at may be gone (replaced by a re-sent copy): point it at this live one.
+    if (!this.blocks.get(key)?.deref()) {
+      this.blocks.set(key, new WeakRef(block));
+      if (++this.added % SWEEP_EVERY === 0) this.sweep();
+    }
     return key;
   }
 
-  /** The image behind a key, while its block is alive. */
+  /** The image behind a key, while a block with its content is alive. */
   get(key: string): { mimeType: string; data: string } | undefined {
     const block = this.blocks.get(key)?.deref();
     if (!block) {
@@ -45,4 +47,32 @@ export class ImageRegistry {
   private sweep(): void {
     for (const [key, ref] of this.blocks) if (!ref.deref()) this.blocks.delete(key);
   }
+}
+
+/** `img-<type>-<hash>` for an acceptable image block; '' otherwise. */
+function contentKey(block: Record<string, unknown>): string {
+  const { data, mimeType } = block;
+  if (typeof data !== 'string' || typeof mimeType !== 'string' || !imageDataUri(mimeType, data))
+    return '';
+  const type = mimeType.toLowerCase().replace(/^image\//, '');
+  const hash = createHash('sha256').update(data).digest('base64url').slice(0, 22);
+  return `img-${type}-${hash}`;
+}
+
+/**
+ * What a panel sends with a snapshot or update (#59): the data for keys the changed items show that the webview
+ * does not have yet, and the keys it holds that no item shows any more (so it can drop their data).
+ */
+export function imageSync(
+  sent: ReadonlySet<string>,
+  /** Keys every current item shows. */
+  shown: readonly string[],
+  /** Keys the items being sent show. */
+  changed: readonly string[],
+): { send: string[]; drop: string[] } {
+  const all = new Set(shown);
+  return {
+    send: [...new Set(changed)].filter((k) => !sent.has(k)),
+    drop: [...sent].filter((k) => !all.has(k)),
+  };
 }
