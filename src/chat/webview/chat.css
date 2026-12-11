@@ -1263,3 +1263,68 @@ summary:focus-visible {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+
+/* Image attachments (#59): thumbnails in the chips, notices under the composer, and the drop target. */
+.chip-thumb {
+  width: 20px;
+  height: 20px;
+  object-fit: cover;
+  border-radius: 3px;
+}
+
+.image-chip {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-notice {
+  margin-top: 4px;
+  color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground));
+}
+
+.composer.drop-target {
+  outline: 1px dashed var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+/* Inline images (#59): tool output, agent and user messages. Click opens VS Code's image preview. */
+.image-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.image-button {
+  display: inline-block;
+  padding: 0;
+  border: 1px solid var(--vscode-widget-border, transparent);
+  border-radius: 4px;
+  background: transparent;
+  cursor: zoom-in;
+  max-width: 100%;
+}
+
+.image-button:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.inline-image {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 3px;
+}
+
+.message.user .inline-image {
+  max-height: 120px;
+}
+
+.image-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

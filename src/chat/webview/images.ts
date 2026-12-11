@@ -1,0 +1,93 @@
+/**
+ * Image attachment limits and helpers (#59), shared by the chat webview and the extension host (pure, no DOM).
+ */
+
+/** Image types accepted as attachments and rendered inline (no SVG: it can carry scripts and links). */
+const IMAGE_MIME_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+/**
+ * Largest image sent to the agent, after downscaling, measured as base64 like the API measures it: Amazon Bedrock's
+ * per-image limit (the Claude API allows 10 MB), so an image fits whichever backend the agent uses.
+ */
+export const MAX_IMAGE_BASE64 = 5 * 1024 * 1024;
+/** The limit in words: about 3.75 MB of image data. */
+const IMAGE_LIMIT_TEXT = '5 MB once base64-encoded, about 3.75 MB of image data';
+/** Images wider or taller than this are downscaled before they are attached. */
+const MAX_IMAGE_SIDE = 2000;
+/** Images attached to one prompt at most. */
+export const MAX_IMAGES = 10;
+/** Image files read from disk (Explorer drops) larger than this are refused before reading. */
+export const MAX_IMAGE_FILE_BYTES = 40 * 1024 * 1024;
+
+export const NO_IMAGES_NOTICE = 'This agent does not accept images.';
+export const IMAGE_TYPES_NOTICE = 'Only PNG, JPEG, GIF and WebP images can be attached.';
+export const TOO_MANY_IMAGES_NOTICE = `A prompt can carry at most ${MAX_IMAGES} images.`;
+
+/** The base64 length of `bytes` bytes of data (with padding). */
+export function base64Length(bytes: number): number {
+  return Math.ceil(bytes / 3) * 4;
+}
+
+/** Whether `bytes` bytes of image data fit `MAX_IMAGE_BASE64` once base64-encoded. */
+export function fitsImageLimit(bytes: number): boolean {
+  return base64Length(bytes) <= MAX_IMAGE_BASE64;
+}
+
+/** Why an image of `bytes` bytes is refused (`after` adds "even after resizing"). */
+export function imageTooLargeNotice(name: string, bytes: number, after = false): string {
+  return `${name} is too large${after ? ', even after resizing' : ''} (${formatBytes(bytes)}; the limit is ${IMAGE_LIMIT_TEXT}).`;
+}
+
+const EXTENSION_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
+
+export function isImageMime(mimeType: string): boolean {
+  return IMAGE_MIME_TYPES.includes(mimeType.toLowerCase());
+}
+
+/** The image type of a file name or path by its extension, if it is an accepted image. */
+export function imageMimeForName(name: string): string | undefined {
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? undefined : EXTENSION_TYPES[name.slice(dot + 1).toLowerCase()];
+}
+
+/** The file extension for an image type (`png` for unknown types). */
+export function extensionForMime(mimeType: string): string {
+  return mimeType === 'image/jpeg' ? 'jpg' : (mimeType.split('/')[1] ?? 'png');
+}
+
+/** Size fitting `max` on both sides, keeping the aspect ratio; unchanged when it already fits. */
+export function scaledSize(
+  width: number,
+  height: number,
+  max = MAX_IMAGE_SIDE,
+): { width: number; height: number } {
+  const longest = Math.max(width, height);
+  if (longest <= max) return { width, height };
+  const f = max / longest;
+  return { width: Math.max(1, Math.round(width * f)), height: Math.max(1, Math.round(height * f)) };
+}
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+export function isBase64(data: string): boolean {
+  return data.length % 4 === 0 && BASE64.test(data);
+}
+
+/** A `data:` URI for an accepted image type with well-formed base64 data; undefined otherwise. */
+export function imageDataUri(mimeType: string, data: string): string | undefined {
+  return isImageMime(mimeType) && data !== '' && isBase64(data)
+    ? `data:${mimeType.toLowerCase()};base64,${data}`
+    : undefined;
+}
+
+/** `1.2 MB`, `340 KB`. */
+export function formatBytes(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}

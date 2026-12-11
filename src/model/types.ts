@@ -505,6 +505,8 @@ interface SessionCapabilities {
   quota?: boolean | undefined;
   /** Input can be sent into the running turn (#84). */
   steering?: boolean | undefined;
+  /** Prompts can carry images (#59): `image` in v1 `promptCapabilities` / v2 `session.prompt`. */
+  images?: boolean | undefined;
 }
 
 /**
@@ -535,14 +537,16 @@ export type ConnectionIssue =
 /** Where the transcript shown for a session came from. */
 type HistorySource = 'live' | 'replay' | 'cache';
 
-/** A file or selection attached to a prompt. */
+/** A file, selection or image attached to a prompt. */
 export interface PromptAttachment {
-  /** `file:` URI. */
+  /** `file:` URI; empty for a pasted image. */
   uri: string;
   /** Display name (relative path, or `file.ts:10-20` for a selection). */
   name: string;
   /** Selection text (embedded context); omitted for a file reference. */
   text?: string | undefined;
+  /** Image (#59), sent as an ACP `image` block: base64 `data` (no `data:` prefix) and its MIME type. */
+  image?: { data: string; mimeType: string } | undefined;
 }
 
 /** A prompt typed while the agent was busy; sent when the session is idle again. */

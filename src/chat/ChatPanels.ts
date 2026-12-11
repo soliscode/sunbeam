@@ -1,4 +1,6 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type LinkService } from '../links/LinkService';
@@ -8,9 +10,11 @@ import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
 import { type PromptAttachment, type QueuedPrompt, type SessionNode } from '../model/types';
 import { type TranscriptTarget } from '../model/transcriptSearch';
-import { type Logger } from '../util/logger';
+import { errorMessage, type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
+import { ImageRegistry, imageSync } from './imageRegistry';
 import {
+  chatImageKeys,
   chatItemIdOf,
   chatItems,
   chatView,
@@ -25,12 +29,23 @@ import { fixPrompt } from './reviewFindings';
 import { FileExistenceCache, isFileInRoots } from './fileExistence';
 import { type PromptTarget } from './promptEditor';
 import { isString, parseWebviewMessage } from './webviewMessages';
+import { imageAttachmentProblem, imagesNotRestoredNotice } from './imageAttachments';
+import {
+  extensionForMime,
+  imageDataUri,
+  imageMimeForName,
+  MAX_IMAGE_FILE_BYTES,
+  MAX_IMAGES,
+  NO_IMAGES_NOTICE,
+  TOO_MANY_IMAGES_NOTICE,
+} from './webview/images';
 import {
   type AttachmentView,
   type ChatItem,
   type ComposerPrompt,
   type HostMessage,
   type RenderedComposer,
+  type RenderedImages,
   type RenderedItem,
   type RenderedMarkdown,
   type RenderedScroll,
@@ -38,6 +53,7 @@ import {
   type RenderedTheme,
   type RenderedToolGroup,
   type RenderedButton,
+  type TestFile,
   type RenderedHeaderToggle,
   type RenderedTooltip,
   type WebviewMessage,
@@ -187,6 +203,10 @@ export interface RenderedChat {
   inputHint: string;
   /** Attachment chip labels (#62). */
   attachments: string[];
+  /** The notice under the composer (#59; empty when none). */
+  composerNotice?: string | undefined;
+  /** Inline images and placeholders (#59). */
+  images?: RenderedImages | undefined;
   /** Buttons without a hover tooltip (#108); should be empty. */
   untitledButtons: string[];
   /** Highlighting, math, Mermaid and CSP violations (#69). */
@@ -231,6 +251,8 @@ class ChatPanel implements vscode.Disposable {
   /** JSON of each item as last sent, by id; order as last sent. */
   private sent = new Map<string, string>();
   private sentOrder: string[] = [];
+  /** Image keys whose data the webview has (#59). */
+  private readonly sentImages = new Set<string>();
   private readonly attachments = new Map<string, { label: string; attachment: PromptAttachment }>();
   private attachmentSeq = 0;
   private pendingScroll: ScrollTarget | undefined;
@@ -309,7 +331,9 @@ class ChatPanel implements vscode.Disposable {
           mod?: boolean | undefined;
         }
       | { type: 'testHover'; selector: string }
-      | { type: 'testWidth'; width?: number | undefined },
+      | { type: 'testWidth'; width?: number | undefined }
+      | { type: 'testPaste'; files: TestFile[] }
+      | { type: 'testDrop'; files?: TestFile[] | undefined; uris?: string[] | undefined },
   ): void {
     const seq = ++this.testSeq;
     const full: HostMessage = { ...message, seq };
@@ -354,6 +378,9 @@ class ChatPanel implements vscode.Disposable {
     const items = chatItems(this.ctx, node);
     this.sent = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
     this.sentOrder = items.map((i) => i.id);
+    // A snapshot renders the chat afresh: the webview starts its image data over too.
+    this.sentImages.clear();
+    this.sendImages(items, items, true);
     this.post({ type: 'snapshot', view: this.view(node), items });
     this.postAttachments();
     if (this.pendingInput) {
@@ -385,6 +412,7 @@ class ChatPanel implements vscode.Disposable {
       order.length !== this.sentOrder.length || order.some((id, i) => this.sentOrder[i] !== id);
     this.sent = next;
     this.sentOrder = order;
+    this.sendImages(items, changed);
     this.post({
       type: 'update',
       view: this.view(node),
@@ -486,8 +514,30 @@ class ChatPanel implements vscode.Disposable {
 
   /** Puts a prompt back into the composer: its text above what is typed, its attachments as chips. */
   private restoreInput(prompt: QueuedPrompt): void {
-    for (const a of prompt.attachments) this.addAttachment(a);
+    // Images pass the same checks as pasted ones (#59): merged queued prompts can bring back more than the limit,
+    // and the agent may no longer accept images (it reconnected with other options).
+    let images = this.imageCount();
+    const dropped: string[] = [];
+    let reason = '';
+    for (const a of prompt.attachments) {
+      if (a.image) {
+        const problem = imageAttachmentProblem({
+          acceptsImages: this.acceptsImages(),
+          imageCount: images,
+          mimeType: a.image.mimeType,
+          data: a.image.data,
+        });
+        if (problem) {
+          dropped.push(a.name);
+          reason ||= problem;
+          continue;
+        }
+        images++;
+      }
+      this.addAttachment(a);
+    }
     this.post({ type: 'restoreInput', text: prompt.text });
+    if (dropped.length) this.notice(imagesNotRestoredNotice(dropped, reason));
   }
 
   /** Queued prompts handed back by a cancel or a disconnect, once the webview can show them. */
@@ -497,11 +547,40 @@ class ChatPanel implements vscode.Disposable {
     if (draft) this.restoreInput(draft);
   }
 
+  /**
+   * Image data (#59), before the items that show it: what the changed items show that the webview does not have
+   * yet, and which keys no item shows any more (the webview drops their data). `reset`: a snapshot, the webview
+   * starts over.
+   */
+  private sendImages(
+    items: readonly ChatItem[],
+    changed: readonly ChatItem[],
+    reset = false,
+  ): void {
+    const { send, drop } = imageSync(this.sentImages, chatImageKeys(items), chatImageKeys(changed));
+    const images: { key: string; mimeType: string; data: string }[] = [];
+    for (const key of send) {
+      const image = this.ctx.images?.get(key);
+      if (!image) continue;
+      this.sentImages.add(key);
+      images.push({ key, ...image });
+    }
+    for (const key of drop) this.sentImages.delete(key);
+    if (images.length || drop.length || reset)
+      this.post({
+        type: 'images',
+        images,
+        ...(drop.length ? { drop } : {}),
+        ...(reset ? { reset: true } : {}),
+      });
+  }
+
   private postAttachments(): void {
-    const attachments: AttachmentView[] = [...this.attachments].map(([id, a]) => ({
-      id,
-      label: a.label,
-    }));
+    const attachments: AttachmentView[] = [...this.attachments].map(([id, a]) => {
+      const image = a.attachment.image;
+      const thumbnail = image && imageDataUri(image.mimeType, image.data);
+      return { id, label: a.label, ...(thumbnail ? { thumbnail } : {}) };
+    });
     if (this.ready) this.post({ type: 'attachments', attachments });
   }
 
@@ -598,6 +677,15 @@ class ChatPanel implements vscode.Disposable {
       case 'removeAttachment':
         this.attachments.delete(msg.id);
         this.postAttachments();
+        return;
+      case 'attachImage':
+        this.attachImage(msg.name, msg.mimeType, msg.data, msg.uri);
+        return;
+      case 'dropUris':
+        await this.attachDropped(msg.uris);
+        return;
+      case 'openImage':
+        await openImage(msg.mimeType, msg.data, this.deps.log);
         return;
       case 'openLocation': {
         const location = this.ownsToolCall(msg.toolCallId)?.toolCalls.get(msg.toolCallId)
@@ -728,13 +816,106 @@ class ChatPanel implements vscode.Disposable {
     this.deps.broker.answerElicitation(key, { action: 'accept' });
   }
 
+  /** A file's name relative to the session's cwd (or the workspace when it is outside). */
+  private relativeLabel(uri: vscode.Uri, cwd: string | undefined): string {
+    const rel = cwd ? path.relative(cwd, uri.fsPath) : vscode.workspace.asRelativePath(uri);
+    return rel.startsWith('..') ? vscode.workspace.asRelativePath(uri) : rel;
+  }
+
+  private acceptsImages(): boolean {
+    const node = this.node();
+    return node?.kind === 'session' && node.capabilities?.images === true;
+  }
+
+  private imageCount(): number {
+    return [...this.attachments.values()].filter((a) => a.attachment.image).length;
+  }
+
+  private notice(text: string): void {
+    if (this.ready) this.post({ type: 'composerNotice', text });
+  }
+
+  /** A pasted or dropped image from the webview (#59), checked again here: the webview is untrusted. */
+  private attachImage(name: string, mimeType: string, data: string, uri?: string): void {
+    const problem = imageAttachmentProblem({
+      acceptsImages: this.acceptsImages(),
+      imageCount: this.imageCount(),
+      mimeType,
+      data,
+    });
+    if (problem) {
+      this.notice(problem);
+      return;
+    }
+    let fileUri = '';
+    if (uri) {
+      try {
+        fileUri = vscode.Uri.parse(uri, true).toString();
+      } catch {
+        // Not a URI: attach the image without one.
+      }
+    }
+    this.addAttachment({
+      uri: fileUri,
+      name: path.basename(name) || 'image',
+      image: { data, mimeType: mimeType.toLowerCase() },
+    });
+  }
+
+  /**
+   * URIs dragged into the composer (#59): image files are read and handed back to the webview to downscale,
+   * other files become file-reference chips like `@`. Folders and unreadable URIs are skipped with a notice.
+   */
+  private async attachDropped(uris: string[]): Promise<void> {
+    const cwd = this.deps.store.effectiveRoots(this.sessionId)?.cwd;
+    let images = this.imageCount();
+    for (const raw of uris) {
+      let uri: vscode.Uri;
+      try {
+        uri = vscode.Uri.parse(raw, true);
+      } catch {
+        continue;
+      }
+      const name = path.basename(uri.path);
+      try {
+        const stat = await vscode.workspace.fs.stat(uri);
+        if (stat.type & vscode.FileType.Directory) {
+          this.notice(`${name} is a folder; only files can be attached.`);
+          continue;
+        }
+        const mimeType = imageMimeForName(name);
+        if (!mimeType) {
+          this.addAttachment({ uri: uri.toString(), name: this.relativeLabel(uri, cwd) });
+          continue;
+        }
+        const problem = !this.acceptsImages()
+          ? NO_IMAGES_NOTICE
+          : images >= MAX_IMAGES
+            ? TOO_MANY_IMAGES_NOTICE
+            : stat.size > MAX_IMAGE_FILE_BYTES
+              ? `${name} is too large to attach.`
+              : undefined;
+        if (problem) {
+          this.notice(problem);
+          continue;
+        }
+        const data = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('base64');
+        images++;
+        if (this.ready)
+          this.post({ type: 'prepareImage', name, mimeType, data, uri: uri.toString() });
+      } catch (err) {
+        this.deps.log.warn(`Could not attach ${uri.toString()}: ${errorMessage(err)}`);
+        this.notice(`${name} could not be read.`);
+      }
+    }
+  }
+
   private async pickFile(): Promise<void> {
     const files = await vscode.workspace.findFiles('**/*', undefined, 5000);
     const cwd = this.deps.store.effectiveRoots(this.sessionId)?.cwd;
     const items = files
       .map((uri) => {
-        const rel = cwd ? path.relative(cwd, uri.fsPath) : vscode.workspace.asRelativePath(uri);
-        const label = rel.startsWith('..') ? vscode.workspace.asRelativePath(uri) : rel;
+        const label = this.relativeLabel(uri, cwd);
         return { label: path.basename(uri.fsPath), description: label, uri, rel: label };
       })
       .sort((a, b) => a.rel.localeCompare(b.rel));
@@ -751,6 +932,28 @@ class ChatPanel implements vscode.Disposable {
     for (const d of this.disposables) d.dispose();
     this.disposables.length = 0;
     this.onDispose();
+  }
+}
+
+/** Folder for images opened from the chat (#59), under the OS temp folder. */
+const IMAGE_DIR = path.join(os.tmpdir(), 'sunbeam-images');
+
+/**
+ * Opens an inline chat image (#59) in VS Code's image preview: written to a temp file named by its content hash,
+ * so opening the same image again reuses the file. Only accepted image types with valid base64 are written.
+ */
+async function openImage(mimeType: string, data: string, logger: Logger): Promise<void> {
+  if (!imageDataUri(mimeType, data)) return;
+  const bytes = Buffer.from(data, 'base64');
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  const file = path.join(IMAGE_DIR, `${hash}.${extensionForMime(mimeType.toLowerCase())}`);
+  try {
+    await fs.mkdir(IMAGE_DIR, { recursive: true });
+    await fs.writeFile(file, bytes);
+    await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file));
+  } catch (err) {
+    logger.warn(`Could not open the image: ${errorMessage(err)}`);
+    void vscode.window.showWarningMessage(`Could not open the image: ${errorMessage(err)}`);
   }
 }
 
@@ -789,6 +992,7 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
       locale: vscode.env.language,
       fileExists: (absPath, roots) => files.get(absPath, roots),
       prompts: () => deps.prompts?.() ?? [],
+      images: new ImageRegistry(),
     };
     this.disposables.push(
       vscode.window.registerWebviewPanelSerializer(CHAT_VIEW_TYPE, {
@@ -1009,6 +1213,15 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
 
   testWidth(sessionId: string, width: number | undefined): void {
     this.panels.get(sessionId)?.sendTest({ type: 'testWidth', width });
+  }
+
+  /** Test mode (#59): paste image files into the composer, or drop files or VS Code URIs onto it. */
+  testPaste(sessionId: string, files: TestFile[]): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testPaste', files });
+  }
+
+  testDrop(sessionId: string, drop: { files?: TestFile[]; uris?: string[] }): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testDrop', ...drop });
   }
 
   dispose(): void {

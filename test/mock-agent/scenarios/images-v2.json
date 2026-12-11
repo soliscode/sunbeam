@@ -1,0 +1,56 @@
+{
+  "protocolVersions": [2],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock Images v2",
+    "version": "1.0.0"
+  },
+  "images": true,
+  "prompt": {
+    "v2": [
+      {
+        "sayPromptBlocks": true
+      },
+      {
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-shot",
+          "title": "Take a screenshot",
+          "kind": "other",
+          "status": "completed",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "image",
+                "mimeType": "image/png",
+                "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+              }
+            }
+          ]
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-img",
+          "content": {
+            "type": "text",
+            "text": "Generated:"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-img",
+          "content": {
+            "type": "image",
+            "mimeType": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+          }
+        }
+      }
+    ]
+  }
+}

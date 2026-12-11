@@ -513,6 +513,46 @@ suite('SessionService against the mock agent', function () {
     await r.service.cancel(session.id).catch(() => undefined);
   });
 
+  test('steering: images the agent cannot take are reported once, when the prompt is sent (#59)', async () => {
+    const image = {
+      uri: '',
+      name: 'image.png',
+      image: { data: 'iVBORw0KGgo=', mimeType: 'image/png' },
+    };
+    const skipped = (id: string) => {
+      r!.store.flush();
+      return r!.store
+        .getSession(id)!
+        .transcript.filter((t) => t.kind === 'notice' && t.title === 'An image was not sent')
+        .length;
+    };
+    // A rejected steer queues the prompt: nothing was sent, so no notice yet.
+    r = rig(dir, 'steer-error');
+    const session = await r.service.startSession('mock', dir);
+    const turn = r.service.prompt(session.id, 'go');
+    await waitFor(() => r!.store.get(session.id)?.state === 'running', 5000, 'running');
+    await r.service.steer(session.id, 'look', [image]);
+    assert.deepEqual(
+      r.store.getSession(session.id)!.queuedPrompts.map((q) => q.text),
+      ['look'],
+    );
+    assert.equal(skipped(session.id), 0, 'queued, not sent');
+    await r.service.cancel(session.id);
+    await turn;
+    for (const c of r.connections) c.dispose();
+    await r.service.dispose();
+
+    // promptRequired resubmits through `submit`: one notice when it is finally sent, not one per path.
+    r = rig(dir, 'steer');
+    const s = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(s.id, true);
+    await r.service.steer(s.id, 'too late', [image]);
+    r.store.setPromptInFlight(s.id, false);
+    await waitFor(() => messages(r!.store, s.id).includes('user:too late'), 5000, 'sent');
+    assert.equal(skipped(s.id), 1);
+    await r.service.cancel(s.id).catch(() => undefined);
+  });
+
   test('steering: a rejected steer is queued with a notice; agents without steering queue (#84)', async () => {
     r = rig(dir, 'steer-error');
     const session = await r.service.startSession('mock', dir);

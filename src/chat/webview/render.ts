@@ -1,7 +1,9 @@
 import { appendAnsi } from './ansi';
 import { h, icon, themeColor } from './dom';
+import { formatBytes, imageDataUri } from './images';
 import { renderCode, renderMarkdown } from './markdown';
 import {
+  type ImageView,
   type ChatItem,
   type ElicitationFieldView,
   type DelegationState,
@@ -16,6 +18,47 @@ export interface RenderContext {
   open: Map<string, boolean>;
   /** Scrolls to a chat item and highlights it (a walkthrough's command reveals its tool card, #73). */
   reveal(itemId: string): void;
+  /** Image data by `ImageView.key` (#59), as received from the host. */
+  image(key: string): { mimeType: string; data: string } | undefined;
+}
+
+/**
+ * An image in the chat (#59): a `data:` image (accepted types only, so the CSP's `img-src data:` cannot load
+ * anything else) that opens in VS Code's image preview when clicked; a placeholder when there is no data.
+ */
+function imageElement(ctx: RenderContext, view: ImageView): HTMLElement {
+  const image = view.key ? ctx.image(view.key) : undefined;
+  const src = image && imageDataUri(image.mimeType, image.data);
+  const kind = view.mimeType.replace(/^image\//, '').toUpperCase();
+  const size = view.bytes === undefined ? '' : ` · ${formatBytes(view.bytes)}`;
+  if (!image || !src)
+    return h(
+      'div',
+      {
+        class: 'image-placeholder muted',
+        title: 'Image data is not kept after a reload',
+      },
+      icon('file-media'),
+      ` ${kind} image${size}`,
+    );
+  const button = h(
+    'button',
+    { class: 'image-button', title: `Open image in VS Code (${kind}${size})` },
+    h('img', { class: 'inline-image', src, alt: `${kind} image` }),
+  );
+  button.addEventListener('click', () => {
+    ctx.post({ type: 'openImage', mimeType: image.mimeType, data: image.data });
+  });
+  return button;
+}
+
+function imageRow(
+  ctx: RenderContext,
+  images: readonly ImageView[] | undefined,
+): HTMLElement | null {
+  return images?.length
+    ? h('div', { class: 'image-row' }, ...images.map((i) => imageElement(ctx, i)))
+    : null;
 }
 
 const TOOL_ICONS: Record<string, string> = {
@@ -230,7 +273,7 @@ function toolBlock(ctx: RenderContext, itemId: string, toolCallId: string, block
         ctx.post({ type: 'copy', text: code });
       });
     case 'image':
-      return h('div', { class: 'muted' }, icon('file-media'), ` ${block.mimeType}`);
+      return imageElement(ctx, block);
     case 'diff':
       return diffBlock(ctx, itemId, toolCallId, block);
     case 'changes':
@@ -834,6 +877,10 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
             ...item.attachments.map((a) => h('span', { class: 'chip' }, icon('file'), ` ${a}`)),
           ),
         );
+      {
+        const row = imageRow(ctx, item.images);
+        if (row) el.append(row);
+      }
       break;
     case 'agent':
       el = h(
@@ -842,6 +889,7 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
         ...(item.review
           ? item.review.map((p) => reviewPart(ctx, item.id, p))
           : [md(ctx, item.text)]),
+        imageRow(ctx, item.images),
       );
       break;
     case 'thought':
@@ -850,7 +898,9 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
         `${item.id}/thought`,
         false,
         [icon('lightbulb'), ' Thinking…'],
-        [md(ctx, item.text)],
+        [md(ctx, item.text), imageRow(ctx, item.images)].filter(
+          (n): n is HTMLElement => n !== null,
+        ),
         'thought',
       );
       break;

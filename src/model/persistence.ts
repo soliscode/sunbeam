@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { type Logger } from '../util/logger';
+import { withoutImageData } from './images';
 import {
   type CachedHistory,
   elicitationAnswers,
@@ -95,7 +96,14 @@ interface CacheFile {
  * the chat does not show it).
  */
 export function cacheSnapshot(node: SessionData, limit: number): CachedHistory {
-  const items = node.transcript.filter((t) => t.kind !== 'divider').slice(-limit);
+  const items = node.transcript
+    .filter((t) => t.kind !== 'divider')
+    .slice(-limit)
+    .map((t) =>
+      t.kind === 'message' && t.attachments
+        ? { ...t, attachments: withoutImageData(t.attachments) }
+        : t,
+    );
   const toolCalls: ToolCall[] = [];
   const plans: Plan[] = [];
   const interactions: Interaction[] = [];
@@ -105,7 +113,7 @@ export function cacheSnapshot(node: SessionData, limit: number): CachedHistory {
       const tc = node.toolCalls.get(t.toolCallId);
       if (tc) {
         const { rawOutput: _drop, ...rest } = tc;
-        toolCalls.push(rest);
+        toolCalls.push({ ...rest, content: withoutImageData(rest.content) });
       }
     } else if (t.kind === 'plan' && !seenPlans.has(t.planId)) {
       seenPlans.add(t.planId);

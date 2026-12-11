@@ -67,6 +67,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Image attachments and inline images (chat spec §2, §4; #59)
+
+- Pasted and dropped images become image attachments sent as ACP `image` blocks when the agent accepts images; image
+  blocks in tool calls and messages render inline and open in VS Code's image preview; the transcript cache keeps
+  placeholders only.
+
 ### 2026-12-10 — Badged prompt icons (chat spec §2, §4a; #140)
 
 - Buttons and commands that run a Prompt Library prompt get badged icons (`sunbeam-prompt-*`) from Sunbeam's own
@@ -361,6 +367,67 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #59 — Chat: image paste, drag-and-drop and inline images ✅
+
+Branch: `feature/59-image-attachments`. Requirements and decisions: #59 and its comment of 2026-12-10.
+
+- **Decisions (user):** an agent without image support refuses images at attach time with a notice (nothing is
+  dropped silently); resize to 2000 px, then a 5 MB cap, 10 images per prompt; the transcript cache stores
+  placeholders (type and size), not image data; clicking an image opens it in VS Code's image preview; Explorer drops
+  attach image files as images and other files as file references; sent prompts show their images as thumbnails.
+- **Verified (2026-12-10) in `@agentclientprotocol/sdk`:** `ImageContent` is `{ data, mimeType, uri?, annotations? }`
+  in v1 and v2 (v2 types `mimeType` as `MediaType`, a string). The drivers pass `PromptBlock`s through unchanged, so
+  no adapter change was needed. The capability is v1 `promptCapabilities.image` / v2 `session.prompt.image` (already
+  parsed as `promptImage`).
+- **Model:** `PromptAttachment.image` (`{ data, mimeType }`, `uri` empty for a pasted image). `promptContent` (now
+  exported and pure) turns it into an `image` block; if the agent does not accept images it leaves them out and a
+  warning notice says so (fallback only: the composer refuses them first). `SessionCapabilities.images` carries the
+  capability to the UI. Agent image blocks are message attachments without `[image]` text. `cacheSnapshot` drops the
+  `data` of image blocks (also inside tool call `content` wrappers) and records `bytes`.
+- **Size limit (review finding, 2026-12-10):** the 5 MB cap is measured on the base64 string, not the decoded bytes,
+  so about 3.75 MB of image data fits (`MAX_IMAGE_BASE64`, `fitsImageLimit`). Verified in the vision docs
+  (platform.claude.com, 2026-12-10): "The maximum size per image is 10 MB (base64-encoded) on the Claude API and
+  Claude Models on Google Cloud (Google managed). 5 MB (base64-encoded) on Amazon Bedrock." Sunbeam does not know
+  which backend an agent uses (Claude Agent can run on Bedrock), so it keeps the stricter 5 MB. Before, a 3.75–5 MB
+  image passed every check and the agent's request failed.
+- **Composer:** the webview decodes images with `createImageBitmap`, resizes on a canvas and sends `attachImage`; the
+  host checks capability, count, type, base64 and size again (`imageAttachmentProblem`). Images already within limits
+  are sent unchanged (a GIF keeps its animation; a resized GIF becomes PNG). Explorer and tab drags arrive as
+  `application/vnd.code.uri-list` or `text/uri-list`: the host reads image files (refused over 40 MB before reading)
+  and hands them back (`prepareImage`) for the same resize path. Notices show under the composer for 8 s.
+- **Rendering:** chat items are compared as JSON on every update, so they carry `ImageView { mimeType, key?, bytes? }`
+  instead of data. `ImageRegistry` (shared by all panels) keys image blocks by content (`img-<type>-<sha256 prefix>`,
+  hashed once per block object) and holds them weakly. Each panel sends an image's data once (`images` message)
+  before the items that show it; the same message lists keys no item shows any more (`drop`), and a snapshot resets
+  the webview's image data (`reset`), so the webview holds one copy per distinct image the chat shows. A block
+  without data, or of a type that is not accepted, shows a placeholder. Opening writes the image to
+  `<tmpdir>/sunbeam-images/<sha256 prefix>.<ext>` and runs `vscode.open`.
+- **Re-sent images (review finding, 2026-12-10):** keys used to follow block object identity, so a `tool_call_update`
+  or v2 message upsert re-sending the same image got a new key, changed the item and sent the data again, and the
+  webview never dropped old copies. Keys now follow the content and the webview prunes unused data; the v1 mock
+  scenario re-sends its screenshot and the integration test checks one copy per distinct image.
+- **Restored drafts (review finding, 2026-12-10):** queued prompts handed back to the composer (Stop, disconnect,
+  Edit) put their images through `imageAttachmentProblem` like pasted ones: at most 10, and only if the agent still
+  accepts images; the rest are dropped with a notice (`N images were not put back: …`). Capabilities survive a
+  disconnect and drafts live only in memory, so the last known capability is always there.
+- **Small decisions (Claude):** paste keeps the clipboard's text when it has both text and an image (e.g. copied
+  from a browser) and attaches the image too.
+- **Not verified by eye:** dropping from Finder or the Explorer in a real window (VS Code may need Shift held to drop
+  into a webview instead of opening the file); thumbnails and inline images in Light+, Dark+ and high contrast.
+- **Tests:** unit `images.test.ts` (image blocks and capability fallback, base64 sizes, cache stripping, adapter
+  attachments, validation, shared helpers, the registry, chat items with keys and placeholders, webview message
+  parsing); integration `chatImages.test.ts` against new mock scenarios `images-v1`, `images-v2`, `images-none`:
+  paste and drop make thumbnail chips, a 2500 px PNG arrives as 2000 px, the agent receives image blocks (mock step
+  `sayPromptBlocks` reads PNG sizes from the header), images render inline and open in an editor, Explorer drops make
+  an image block with its URI plus a resource link, an agent without image support shows the notice, and the v2
+  `user_message` echo shows the image. Test-mode `testPaste` / `testDrop` dispatch real paste and drop events.
+- **Gate (2026-12-10):** `npm run check`, all 447 unit tests, `package:check` and `package:smoke` pass. Two full
+  `check:full` runs each had integration timeouts in different suites (2 and 4 of ~157), none in the image suite: the
+  first time Search Sessions and shell changes, the second time git merge-base (#109), shell "setting off" (#137) and
+  two Sessions panel tests. Each passed when rerun on its own or together with `chatImages`. The Sessions panel
+  suite run alone fails "a child's requires_action shows on the parent row" on `main` too (#142); Search Sessions
+  is #143.
 
 ## #140 — Badged prompt icons ✅
 

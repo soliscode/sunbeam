@@ -1,0 +1,6 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-agent", "title": "Mock Images busy", "version": "1.0.0" },
+  "images": true,
+  "prompt": { "v1": [{ "waitForCancel": true }] }
+}

@@ -46,6 +46,11 @@ export type Step =
   | { quotaUpdate: Json }
   /** Say `system-prompt:<json>` with the `systemPrompt` of the session's last setup request (#55), or `none`. */
   | { saySystemPrompt: true }
+  /**
+   * Say `prompt-blocks:<list>` (#59): the last prompt's blocks, `text`, `resource_link`, … and images as
+   * `image/png:<width>x<height>` (PNG size from its header; `?` for other types), with `@<uri>` when present.
+   */
+  | { sayPromptBlocks: true }
   | { sleep: number }
   | { waitForCancel: true }
   /** Exit the process with `code` after `afterMs` (not awaited: later steps run meanwhile) — a mid-turn crash. */
@@ -120,6 +125,8 @@ export interface Scenario {
    * only. Without it, a setup request carrying `systemPrompt` fails with -32602, as do `override` and empty content.
    */
   systemPrompt?: boolean | undefined;
+  /** Advertise image prompts (#59; v1 `promptCapabilities.image`, v2 `session.prompt.image`). */
+  images?: boolean | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -140,6 +147,8 @@ const sessions = new Map<
     steered?: ((text: string) => void) | undefined;
     /** `systemPrompt` of the last setup request (#55). */
     systemPrompt?: unknown;
+    /** Blocks of the last `session/prompt` (#59). */
+    lastPrompt?: readonly unknown[] | undefined;
   }
 >();
 let nextSession = 1;
@@ -221,6 +230,8 @@ async function runSteps(
         await say(
           `permission:${res.outcome.outcome === 'selected' ? res.outcome.optionId : res.outcome.outcome}`,
         );
+      } else if ('sayPromptBlocks' in step) {
+        await say(`prompt-blocks:${(session.lastPrompt ?? []).map(describeBlock).join(',')}`);
       } else if ('saySystemPrompt' in step) {
         const sp = sessions.get(sessionId)?.systemPrompt;
         await say(`system-prompt:${sp === undefined ? 'none' : JSON.stringify(sp)}`);
@@ -327,7 +338,7 @@ function v1Capabilities(): Json {
   return (
     scenario.agentCapabilities ?? {
       loadSession: true,
-      promptCapabilities: { image: false, embeddedContext: true },
+      promptCapabilities: { image: scenario.images === true, embeddedContext: true },
       sessionCapabilities: {
         list: {},
         resume: {},
@@ -346,7 +357,7 @@ function v2Capabilities(): Json {
   return (
     scenario.capabilities ?? {
       session: {
-        prompt: { embeddedContext: {} },
+        prompt: { embeddedContext: {}, ...(scenario.images ? { image: {} } : {}) },
         delete: {},
         additionalDirectories: {},
         ...(scenario.sessionOptions ? { options: {} } : {}),
@@ -381,6 +392,19 @@ function applyInitialOptions(params: unknown, config: Json[] | undefined): void 
     const option = config.find((o) => o['id'] === e['configId'] || o['configId'] === e['configId']);
     if (option) option['currentValue'] = e['value'];
   }
+}
+
+/** A prompt block for `sayPromptBlocks` (#59). */
+function describeBlock(raw: unknown): string {
+  const b = raw as { type?: unknown; mimeType?: unknown; data?: unknown; uri?: unknown };
+  if (b.type !== 'image') return String(b.type);
+  let size = '?';
+  if (b.mimeType === 'image/png' && typeof b.data === 'string') {
+    // IHDR: width and height are big-endian at bytes 16 and 20.
+    const png = Buffer.from(b.data, 'base64');
+    if (png.length >= 24) size = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
+  }
+  return `${String(b.mimeType)}:${size}${typeof b.uri === 'string' ? `@${b.uri}` : ''}`;
 }
 
 /** The text of a prompt's first block. */
@@ -516,6 +540,7 @@ const v1Agent = v1
     if (scenario.crashOnPrompt) process.exit(3);
     const session = sessions.get(params.sessionId);
     if (!session) throw v1.RequestError.sessionNotFound(params.sessionId);
+    session.lastPrompt = params.prompt;
     const reply = commandReply(params.prompt);
     if (reply !== undefined) {
       await client.notify('session/update', {
@@ -639,6 +664,7 @@ const v2Agent = v2
     if (scenario.crashOnPrompt) process.exit(3);
     const session = sessions.get(params.sessionId);
     if (!session) throw v2.RequestError.sessionNotFound(params.sessionId);
+    session.lastPrompt = params.prompt;
     const messageId = `user-${nextMessage++}`;
     if (session.cancel) {
       // A prompt during active work is inserted into it (#84): steering, as Claude Agent ACP and Codex ACP do.

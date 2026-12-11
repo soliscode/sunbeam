@@ -93,6 +93,8 @@ interface ChatComposer {
   canCycleMode: boolean;
   /** Steer is offered (#84): a turn runs and the agent can take input into it. */
   canSteer: boolean;
+  /** The agent accepts images (#59): pasted and dropped images become attachments. */
+  acceptsImages: boolean;
 }
 
 export interface QueuedPromptView {
@@ -122,7 +124,7 @@ export type ToolBlock =
       files: { label: string; kind: string; diff: boolean }[];
       overlap: boolean;
     }
-  | { type: 'image'; mimeType: string }
+  | ({ type: 'image' } & ImageView)
   /** `lines`: compact unified diff, each prefixed with ' ', '+', '-' or '@' (hunk header). */
   | {
       type: 'diff';
@@ -206,13 +208,35 @@ export type ReviewPart =
       fixable: boolean;
     };
 
+/**
+ * An image in the chat (#59). `key` names its data, sent once per webview (`images` message); without a key (no
+ * data, e.g. after a reload, or not an accepted type) a placeholder is shown. `bytes`: its size, when known.
+ */
+export interface ImageView {
+  mimeType: string;
+  key?: string | undefined;
+  bytes?: number | undefined;
+}
+
 export type ChatItem = { id: string } &
   /** `steered`: sent into the running turn (#84). */
   (
-    | { kind: 'user'; text: string; attachments: string[]; steered?: boolean | undefined }
+    | {
+        kind: 'user';
+        text: string;
+        attachments: string[];
+        /** Attached images (#59). */
+        images?: ImageView[] | undefined;
+        steered?: boolean | undefined;
+      }
     /** `review`: the answer to a review prompt, split into Markdown and finding cards (#82). */
-    | { kind: 'agent'; text: string; review?: ReviewPart[] | undefined }
-    | { kind: 'thought'; text: string }
+    | {
+        kind: 'agent';
+        text: string;
+        review?: ReviewPart[] | undefined;
+        images?: ImageView[] | undefined;
+      }
+    | { kind: 'thought'; text: string; images?: ImageView[] | undefined }
     | {
         kind: 'tool';
         toolCallId: string;
@@ -406,6 +430,18 @@ export interface RenderedComposerButton {
   disabled: boolean;
 }
 
+/** Images in the chat (#59, integration tests). */
+export interface RenderedImages {
+  /** `<img>` elements with a `data:` source, in the transcript (not the composer). */
+  inline: number;
+  /** Placeholders for images without data (e.g. after a reload). */
+  placeholders: number;
+  /** Thumbnails in the composer's attachment chips. */
+  thumbnails: number;
+  /** Images whose data the webview holds (one per distinct image the chat shows). */
+  stored: number;
+}
+
 /** The composer's button row (#91, integration tests). */
 export interface RenderedComposer {
   /** Left group, in order. */
@@ -500,6 +536,20 @@ export type HostMessage =
   /** `order`: all item ids in order (only when it changed); `items`: new or changed items. */
   | { type: 'update'; view: ChatView; items: ChatItem[]; order?: string[] | undefined }
   | { type: 'attachments'; attachments: AttachmentView[] }
+  /**
+   * Image data for `ImageView.key`s (#59), sent before the first item that shows them. `drop`: keys no item shows
+   * any more; `reset`: a snapshot follows, forget all other image data first.
+   */
+  | {
+      type: 'images';
+      images: { key: string; mimeType: string; data: string }[];
+      drop?: string[] | undefined;
+      reset?: boolean | undefined;
+    }
+  /** An image file dropped from the Explorer (#59), read by the host: downscale it and send `attachImage`. */
+  | { type: 'prepareImage'; name: string; mimeType: string; data: string; uri: string }
+  /** A short notice under the composer (#59), e.g. why an image was not attached. */
+  | { type: 'composerNotice'; text: string }
   | { type: 'scrollTo'; itemId: string }
   /** Queued prompts handed back (edit, cancel, disconnect): put the text into the composer. */
   | { type: 'restoreInput'; text: string }
@@ -526,12 +576,24 @@ export type HostMessage =
       mod?: boolean | undefined;
     }
   | { type: 'testHover'; seq: number; selector: string }
-  | { type: 'testWidth'; seq: number; width?: number | undefined };
+  | { type: 'testWidth'; seq: number; width?: number | undefined }
+  /** Test mode only (#59): paste image files into the composer, or drop files / VS Code URIs onto it. */
+  | { type: 'testPaste'; seq: number; files: TestFile[] }
+  | { type: 'testDrop'; seq: number; files?: TestFile[] | undefined; uris?: string[] | undefined };
+
+/** A file for `testPaste` / `testDrop` (#59): base64 contents. */
+export interface TestFile {
+  name: string;
+  mimeType: string;
+  data: string;
+}
 
 export interface AttachmentView {
   /** Opaque id (host keeps the URI). */
   id: string;
   label: string;
+  /** An image attachment (#59): its `data:` URI, shown as a thumbnail. */
+  thumbnail?: string | undefined;
 }
 
 // ---------------- webview → host ----------------
@@ -551,6 +613,12 @@ export type WebviewMessage =
   /** The mic button (#89, #128): start the OS dictation (the input has the focus). */
   | { type: 'dictate' }
   | { type: 'removeAttachment'; id: string }
+  /** A pasted or dropped image (#59), already downscaled: base64 `data`; `uri` for a file from the Explorer. */
+  | { type: 'attachImage'; name: string; mimeType: string; data: string; uri?: string | undefined }
+  /** URIs dragged from the Explorer or an editor tab (#59): images become image attachments, other files chips. */
+  | { type: 'dropUris'; uris: string[] }
+  /** Open an inline image (#59) in VS Code's image preview. */
+  | { type: 'openImage'; mimeType: string; data: string }
   /** A queued prompt: move it back into the composer, or drop it. */
   | { type: 'editQueued'; id: string }
   | { type: 'removeQueued'; id: string }
@@ -634,6 +702,10 @@ export type WebviewMessage =
       inputFocused: boolean;
       inputHint: string;
       attachments: string[];
+      /** The notice under the composer (#59; empty when none). */
+      composerNotice?: string | undefined;
+      /** Inline images (#59): shown with their data, and placeholders without it. */
+      images?: RenderedImages | undefined;
       /** Buttons without a hover tooltip (#108); should be empty. */
       untitledButtons: string[];
       markdown?: RenderedMarkdown | undefined;

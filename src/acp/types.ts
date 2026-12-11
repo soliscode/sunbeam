@@ -178,7 +178,9 @@ export type PromptBlock =
   | { type: 'text'; text: string }
   | { type: 'resource_link'; uri: string; name: string; mimeType?: string }
   /** Embedded context: only when the agent advertises `embeddedContext`. */
-  | { type: 'resource'; resource: { uri: string; text: string; mimeType?: string } };
+  | { type: 'resource'; resource: { uri: string; text: string; mimeType?: string } }
+  /** Base64 image (#59): only when the agent advertises `image` (v1 `promptCapabilities`, v2 `session.prompt`). */
+  | { type: 'image'; data: string; mimeType: string; uri?: string };
 
 export type PromptInput = string | PromptBlock[];
 
