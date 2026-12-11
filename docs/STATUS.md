@@ -477,6 +477,10 @@ the `delegation` tool group on the built-in MCP server (`list_agents`, `delegate
     `session/cancel` without limit (P1). `DelegateSessions` now gives it a grace period (`cancelGraceMs`, 10 s by
     default, not a setting); then it shuts the process down and the turn settles as cancelled (the timeout keeps
     its message). The mock agent gained `ignoreCancel` and the `delegate-stuck` scenario.
+  - Transcript cache writes of one session could overlap (P2): a second write replaced the first in `writing`, so
+    `remove` waited only for the second and the first could recreate the file; both used the same `.tmp` path.
+    Writes now form one chain per session, and `remove` and `flush` wait for all of it
+    (`test/unit/modelParts.test.ts`).
 - **Tests:** `test/unit/delegateSessions.test.ts` (mock agent: result fields, resume on `continue`, no-resume and
   caller lifetimes, caller close and delete, timeout, reload, cancel during startup, close mid-turn, fresh start,
   reconnect commands awaited before a follow-up, caller ending during launch, an agent that ignores the cancel;

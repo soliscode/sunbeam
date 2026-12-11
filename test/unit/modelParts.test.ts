@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import fsSync, { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeConfigOptions } from '../../src/model/adapters/common';
@@ -339,6 +339,46 @@ suite('persistence', () => {
     );
     await cache.remove('s/1');
     assert.equal(await cache.load('s/1'), undefined);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  test('transcript cache writes one at a time per session; remove waits for all of them', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-tc-'));
+    const logger = new MemoryLogger();
+    const cache = new TranscriptCache(dir, logger, 10);
+    const node = emptySessionData('s');
+    const file = path.join(dir, 's.json');
+    /** Schedules a write; resolves once it has started (taken its snapshot), with its flush still running. */
+    const started = async (snapshot = () => cacheSnapshot(node, 3)) => {
+      let taken!: () => void;
+      const was = new Promise<void>((r) => (taken = r));
+      cache.schedule('s', () => {
+        taken();
+        return snapshot();
+      });
+      const flushed = cache.flush();
+      await was;
+      return { flushed };
+    };
+    const { flushed: first } = await started();
+    let firstDone: boolean | undefined;
+    cache.schedule('s', () => {
+      // Runs when the second write starts: the first one has finished (renamed into place).
+      firstDone = fsSync.existsSync(file) && !fsSync.existsSync(`${file}.tmp`);
+      return cacheSnapshot(node, 3);
+    });
+    await Promise.all([first, cache.flush()]);
+    assert.equal(firstDone, true, 'the second write waited for the first');
+
+    // Two writes in flight, then remove: neither may put the file back.
+    cache.schedule('s', () => cacheSnapshot(node, 3));
+    const { flushed: third } = await started();
+    cache.schedule('s', () => cacheSnapshot(node, 3));
+    const fourth = cache.flush();
+    await cache.remove('s');
+    await Promise.all([third, fourth]);
+    assert.equal(fsSync.existsSync(file), false, 'no write recreated the file after remove');
+    assert.deepEqual(logger.lines, []);
     await fs.rm(dir, { recursive: true, force: true });
   });
 });

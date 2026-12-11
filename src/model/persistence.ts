@@ -137,7 +137,10 @@ const arrayOr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 export class TranscriptCache {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly latest = new Map<string, () => CachedHistory>();
-  /** Writes in progress: `remove` waits for them so a forgotten session's file is not written back. */
+  /**
+   * The tail of each session's write chain: writes run one at a time (they share the `.tmp` file), and `remove`
+   * and `flush` wait for all of them, so a forgotten session's file is not written back.
+   */
   private readonly writing = new Map<string, Promise<void>>();
 
   constructor(
@@ -168,15 +171,19 @@ export class TranscriptCache {
   }
 
   private track(sessionId: string): Promise<void> {
-    const done = this.write(sessionId).finally(() => {
-      if (this.writing.get(sessionId) === done) this.writing.delete(sessionId);
-    });
+    // A new schedule starts a new debounce window while this write waits for the previous one.
+    this.timers.delete(sessionId);
+    const previous = this.writing.get(sessionId) ?? Promise.resolve();
+    const done = previous
+      .then(() => this.write(sessionId))
+      .finally(() => {
+        if (this.writing.get(sessionId) === done) this.writing.delete(sessionId);
+      });
     this.writing.set(sessionId, done);
     return done;
   }
 
   private async write(sessionId: string): Promise<void> {
-    this.timers.delete(sessionId);
     const snapshot = this.latest.get(sessionId);
     this.latest.delete(sessionId);
     if (!snapshot) return;
@@ -236,10 +243,11 @@ export class TranscriptCache {
     await fs.rm(this.file(sessionId), { force: true });
   }
 
-  /** Writes every pending cache file now. */
+  /** Writes every pending cache file now and waits for writes already running. */
   async flush(): Promise<void> {
     const ids = [...this.timers.keys()];
     for (const id of ids) clearTimeout(this.timers.get(id));
-    await Promise.all(ids.map((id) => this.track(id)));
+    for (const id of ids) void this.track(id);
+    await Promise.all(this.writing.values());
   }
 }
