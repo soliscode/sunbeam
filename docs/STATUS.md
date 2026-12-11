@@ -431,6 +431,15 @@ transports; all four tools; terminal runs scoped to session roots; output redact
   - `get_terminal_output`: `limit` (default 5, at most 20) newest runs whose cwd is in the roots; command line
     and output pass through `redactSecrets`.
   - Paths outside the session's roots are refused with a tool error.
+- **Terminal redaction (review finding P0 on #163):**
+  - **Quoted values:** the shared `redactText` now handles quoted values: `TOKEN="…"`, `KEY='…'`,
+    `password: "…"`, escaped quotes inside, values left unterminated by a cut, and JSON-escaped `\"` as in
+    protocol log payloads. It keeps the quotes around the marker. This also improves the protocol log, stderr
+    and transcripts.
+  - **Private keys:** `redactSecrets` also catches private-key bodies whose `BEGIN` or `END` line is missing.
+  - **Order:** the recorder keeps raw output (escapes included, 40,000 characters) trimmed only at line starts
+    (`\n` or `\r`; an over-long single line is dropped). Each tool call removes escapes, redacts the whole
+    text and only then cuts the 20,000-character tail, so a cut cannot separate a secret's name from its value.
 - **Transport per setup** (`BuiltinMcpHost`): MCP over ACP when advertised, else loopback HTTP when `http` is
   advertised, else stdio (baseline on v1).
   - **MCP over ACP:** the v1 driver serves `mcp/message` (unstable, so it goes through the parser overload of

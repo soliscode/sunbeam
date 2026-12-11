@@ -57,7 +57,11 @@ export interface TerminalRun {
   exitCode?: number | undefined;
   startedAt: string;
   endedAt?: string | undefined;
-  /** The output's tail (escape sequences removed); `truncated` when the start was dropped. */
+  /**
+   * Raw output as recorded (escape sequences included), at most `MAX_RAW_RUN_OUTPUT_CHARS`, trimmed only at line
+   * starts (`appendRunOutput`); `truncated` when the start was dropped. Tools return it through
+   * `scopeTerminalRuns`, which removes escapes, redacts and only then cuts.
+   */
   output: string;
   truncated: boolean;
 }
@@ -71,7 +75,10 @@ export interface IdeContextSource {
 }
 
 export const MAX_SELECTION_CHARS = 20_000;
+/** Output characters a tool returns per run. */
 export const MAX_RUN_OUTPUT_CHARS = 20_000;
+/** Raw output kept per run: room for escape sequences and whole lines around the returned tail. */
+const MAX_RAW_RUN_OUTPUT_CHARS = 2 * MAX_RUN_OUTPUT_CHARS;
 
 /** True when `file` is `root` or inside it. Compared as written: case differences count as different paths. */
 function isWithin(root: string, file: string, paths: path.PlatformPath = path): boolean {
@@ -147,7 +154,11 @@ export function scopeOpenEditors(
   return editors.filter((e) => inRoots(roots, e.path, paths));
 }
 
-/** The newest `limit` runs whose cwd is inside the roots, newest first, output redacted. */
+/**
+ * The newest `limit` runs whose cwd is inside the roots, newest first. Output: escape sequences removed, secrets
+ * redacted on the whole recorded text, and only then cut to its last `MAX_RUN_OUTPUT_CHARS` (review finding on
+ * #163: cutting first can separate `TOKEN=` from its value).
+ */
 export function scopeTerminalRuns(
   runs: readonly TerminalRun[],
   roots: readonly string[],
@@ -158,11 +169,33 @@ export function scopeTerminalRuns(
     .filter((r) => r.cwd !== undefined && inRoots(roots, r.cwd, paths))
     .slice(-limit)
     .reverse()
-    .map((r) => ({
-      ...r,
-      commandLine: redactSecrets(r.commandLine),
-      output: redactSecrets(r.output),
-    }));
+    .map((r) => {
+      const out = tail(redactSecrets(plainTerminalText(r.output)), MAX_RUN_OUTPUT_CHARS);
+      return {
+        ...r,
+        commandLine: redactSecrets(r.commandLine),
+        output: out.text,
+        truncated: r.truncated || out.truncated,
+      };
+    });
+}
+
+/**
+ * Appends raw terminal data to a run's recorded output, keeping at most `max` characters. When the start must go,
+ * it is dropped up to a line start (after `\n` or `\r`), so no kept line has lost its beginning (a secret's name
+ * stays with its value); a single line longer than the budget is dropped whole.
+ */
+export function appendRunOutput(
+  recorded: string,
+  data: string,
+  max: number = MAX_RAW_RUN_OUTPUT_CHARS,
+): { text: string; truncated: boolean } {
+  const all = recorded + data;
+  if (all.length <= max) return { text: all, truncated: false };
+  const cut = all.slice(all.length - max);
+  // `\r` too: progress output redraws one line with carriage returns.
+  const nl = cut.search(/[\r\n]/);
+  return { text: nl >= 0 ? cut.slice(nl + 1) : '', truncated: true };
 }
 
 /** Keeps the last `max` characters; reports whether anything was dropped. */

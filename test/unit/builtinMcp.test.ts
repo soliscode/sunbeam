@@ -11,6 +11,8 @@ import { BuiltinMcpHost } from '../../src/mcp/BuiltinMcpHost';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
 import { runBridge, sseMessages } from '../../src/mcp/bridge/stdioBridge';
 import {
+  appendRunOutput,
+  MAX_RUN_OUTPUT_CHARS,
   plainTerminalText,
   resolveInRoots,
   scopeActiveEditor,
@@ -129,6 +131,47 @@ suite('built-in MCP (#66): scoping', () => {
     );
     assert.doesNotMatch(JSON.stringify(scoped), /abc123|sk-secret-value/);
     assert.equal(scopeTerminalRuns(runs, roots, 1, P).length, 1);
+  });
+
+  test('terminal runs: quoted credentials redacted in command lines and output (review finding on #163)', () => {
+    const scoped = scopeTerminalRuns(
+      [
+        run(
+          '/w',
+          'TOKEN="sample-secret-value" npm run deploy',
+          'export API_KEY=\'quoted secret\'\npassword: "x y"\n\x1b[1mSECRET=\x1b[0m"colored"\n',
+        ),
+      ],
+      roots,
+      5,
+      P,
+    );
+    const text = JSON.stringify(scoped);
+    assert.doesNotMatch(text, /sample-secret-value|quoted secret|x y|colored/);
+    assert.match(scoped[0]?.commandLine ?? '', /^TOKEN="«redacted»" npm run deploy$/);
+  });
+
+  test('terminal runs: redacted before the tail is cut, so a cut cannot orphan a value', () => {
+    const value = 's'.repeat(MAX_RUN_OUTPUT_CHARS + 5000);
+    const [r] = scopeTerminalRuns([run('/w', 'x', `API_TOKEN=${value}\ndone\n`)], roots, 1, P);
+    assert.ok(r);
+    assert.doesNotMatch(r.output, /s{100}/);
+    assert.match(r.output, /done\n$/);
+  });
+
+  test('recording trims raw output at line starts only', () => {
+    const line = (n: number) => `line-${String(n).padStart(4, '0')}\n`;
+    let rec = { text: '', truncated: false };
+    for (let i = 0; i < 100; i++) rec = appendRunOutput(rec.text, line(i), 100);
+    assert.ok(rec.text.length <= 100);
+    assert.match(rec.text, /^line-\d{4}\n/, 'starts at a whole line');
+    assert.match(rec.text, /line-0099\n$/);
+    assert.equal(
+      appendRunOutput('', 'x'.repeat(150), 100).text,
+      '',
+      'an over-long single line is dropped',
+    );
+    assert.equal(appendRunOutput('abc\rprogress 50%', '\rprogress 99%', 20).text, 'progress 99%');
   });
 
   test('terminal text: escape sequences removed; tail keeps the end', () => {

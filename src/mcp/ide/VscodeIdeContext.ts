@@ -5,10 +5,8 @@
  */
 import * as vscode from 'vscode';
 import {
-  MAX_RUN_OUTPUT_CHARS,
+  appendRunOutput,
   MAX_SELECTION_CHARS,
-  plainTerminalText,
-  tail,
   type ActiveEditorInfo,
   type DiagnosticInfo,
   type IdeContextSource,
@@ -83,7 +81,8 @@ export class VscodeIdeContext implements IdeContextSource, vscode.Disposable {
     void (async () => {
       try {
         for await (const data of e.execution.read()) {
-          const t = tail(run.output + plainTerminalText(data), MAX_RUN_OUTPUT_CHARS);
+          // Raw and line-aligned; redaction and the returned tail happen per tool call (`scopeTerminalRuns`).
+          const t = appendRunOutput(run.output, data);
           run.output = t.text;
           run.truncated ||= t.truncated;
         }

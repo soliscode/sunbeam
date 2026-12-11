@@ -41,14 +41,23 @@ export function redact(value: unknown, depth = 0): unknown {
   return out;
 }
 
+/**
+ * `name<sep>value` where the name looks secret. The value is a double- or single-quoted string (backslash escapes
+ * allowed; an unterminated one runs to the end of the line, as when output was cut; a JSON-escaped `\"` quote,
+ * as in protocol log payloads, too) or an unquoted run.
+ */
 const SECRET_ASSIGNMENT =
-  /\b([A-Za-z0-9_-]*(?:token|key|secret|password|passwd|authorization|cookie|credential)[A-Za-z0-9_-]*)(\s*[=:]\s*|"\s*:\s*")(Bearer\s+)?[^\s"',;)\]}]+/gi;
+  /\b([A-Za-z0-9_-]*(?:token|key|secret|password|passwd|authorization|cookie|credential)[A-Za-z0-9_-]*)(\s*[=:]\s*|"\s*:\s*")(?:(\\?["'])(?:\\.|(?!\3)[^\\\n])*\3?|(?:Bearer\s+)?[^\s"',;)\]}]+)/gi;
 
-/** Redacts `name=value` / `name: value` / `"name": "value"` secrets in free text such as agent stderr. */
+/**
+ * Redacts `name=value` / `name: value` / `"name": "value"` secrets in free text such as agent stderr, quoted
+ * values included (`TOKEN="…"`, `password: '…'`); the quotes are kept around the marker.
+ */
 export function redactText(text: string): string {
   return text.replace(
     SECRET_ASSIGNMENT,
-    (_m, name: string, sep: string) => `${name}${sep}${REDACTED}`,
+    (_m, name: string, sep: string, quote: string | undefined) =>
+      quote ? `${name}${sep}${quote}${REDACTED}${quote}` : `${name}${sep}${REDACTED}`,
   );
 }
 
@@ -56,6 +65,9 @@ export function redactText(text: string): string {
 /** Well-known token shapes (API keys, GitHub/GitLab/Slack tokens, AWS key ids, JWTs, private key blocks). */
 const TOKEN_SHAPES: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  // Cut-off blocks: a body whose BEGIN line is gone, or a BEGIN whose END has not arrived (yet).
+  /(?:^[A-Za-z0-9+/=]{40,}\r?\n)+-----END [A-Z ]*PRIVATE KEY-----/gm,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?![\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)[\s\S]*$/g,
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b/g,
   /\b(?:(?:ghp|gho|ghu|ghs|ghr|github_pat)_|glpat-)[A-Za-z0-9_-]{16,}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
