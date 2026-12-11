@@ -248,6 +248,8 @@ export class DelegateSessions {
     const { store, sessions } = this.options;
     let id = turn.delegateId;
     let startup = first;
+    // Resumed: the startup commands marked `rerunOnReconnect` restore state the old process held.
+    let rerun = false;
     const started = this.now();
     const startedAt = started.toISOString();
     this.setTurnState(id, 'running', startedAt);
@@ -266,7 +268,7 @@ export class DelegateSessions {
     };
 
     if (!store.getSession(id)?.connected) {
-      const outcome = await sessions.reconnect(id);
+      const outcome = await sessions.reconnect(id, { deferStartup: true });
       const fresh = outcome === 'startedFresh' ? this.replaced.get(id) : undefined;
       if (fresh) {
         // Nothing to resume (it never ran a prompt): a new session took its place; its startup runs here.
@@ -279,6 +281,7 @@ export class DelegateSessions {
           state: 'failed',
           error: `The delegate could not be resumed (${outcome}).`,
         });
+      else rerun = true;
     }
     if (isCancelled(turn)) return result({ state: 'cancelled' });
     const before = store.getSession(id);
@@ -296,7 +299,12 @@ export class DelegateSessions {
         : undefined;
     let stopReason: string;
     try {
-      if (startup) await sessions.runStartup(id, { shouldContinue: () => !isCancelled(turn) });
+      // Awaited, so the caller's prompt never overlaps a startup command on the same session.
+      if (startup || rerun)
+        await sessions.runStartup(id, {
+          reconnect: !startup,
+          shouldContinue: () => !isCancelled(turn),
+        });
       if (isCancelled(turn)) return await this.finish(turn, result({ state: 'cancelled' }));
       stopReason = (await sessions.prompt(id, prompt)).stopReason ?? 'end_turn';
     } catch (err) {

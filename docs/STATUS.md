@@ -466,8 +466,12 @@ the `delegation` tool group on the built-in MCP server (`list_agents`, `delegate
   - A delegate that never ran a prompt reconnected as a plain session (P3): `startFresh` keeps `delegate`, leaves
     the startup commands to the runner, and `DelegateSessions` moves the turn to the new id (the result carries it).
   - A delegate whose caller's row is hidden (archived toggle, filter) was hidden too (P3): it shows at the root now.
+  - A follow-up turn on a resumed delegate sent the caller's prompt while the `rerunOnReconnect` startup commands
+    (e.g. the Remote Control preset) still ran in the background (P1). `reconnect` takes `deferStartup`, and the
+    runner awaits those commands with its cancellation check before the prompt.
 - **Tests:** `test/unit/delegateSessions.test.ts` (mock agent: result fields, resume on `continue`, no-resume and
-  caller lifetimes, caller close and delete, timeout, reload, cancel during startup, close mid-turn, fresh start;
+  caller lifetimes, caller close and delete, timeout, reload, cancel during startup, close mid-turn, fresh start,
+  reconnect commands awaited before a follow-up;
   panel helpers), a delegate header case in `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts`
   (tree nesting, menus, `reveal`, read-only chat, the host refusing a prompt from a delegate chat, caller close
   cancelling a turn). New mock scenarios `delegate-edit` and `delegate-no-resume`.

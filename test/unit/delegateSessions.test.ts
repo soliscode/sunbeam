@@ -43,7 +43,7 @@ interface Rig {
 function rig(
   kv: Map<string, unknown>,
   cacheDir: string,
-  o: { lifetime?: DelegateLifetime; timeoutMs?: number; startup?: string[] } = {},
+  o: { lifetime?: DelegateLifetime; timeoutMs?: number; startup?: string[]; rerun?: string[] } = {},
 ): Rig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
@@ -68,7 +68,10 @@ function rig(
     transcripts: new TranscriptCache(cacheDir, logger, 1),
     startOptions: () => ({
       configOptions: [],
-      startupCommands: (o.startup ?? []).map((text) => ({ text, rerunOnReconnect: false })),
+      startupCommands: [
+        ...(o.startup ?? []).map((text) => ({ text, rerunOnReconnect: false })),
+        ...(o.rerun ?? []).map((text) => ({ text, rerunOnReconnect: true })),
+      ],
     }),
     connections: {
       connect: async (harnessId, cwd) => {
@@ -176,6 +179,33 @@ suite('Delegate sessions (#29, mock agent)', function () {
     assert.equal(r.launches.length, launchesBefore + 1, 'relaunched and resumed');
     assert.match(second.reply ?? '', /Done: wrote delegated\.txt\.$/);
     assert.equal(r.store.getSession(delegateId)?.connected, false);
+  });
+
+  test('a follow-up awaits the commands rerun on reconnect before the prompt', async () => {
+    r = rig(kv, path.join(dir, '.cache'), { rerun: ['/remote-control'] });
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId, done } = await r.delegates.start(start(caller.id));
+    await done;
+    // Count prompts in flight on the delegate: a reconnect command in the background would overlap the follow-up.
+    const service = r.service;
+    const prompt = service.prompt.bind(service);
+    let active = 0;
+    let most = 0;
+    service.prompt = async (...args: Parameters<typeof prompt>) => {
+      most = Math.max(most, ++active);
+      try {
+        return await prompt(...args);
+      } finally {
+        active--;
+      }
+    };
+    const second = await r.delegates.continue(delegateId, 'Again.');
+    assert.equal(second.state, 'done', second.error);
+    assert.equal(most, 1, 'one prompt at a time');
+    const sent = (r.store.getSession(delegateId)?.transcript ?? []).flatMap((t) =>
+      t.kind === 'message' && t.role === 'user' ? [t.text] : [],
+    );
+    assert.deepEqual(sent.slice(-2), ['/remote-control', 'Again.']);
   });
 
   test('a harness that cannot resume keeps its delegate alive; so does the caller lifetime', async () => {

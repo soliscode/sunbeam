@@ -231,6 +231,8 @@ export class SessionService {
    */
   private readonly runId = Date.now().toString(36);
   private readonly reconnects = new Map<string, Promise<ReconnectOutcome>>();
+  /** Sessions whose reconnect leaves the `rerunOnReconnect` commands to the caller (#29). */
+  private readonly deferredStartup = new Set<string>();
   /** Sessions restored from an earlier window that no reconnect was attempted for yet. */
   private readonly restored = new Set<string>();
   private readonly limiter: Limiter;
@@ -788,7 +790,9 @@ export class SessionService {
    * with history replay) or else `session/load` (history replay). An agent with neither marks the session
    * "cannot reconnect" and its cached transcript stays read-only. Concurrent calls share one attempt.
    */
-  reconnect(id: string): Promise<ReconnectOutcome> {
+  reconnect(id: string, options: { deferStartup?: boolean } = {}): Promise<ReconnectOutcome> {
+    // #29: a delegate runs the reconnect startup commands itself, awaited before its prompt.
+    if (options.deferStartup) this.deferredStartup.add(id);
     const running = this.reconnects.get(id);
     if (running) return running;
     this.restored.delete(id);
@@ -808,6 +812,7 @@ export class SessionService {
       )
       .finally(() => {
         this.reconnects.delete(id);
+        this.deferredStartup.delete(id);
         this.reconnectEmitter.fire();
       });
     this.reconnects.set(id, attempt);
@@ -916,10 +921,14 @@ export class SessionService {
       this.applySetup({ ...setup, sessionId: id });
       store.addDivider(id, replay ? 'History replayed by the agent — reconnected' : 'Reconnected');
       this.scheduleCache(id);
-      // State that ended with the old process (e.g. Remote Control): not awaited, a turn may take long.
-      this.runStartup(id, { reconnect: true }).catch((err: unknown) => {
-        logger.warn(`Session ${id}: startup commands after reconnect failed: ${errorMessage(err)}`);
-      });
+      // State that ended with the old process (e.g. Remote Control): not awaited, a turn may take long. A caller
+      // that asked to defer them (a delegate, #29) runs and awaits them itself.
+      if (!this.deferredStartup.has(id))
+        this.runStartup(id, { reconnect: true }).catch((err: unknown) => {
+          logger.warn(
+            `Session ${id}: startup commands after reconnect failed: ${errorMessage(err)}`,
+          );
+        });
       return method === 'load' ? 'loaded' : 'resumed';
     } catch (err) {
       logger.warn(`Reconnecting ${id} (${method}) failed: ${errorMessage(err)}`);
