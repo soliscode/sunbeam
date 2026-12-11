@@ -33,7 +33,13 @@ import {
   VIEW_STATE_KEY,
   type SessionsViewState,
 } from './sessionFilters';
-import { moveSessions, orderSessions, parseOrder, SESSION_ORDER_KEY } from './sessionOrder';
+import {
+  moveSessions,
+  orderSessions,
+  parseOrder,
+  replaceInOrder,
+  SESSION_ORDER_KEY,
+} from './sessionOrder';
 import { WorktreeCleanup, type CleanupResult } from './WorktreeCleanup';
 import { type Prompter } from './Prompter';
 import { type SelectionService } from './SelectionService';
@@ -139,6 +145,16 @@ export class SessionsPanel implements vscode.Disposable {
     this.disposables.push(
       this.provider,
       this.treeView,
+      // #152: a session replaced on reconnect keeps its place and its selection.
+      deps.sessions.onDidReplaceSession(({ oldId, newId }) => {
+        const order = parseOrder(this.deps.workspaceState.get(SESSION_ORDER_KEY));
+        if (order.includes(oldId)) {
+          const next = replaceInOrder(order, oldId, newId);
+          void this.deps.workspaceState.update(SESSION_ORDER_KEY, next);
+          this.provider.setOrder(next);
+        }
+        if (selection.sessionId === oldId) void this.select(newId);
+      }),
       this.treeView.onDidChangeSelection((e) => {
         const element = e.selection[0];
         // The tree reports an empty selection late when the selected row disappears (a removed session),

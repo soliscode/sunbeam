@@ -330,6 +330,17 @@ suite('phase 8: pure parts', () => {
     assert.match(banner()?.message ?? '', /\/gone no longer exists/);
     store.setIssue('s', { kind: 'failed', message: 'nope' });
     assert.equal(issueLabel(s.issue), 'reconnect failed');
+    assert.deepEqual(banner(), {
+      message: 'Reconnecting failed: nope',
+      canReconnect: true,
+      busy: false,
+      canStartNew: true,
+      canArchive: true,
+    });
+    // #152: a remembered failure says it is not retried; archived sessions offer no Archive.
+    store.updateRecord('s', { reconnectFailed: { at: 'x', message: 'nope' }, archived: true });
+    assert.match(banner()?.message ?? '', /nope\. Sunbeam will not retry automatically\./);
+    assert.equal(banner()?.canArchive, false);
 
     store.setConnected('s', true);
     assert.equal(s.issue, undefined, 'connecting clears the issue');
@@ -633,6 +644,8 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     const before = open(kv);
     const s = await before.service.startSession('reconnect-v2', dir);
     assert.equal(s.protocolVersion, 2);
+    // A session that never ran a prompt is started fresh instead (#152).
+    await before.service.prompt(s.id, 'hello');
     await closeWindow(before);
     const after = open(kv);
     await after.service.restore();
@@ -651,6 +664,8 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     const ids: string[] = [];
     for (let i = 0; i < 5; i++)
       ids.push((await before.service.startSession('reconnect-resume', dir)).id);
+    // A session that never ran a prompt is started fresh instead (#152).
+    for (const id of ids) await before.service.prompt(id, 'hello');
     await closeWindow(before);
     const after = open(kv, 2);
     await after.service.restore();
@@ -765,5 +780,94 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
       r.service.listHarnessSessions('reconnect-none', [dir]),
       /cannot list its sessions/,
     );
+  });
+
+  test('a session that never ran a prompt is started fresh on reconnect; a prompted one fails with the reason (#152)', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv);
+    const empty = await before.service.startSession(
+      'reconnect-no-rollout',
+      dir,
+      [],
+      {},
+      {
+        title: 'Empty one',
+      },
+    );
+    assert.equal(empty.record.neverPrompted, true);
+    before.service.setGroup(empty.id, 'Team');
+    const used = await before.service.startSession('reconnect-no-rollout', dir);
+    await before.service.prompt(used.id, 'hello');
+    assert.equal(before.store.getSession(used.id)?.record.neverPrompted, undefined, 'cleared');
+    await closeWindow(before);
+
+    const after = open(kv);
+    await after.service.restore();
+    const replaced: { oldId: string; newId: string }[] = [];
+    after.service.onDidReplaceSession((e) => replaced.push(e));
+    assert.equal(await after.service.reconnect(empty.id), 'startedFresh');
+    assert.equal(replaced.length, 1);
+    const { newId } = replaced[0]!;
+    assert.equal(replaced[0]!.oldId, empty.id);
+    assert.notEqual(newId, empty.id);
+    assert.equal(after.store.get(empty.id), undefined, 'the old session is gone');
+    const fresh = after.store.getSession(newId)!;
+    assert.equal(fresh.connected, true);
+    assert.equal(fresh.record.titleOverride, 'Empty one');
+    assert.equal(fresh.record.group, 'Team');
+    assert.equal(fresh.record.cwd, dir);
+    assert.equal(fresh.record.neverPrompted, true, 'still never prompted');
+    assert.deepEqual(texts(after.store, newId), [
+      '— New session — the previous one never ran a prompt',
+    ]);
+    after.store.flush();
+    await waitFor(
+      () => {
+        const ids = ((kv.get(RECORDS_KEY) as SessionRecord[] | undefined) ?? []).map((r) => r.id);
+        return ids.includes(newId) && !ids.includes(empty.id);
+      },
+      3000,
+      'records persisted',
+    );
+
+    // A prompted session is resumed; the agent's reason reaches the issue.
+    assert.equal(await after.service.reconnect(used.id), 'failed');
+    const issue = after.store.getSession(used.id)?.issue;
+    assert.ok(issue?.kind === 'failed');
+    assert.match(issue.message, /^Internal error: no rollout found for thread id /);
+    assert.equal(after.store.getSession(used.id)?.record.reconnectFailed?.message, issue.message);
+    await after.service.setArchived(newId, true); // keep it out of the next window's reconnects
+    await closeWindow(after);
+
+    // The next window shows the failure at once and does not retry it automatically.
+    const third = open(kv);
+    await third.service.restore();
+    const restored = third.store.getSession(used.id)!;
+    assert.deepEqual(restored.issue, { kind: 'failed', message: issue.message });
+    assert.equal(
+      third.service.reconnectIfRestored(used.id),
+      undefined,
+      'no reconnect on Open Chat',
+    );
+    assert.deepEqual(await third.service.reconnectAll({ auto: true }), []);
+    assert.equal(third.launches, 0);
+    // Reconnect All (the command) and Reconnect still try.
+    assert.deepEqual(await third.service.reconnectAll(), ['failed']);
+    assert.equal(third.launches, 1);
+  });
+
+  test('a successful reconnect clears a remembered failure (#152)', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv);
+    const s = await before.service.startSession('reconnect-resume', dir);
+    await before.service.prompt(s.id, 'hello');
+    before.store.updateRecord(s.id, { reconnectFailed: { at: 'x', message: 'earlier' } });
+    await closeWindow(before);
+    const after = open(kv);
+    await after.service.restore();
+    assert.equal(after.store.getSession(s.id)?.issue?.kind, 'failed');
+    assert.equal(await after.service.reconnect(s.id), 'resumed');
+    assert.equal(after.store.getSession(s.id)?.record.reconnectFailed, undefined);
+    assert.equal(after.store.getSession(s.id)?.issue, undefined);
   });
 });

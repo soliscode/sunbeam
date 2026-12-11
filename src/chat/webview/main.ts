@@ -388,6 +388,18 @@ function renderBanner(hd: ChatView['header']): void {
         });
         children.push(' ', reconnect);
       }
+      // #152: after a failed reconnect.
+      const action = (label: string, dataAction: string, msg: WebviewMessage) => {
+        const link = h('a', { href: '#', class: 'link', 'data-action': dataAction }, label);
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          post(msg);
+        });
+        children.push(' · ', link);
+      };
+      if (c.canStartNew)
+        action('Start new session here', 'newSessionHere', { type: 'newSessionHere' });
+      if (c.canArchive) action('Archive', 'archive', { type: 'archive' });
       if (!c.busy) {
         const log = h('a', { href: '#', class: 'link' }, 'Protocol log');
         log.addEventListener('click', (e) => {

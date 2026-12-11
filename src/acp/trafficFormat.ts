@@ -1,3 +1,4 @@
+import { errorDetail } from '../util/logger';
 import { redact } from './redact';
 
 export type Direction = 'out' | 'in';
@@ -12,7 +13,7 @@ interface JsonRpcLike {
   method?: string;
   params?: unknown;
   result?: unknown;
-  error?: { code?: number; message?: string };
+  error?: { code?: number; message?: string; data?: unknown };
 }
 
 function asRecord(v: unknown): Record<string, unknown> | undefined {
@@ -38,7 +39,11 @@ export function summarize(direction: Direction, message: unknown, methodForId?: 
   }
   const method = methodForId ? ` ${methodForId}` : '';
   if (m.error) {
-    return `${arrow} #${String(m.id)}${method} error ${m.error.code === undefined ? '' : String(m.error.code)} ${m.error.message ?? ''}`.trimEnd();
+    const detail = errorDetail(m.error.data);
+    const text =
+      `${arrow} #${String(m.id)}${method} error ${m.error.code === undefined ? '' : String(m.error.code)} ${m.error.message ?? ''}`.trimEnd();
+    // #152: the reason is often only in `data` (codex-acp: "Internal error" + data.details).
+    return detail ? `${text} (${detail})` : text;
   }
   return `${arrow} #${String(m.id)}${method} ok`;
 }

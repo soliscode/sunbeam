@@ -1039,7 +1039,16 @@ function connectionBanner(node: SessionLive): ConnectionBanner | undefined {
         busy: false,
       };
     case 'failed':
-      return { message: `Reconnecting failed: ${issue.message}`, canReconnect: true, busy: false };
+      return {
+        // #152: a remembered failure is not retried on the next window load.
+        message: node.record.reconnectFailed
+          ? `Reconnecting failed: ${issue.message}. Sunbeam will not retry automatically.${cached}`
+          : `Reconnecting failed: ${issue.message}`,
+        canReconnect: true,
+        busy: false,
+        canStartNew: true,
+        canArchive: !node.record.archived,
+      };
     case undefined:
       return {
         message: node.record.archived

@@ -127,6 +127,11 @@ export interface Scenario {
   systemPrompt?: boolean | undefined;
   /** Advertise image prompts (#59; v1 `promptCapabilities.image`, v2 `session.prompt.image`). */
   images?: boolean | undefined;
+  /**
+   * v1 `session/resume` fails like codex-acp for a session it has no rollout for (#152): -32603 "Internal error"
+   * with this text in `data.details` (`${sessionId}` is expanded).
+   */
+  resumeError?: string | undefined;
 }
 
 const scenarioPath = process.argv[2];
@@ -508,6 +513,10 @@ const v1Agent = v1
     return {};
   })
   .onRequest(v1.methods.agent.session.resume, ({ params, client }) => {
+    if (scenario.resumeError)
+      throw v1.RequestError.internalError({
+        details: scenario.resumeError.replace('${sessionId}', params.sessionId),
+      });
     const sp = checkSystemPrompt(params);
     if (sp.error) throw v1.RequestError.invalidParams(undefined, sp.error);
     sessions.set(params.sessionId, { cwd: params.cwd, systemPrompt: sp.value });

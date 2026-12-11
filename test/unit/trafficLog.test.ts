@@ -5,6 +5,7 @@ import { SessionLogSinks } from '../../src/acp/SessionLogSinks';
 import { TrafficLog } from '../../src/acp/TrafficLog';
 import { type TrafficLevel } from '../../src/acp/trafficFormat';
 import { MemorySink } from '../support/fakes';
+import { errorMessage } from '../../src/util/logger';
 
 suite('redaction', () => {
   test('secret-looking keys and every env value are redacted, without mutating input', () => {
@@ -77,6 +78,50 @@ suite('traffic formatting', () => {
       summarize('in', { jsonrpc: '2.0', id: 4, error: { code: -32000, message: 'Auth required' } }),
       '← #4 error -32000 Auth required',
     );
+  });
+
+  test('error responses add the reason from data, redacted (#152)', () => {
+    assert.equal(
+      summarize(
+        'in',
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          error: {
+            code: -32603,
+            message: 'Internal error',
+            data: { details: 'no rollout found for thread id 01a262a4' },
+          },
+        },
+        'session/resume',
+      ),
+      '← #1 session/resume error -32603 Internal error (no rollout found for thread id 01a262a4)',
+    );
+    assert.equal(
+      summarize('in', {
+        jsonrpc: '2.0',
+        id: 2,
+        error: { code: -32000, message: 'Failed', data: 'bad token=abc123' },
+      }),
+      `← #2 error -32000 Failed (bad token=${REDACTED})`,
+    );
+    assert.equal(
+      summarize('in', { jsonrpc: '2.0', id: 3, error: { code: 1, message: 'x', data: { n: 1 } } }),
+      '← #3 error 1 x',
+    );
+  });
+
+  test('errorMessage appends the data reason once (#152)', () => {
+    const err = Object.assign(new Error('Internal error'), {
+      data: { details: 'no rollout found' },
+    });
+    assert.equal(errorMessage(err), 'Internal error: no rollout found');
+    assert.equal(
+      errorMessage({ message: 'Oops: no rollout found', data: { message: 'no rollout found' } }),
+      'Oops: no rollout found',
+    );
+    assert.equal(errorMessage(new Error('plain')), 'plain');
+    assert.equal(errorMessage('text'), 'text');
   });
 
   test('payloads are pretty-printed, redacted and truncated past 8 KB', () => {

@@ -742,6 +742,14 @@ class ChatPanel implements vscode.Disposable {
       case 'reconnect':
         if (deps.store.getSession(this.sessionId)) await deps.sessions.reconnect(this.sessionId);
         return;
+      case 'newSessionHere':
+        if (deps.store.getSession(this.sessionId))
+          await vscode.commands.executeCommand('sunbeam.newSessionFromSession', this.sessionId);
+        return;
+      case 'archive':
+        if (deps.store.getSession(this.sessionId))
+          await vscode.commands.executeCommand('sunbeam.archiveSession', this.sessionId);
+        return;
       case 'toggleToolCalls':
         await toggleChatFlag(SHOW_TOOL_CALLS);
         return;
@@ -1013,6 +1021,14 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
           if (node?.kind === 'subagent') this.panels.get(node.parentId)?.scheduleUpdate();
           for (const child of node?.children ?? []) this.panels.get(child)?.scheduleUpdate();
         }
+      }),
+      // #152: a session replaced on reconnect (it never ran a prompt): its tab shows the new session instead.
+      deps.sessions.onDidReplaceSession(({ oldId, newId }) => {
+        const chat = this.panels.get(oldId);
+        if (!chat) return;
+        const preserveFocus = !chat.panel.active;
+        chat.panel.dispose();
+        this.open(newId, { preserveFocus });
       }),
       deps.store.onDidChangeTree(() => {
         for (const [id, panel] of this.panels) {

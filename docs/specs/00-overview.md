@@ -164,6 +164,8 @@ interface SessionRecord {            // persisted
     state: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
     result?: string; finishedAt?: string; cost?: { amount: number; currency: string };
   };
+  neverPrompted?: true;              // #152: started by Sunbeam, no prompt sent yet (reconnect starts it fresh)
+  reconnectFailed?: { at: string; message: string }; // #152: the agent refused the last resume/load
 }
 interface SessionLive {              // runtime
   record: SessionRecord;
@@ -425,7 +427,13 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   that is supported) — automatically for non-archived sessions if `sunbeam.reconnectOnStartup`
   (default `true`), otherwise on first open. Chat transcript is rebuilt from load replay when
   available; otherwise a cached transcript (bounded) from storage is shown with a "history from
-  cache" marker.
+  cache" marker. #152: a session that never ran a prompt is not resumed (agents may keep nothing for it, e.g.
+  codex-acp writes its rollout at the first turn): its reconnect runs `session/new` with the same folders, preset,
+  title, group and origin, and the new session takes its place (panel position, selection, chat tab). When the
+  agent refuses a resume/load (a JSON-RPC error), the failure is kept on the record: window loads and first open
+  no longer reconnect it, and the chat banner offers Reconnect, Start new session here and Archive; a successful
+  reconnect clears it. Error messages and the protocol log include the reason from the error's `data`
+  (`details` / `message`, redacted).
 - **Settings** (namespace `sunbeam`): `harnesses` (array of harness overrides/custom commands, each with
   optional `startOptions` and `presets` for session start options, #28; `env` merges over a built-in's default env,
   e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53; `agentInstructions` overrides the global one, `""`

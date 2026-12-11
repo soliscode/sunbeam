@@ -48,3 +48,10 @@ export function moveSessions(
   const at = rest.indexOf(target) + (downward ? 1 : 0);
   return [...rest.slice(0, at), ...moved, ...rest.slice(at)];
 }
+
+/** #152: a session replaced by a new one (reconnect of a session that never ran a prompt) keeps its place. */
+export function replaceInOrder(order: readonly string[], oldId: string, newId: string): string[] {
+  return order.includes(oldId)
+    ? order.filter((id) => id !== newId).map((id) => (id === oldId ? newId : id))
+    : [...order];
+}

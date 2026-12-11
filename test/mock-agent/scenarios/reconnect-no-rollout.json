@@ -1,0 +1,20 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": { "name": "mock-no-rollout", "title": "Mock No Rollout", "version": "1.0.0" },
+  "agentCapabilities": {
+    "loadSession": true,
+    "sessionCapabilities": { "resume": {}, "close": {} }
+  },
+  "resumeError": "no rollout found for thread id ${sessionId}",
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "messageId": "m-live",
+          "content": { "type": "text", "text": "live answer" }
+        }
+      }
+    ]
+  }
+}

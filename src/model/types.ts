@@ -41,6 +41,17 @@ export interface SessionRecord {
   lastViewedTurnAt?: string | undefined;
   /** A temporary session (#134): one Prompt Library prompt run for another session. Validate with `temporaryOf`. */
   temporary?: TemporaryInfo | undefined;
+  /**
+   * #152: Sunbeam started this session and no prompt was sent yet. Agents may keep nothing for such a session
+   * (codex-acp writes its rollout only at the first turn), so a reconnect starts a new session in its place
+   * instead of resuming it. Cleared by the first prompt; absent on older records (treated as prompted).
+   */
+  neverPrompted?: true | undefined;
+  /**
+   * #152: the last reconnect failed with an error from the agent (`session/resume` / `session/load`). Window loads
+   * and Open Chat no longer reconnect it automatically; a manual Reconnect that succeeds clears it.
+   */
+  reconnectFailed?: { at: string; message: string } | undefined;
 }
 
 /** What a temporary session is for (#134): a review whose findings go back, or a transform of the editor's text. */
