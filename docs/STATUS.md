@@ -67,6 +67,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Sunbeam MCP server: configuration tools (overview §8 Settings and Security; #158)
+
+- New setting `sunbeam.mcp.configuration` (default on, never in untrusted workspaces): tools to list and change MCP
+  servers, harnesses and start presets, each change confirmed. The protocol log's trace payloads now also redact
+  secret text inside strings (`redactSecrets`), not only values under secret-named keys.
+
 ### 2026-12-11 — Sunbeam MCP server: UI control tools (overview §4, §8 Settings and Security; #158)
 
 - New setting `sunbeam.mcp.uiControl` (default on, never in untrusted workspaces): Prompt Library, session and
@@ -481,6 +487,44 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
     proposes a prompt (editor prefilled, saved only on Save, cancelled on Cancel), deletes it (declined, then
     accepted), lists and renames sessions, opens a file inside and is refused outside the roots, and loses the
     tools when the setting is off.
+
+## #158 — Sunbeam MCP server: drive Sunbeam from chat (PR B of 2: configuration) 🚧
+
+Branch: `feature/158-mcp-configuration` off `main` (PR A merged as #166). Decisions are on #158; one was revised
+2026-12-11: harness and preset changes go to user settings only, because VS Code replaces the whole
+`sunbeam.harnesses` list per scope (a workspace write would hide every user harness there). MCP servers may also
+go to workspace settings (`scope: "workspace"`, needs an open folder).
+
+- **Tools** (`src/mcp/config/configTools.ts`; port `ConfigControlPort` in `configControl.ts`, implemented by
+  `VscodeConfigControl` with `inspect` reads and Global/Workspace writes):
+  - MCP servers: `list_mcp_servers` (user, workspace and per-harness servers; env and header names only, args and
+    URLs through `redactSecrets`; `.mcp.json` servers are not listed or edited), `set_mcp_server` (add or change;
+    when the transport stays the same, omitted fields keep their value; entries are validated with
+    `parseMcpServers`; the name `sunbeam` is reserved), `remove_mcp_server` (a server in the other scope is named
+    in the error).
+  - Harnesses: `list_harnesses` (launch command, env names, presets, which have a user-settings entry),
+    `set_harness` (a new Custom command harness needs an id and a command; a built-in is changed as an override;
+    a harness defined only in workspace settings is refused), `remove_harness` (custom: gone; built-in: back to its
+    defaults, listing what its entry held).
+  - Start presets: `set_start_preset` (validated with `parseStartPresets`; one with a built-in preset's id replaces
+    it), `remove_start_preset` (only presets in user settings; built-ins cannot be removed).
+- **Confirmation:** every write and removal asks first (`Prompter.confirm`). The dialog shows the command line (args
+  quoted when needed) or URL, env and header names (a `${env:NAME}` value is shown, others are not), and for a
+  change what is there now. When the workspace sets its own `sunbeam.harnesses`, harness and preset dialogs say the
+  change does not apply in this workspace. Declining answers `{ ok: false, cancelled: true }` and writes nothing;
+  an unchanged value is reported without asking.
+- **Secrets** (`src/mcp/config/configSecrets.ts`): a value under a secret-looking name (env, header, the argument
+  after a `--token`-style flag) must be a `${env:NAME}` template, optionally after a scheme word (`Bearer …`); any
+  other value, URL, startup command or `_meta`/config option string with a token shape or `name=secret` text is
+  refused. Refusals name the field, never the value, and happen before the confirmation.
+- **Protocol log:** `formatPayload` now runs `redactSecrets` over the serialized payload, so a token inside an
+  argument, URL or prompt text is redacted in trace output too.
+- **Groups:** `groups()` gained `configuration` (trust plus `sunbeam.mcp.configuration`); the port is bound at
+  activation (it needs only settings, the registry and the prompter).
+- **Tests:** `test/unit/configSecrets.test.ts`; `test/unit/configMcp.test.ts` (every tool against a fake port:
+  confirmation text, cancel, refusals, scopes, merge rules); `test/integration/mcpConfiguration.test.ts` (mock
+  agent: declined then accepted `set_mcp_server` writing user settings, a refused token absent from the trace log,
+  the group turned off). The MCP test client moved to `test/support/mcpClient.ts`.
 
 ## #66 — Built-in Sunbeam MCP server with IDE context tools (PR B of 2) 🚧
 
