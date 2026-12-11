@@ -46,6 +46,9 @@ function blockText(block: unknown): { text: string; attachment?: unknown } {
       const res = isRecord(block['resource']) ? block['resource'] : {};
       return { text: str(res['text']) ?? `[resource ${str(res['uri']) ?? ''}]`, attachment: block };
     }
+    case 'image':
+      // Shown inline by the chat (#59), not as text.
+      return { text: '', attachment: block };
     default:
       return { text: `[${String(block['type'])}]`, attachment: block };
   }

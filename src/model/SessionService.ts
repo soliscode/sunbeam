@@ -10,6 +10,7 @@ import {
 } from '../acp/types';
 import { Emitter, type Disposable } from '../util/emitter';
 import { Limiter } from '../util/limiter';
+import { type InternalEvent } from './events';
 import { errorMessage, type Logger } from '../util/logger';
 import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
 import { isClearCommand, settingsCommand } from './commands';
@@ -38,26 +39,50 @@ import {
 /**
  * A prompt's content blocks. Attachments become `resource_link` blocks (baseline in ACP), or embedded `resource`
  * blocks when they carry text and the agent advertises `embeddedContext`; otherwise their text is appended to the
- * prompt as a fenced block.
+ * prompt as a fenced block. Images (#59) become `image` blocks when the agent advertises `image`; otherwise they
+ * are left out and counted in `skippedImages` (the composer refuses them first, so this is a fallback).
  */
-function promptContent(
-  connection: AcpConnection,
+export function promptContent(
+  capabilities: { promptEmbeddedContext: boolean; promptImage: boolean },
   text: string,
   attachments: PromptAttachment[],
-): { body: string; blocks: PromptBlock[]; input: PromptBlock[] } {
-  const embedded = connection.capabilities.promptEmbeddedContext;
+): { body: string; blocks: PromptBlock[]; input: PromptBlock[]; skippedImages: number } {
   const blocks: PromptBlock[] = [];
   let body = text;
+  let skippedImages = 0;
   for (const a of attachments) {
-    if (a.text === undefined) {
+    if (a.image) {
+      if (!capabilities.promptImage) skippedImages++;
+      else
+        blocks.push({
+          type: 'image',
+          data: a.image.data,
+          mimeType: a.image.mimeType,
+          ...(a.uri ? { uri: a.uri } : {}),
+        });
+    } else if (a.text === undefined) {
       blocks.push({ type: 'resource_link', uri: a.uri, name: a.name });
-    } else if (embedded) {
+    } else if (capabilities.promptEmbeddedContext) {
       blocks.push({ type: 'resource', resource: { uri: a.uri, text: a.text } });
     } else {
       body += `\n\n${a.name}:\n\`\`\`\n${a.text}\n\`\`\``;
     }
   }
-  return { body, blocks, input: [{ type: 'text', text: body }, ...blocks] };
+  return { body, blocks, input: [{ type: 'text', text: body }, ...blocks], skippedImages };
+}
+
+/** A notice for images left out of a prompt because the agent does not accept them (#59). */
+function skippedImagesNotice(count: number): InternalEvent[] {
+  return count
+    ? [
+        {
+          type: 'Notice',
+          severity: 'warning',
+          title: `${count === 1 ? 'An image was' : `${count} images were`} not sent`,
+          description: 'This agent does not accept images.',
+        },
+      ]
+    : [];
 }
 
 /** JSON-RPC "invalid params": a v2 agent rejecting an unsupported `replayFrom`. */
@@ -797,7 +822,12 @@ export class SessionService {
     this.requireTopLevel(id, 'Prompting');
     const connection = this.connectionFor(id);
     const { store } = this.options;
-    const { body, blocks, input } = promptContent(connection, text, attachments);
+    const { body, blocks, input, skippedImages } = promptContent(
+      connection.capabilities,
+      text,
+      attachments,
+    );
+    store.apply(id, skippedImagesNotice(skippedImages));
     // `/clear` starts a new conversation: Modified Files and the plan start over too (#41, #43).
     if (isClearCommand(text)) store.startNewConversation(id);
     store.setPromptInFlight(id, true);
@@ -844,7 +874,12 @@ export class SessionService {
     if (!attachments.length && (await this.applySettingsCommand(id, text))) return;
     const connection = this.connectionFor(id);
     const { store, logger } = this.options;
-    const { body, blocks, input } = promptContent(connection, text, attachments);
+    const { body, blocks, input, skippedImages } = promptContent(
+      connection.capabilities,
+      text,
+      attachments,
+    );
+    store.apply(id, skippedImagesNotice(skippedImages));
     // v1 agents do not echo steered input, and may answer it before the steer response: show it first.
     const localId =
       connection.protocolVersion === 1 ? `local-${this.runId}-${++this.promptSeq}` : undefined;

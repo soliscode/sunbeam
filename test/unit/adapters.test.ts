@@ -38,7 +38,11 @@ suite('ProtocolAdapterV1', () => {
       u('agent_thought_chunk', { content: { type: 'image', data: 'x', mimeType: 'image/png' } }),
     );
     assert.equal(thought.type === 'MessageChunk' && thought.role, 'thought');
-    assert.equal(thought.type === 'MessageChunk' && thought.text, '[image]');
+    assert.equal(
+      thought.type === 'MessageChunk' && thought.text,
+      '',
+      'images are shown inline (#59), not as text',
+    );
     assert.equal(thought.type === 'MessageChunk' && thought.attachments?.length, 1);
   });
 
