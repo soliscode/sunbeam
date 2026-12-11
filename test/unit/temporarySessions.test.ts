@@ -304,8 +304,10 @@ suite('Temporary sessions: runs (#134, mock agent)', function () {
     r.temps.setOutcome(result, '2 findings');
     assert.equal(temporaryOf(r.store.getSession(temp.id)!.record)?.result, '2 findings');
     assert.equal(cards(r.store, origin.id)[0]?.outcome, '2 findings');
-    // A temporary session is never reconnected.
+    // A temporary session is never reconnected, and is not left showing as reconnecting.
     assert.equal(await r.service.reconnect(temp.id), 'cannotReconnect');
+    assert.notEqual(r.store.getSession(temp.id)?.issue?.kind, 'reconnecting');
+    assert.equal(r.store.reconnectingCount(), 0);
   });
 
   test('a transform asks for <result> and returns its text; a missing marker is an error', async () => {

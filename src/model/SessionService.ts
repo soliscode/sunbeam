@@ -588,6 +588,9 @@ export class SessionService {
     if (running) return running;
     this.restored.delete(id);
     const node = this.options.store.getSession(id);
+    // One turn each (#134): a temporary session is never resumed. Return before it is marked reconnecting, which
+    // nothing would clear.
+    if (node?.record.temporary && !node.connected) return Promise.resolve('cannotReconnect');
     // Shown as reconnecting while it waits for a launch slot too.
     if (node && !node.connected) this.options.store.setIssue(id, { kind: 'reconnecting' });
     const attempt = this.limiter
@@ -622,8 +625,6 @@ export class SessionService {
     const { store, logger, transcripts } = this.options;
     const node = this.requireTopLevel(id, 'Reconnecting');
     if (node.connected) return 'alreadyConnected';
-    // One turn each (#134): a temporary session is never resumed.
-    if (node.record.temporary) return 'cannotReconnect';
     const { harnessId, cwd, additionalDirectories } = node.record;
     if (!(await this.directoryExists(cwd))) {
       store.setIssue(id, { kind: 'missingFolder', path: cwd });
