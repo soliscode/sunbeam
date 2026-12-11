@@ -15,6 +15,8 @@ const BUDGETS = {
   // Loaded on demand by the chat webview (#69); ~5.3 MB, 1.5 MB of it elkjs (Mermaid's ELK layout).
   'dist/mermaid.js': 6 * 1024 * 1024,
   'dist/newSession.js': 256 * 1024,
+  // stdio relay for the built-in MCP server (#66): no dependencies.
+  'dist/mcpBridge.js': 32 * 1024,
   // CodeMirror plus the chat's Markdown renderer for the preview (highlight.js, KaTeX since #69).
   'dist/promptEditor.js': 1 * 1024 * 1024,
   // Prompt Library editor (#131): CodeMirror without the Markdown preview.

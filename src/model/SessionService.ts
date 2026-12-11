@@ -16,7 +16,7 @@ import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
 import { isClearCommand, settingsCommand } from './commands';
 import { normalizeConfigOptions } from './adapters/common';
 import { type StartOptions } from '../harness/startOptions';
-import { type McpServerSpec } from '../acp/types';
+import { type McpServerSpec, type SessionRoots } from '../acp/types';
 import { filterBySupport, type SkippedMcpServer } from '../mcp/mcpServers';
 import { type ResolvedMcpServers } from '../mcp/resolveMcpServers';
 import { LEGACY_MODE_OPTION_ID } from './config';
@@ -181,6 +181,13 @@ export interface SessionServiceOptions {
   mcpServers?: ((harnessId: string, cwd: string) => Promise<ResolvedMcpServers>) | undefined;
   /** Configured MCP servers that were not sent (unsupported transport, command not found), per setup. */
   onMcpServersSkipped?: ((harnessId: string, skipped: SkippedMcpServer[]) => void) | undefined;
+  /**
+   * The built-in Sunbeam MCP server for a setup (#66): its `mcpServers` entry bound to the session's roots, or
+   * undefined when off. Read at every setup; the registration ends with the connection.
+   */
+  builtinMcp?:
+    | ((connection: AcpConnection, roots: SessionRoots) => Promise<McpServerSpec | undefined>)
+    | undefined;
 }
 
 /** How reconnecting a session ended. */
@@ -365,7 +372,11 @@ export class SessionService {
   ): Promise<SessionLive> {
     const opts = this.startOptionsFor(harnessId, start.presetId);
     const instructions = this.agentInstructionsFor(harnessId, connection);
-    const mcpServers = await this.mcpServersFor(harnessId, cwd, connection);
+    const mcpServers = await this.mcpServersFor(
+      harnessId,
+      { cwd, additionalDirectories },
+      connection,
+    );
     // Updates can follow the `session/new` response before the session is attached (e.g. Claude Agent's
     // slash commands, ~2 ms later, while the base ref is read): keep them and apply them on attach (#56).
     const early: SessionUpdateEvent[] = [];
@@ -436,21 +447,33 @@ export class SessionService {
    */
   private async mcpServersFor(
     harnessId: string,
-    cwd: string,
+    roots: SessionRoots,
     connection: AcpConnection,
     sessionId?: string,
   ): Promise<McpServerSpec[]> {
-    const resolve = this.options.mcpServers;
-    if (!resolve) return [];
     const subject = sessionId ? `Session ${sessionId}` : `New ${harnessId} session`;
-    let resolved: ResolvedMcpServers;
+    let resolved: ResolvedMcpServers = { servers: [], skipped: [] };
     try {
-      resolved = await resolve(harnessId, cwd);
+      if (this.options.mcpServers) resolved = await this.options.mcpServers(harnessId, roots.cwd);
     } catch (err) {
       this.options.logger.warn(`${subject}: MCP servers not sent: ${errorMessage(err)}`);
-      return [];
     }
-    const { sent, skipped } = filterBySupport(resolved.servers, connection.capabilities.mcp);
+    const filtered = filterBySupport(resolved.servers, connection.capabilities.mcp);
+    const sent = filtered.sent;
+    const skipped = filtered.skipped;
+    const builtin = await this.options.builtinMcp?.(connection, roots);
+    if (builtin) {
+      // Names must be unique in `mcpServers`: the built-in server takes its name.
+      const clash = sent.findIndex((s) => s.name === builtin.name);
+      if (clash >= 0) {
+        sent.splice(clash, 1);
+        skipped.push({
+          name: builtin.name,
+          reason: 'the name is reserved for the built-in Sunbeam server',
+        });
+      }
+      sent.push(builtin);
+    }
     const all = [...resolved.skipped, ...skipped];
     for (const s of all)
       this.options.logger.warn(`${subject}: MCP server "${s.name}" not sent: ${s.reason}.`);
@@ -802,7 +825,7 @@ export class SessionService {
     // ACP: send the same system prompt again on load/resume (Claude Agent keeps the one recorded with the
     // conversation until the next compaction).
     const instructions = this.agentInstructionsFor(harnessId, connection, id);
-    const mcpServers = await this.mcpServersFor(harnessId, cwd, connection, id);
+    const mcpServers = await this.mcpServersFor(harnessId, roots, connection, id);
     const extras = { meta, systemPrompt: instructions.systemPrompt, mcpServers };
     // v1 resume never replays; v2 resume replays from the start; load always replays.
     let replay = method === 'load' || connection.protocolVersion === 2;

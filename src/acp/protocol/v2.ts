@@ -334,11 +334,12 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
           // A client may send `session/prompt` in any state; the agent inserts it into the running work (#84).
           steering: true,
           systemPrompt: present(session?.systemPrompt),
-          // v2 has no SSE transport.
+          // v2 has no SSE transport, and SDK 2.13.2 has no MCP over ACP for v2.
           mcp: {
             stdio: present(session?.mcp?.stdio),
             http: present(session?.mcp?.http),
             sse: false,
+            acp: false,
           },
         },
         authMethods,
@@ -446,6 +447,9 @@ export function createV2Driver(o: DriverOptions): ProtocolDriver {
       const res: unknown = await agent.request(acp.methods.agent.quota.status, {});
       return toQuotaSnapshot(res, o.logger);
     },
+
+    // MCP over ACP is not in the v2 schema of SDK 2.13.2 (#66).
+    registerMcpServer: () => undefined,
 
     close() {
       conn.close();

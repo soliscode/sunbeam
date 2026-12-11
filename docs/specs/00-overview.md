@@ -85,7 +85,8 @@ Each option: `id` (v2: `configId`), `name`, `category`, `description`, `type` (`
 ### 3.4 Agent → client requests we must serve
 
 `session/request_permission` (options with `kind`: `allow_once|allow_always|reject_once|reject_always`),
-`elicitation/create`, `fs/read_text_file`, `fs/write_text_file`, `terminal/*` (v1).
+`elicitation/create`, `fs/read_text_file`, `fs/write_text_file`, `terminal/*` (v1), `mcp/message` (v1,
+unstable MCP over ACP: the built-in Sunbeam MCP server, #66).
 
 ### 3.5 Subagent rules (important)
 
@@ -127,7 +128,8 @@ extension.ts
  │                 decorations, context keys; newSession/: New Session form (webview tab, #32)
  ├─ chat/          ChatPanelManager (WebviewPanel per session), serializer, webview app; prompt editor tab (#97)
  ├─ prompts/       Prompt Library (#131): built-ins, user library (synced), repository prompts, variables
- ├─ mcp/           MCP servers passed on session setup (#66): settings, `.mcp.json`, resolution, filtering
+ ├─ mcp/           MCP servers passed on session setup (#66): settings, `.mcp.json`, resolution, filtering;
+ │                 built-in Sunbeam MCP server (ide/ tools, loopback HTTP host, stdio bridge `dist/mcpBridge.js`)
  ├─ links/         LinkService: openBranchGraph, openFileDiff, openAllChanges, openFile, reveal…
  └─ attention/     badge, status bar item, notifications
 ```
@@ -450,7 +452,8 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   stdio `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; passed on new, load and
   resume; a session folder's `.mcp.json` servers only after the user approves that file's content, asked again
   when it changes; a server the agent has no transport for, or whose command is not on PATH, is skipped with one
-  warning per harness and server; #66),
+  warning per harness and server; #66), `mcp.ideContext` (default `true`: the built-in `sunbeam` MCP server with
+  read-only IDE context tools; #66),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
   `temporarySessions.keep` (default 10, #134), `notifications`,
@@ -459,7 +462,9 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   `modifiedFiles.defaultView` (`agent | branch`), `log.level` (`off|info|trace`).
 - **Security:** never auto-approve permissions; workspace trust required to launch agents; restrict
   `fs/*` requests to the session's effective roots (cwd + additionalDirectories); redact env/secret-
-  looking values in the traffic log.
+  looking values in the traffic log. The built-in Sunbeam MCP server (#66) is never attached in untrusted
+  workspaces, its tools only read inside the session's roots, terminal output is redacted, and its loopback HTTP
+  endpoint binds 127.0.0.1 with a per-session bearer token (Host and Origin checked).
 
 ## 9. Phase plan
 

@@ -242,7 +242,12 @@ suite('MCP servers (#66): resolution', () => {
   });
 
   test('filterBySupport sends advertised transports and explains the rest', () => {
-    const r = filterBySupport([STDIO, HTTP, SSE], { stdio: true, http: true, sse: false });
+    const r = filterBySupport([STDIO, HTTP, SSE], {
+      stdio: true,
+      http: true,
+      sse: false,
+      acp: false,
+    });
     assert.deepEqual(r.sent, [STDIO, HTTP]);
     assert.deepEqual(r.skipped, [
       { name: 'old', reason: 'the agent does not support SSE MCP servers' },

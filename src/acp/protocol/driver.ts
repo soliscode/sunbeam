@@ -4,6 +4,8 @@ import { type TapObserver } from '../streamTap';
 import {
   type AgentInfo,
   type InitializeOutcome,
+  type McpServerFactory,
+  type McpServerHandle,
   type ListSessionsResult,
   type NewSessionParams,
   type PromptBlock,
@@ -80,6 +82,11 @@ export interface ProtocolDriver {
   ): Promise<unknown[] | undefined>;
   /** `quota/status` (unstable). Callers check `capabilities.quota` first. */
   quotaStatus(): Promise<QuotaSnapshot>;
+  /**
+   * Serves an MCP server over this connection (MCP over ACP, `mcp/message`; #66). Undefined when this protocol
+   * version cannot; callers check `capabilities.mcp.acp` first.
+   */
+  registerMcpServer(name: string, factory: McpServerFactory): McpServerHandle | undefined;
   close(): void;
 }
 

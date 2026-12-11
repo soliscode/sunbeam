@@ -3,16 +3,44 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ClientHandlers } from '../../src/acp/ClientHandlers';
-import { isAllowedPath, isWithinRoots, sliceLines } from '../../src/util/roots';
+import { isAllowedPath, isWithinRoots, leavesBase, sliceLines } from '../../src/util/roots';
 import { TerminalManager, truncateFromStart } from '../../src/acp/TerminalManager';
 import { MemoryLogger, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
 
 suite('session roots', () => {
+  test('only `..` and `..` plus a separator leave the base', () => {
+    for (const [rel, out] of [
+      ['', false],
+      ['a', false],
+      ['..fixtures', false],
+      ['..fixtures/a', false],
+      ['...', false],
+      ['..', true],
+      ['../a', true],
+      ['/abs', true],
+    ] as const)
+      assert.equal(leavesBase(rel, path.posix), out, rel);
+    assert.equal(leavesBase('..\\a', path.win32), true);
+    assert.equal(leavesBase('..fixtures\\a', path.win32), false);
+    assert.equal(leavesBase('D:\\a', path.win32), true);
+    assert.equal(
+      leavesBase('..\\a', path.posix),
+      false,
+      'a backslash is a name character on POSIX',
+    );
+  });
+
   test('lexical containment', () => {
     assert.equal(isWithinRoots('/repo/src/a.ts', ['/repo']), true);
     assert.equal(isWithinRoots('/repo', ['/repo']), true);
     assert.equal(isWithinRoots('/repo-other/a', ['/repo']), false);
     assert.equal(isWithinRoots('/repo/../etc/passwd', ['/repo']), false);
+    assert.equal(
+      isWithinRoots('/repo/..fixtures/a', ['/repo']),
+      true,
+      'a name starting with two dots',
+    );
+    assert.equal(isWithinRoots('/repo/...', ['/repo']), true);
     assert.equal(isWithinRoots('/extra/x', ['/repo', '/extra']), true);
     assert.equal(isWithinRoots('relative/path', ['/repo']), false);
     assert.equal(

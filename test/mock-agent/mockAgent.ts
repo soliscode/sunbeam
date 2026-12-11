@@ -10,6 +10,7 @@
  * Strings in steps may use `${cwd}` and `${sessionId}`.
  */
 import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 // Unstable entries: their request schemas keep initial `configOptions` (#28), which the stable ones strip.
@@ -49,6 +50,12 @@ export type Step =
   | { saySystemPrompt: true }
   /** Say `mcp-servers:<json>` with the `mcpServers` of the session's last setup request (#66), or `none`. */
   | { sayMcpServers: true }
+  /**
+   * Call a tool of the built-in `sunbeam` MCP server (#66) over the transport it was declared with (acp: an
+   * `mcp/message` request; http: a modern MCP POST; stdio: launch it and speak 2025-era MCP). Says
+   * `tool:<transport>:<first text content>`, `tool-error:<transport>:<text>` or `tool-missing`.
+   */
+  | { callSunbeamTool: { name: string; arguments?: Json } }
   /**
    * Say `prompt-blocks:<list>` (#59): the last prompt's blocks, `text`, `resource_link`, … and images as
    * `image/png:<width>x<height>` (PNG size from its header; `?` for other types), with `@<uri>` when present.
@@ -133,7 +140,7 @@ export interface Scenario {
    * in `session.mcp`. A setup request with a server of another transport, a relative stdio `command` or a duplicate
    * name fails with -32602, as the spec requires.
    */
-  mcp?: { stdio?: boolean; http?: boolean; sse?: boolean } | undefined;
+  mcp?: { stdio?: boolean; http?: boolean; sse?: boolean; acp?: boolean } | undefined;
   /** Advertise image prompts (#59; v1 `promptCapabilities.image`, v2 `session.prompt.image`). */
   images?: boolean | undefined;
   /**
@@ -248,6 +255,9 @@ async function runSteps(
         );
       } else if ('sayPromptBlocks' in step) {
         await say(`prompt-blocks:${(session.lastPrompt ?? []).map(describeBlock).join(',')}`);
+      } else if ('callSunbeamTool' in step) {
+        // One line per call: the echoes of consecutive steps join into one agent message.
+        await say(`${await callSunbeamTool(peer, sessionId, step.callSunbeamTool)}\n`);
       } else if ('sayMcpServers' in step) {
         const servers = sessions.get(sessionId)?.mcpServers;
         await say(`mcp-servers:${servers === undefined ? 'none' : JSON.stringify(servers)}`);
@@ -368,7 +378,13 @@ function v1Capabilities(): Json {
         ...(scenario.systemPrompt ? { systemPrompt: {} } : {}),
       },
       ...(scenario.mcp
-        ? { mcpCapabilities: { http: !!scenario.mcp.http, sse: !!scenario.mcp.sse } }
+        ? {
+            mcpCapabilities: {
+              http: !!scenario.mcp.http,
+              sse: !!scenario.mcp.sse,
+              ...(scenario.mcp.acp ? { acp: true } : {}),
+            },
+          }
         : {}),
       ...(scenario.quota ? { quota: {} } : {}),
     }
@@ -398,6 +414,148 @@ function v2Capabilities(): Json {
   );
 }
 
+interface ToolResult {
+  content?: { type: string; text?: string }[];
+  isError?: boolean;
+}
+
+function describeToolResult(transport: string, result: ToolResult | undefined): string {
+  let text = result?.content?.find((c) => c.type === 'text')?.text ?? '';
+  try {
+    text = JSON.stringify(JSON.parse(text));
+  } catch {
+    text = text.replace(/\n/g, ' ');
+  }
+  return `${result?.isError ? 'tool-error' : 'tool'}:${transport}:${text}`;
+}
+
+/** Runs a stdio MCP server, initializes (2025-11-25) and calls one tool; resolves with the call's result. */
+function callStdioTool(
+  server: Json,
+  call: { name: string; arguments?: Json },
+): Promise<ToolResult> {
+  return new Promise((resolve, reject) => {
+    const env = Object.fromEntries(
+      ((server['env'] as { name: string; value: string }[] | undefined) ?? []).map((e) => [
+        e.name,
+        e.value,
+      ]),
+    );
+    const child = spawn(String(server['command']), (server['args'] as string[] | undefined) ?? [], {
+      env: { ...process.env, ...env },
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error('stdio MCP server timed out'));
+    }, 10_000);
+    let buffer = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      buffer += chunk;
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        const msg = JSON.parse(line) as {
+          id?: unknown;
+          result?: unknown;
+          error?: { message: string };
+        };
+        if (msg.id === 1 && msg.error) reject(new Error(msg.error.message));
+        if (msg.id === 1 && msg.result) {
+          child.stdin.write(
+            `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`,
+          );
+          child.stdin.write(
+            `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: call.name, arguments: call.arguments ?? {} } })}\n`,
+          );
+        }
+        if (msg.id === 2) {
+          clearTimeout(timer);
+          child.stdin.end();
+          if (msg.error) reject(new Error(msg.error.message));
+          else resolve(msg.result as ToolResult);
+        }
+      }
+    });
+    child.on('error', reject);
+    child.stdin.write(
+      `${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-11-25',
+          capabilities: {},
+          clientInfo: { name: 'mock', version: '1' },
+        },
+      })}\n`,
+    );
+  });
+}
+
+async function callSunbeamTool(
+  peer: Peer,
+  sessionId: string,
+  call: { name: string; arguments?: Json },
+): Promise<string> {
+  const servers = (sessions.get(sessionId)?.mcpServers ?? []) as Json[];
+  const server = servers.find((s) => s['name'] === 'sunbeam');
+  if (!server) return 'tool-missing';
+  const transport = typeof server['type'] === 'string' ? server['type'] : 'stdio';
+  const params = v1.withMcpRequestMeta(
+    { name: call.name, arguments: call.arguments ?? {} },
+    { clientInfo: { name: 'mock', version: '1' } },
+  );
+  try {
+    if (transport === 'acp') {
+      const outcome = (await peer.request('mcp/message', {
+        serverId: server['serverId'],
+        requestId: `r${nextMessage++}`,
+        method: 'tools/call',
+        params,
+        sessionId,
+      })) as { result?: ToolResult; error?: { message: string } };
+      if (outcome.error) return `tool-error:acp:${outcome.error.message}`;
+      return describeToolResult('acp', outcome.result);
+    }
+    if (transport === 'http') {
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        // MCP 2026-07-28 HTTP: the envelope is mirrored in headers.
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': 'tools/call',
+        'mcp-name': call.name,
+      };
+      for (const h of (server['headers'] as { name: string; value: string }[] | undefined) ?? [])
+        headers[h.name] = h.value;
+      const res = await fetch(String(server['url']), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }),
+      });
+      const text = await res.text();
+      const body = (
+        res.headers.get('content-type')?.includes('text/event-stream')
+          ? JSON.parse(
+              text
+                .split('\n')
+                .find((l) => l.startsWith('data:'))
+                ?.slice(5) ?? '{}',
+            )
+          : JSON.parse(text)
+      ) as { result?: ToolResult; error?: { message: string } };
+      if (body.error) return `tool-error:http:${body.error.message}`;
+      return describeToolResult('http', body.result);
+    }
+    return describeToolResult('stdio', await callStdioTool(server, call));
+  } catch (err) {
+    return `tool-error:${transport}:${errMsg(err)}`;
+  }
+}
+
 /**
  * Checks a setup request's `mcpServers` as an agent must (#66): advertised transports only (v1: stdio is baseline
  * and has no `type`), an absolute stdio `command`, unique names. Returns the list to keep, or an error message.
@@ -417,7 +575,7 @@ function checkMcpServers(params: unknown, version: 1 | 2): { value?: unknown; er
     const advertised =
       type === 'stdio'
         ? version === 1 || !!scenario.mcp?.stdio
-        : !!scenario.mcp?.[type as 'http' | 'sse'];
+        : !!scenario.mcp?.[type as 'http' | 'sse' | 'acp'];
     if (version === 2 && type === 'sse') return { error: 'sse is not a v2 MCP transport' };
     if (!advertised) return { error: `MCP transport ${type ?? '(none)'} is not supported` };
     if (type === 'stdio' && !isAbsolute(String(raw['command'])))

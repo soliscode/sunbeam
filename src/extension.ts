@@ -9,6 +9,9 @@ import { HarnessRegistry } from './harness/HarnessRegistry';
 import { resolveStartOptions } from './harness/startOptions';
 import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/agentInstructions';
 import { McpServerSettings } from './mcp/McpServerSettings';
+import { BuiltinMcpHost } from './mcp/BuiltinMcpHost';
+import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
+import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { SessionService } from './model/SessionService';
 import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
@@ -153,6 +156,22 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     clientInfo: { name: 'sunbeam', title: 'Sunbeam', version },
   });
   const mcpSettings = new McpServerSettings(registry, log, context.globalState);
+  // Built-in Sunbeam MCP server (#66): IDE context tools; never in untrusted workspaces.
+  const ideContext = new VscodeIdeContext();
+  const loopback = new LoopbackMcpServer(log);
+  context.subscriptions.push(ideContext, { dispose: () => void loopback.dispose() });
+  const builtinMcp = new BuiltinMcpHost({
+    enabled: () => vscode.workspace.isTrusted && settings().get<boolean>('mcp.ideContext', true),
+    source: ideContext,
+    loopback,
+    bridge: {
+      command: process.execPath,
+      args: [context.asAbsolutePath('dist/mcpBridge.js')],
+      env: { ELECTRON_RUN_AS_NODE: '1' },
+    },
+    version,
+    logger: log,
+  });
   sessions = new SessionService({
     store,
     connections: manager,
@@ -173,6 +192,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     onMcpServersSkipped: (harnessId, skipped) => {
       mcpSettings.skipped(harnessId, skipped);
     },
+    builtinMcp: (connection, roots) => builtinMcp.attach(connection, roots),
   });
   const temps = new TemporarySessions({
     store,

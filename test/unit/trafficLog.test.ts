@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { REDACTED, redact, redactText } from '../../src/acp/redact';
+import { REDACTED, redact, redactSecrets, redactText } from '../../src/acp/redact';
 import { formatPayload, normalizeLevel, summarize } from '../../src/acp/trafficFormat';
 import { SessionLogSinks } from '../../src/acp/SessionLogSinks';
 import { TrafficLog } from '../../src/acp/TrafficLog';
@@ -48,6 +48,34 @@ suite('redaction', () => {
     assert.equal(redactText('authorization: Bearer xyz'), `authorization: ${REDACTED}`);
     assert.equal(redactText('{"access_token": "t0k"}'), `{"access_token": "${REDACTED}"}`);
     assert.equal(redactText('plain line'), 'plain line');
+  });
+
+  test('quoted secret assignments are redacted, quotes kept (review finding on #163)', () => {
+    const R = REDACTED;
+    assert.equal(redactText('export TOKEN="sample-secret-value"'), `export TOKEN="${R}"`);
+    assert.equal(redactText("API_KEY='a b c' next"), `API_KEY='${R}' next`);
+    assert.equal(redactText('password: "x y z"'), `password: "${R}"`);
+    assert.equal(redactText('TOKEN="a\\"b" rest'), `TOKEN="${R}" rest`, 'escaped quote inside');
+    assert.equal(redactText('TOKEN="cut off by trunc'), `TOKEN="${R}"`, 'unterminated');
+    assert.equal(redactText('TOKEN="" x'), `TOKEN="${R}" x`);
+    const json = JSON.stringify({ commandLine: 'GITHUB_TOKEN="ghs-value-1" npm test' });
+    assert.doesNotMatch(redactText(json), /ghs-value-1/, 'JSON-escaped quotes (protocol log)');
+    assert.equal(
+      redactText(json),
+      JSON.stringify({ commandLine: `GITHUB_TOKEN="${R}" npm test` }),
+      'only the value: the rest of the line stays',
+    );
+  });
+
+  test('cut-off private key blocks are redacted', () => {
+    const body = `${'A'.repeat(64)}\n${'B'.repeat(64)}\n`;
+    const noBegin = redactSecrets(`tail of output\n${body}-----END RSA PRIVATE KEY-----\nafter`);
+    assert.doesNotMatch(noBegin, /AAAA|BBBB/);
+    assert.match(noBegin, /^tail of output\n/);
+    assert.match(noBegin, /after$/);
+    const noEnd = redactSecrets(`before\n-----BEGIN PRIVATE KEY-----\n${body}`);
+    assert.doesNotMatch(noEnd, /AAAA|BBBB/);
+    assert.match(noEnd, /^before\n/);
   });
 });
 
