@@ -1,0 +1,66 @@
+/**
+ * #158: agents never write a secret into Sunbeam's settings. A value whose name looks secret (an env variable, an
+ * HTTP header, a `--token` style argument's value, a `_meta` field) must take the secret from an `${env:NAME}`
+ * template; an auth scheme word such as `Bearer` may stay literal. No value, argument or URL may contain a
+ * secret-looking literal (`TOKEN=…`, `sk-…`, `ghp_…`, private keys …). Pure.
+ */
+import { isSecretKey, redactSecrets } from '../../acp/redact';
+
+const ENV_TEMPLATE = /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}/g;
+const SCHEME_ONLY = /^\s*(?:Bearer|Basic|Token|Bot)?\s*$/i;
+/** `--api-key`, `--token`, `-password`: the next argument is a secret. */
+const SECRET_FLAG =
+  /^--?[A-Za-z0-9_-]*(?:token|key|secret|password|passwd|credential)[A-Za-z0-9_-]*$/i;
+
+const HOW =
+  'put it in an environment variable and write `${env:NAME}` instead (e.g. "Bearer ${env:GITHUB_TOKEN}"); ' +
+  'VS Code must be started with NAME set.';
+
+/** Why `value` (named `name`, at `where`) may not be written, or undefined when it may. */
+function valueProblem(where: string, name: string | undefined, value: string): string | undefined {
+  const literal = value.replace(ENV_TEMPLATE, '');
+  const templated = literal !== value;
+  if (name !== undefined && literal.trim() && !(templated && SCHEME_ONLY.test(literal)))
+    return `${where} looks like a secret ("${name}"): ${HOW}`;
+  if (redactSecrets(literal) !== literal) return `${where} contains a secret-looking value: ${HOW}`;
+  return undefined;
+}
+
+/** Problems in a map of names to values (env, headers): secret-named entries must be templates. */
+export function mapProblems(
+  where: string,
+  map: Readonly<Record<string, string>> | undefined,
+): string[] {
+  return Object.entries(map ?? {}).flatMap(
+    ([k, v]) => valueProblem(`${where}.${k}`, isSecretKey(k) ? k : undefined, v) ?? [],
+  );
+}
+
+/** Problems in a command line (command, then args): the value after a `--token` style flag must be a template. */
+export function argsProblems(where: string, values: readonly string[]): string[] {
+  return values.flatMap((v, i) => {
+    const previous = i > 0 ? values[i - 1] : undefined;
+    const flag = previous !== undefined && SECRET_FLAG.test(previous) ? previous : undefined;
+    return valueProblem(`${where}[${i}]`, flag, v) ?? [];
+  });
+}
+
+/** Problems in a single value (a URL, a startup command). */
+export function textProblems(where: string, value: string | undefined): string[] {
+  const problem = value === undefined ? undefined : valueProblem(where, undefined, value);
+  return problem ? [problem] : [];
+}
+
+/** Problems in JSON (a preset's `_meta`): secret-named string fields must be templates, no secret literals. */
+export function jsonProblems(where: string, value: unknown, depth = 0): string[] {
+  if (depth > 32) return [];
+  if (typeof value === 'string') return textProblems(where, value);
+  if (Array.isArray(value))
+    return value.flatMap((v, i) => jsonProblems(`${where}[${i}]`, v, depth + 1));
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
+    typeof v === 'string'
+      ? (valueProblem(`${where}.${k}`, isSecretKey(k) ? k : undefined, v) ?? [])
+      : jsonProblems(`${where}.${k}`, v, depth + 1),
+  );
+}

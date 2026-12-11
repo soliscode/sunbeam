@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { REDACTED } from '../../src/acp/redact';
+import { formatPayload } from '../../src/acp/trafficFormat';
+import {
+  argsProblems,
+  jsonProblems,
+  mapProblems,
+  textProblems,
+} from '../../src/mcp/config/configSecrets';
+
+suite('configuration tools (#158): no secrets written by agents', () => {
+  test('env and headers: secret-named entries must come from ${env:NAME}', () => {
+    assert.deepEqual(
+      mapProblems('headers', {
+        Authorization: 'Bearer ${env:GITHUB_TOKEN}',
+        'X-Api-Key': '${env:API_KEY}',
+        Accept: 'application/json',
+      }),
+      [],
+    );
+    assert.deepEqual(mapProblems('env', { GITHUB_TOKEN: '${env:GITHUB_TOKEN}', DEBUG: '1' }), []);
+    const bad = mapProblems('headers', {
+      Authorization: 'Bearer abc123',
+      'X-Api-Key': 'plain',
+      Cookie: 'Bearer ${env:X} extra',
+    });
+    assert.equal(bad.length, 3, bad.join('\n'));
+    assert.match(bad[0] ?? '', /headers\.Authorization looks like a secret.*\$\{env:NAME\}/);
+  });
+
+  test('a secret-looking literal under any name is refused', () => {
+    assert.equal(mapProblems('env', { NOTE: 'sk-abcdefghijklmnopqrstuv' }).length, 1);
+    assert.equal(mapProblems('env', { NOTE: 'ghp_abcdefghijklmnopqrstuv' }).length, 1);
+    assert.deepEqual(mapProblems('env', { NOTE: 'just text' }), []);
+  });
+
+  test('command lines: inline secrets and the value after a --token style flag', () => {
+    assert.deepEqual(argsProblems('args', ['npx', '-y', '@x/server', '--port', '3000']), []);
+    assert.deepEqual(argsProblems('args', ['--api-key', '${env:API_KEY}']), []);
+    assert.deepEqual(argsProblems('args', ['--api-key=${env:API_KEY}']), []);
+    assert.equal(argsProblems('args', ['--api-key', 'hunter2']).length, 1);
+    assert.equal(argsProblems('args', ['--password=hunter2']).length, 1);
+    assert.equal(argsProblems('args', ['serve', 'sk-abcdefghijklmnopqrstuv']).length, 1);
+    assert.match(argsProblems('args', ['--token', 'x'])[0] ?? '', /^args\[1\] looks like a secret/);
+  });
+
+  test('URLs, startup commands and _meta', () => {
+    assert.deepEqual(textProblems('url', 'https://api.example.com/mcp'), []);
+    assert.equal(textProblems('url', 'https://api.example.com/mcp?api_key=abc123').length, 1);
+    assert.deepEqual(textProblems('url', 'https://api.example.com/mcp?api_key=${env:K}'), []);
+    assert.deepEqual(jsonProblems('meta', { claudeCode: { options: { model: 'opus' } } }), []);
+    assert.equal(jsonProblems('meta', { auth: { token: 'abc' } }).length, 1);
+    assert.deepEqual(jsonProblems('meta', { auth: { token: '${env:T}' } }), []);
+    assert.equal(jsonProblems('meta', { list: ['ok', 'ghp_abcdefghijklmnopqrstuv'] }).length, 1);
+  });
+
+  test('protocol log payloads redact secret text inside strings too', () => {
+    const text = formatPayload({
+      jsonrpc: '2.0',
+      method: 'mcp/message',
+      params: {
+        method: 'tools/call',
+        params: {
+          name: 'set_mcp_server',
+          arguments: {
+            name: 'gh',
+            args: ['--token=ghp_abcdefghijklmnopqrstuv', 'sk-abcdefghijklmnopqrstuv'],
+            url: 'https://x.test/mcp?api_key=abc123',
+            env: { GITHUB_TOKEN: 'ghp_abcdefghijklmnopqrstuv' },
+            headers: { Authorization: 'Bearer abc' },
+          },
+        },
+      },
+    });
+    assert.doesNotMatch(text, /ghp_|sk-abc|abc123|Bearer abc/);
+    assert.ok(text.includes(REDACTED));
+    assert.match(text, /"name": "set_mcp_server"/, 'the rest stays readable');
+  });
+});

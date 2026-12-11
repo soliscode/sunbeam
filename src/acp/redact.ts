@@ -5,7 +5,7 @@ const SECRET_KEY = /token|key|secret|password|passwd|authorization|cookie|creden
 /** Keys whose names contain "key" but are protocol identifiers, not secrets. */
 const NOT_SECRET = new Set(['idempotencyKey', 'sessionUpdate', 'groupId', 'configId']);
 
-function isSecretKey(key: string): boolean {
+export function isSecretKey(key: string): boolean {
   return !NOT_SECRET.has(key) && SECRET_KEY.test(key);
 }
 

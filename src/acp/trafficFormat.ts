@@ -1,5 +1,5 @@
 import { errorDetail } from '../util/logger';
-import { redact } from './redact';
+import { redact, redactSecrets } from './redact';
 
 export type Direction = 'out' | 'in';
 export type TrafficLevel = 'off' | 'info' | 'trace';
@@ -48,13 +48,17 @@ export function summarize(direction: Direction, message: unknown, methodForId?: 
   return `${arrow} #${String(m.id)}${method} ok`;
 }
 
-/** Pretty-printed, redacted payload, truncated past 8 KB with a marker. */
+/**
+ * Pretty-printed, redacted payload, truncated past 8 KB with a marker. Secret-named fields, `env` and `headers` are
+ * replaced; secret-looking text inside other strings (a `--token=…` argument, an `sk-…` key in a URL or an MCP tool
+ * call's arguments, #158) too.
+ */
 export function formatPayload(message: unknown, maxBytes = MAX_PAYLOAD_BYTES): string {
   let text: string;
   try {
-    text = JSON.stringify(redact(message), null, 2);
+    text = redactSecrets(JSON.stringify(redact(message), null, 2));
   } catch {
-    text = String(message);
+    text = redactSecrets(String(message));
   }
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= maxBytes) return text;
