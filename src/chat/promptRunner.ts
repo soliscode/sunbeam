@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
 import { type SessionStore } from '../model/SessionStore';
+import { transcriptForPrompt } from '../model/transcriptText';
 import { bodyFor } from '../prompts/libraryModel';
 import { type LibraryPrompt } from '../prompts/types';
 import { expandVariables, type PromptVariable, usedVariables } from '../prompts/variables';
@@ -15,10 +16,17 @@ import { type PickItem } from '../views/sessionPresentation';
 const SHA = /^[0-9a-f]{4,40}$/i;
 const ENTER_SHA = 'enter-sha';
 
-/** Values the caller already knows (the Explorer's file, a picked commit). */
+/** Values the caller already knows (the Explorer's file, a picked commit, the prompt editor's text). */
 export interface PromptUseContext {
   file?: vscode.Uri | undefined;
   commit?: string | undefined;
+  /** `{{input}}` (#134): the prompt editor's text. */
+  input?: string | undefined;
+  /**
+   * The harness whose body is used (#134: a prompt run on another harness); default: the session's. The
+   * variables are always filled from the session.
+   */
+  harnessId?: string | undefined;
 }
 
 export interface PromptRunnerDeps {
@@ -58,7 +66,7 @@ export class PromptRunner implements vscode.Disposable {
   ): Promise<string | undefined> {
     const session = this.deps.store.getSession(sessionId);
     if (!session) return undefined;
-    const body = bodyFor(prompt, session.record.harnessId);
+    const body = bodyFor(prompt, ctx.harnessId ?? session.record.harnessId);
     const used = usedVariables(body);
     const values: Partial<Record<PromptVariable, string>> = {};
     if (used.some((v) => v === 'branch' || v === 'base' || v === 'mergeBase')) {
@@ -88,6 +96,16 @@ export class PromptRunner implements vscode.Disposable {
       }
       values.selection = text;
     }
+    if (used.includes('input')) {
+      if (ctx.input === undefined) {
+        void vscode.window.showInformationMessage(
+          `"${prompt.name}" improves the prompt editor's text. Use it from the prompt editor's Improve button.`,
+        );
+        return undefined;
+      }
+      values.input = ctx.input;
+    }
+    if (used.includes('transcript')) values.transcript = transcriptForPrompt(session.transcript);
     return expandVariables(body, values).trimEnd();
   }
 

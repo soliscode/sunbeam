@@ -10,6 +10,7 @@
  */
 import { BUILTIN_PROMPTS, type BuiltinPrompt } from './builtins';
 import { type IgnoredPrompt, type LibraryPrompt, type PromptContent } from './types';
+import { isTransformBody } from './variables';
 
 /** A prompt in the user library: an edited built-in (`id` = the built-in's id) or the user's own. */
 interface StoredPrompt extends PromptContent {
@@ -196,6 +197,16 @@ export function promptForBuiltin(
   builtinId: string,
 ): LibraryPrompt | undefined {
   return activePrompts(lib).find((p) => p.builtinId === builtinId);
+}
+
+/** A transform (#134): its default body or an override uses `{{input}}`. */
+export function isTransformPrompt(prompt: PromptContent): boolean {
+  return [prompt.body, ...Object.values(prompt.overrides)].some(isTransformBody);
+}
+
+/** The prompts the prompt editor's Improve menu lists (#134): the transforms in use. */
+export function transformPrompts(lib: EffectiveLibrary): LibraryPrompt[] {
+  return activePrompts(lib).filter(isTransformPrompt);
 }
 
 /** The body for a session of `harnessId`: its override when it has text, else the default. */

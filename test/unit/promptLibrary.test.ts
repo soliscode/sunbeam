@@ -64,11 +64,15 @@ suite('Prompt Library: variables (#131)', () => {
 });
 
 suite('Prompt Library: built-ins (#131)', () => {
-  test('ships the four required review prompts and Review project', () => {
+  test('ships the four required review prompts, Review project and Improve prompt (#134)', () => {
     const required = BUILTIN_PROMPTS.filter((p) => p.required).map((p) => p.id);
     assert.deepEqual(required.sort(), Object.values(REVIEW_PROMPT_IDS).sort());
     assert.ok(BUILTIN_PROMPTS.some((p) => p.id === 'review-project' && !p.required));
-    for (const p of BUILTIN_PROMPTS) assert.ok(usedVariables(p.body).includes('findings'), p.id);
+    for (const p of BUILTIN_PROMPTS)
+      assert.ok(
+        usedVariables(p.body).includes(p.id === 'improve-prompt' ? 'input' : 'findings'),
+        p.id,
+      );
   });
 
   test('every built-in appears unedited in an empty library', () => {
