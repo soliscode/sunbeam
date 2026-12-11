@@ -2,7 +2,8 @@
  * Attaches the built-in Sunbeam MCP server to a session (#66). Transport by what the agent advertises: MCP over
  * ACP (no extra process or port), else loopback HTTP with a per-session bearer token, else a stdio bridge to that
  * endpoint. The server's tools are bound to the session's roots; the registration ends with the connection.
- * No VS Code API: trust and settings come in through `enabled`.
+ * No VS Code API: trust and settings come in through `groups`, read at every setup and every MCP request, so
+ * turning a group off takes effect at the agent's next call.
  */
 import { type AcpConnection } from '../acp/AcpConnection';
 import { type McpServerHandle, type McpServerSpec, type SessionRoots } from '../acp/types';
@@ -10,6 +11,7 @@ import { errorMessage, type Logger } from '../util/logger';
 import { type IdeContextSource } from './ide/ideContext';
 import { createSunbeamMcpServer, SUNBEAM_MCP_NAME } from './ide/ideServer';
 import { type LoopbackMcpServer } from './LoopbackMcpServer';
+import { type UiControlPort } from './ui/uiControl';
 
 /** How the stdio bridge is launched: VS Code's own runtime running `dist/mcpBridge.js`. */
 interface BridgeLaunch {
@@ -18,10 +20,19 @@ interface BridgeLaunch {
   env: Record<string, string>;
 }
 
+/** The tool groups that are on (all off in an untrusted workspace). */
+interface SunbeamMcpGroups {
+  /** `sunbeam.mcp.ideContext` (#66). */
+  ideContext: boolean;
+  /** `sunbeam.mcp.uiControl` (#158). */
+  uiControl: boolean;
+}
+
 export interface BuiltinMcpHostOptions {
-  /** Trusted workspace and at least one tool group on (`sunbeam.mcp.ideContext`). Read at every setup. */
-  enabled: () => boolean;
+  groups: () => SunbeamMcpGroups;
   source: IdeContextSource;
+  /** The UI control group's access to Sunbeam (#158; bound once the views exist); the group is off without it. */
+  ui?: (() => UiControlPort | undefined) | undefined;
   loopback: LoopbackMcpServer;
   bridge: BridgeLaunch;
   version: string;
@@ -37,12 +48,27 @@ export type McpConnection = Pick<
 export class BuiltinMcpHost {
   constructor(private readonly o: BuiltinMcpHostOptions) {}
 
-  /** The `mcpServers` entry for a setup request, or undefined when off or no transport fits. Never throws. */
-  async attach(connection: McpConnection, roots: SessionRoots): Promise<McpServerSpec | undefined> {
-    if (!this.o.enabled()) return undefined;
+  /**
+   * The `mcpServers` entry for a setup request, or undefined when every group is off or no transport fits.
+   * `caller` names the session once known (a new session's id comes with the `session/new` answer). Never throws.
+   */
+  async attach(
+    connection: McpConnection,
+    roots: SessionRoots,
+    caller: () => string | undefined = () => undefined,
+  ): Promise<McpServerSpec | undefined> {
+    if (!this.anyGroup()) return undefined;
     const allRoots = [roots.cwd, ...roots.additionalDirectories];
-    const factory = () =>
-      createSunbeamMcpServer({ roots: allRoots, source: this.o.source, version: this.o.version });
+    const factory = () => {
+      const groups = this.o.groups();
+      const ui = this.o.ui?.();
+      return createSunbeamMcpServer({
+        roots: allRoots,
+        source: groups.ideContext ? this.o.source : undefined,
+        ui: groups.uiControl && ui ? { port: ui, caller, roots: allRoots } : undefined,
+        version: this.o.version,
+      });
+    };
     const support = connection.capabilities.mcp;
     let handle: McpServerHandle | undefined;
     try {
@@ -88,5 +114,10 @@ export class BuiltinMcpHost {
       return undefined;
     }
     return registration.spec;
+  }
+
+  private anyGroup(): boolean {
+    const groups = this.o.groups();
+    return groups.ideContext || (groups.uiControl && this.o.ui?.() !== undefined);
   }
 }

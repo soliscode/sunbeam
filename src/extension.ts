@@ -10,6 +10,8 @@ import { resolveStartOptions } from './harness/startOptions';
 import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/agentInstructions';
 import { McpServerSettings } from './mcp/McpServerSettings';
 import { BuiltinMcpHost } from './mcp/BuiltinMcpHost';
+import { type UiControlPort } from './mcp/ui/uiControl';
+import { VscodeUiControl } from './mcp/ui/VscodeUiControl';
 import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
 import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
@@ -160,9 +162,18 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const ideContext = new VscodeIdeContext();
   const loopback = new LoopbackMcpServer(log);
   context.subscriptions.push(ideContext, { dispose: () => void loopback.dispose() });
+  // #158: the UI control tools reach the views, which are created below.
+  const late: { uiControl?: UiControlPort } = {};
   const builtinMcp = new BuiltinMcpHost({
-    enabled: () => vscode.workspace.isTrusted && settings().get<boolean>('mcp.ideContext', true),
+    groups: () => {
+      const trusted = vscode.workspace.isTrusted;
+      return {
+        ideContext: trusted && settings().get<boolean>('mcp.ideContext', true),
+        uiControl: trusted && settings().get<boolean>('mcp.uiControl', true),
+      };
+    },
     source: ideContext,
+    ui: () => late.uiControl,
     loopback,
     bridge: {
       command: process.execPath,
@@ -192,7 +203,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     onMcpServersSkipped: (harnessId, skipped) => {
       mcpSettings.skipped(harnessId, skipped);
     },
-    builtinMcp: (connection, roots) => builtinMcp.attach(connection, roots),
+    builtinMcp: (connection, roots, caller) => builtinMcp.attach(connection, roots, caller),
   });
   const temps = new TemporarySessions({
     store,
@@ -413,6 +424,22 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     extensionUri: context.extensionUri,
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
     temporary: { cancel: (id) => temps.cancel(id), delete: (id) => temps.delete(id) },
+  });
+  late.uiControl = new VscodeUiControl({
+    store,
+    sessions,
+    registry,
+    library: promptLibrary,
+    editors: promptLibraryEditors,
+    links,
+    openChat: (id) => {
+      chat.open(id);
+    },
+    revealSession: async (id) => {
+      await vscode.commands.executeCommand('sunbeam.showInSessionInfo', id);
+    },
+    openNewSessionForm: (prefill) => sessionsPanel.openNewSessionForm(prefill),
+    prompter: () => prompter,
   });
   const attention = new AttentionService({
     store,

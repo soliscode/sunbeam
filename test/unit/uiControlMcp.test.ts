@@ -1,0 +1,488 @@
+import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
+import { BuiltinMcpHost, type McpConnection } from '../../src/mcp/BuiltinMcpHost';
+import { runBridge } from '../../src/mcp/bridge/stdioBridge';
+import { createSunbeamMcpServer } from '../../src/mcp/ide/ideServer';
+import { type IdeContextSource } from '../../src/mcp/ide/ideContext';
+import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
+import {
+  type NewSessionDraft,
+  type PromptDraft,
+  type PromptInfo,
+  type ProposalOutcome,
+  type SessionInfo,
+  type UiControlBinding,
+  type UiControlPort,
+} from '../../src/mcp/ui/uiControl';
+import { MemoryLogger } from '../support/fakes';
+
+const IDE_TOOLS = [
+  'get_active_editor',
+  'get_diagnostics',
+  'get_open_editors',
+  'get_terminal_output',
+];
+const UI_TOOLS = [
+  'archive_session',
+  'delete_prompt',
+  'get_prompt',
+  'list_prompts',
+  'list_sessions',
+  'open_all_changes',
+  'open_branch_graph',
+  'open_file',
+  'open_file_diff',
+  'open_session_chat',
+  'propose_prompt',
+  'rename_session',
+  'reveal_session',
+  'set_session_group',
+  'start_session',
+];
+
+const noIde: IdeContextSource = {
+  diagnostics: () => [],
+  activeEditor: () => undefined,
+  openEditors: () => [],
+  terminalRuns: () => [],
+};
+
+const prompt = (over: Partial<PromptInfo> & { id: string }): PromptInfo => ({
+  name: over.id,
+  description: '',
+  source: 'user',
+  required: false,
+  edited: false,
+  body: 'text',
+  overrides: {},
+  ...over,
+});
+
+const session = (over: Partial<SessionInfo> & { id: string }): SessionInfo => ({
+  title: over.id,
+  harnessId: 'claude-acp',
+  harness: 'Claude Agent',
+  state: 'idle',
+  connected: true,
+  cwd: '/w',
+  additionalDirectories: [],
+  archived: false,
+  ...over,
+});
+
+/** A scriptable port that records what the tools did. */
+class FakePort implements UiControlPort {
+  calls: string[] = [];
+  promptList: PromptInfo[] = [
+    prompt({ id: 'user:1', name: 'Mine' }),
+    prompt({ id: 'review-branch', name: 'Review', source: 'builtin', required: true }),
+    prompt({ id: 'explain', name: 'Explain', source: 'builtin', edited: true }),
+    prompt({
+      id: 'workspace:/w/.sunbeam/prompts/a.md',
+      name: 'Repo',
+      source: 'workspace',
+      file: '/w/.sunbeam/prompts/a.md',
+    }),
+  ];
+  sessionList: SessionInfo[] = [
+    session({ id: 's1', title: 'Caller' }),
+    session({ id: 's2', title: 'Busy', state: 'running', group: 'g' }),
+    session({ id: 's3', title: 'Old', archived: true }),
+  ];
+  proposal: ProposalOutcome = { outcome: 'saved', id: 'user:new', name: 'N' };
+  proposed: { id: string | undefined; draft: PromptDraft; target: string }[] = [];
+  confirmAnswer = true;
+  confirms: string[] = [];
+  forms: NewSessionDraft[] = [];
+  repoPrompts = true;
+
+  prompts(): Promise<PromptInfo[]> {
+    return Promise.resolve(this.promptList);
+  }
+  proposePrompt(id: string | undefined, draft: PromptDraft, target: 'user' | 'workspace') {
+    this.proposed.push({ id, draft, target });
+    return Promise.resolve(this.proposal);
+  }
+  canWriteRepositoryPrompts(): boolean {
+    return this.repoPrompts;
+  }
+  deletePrompt(id: string): Promise<void> {
+    this.calls.push(`delete ${id}`);
+    return Promise.resolve();
+  }
+  resetPrompt(id: string): Promise<void> {
+    this.calls.push(`reset ${id}`);
+    return Promise.resolve();
+  }
+  sessions(): SessionInfo[] {
+    return this.sessionList;
+  }
+  renameSession(id: string, title: string | undefined): void {
+    this.calls.push(`rename ${id} ${title ?? '<reset>'}`);
+  }
+  setArchived(id: string, archived: boolean): Promise<void> {
+    this.calls.push(`archived ${id} ${archived}`);
+    return Promise.resolve();
+  }
+  setGroup(id: string, group: string | undefined): void {
+    this.calls.push(`group ${id} ${group ?? '<none>'}`);
+  }
+  openChat(id: string): void {
+    this.calls.push(`chat ${id}`);
+  }
+  revealSession(id: string): Promise<void> {
+    this.calls.push(`reveal ${id}`);
+    return Promise.resolve();
+  }
+  harnesses() {
+    return [
+      { id: 'claude-acp', name: 'Claude Agent', presets: [{ id: 'plan', label: 'Plan' }] },
+      { id: 'codex-acp', name: 'Codex', presets: [] },
+    ];
+  }
+  openNewSessionForm(draft: NewSessionDraft): Promise<void> {
+    this.forms.push(draft);
+    return Promise.resolve();
+  }
+  openFile(file: string, line: number | undefined): Promise<void> {
+    this.calls.push(`open ${file}${line ? `:${line}` : ''}`);
+    return Promise.resolve();
+  }
+  openFileDiff(sessionId: string, file: string): Promise<void> {
+    this.calls.push(`diff ${sessionId} ${file}`);
+    return Promise.resolve();
+  }
+  openAllChanges(sessionId: string): Promise<void> {
+    this.calls.push(`changes ${sessionId}`);
+    return Promise.resolve();
+  }
+  openBranchGraph(sessionId: string): Promise<void> {
+    this.calls.push(`graph ${sessionId}`);
+    return Promise.resolve();
+  }
+  confirm(message: string): Promise<boolean> {
+    this.confirms.push(message);
+    return Promise.resolve(this.confirmAnswer);
+  }
+}
+
+interface ToolResult {
+  isError?: boolean;
+  content: { text: string }[];
+}
+
+/** An MCP client over the stdio bridge to a loopback registration (2025-era, as in the #66 tests). */
+async function connect(
+  loopback: LoopbackMcpServer,
+  factory: Parameters<LoopbackMcpServer['register']>[0],
+) {
+  const reg = await loopback.register(factory);
+  const input = new PassThrough();
+  const replies = new Map<number, { result?: Record<string, unknown>; error?: unknown }>();
+  const done = runBridge({
+    url: reg.url,
+    token: reg.token,
+    input,
+    write: (l) => {
+      const m = JSON.parse(l) as { id: number; result?: Record<string, unknown>; error?: unknown };
+      replies.set(m.id, m);
+    },
+  });
+  let nextId = 1;
+  const request = async (method: string, params?: unknown) => {
+    const id = nextId++;
+    input.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) })}\n`,
+    );
+    for (let i = 0; i < 400 && !replies.has(id); i++) await new Promise((r) => setTimeout(r, 10));
+    const reply = replies.get(id);
+    assert.ok(reply, `no reply to ${method}`);
+    assert.equal(reply.error, undefined, JSON.stringify(reply.error));
+    return reply.result ?? {};
+  };
+  await request('initialize', {
+    protocolVersion: '2025-11-25',
+    capabilities: {},
+    clientInfo: { name: 't', version: '1' },
+  });
+  input.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+  return {
+    tools: async () =>
+      ((await request('tools/list'))['tools'] as { name: string }[]).map((t) => t.name).sort(),
+    call: async (name: string, args: Record<string, unknown> = {}) =>
+      (await request('tools/call', { name, arguments: args })) as unknown as ToolResult,
+    close: async () => {
+      input.end();
+      await done;
+      await reg.dispose();
+    },
+  };
+}
+
+const text = (r: ToolResult) => r.content[0]?.text ?? '';
+const parsed = (r: ToolResult) => JSON.parse(text(r)) as Record<string, unknown>;
+
+suite('built-in MCP (#158): UI control tools', function () {
+  this.timeout(20_000);
+  let loopback: LoopbackMcpServer;
+  let port: FakePort;
+  let caller: string | undefined;
+  let client: Awaited<ReturnType<typeof connect>>;
+
+  setup(async () => {
+    loopback = new LoopbackMcpServer(new MemoryLogger());
+    port = new FakePort();
+    caller = 's1';
+    const ui: UiControlBinding = { port, caller: () => caller, roots: ['/w', '/extra'] };
+    client = await connect(loopback, () =>
+      createSunbeamMcpServer({ roots: ['/w', '/extra'], ui, version: '0' }),
+    );
+  });
+
+  teardown(async () => {
+    await client.close();
+    await loopback.dispose();
+  });
+
+  test('only the groups that are on are listed', async () => {
+    assert.deepEqual(await client.tools(), UI_TOOLS);
+    const both = await connect(loopback, () =>
+      createSunbeamMcpServer({
+        roots: ['/w'],
+        source: noIde,
+        ui: { port, caller: () => 's1', roots: ['/w'] },
+        version: '0',
+      }),
+    );
+    assert.deepEqual(await both.tools(), [...IDE_TOOLS, ...UI_TOOLS].sort());
+    await both.close();
+  });
+
+  test('prompts: listed without their text; read with it', async () => {
+    const list = parsed(await client.call('list_prompts'))['prompts'] as Record<string, unknown>[];
+    assert.equal(list.length, 4);
+    assert.equal(list[0]?.['body'], undefined);
+    const one = parsed(await client.call('get_prompt', { id: 'user:1' }));
+    assert.equal(one['body'], 'text');
+    assert.equal((await client.call('get_prompt', { id: 'nope' })).isError, true);
+  });
+
+  test('propose_prompt: a new prompt needs a name and a body, and waits for the user', async () => {
+    assert.match(text(await client.call('propose_prompt', { name: 'N' })), /name and a body/);
+    assert.equal(port.proposed.length, 0);
+    const saved = parsed(
+      await client.call('propose_prompt', { name: 'N', body: 'B', target: 'workspace' }),
+    );
+    assert.deepEqual(saved, { ok: true, saved: { id: 'user:new', name: 'N' } });
+    assert.deepEqual(port.proposed[0], {
+      id: undefined,
+      draft: { name: 'N', description: '', body: 'B', overrides: {} },
+      target: 'workspace',
+    });
+    port.proposal = { outcome: 'cancelled' };
+    assert.equal(
+      parsed(await client.call('propose_prompt', { name: 'N', body: 'B' }))['cancelled'],
+      true,
+    );
+    port.proposal = { outcome: 'busy' };
+    const busy = await client.call('propose_prompt', { name: 'N', body: 'B' });
+    assert.equal(busy.isError, true);
+    port.repoPrompts = false;
+    const noRepo = await client.call('propose_prompt', {
+      name: 'N',
+      body: 'B',
+      target: 'workspace',
+    });
+    assert.match(text(noRepo), /No workspace folder/);
+  });
+
+  test('propose_prompt: a change keeps the fields it leaves out', async () => {
+    port.promptList[0] = prompt({
+      id: 'user:1',
+      name: 'Mine',
+      description: 'd',
+      overrides: { codex: 'c' },
+    });
+    await client.call('propose_prompt', { id: 'user:1', body: 'new' });
+    assert.deepEqual(port.proposed[0]?.draft, {
+      name: 'Mine',
+      description: 'd',
+      body: 'new',
+      overrides: { codex: 'c' },
+    });
+    assert.equal((await client.call('propose_prompt', { id: 'gone', body: 'x' })).isError, true);
+  });
+
+  test('delete_prompt: confirmed first; declining changes nothing', async () => {
+    port.confirmAnswer = false;
+    assert.equal(parsed(await client.call('delete_prompt', { id: 'user:1' }))['cancelled'], true);
+    assert.deepEqual(port.calls, []);
+    port.confirmAnswer = true;
+    await client.call('delete_prompt', { id: 'workspace:/w/.sunbeam/prompts/a.md' });
+    assert.match(port.confirms[1] ?? '', /delete the prompt "Repo"/);
+    assert.deepEqual(port.calls, ['delete workspace:/w/.sunbeam/prompts/a.md']);
+  });
+
+  test('delete_prompt: built-ins are never deleted; an edited one is reset', async () => {
+    assert.match(
+      text(await client.call('delete_prompt', { id: 'review-branch' })),
+      /cannot be deleted/,
+    );
+    await client.call('delete_prompt', { id: 'explain' });
+    assert.match(port.confirms[0] ?? '', /reset the prompt "Explain"/);
+    assert.deepEqual(port.calls, ['reset explain']);
+  });
+
+  test('list_sessions: archived ones on request; the caller is marked', async () => {
+    const list = parsed(await client.call('list_sessions'))['sessions'] as Record<
+      string,
+      unknown
+    >[];
+    assert.deepEqual(
+      list.map((s) => s['id']),
+      ['s1', 's2'],
+    );
+    assert.equal(list[0]?.['isCurrentSession'], true);
+    assert.equal(list[1]?.['isCurrentSession'], undefined);
+    const all = parsed(await client.call('list_sessions', { includeArchived: true }))['sessions'];
+    assert.equal((all as unknown[]).length, 3);
+  });
+
+  test('rename and group: this session by default, any session by id', async () => {
+    await client.call('rename_session', { title: ' New ' });
+    await client.call('rename_session', { sessionId: 's2', title: '' });
+    await client.call('set_session_group', { sessionId: 's2', group: 'x' });
+    await client.call('set_session_group', {});
+    assert.deepEqual(port.calls, [
+      'rename s1 New',
+      'rename s2 <reset>',
+      'group s2 x',
+      'group s1 <none>',
+    ]);
+    assert.match(
+      text(await client.call('rename_session', { sessionId: 'zz', title: 't' })),
+      /No session/,
+    );
+    caller = undefined;
+    assert.match(text(await client.call('rename_session', { title: 't' })), /still starting/);
+  });
+
+  test('archive_session: never itself; a working session only after confirmation', async () => {
+    assert.match(
+      text(await client.call('archive_session', { sessionId: 's1' })),
+      /cannot archive itself/,
+    );
+    port.confirmAnswer = false;
+    assert.equal(
+      parsed(await client.call('archive_session', { sessionId: 's2' }))['cancelled'],
+      true,
+    );
+    assert.deepEqual(port.calls, []);
+    port.confirmAnswer = true;
+    await client.call('archive_session', { sessionId: 's2' });
+    await client.call('archive_session', { sessionId: 's3', archived: false });
+    assert.deepEqual(port.calls, ['archived s2 true', 'archived s3 false']);
+    assert.equal(port.confirms.length, 2, 'restoring asks nothing');
+  });
+
+  test('open chat and reveal', async () => {
+    await client.call('open_session_chat', { sessionId: 's2' });
+    await client.call('reveal_session', {});
+    assert.deepEqual(port.calls, ['chat s2', 'reveal s1']);
+  });
+
+  test('start_session: validated, then the New Session form opens prefilled', async () => {
+    assert.match(
+      text(await client.call('start_session', { harnessId: 'x' })),
+      /claude-acp \(Claude Agent\), codex-acp/,
+    );
+    assert.match(
+      text(await client.call('start_session', { harnessId: 'claude-acp', presetId: 'y' })),
+      /plan \(Plan\)/,
+    );
+    assert.equal(port.forms.length, 0);
+    await client.call('start_session', {
+      harnessId: 'claude-acp',
+      presetId: 'plan',
+      folder: 'sub',
+      title: 'T',
+      prompt: 'P',
+    });
+    await client.call('start_session', {});
+    assert.deepEqual(port.forms, [
+      { harnessId: 'claude-acp', presetId: 'plan', folder: '/w/sub', title: 'T', prompt: 'P' },
+      { folder: '/w' },
+    ]);
+  });
+
+  test("navigation: only the caller's folders, with its merge-base and branch", async () => {
+    await client.call('open_file', { path: 'src/a.ts', line: 3 });
+    await client.call('open_file', { path: '/extra/b.ts' });
+    await client.call('open_file_diff', { path: 'src/a.ts' });
+    await client.call('open_all_changes');
+    await client.call('open_branch_graph');
+    assert.deepEqual(port.calls, [
+      'open /w/src/a.ts:3',
+      'open /extra/b.ts',
+      'diff s1 /w/src/a.ts',
+      'changes s1',
+      'graph s1',
+    ]);
+    for (const p of ['/etc/passwd', '../w2/x', '/w/../etc/hosts']) {
+      const r = await client.call('open_file', { path: p });
+      assert.equal(r.isError, true, p);
+      assert.match(text(r), /outside the session's folders/);
+    }
+    assert.equal((await client.call('open_file_diff', { path: '/etc/passwd' })).isError, true);
+    assert.equal(port.calls.length, 5);
+  });
+});
+
+suite('built-in MCP (#158): tool groups on the host', function () {
+  this.timeout(20_000);
+
+  test('each group is read at every request; all off declares no server', async () => {
+    const loopback = new LoopbackMcpServer(new MemoryLogger());
+    const groups = { ideContext: false, uiControl: true };
+    let registered: Parameters<LoopbackMcpServer['register']>[0] | undefined;
+    const register = loopback.register.bind(loopback);
+    loopback.register = async (factory) => {
+      registered = factory;
+      return register(factory);
+    };
+    const connection: McpConnection = {
+      capabilities: { mcp: { stdio: true, http: true, sse: false, acp: false } },
+      registerMcpServer: () => undefined,
+      onDisconnected: () => ({ dispose: () => undefined }),
+      isConnected: true,
+    } as unknown as McpConnection;
+    const host = new BuiltinMcpHost({
+      groups: () => groups,
+      source: noIde,
+      ui: () => new FakePort(),
+      loopback,
+      bridge: { command: 'node', args: [], env: {} },
+      version: '0',
+      logger: new MemoryLogger(),
+    });
+    const spec = await host.attach(
+      connection,
+      { cwd: '/w', additionalDirectories: [] },
+      () => 's1',
+    );
+    assert.equal(spec?.transport, 'http');
+    assert.ok(registered);
+    const client = await connect(loopback, registered);
+    assert.deepEqual(await client.tools(), UI_TOOLS);
+    groups.uiControl = false;
+    groups.ideContext = true;
+    assert.deepEqual(await client.tools(), IDE_TOOLS, 'turned off at the next request');
+    await client.close();
+    groups.ideContext = false;
+    assert.equal(
+      await host.attach(connection, { cwd: '/w', additionalDirectories: [] }),
+      undefined,
+    );
+    await loopback.dispose();
+  });
+});
