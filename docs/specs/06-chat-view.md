@@ -291,7 +291,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   (Markdown) and optional overrides per harness id; a session uses its harness's override when it has text.
 - **Sources:**
   - Built-ins: Review uncommitted changes, Review branch, Review commit and Review file (required: the Review
-    actions send them; editable, not deletable), and Review project (optional).
+    actions send them; editable, not deletable), Review project and Improve prompt (#134; optional).
   - The user library, in extension state (`sunbeam.promptLibrary`), synced with Settings Sync (`setKeysForSync`).
     An edited built-in is stored whole and keeps the user's text when Sunbeam's default changes. **Reset to
     Default** in the editor (with confirmation) discards the edit.
@@ -301,10 +301,38 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     a user-level prompt; replacing a required one works only in a trusted workspace. Unreadable files and
     duplicate names are listed as not used, with the reason.
 - **Variables:** `{{branch}}`, `{{base}}` (the base branch, else the merge-base SHA), `{{mergeBase}}`,
-  `{{commit}}`, `{{file}}` (relative to the session's folder), `{{selection}}` (the editor's selected text) and
-  `{{findings}}` (the findings-format block; a prompt using it is a review turn). Missing values are asked for (a
-  commit QuickPick, a file dialog); git variables outside a repository and an empty selection stop with a notice.
-  Unknown `{{…}}` are sent as typed.
+  `{{commit}}`, `{{file}}` (relative to the session's folder), `{{selection}}` (the editor's selected text),
+  `{{findings}}` (the findings-format block; a prompt using it is a review turn), `{{input}}` (#134: the prompt
+  editor's text; a prompt using it in its default body or an override is a **transform**, listed in the editor's
+  Improve menu and left out of the composer's `//` list) and `{{transcript}}` (#134: the session's user and agent
+  messages since the last `/clear`, no tool output or thoughts, the newest 100,000 characters, secrets redacted).
+  Missing values are asked for (a commit QuickPick, a file dialog); git variables outside a repository and an empty
+  selection stop with a notice. Unknown `{{…}}` are sent as typed.
+- **Temporary sessions (#134):**
+  - **Run With…:** right-click on the composer's Review button (`webview/context`, section `review`; also the
+    command Run Review With…) or on the prompt editor's Improve button (section `improve`) opens a QuickPick of the
+    configured harnesses (the session's first) and their start presets. The Review actions and `//` keep using the
+    session itself.
+  - The run: the target harness's body (`bodyFor(prompt, target)`), the variables from the original session, in a
+    new session in the original's `cwd` and additional directories (base ref and start commit copied), titled
+    `<prompt> · <harness>`, with the preset's start options and startup commands. Not forced read-only and never
+    in plan mode on purpose; permission requests reach the user. One turn: when it ends, `session/delete` where
+    the agent supports it (so it is not in the agent's history or Import Sessions), else `session/close`, and the
+    process stops. The chat stays readable (stored transcript, read-only banner "Temporary session for \<original>",
+    no composer). It is never reconnected.
+  - **Card** in the original chat (chat-only, never sent to the agent), updated in place: "\<harness> is reviewing…"
+    (Open · Cancel); "\<harness> is waiting for you" with Answer when the temporary session has a pending request;
+    errors (harness not installed, login needed, untrusted workspace, agent stopped, missing marker, …) with the
+    message and Open when the session exists; cancelled; interrupted (window reload). A finished review shows
+    "Review from \<harness>" with the finding cards of §4 (plain Markdown when the answer has none); Ask agent to fix
+    submits to the original agent. A transform shows its outcome ("Prompt replaced").
+  - **Transform (Improve):** Sunbeam appends an instruction to answer inside `<result>…</result>` and takes the last
+    such block; without one the run fails and the text is left. While it runs the editor is read-only with a
+    progress label and Cancel; on success the text is replaced as one undoable change. Several transform prompts:
+    a QuickPick asks which. Default target: the session's own harness with its defaults.
+  - Its cost shows on its own row, never added to the original; it raises no notifications. Closing or deleting
+    the original cancels its runs ("Cancelled").
+
 - **Prompt Library view** (`sunbeam.prompts`, under AI Sessions): every prompt with its source (lock icon for
   required ones; replaced built-ins crossed out) and the files not used. Click or Edit opens the editor; Add Prompt
   in the title; Delete (not for required prompts) asks first, and a repository prompt's file goes to the trash;

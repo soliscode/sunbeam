@@ -66,6 +66,16 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Temporary sessions (overview §5, §6.1, §6.3, §8 Settings; chat spec §4a; #134)
+
+- New temporary sessions: Run With… (harness + start preset) on Review and on the prompt editor's new Improve button
+  runs a Prompt Library prompt once in a short-lived session in the original's folders; a card in the original chat
+  brings the outcome back. New variables `{{input}}` (marks a transform) and `{{transcript}}`, built-in Improve
+  prompt, a Temporary group in the Sessions panel and the setting `sunbeam.temporarySessions.keep` (default 10).
+- **User decisions (#134, 2026-12-10):** closing or deleting the original cancels its runs; a window reload marks a
+  running one interrupted and does not reconnect it; the agent's copy is deleted (`session/delete`, where supported)
+  right after the turn instead of closed.
+
 ### 2026-12-10 — Prompt Library (overview §4, §6.3; chat spec §4, §4a; AGENTS.md; #131)
 
 - New Prompt Library: `//` in the composer (and a Prompt library button), a Prompt Library view under AI Sessions, a
@@ -345,6 +355,66 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #134 — Temporary sessions (Run With…, Improve) ✅
+
+Branch: `feature/134-temporary-sessions`. Requirements and decisions: the brainstorm recorded in #134, plus the three
+answers in its comment of 2026-12-10 (origin closed → cancel; reload → interrupted; delete the agent's copy after the
+turn).
+
+- **Model (`src/model/`):** `SessionRecord.temporary` (`TemporaryInfo`, validated by `temporaryOf` since records are
+  untrusted) and a `delegation` transcript item (`DelegationCard`) that `SessionStore.addDelegation` /
+  `updateDelegation` add and patch in place (its chat item keeps its id). `TemporarySessions` (VS Code-free) runs one
+  prompt: card → `startSession` in the original's `cwd`, additional directories, base ref and start commit (the
+  preset's start options and startup commands apply) → `prompt` → `endTemporary` (`session/delete` when the agent
+  advertises it, then `session/close` and stop) → outcome on the record and the card → prune to the cap. It watches
+  the store: a temporary session's state or pending requests re-render the card; an original that disappears, or
+  that was connected and no longer is, cancels its runs. `SessionService.restore` turns running temporary records
+  into `interrupted`, `reconnect` refuses them, `reconnectAll` skips them; `forget` removes a session locally
+  (record, store, transcript cache) without asking the agent. `transcriptText.ts` builds `{{transcript}}`;
+  `redactSecrets` (`acp/redact.ts`) adds common token shapes (API keys, GitHub/GitLab/Slack tokens, AWS key ids,
+  JWTs, private keys) to `redactText`.
+- **Prompts:** `PromptRunner.resolve` takes `harnessId` (the target's body) and `input`; `isTransformPrompt` /
+  `transformPrompts` (default body or any override uses `{{input}}`); `composerPrompts` leaves transforms out;
+  `RESULT_INSTRUCTION` is appended by the coordinator and `extractResult` takes the last `<result>` block.
+- **UI:** `views/temporaryPresentation.ts` (rows, group label, Run With… items); the tree puts temporary sessions
+  only in the `temporary` group (last, collapsed, no children, not draggable, not a drop target); Archive All Idle and
+  Close All skip them; `attentionModel` ignores them. `chat/temporaryRuns.ts` starts runs from the UI;
+  `ReviewActions.runWith` (`sunbeam.review.runWith`); the prompt editor's Improve button, lock (CodeMirror
+  `readOnly` + `editable` compartment), progress label, Cancel, and `replaceText` as one transaction
+  (`sunbeam.promptEditor.improveWith` for the right-click). The chat renders `delegation` items as cards and resolves
+  Ask agent to fix / open-location for findings on them (`reviewFinding`). A temporary session's chat has no composer
+  and a "Temporary session for \<original>" banner instead of the disconnected banner.
+- **Verified (2026-12-10):** `webview/context` in the VS Code 1.150 workbench used by the tests is a stable menu (no
+  `proposed` flag); the menu command receives `{...data-vscode-context, webview: <viewType>}` (`getActionsContext`,
+  `shouldForwardArgs`), each context entry is a context key next to `webviewId`, and `preventDefaultContextMenuItems`
+  hides Cut/Copy/Paste. The menu has existed since VS Code 1.70, below the 1.106 engine minimum. The context names
+  the session (`sessionId`), because the menu does not say which tab it came from.
+- **Small decisions (Claude):**
+  - A harness that cannot start (not installed, login, untrusted workspace) gives an error card **without** an Open
+    link: no ACP session was created, so there is no temporary session to link to.
+  - Run With… lists every configured harness, also those with a launch error (shown as a warning line); the run then
+    fails with that message on the card.
+  - The run's cost is copied to the record when it ends (`TemporaryInfo.cost`), so the row keeps it after a reload.
+  - Tooltip results: "N findings" / "No findings recognized" for reviews, "Prompt replaced" or "Prompt editor closed;
+    text not replaced" for transforms, else the error.
+  - Closing the prompt editor while Improve runs does not cancel the run; the card keeps the answer.
+  - Delete on a temporary row asks first (modal), cancels a running run, then forgets the session; the card in the
+    original chat stays.
+  - Done rows use `pass-filled` green (no "unseen" tracking for temporary sessions).
+  - The row label uses the registry's display name; the tooltip's Harness line the agent's own title (§3.6).
+- **Known limitation → #136:** run cards are chat-only transcript items, so a reconnect with a history replay
+  rebuilds the original chat without them (like notices). The Temporary group keeps the sessions and their results.
+- **Flaky test seen → #137:** one full run timed out in the shell tool calls suite (#112); it passes alone.
+- **Not verified by eye:** the right-click menus, the card's and the Improve bar's look in the Extension Development
+  Host (tests call the menu commands with the same argument and click the webview buttons).
+- **Tests:** unit `temporarySessions.test.ts` (variables, transform detection, result extraction, `{{transcript}}`
+  filtering, cap and redaction, the coordinator against the mock agent: review, transform with and without a
+  marker, a harness that cannot start, cancel, closing the original, a permission request waiting for the user,
+  the cap, a reload marking a run interrupted, panel rows and Run With… items); integration
+  `temporarySessions.test.ts` against two mock harnesses (Run With… review with a preset and Ask agent to fix, the
+  Temporary group and row, cancel from the card, an error card, Improve with Undo, Run With… Improve without a
+  marker). New mock scenarios `temp-review`, `temp-improve`, `temp-no-marker`, `temp-slow`, `temp-permission`.
 
 ## #131 — Prompt Library ✅
 
