@@ -7,7 +7,7 @@ import { PassThrough } from 'node:stream';
 import { AcpConnection } from '../../src/acp/AcpConnection';
 import { TrafficLog } from '../../src/acp/TrafficLog';
 import { REDACTED } from '../../src/acp/redact';
-import { BuiltinMcpHost } from '../../src/mcp/BuiltinMcpHost';
+import { BuiltinMcpHost, type McpConnection } from '../../src/mcp/BuiltinMcpHost';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
 import * as acp from '@agentclientprotocol/sdk/unstable';
 import {
@@ -270,6 +270,53 @@ suite('built-in MCP (#66): loopback HTTP and stdio bridge', () => {
   });
   teardown(async () => {
     await loopback.dispose();
+  });
+
+  test('host: an agent that exits while the route is set up leaves no live route (review finding on #163)', async () => {
+    let connected = true;
+    let listeners = 0;
+    const connection: McpConnection = {
+      capabilities: {
+        mcp: { http: true, sse: false, stdio: true, acp: false },
+      } as McpConnection['capabilities'], // only `mcp` is read
+      registerMcpServer: () => undefined,
+      onDisconnected: () => {
+        listeners++;
+        return { dispose: () => listeners-- };
+      },
+      get isConnected() {
+        return connected;
+      },
+    };
+    let url = '';
+    let token = '';
+    const register = loopback.register.bind(loopback);
+    loopback.register = async (factory) => {
+      const reg = await register(factory);
+      ({ url, token } = reg);
+      connected = false; // the disconnect fires here, before the host subscribes
+      return reg;
+    };
+    const host = new BuiltinMcpHost({
+      enabled: () => true,
+      source: fakeSource('/w'),
+      loopback,
+      bridge: { command: 'node', args: [], env: {} },
+      version: '0',
+      logger: new MemoryLogger(),
+    });
+    assert.equal(
+      await host.attach(connection, { cwd: '/w', additionalDirectories: [] }),
+      undefined,
+    );
+    assert.equal(listeners, 0, 'no listener left behind');
+    await new Promise((r) => setImmediate(r));
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${token}`,
+    };
+    assert.equal(await post(url, headers), 404, 'route disposed');
   });
 
   test('only 127.0.0.1, the route, its own token and no browser origin are served', async () => {

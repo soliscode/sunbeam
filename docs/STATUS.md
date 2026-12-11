@@ -461,7 +461,9 @@ transports; all four tools; terminal runs scoped to session roots; output redact
     version negotiated in `initialize`, as before. `Mcp-Param-*` headers are not derived: no Sunbeam tool declares
     `x-mcp-header`.
 - **Lifecycle and safety:**
-  - Registrations are disposed when the connection disconnects (one agent process per session).
+  - Registrations are disposed when the connection disconnects (one agent process per session). The host checks
+    the connection again after subscribing: an agent that exits while the loopback listener binds has already
+    fired its disconnect, so the route is disposed at once and no server is declared (review finding P2 on #163).
   - The host is skipped unless the workspace is trusted and `sunbeam.mcp.ideContext` is on, both read at every
     setup.
   - A configured server named `sunbeam` is dropped with a warning (names must be unique).

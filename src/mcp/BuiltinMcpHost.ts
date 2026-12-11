@@ -31,7 +31,7 @@ export interface BuiltinMcpHostOptions {
 /** The connection surface the host needs (`AcpConnection`; fakes in tests). */
 export type McpConnection = Pick<
   AcpConnection,
-  'capabilities' | 'registerMcpServer' | 'onDisconnected'
+  'capabilities' | 'registerMcpServer' | 'onDisconnected' | 'isConnected'
 >;
 
 export class BuiltinMcpHost {
@@ -80,6 +80,13 @@ export class BuiltinMcpHost {
       sub.dispose();
       void registration.dispose();
     });
+    // The loopback listener may still have been binding when the agent exited: that disconnect fired before the
+    // subscription above, so check again and end the route now (review finding on #163).
+    if (!connection.isConnected) {
+      sub.dispose();
+      void registration.dispose();
+      return undefined;
+    }
     return registration.spec;
   }
 }
