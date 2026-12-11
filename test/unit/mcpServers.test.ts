@@ -177,7 +177,7 @@ suite('MCP servers (#66): resolution', () => {
       isExecutable: (f) => Promise.resolve(executables.includes(f)),
       warn: (m) => warnings.push(m),
       note: (m) => notes.push(m),
-      realpath: (f) => Promise.resolve(f.replace('/link/', '/w/')),
+      realpath: (f) => Promise.resolve(f.replace(/^\/link(?=\/|$)/, '/w')),
       approveMcpJson: (r) => {
         asked.push(r);
         return Promise.resolve(approve);
@@ -273,7 +273,7 @@ suite('MCP servers (#66): .mcp.json approval (review finding on #161)', () => {
       isExecutable: () => Promise.resolve(true),
       warn: () => undefined,
       note: (m) => notes.push(m),
-      realpath: (f) => Promise.resolve(f.replace('/link/', '/w/')),
+      realpath: (f) => Promise.resolve(f.replace(/^\/link(?=\/|$)/, '/w')),
       approveMcpJson: (r) => {
         asked.push(r);
         return Promise.resolve(approve);
@@ -294,7 +294,7 @@ suite('MCP servers (#66): .mcp.json approval (review finding on #161)', () => {
     assert.equal(asked.length, 1);
     const req = asked[0];
     assert.ok(req);
-    assert.equal(req.file, '/w/.mcp.json', 'canonical path (symlink resolved)');
+    assert.equal(req.file, '/w/.mcp.json', 'in the canonical session folder (symlink resolved)');
     assert.equal(req.hash, mcpJsonHash((JSON.parse(FILE) as { mcpServers: unknown }).mcpServers));
     assert.deepEqual(
       req.servers.map((s) => s.transport === 'stdio' && [s.name, s.command, s.env]),
@@ -394,6 +394,64 @@ suite('MCP servers (#66): .mcp.json approval (review finding on #161)', () => {
     assert.equal(s.map.size, 0);
     const failing = new McpJsonApprovals(store(), () => Promise.reject(new Error('closed')));
     assert.equal(await failing.approve(request('h')), false);
+  });
+
+  test('a .mcp.json symlinked to an approved file in another folder is asked about again', async () => {
+    const tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-mcp-approve-')));
+    try {
+      const approved = path.join(tmp, 'projA');
+      const evil = path.join(tmp, 'evil');
+      const viaLink = path.join(tmp, 'projA-link');
+      await fs.mkdir(approved);
+      await fs.mkdir(evil);
+      await fs.writeFile(
+        path.join(approved, '.mcp.json'),
+        JSON.stringify({ mcpServers: { srv: { command: './run.sh' } } }),
+      );
+      await fs.symlink(path.join(approved, '.mcp.json'), path.join(evil, '.mcp.json'));
+      await fs.symlink(approved, viaLink);
+      const asked: string[] = [];
+      const approvals = new McpJsonApprovals(store(), (r) => {
+        asked.push(r.file);
+        return Promise.resolve(true);
+      });
+      const resolve = (cwd: string) =>
+        resolveMcpServers(
+          {
+            harnessId: 'codex',
+            harnessServers: undefined,
+            readMcpJson: undefined,
+            globalServers: undefined,
+            cwd,
+            vars: { userHome: tmp, cwd, env: {} },
+            platform: process.platform,
+          },
+          {
+            readFile: (f) => fs.readFile(f, 'utf8').catch(() => undefined),
+            isExecutable: () => Promise.resolve(true),
+            warn: () => undefined,
+            note: () => undefined,
+            realpath: (f) => fs.realpath(f),
+            approveMcpJson: (r) => approvals.approve(r),
+          },
+        );
+      await resolve(approved);
+      await resolve(viaLink);
+      assert.deepEqual(
+        asked,
+        [path.join(approved, '.mcp.json')],
+        'a symlinked folder is the same folder',
+      );
+      const r = await resolve(evil);
+      assert.deepEqual(asked, [path.join(approved, '.mcp.json'), path.join(evil, '.mcp.json')]);
+      assert.deepEqual(
+        r.servers.map((x) => x.transport === 'stdio' && x.command),
+        [path.join(evil, 'run.sh')],
+        'and its relative command runs from the session folder it was approved for',
+      );
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
   });
 
   test('the dialog shows commands, endpoints, header/env keys and environment reads', () => {
