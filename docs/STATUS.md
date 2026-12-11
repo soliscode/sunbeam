@@ -373,6 +373,24 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #109 — Flaky Git integration test: "an empty list after push" ✅
+
+Branch: `feature/109-untracked-via-cli`. `GitService.branchChanges` took untracked files from the Git extension's
+repository state. In VS Code 1.149 the Git extension re-reads the status after a file change only once the window
+has focus (`whenIdleAndFocused`). It drops the change completely when one of its operations is running (`Skip running
+git status because an operation is running`). `git push` touches neither HEAD nor index, so our `.git/{HEAD,index}`
+watcher does not run a status either. In a background test window the deleted `on-base/new.txt` stayed listed as
+`U`. Branch changes now read untracked files from git (`git ls-files -z --others --exclude-standard`, parsed by
+`parseUntracked` in `src/git/mergeBase.ts`), as overview §5 describes. They fall back to the Git extension's state
+only when git cannot run. They are listed whatever `git.untrackedChanges` says, including `"hidden"`, which now
+controls only the Source Control view (user decision). The test now checks the list right after the delete, without
+polling. Before the fix that check failed every time; the old wait passed or failed depending on focus.
+Scope: the untracked list only. The merge-base still follows the Git extension's HEAD and upstream state, which
+catches up on the next refresh (the `.git` ref change after a push).
+
+- **Gate (2026-12-10):** the Git suite passed 10 consecutive runs alone (`MOCHA_GREP="Git integration"`);
+  `npm run check:full` passed (456 unit, 160 integration).
+
 ## #143 — Flaky Search Sessions setup ✅
 
 Branch: `feature/143-search-sessions-flake`. The `before all` hook timed out on "turn 1 finished" after 15 s, but a
@@ -2711,7 +2729,7 @@ Branch: `phase-5-git-and-diff-links` (#5, also closes #17).
 | --- | --- |
 | Git API typings | `src/git/vendor/git.d.ts`: vendored `extensions/git/src/api/git.d.ts` from VS Code `release/1.106` (MIT header kept), excluded from ESLint, Prettier and cspell instead of suppressing rules |
 | Merge-base (pure) | `src/git/mergeBase.ts`: `resolveMergeBase` in the §7 order (branch == baseRef → start commit; merge-base with baseRef; default branch `origin/HEAD` → `main` → `master`; start commit; HEAD) and `statusLetter` for the Git extension's `Status` enum |
-| GitService | `src/git/GitService.ts` (`VscodeGitService`): waits for the Git extension; one-time message and hidden git sections when it is missing or disabled; opens nested repositories and worktrees with `openRepository`; `isWorktreeRoot` for the store; `capture` records `baseRef`/`startCommit` at session creation; worktree-subagent bases (in memory); merge-base cache per (root, HEAD, base); branch changes = `diffWith(mergeBase)` + untracked; branch and change events on repository state changes |
+| GitService | `src/git/GitService.ts` (`VscodeGitService`): waits for the Git extension; one-time message and hidden git sections when it is missing or disabled; opens nested repositories and worktrees with `openRepository`; `isWorktreeRoot` for the store; `capture` records `baseRef`/`startCommit` at session creation; worktree-subagent bases (in memory); merge-base cache per (root, HEAD, base); branch changes = `diffWith(mergeBase)` + untracked from `git ls-files --others` (#109); branch and change events on repository state changes |
 | Links | `src/links/LinkService.ts`: file diff vs merge-base (empty side for added/deleted, agent's previous text outside a repository), `vscode.changes` multi-diff, Open File, Changes vs HEAD, Reveal in Explorer / Source Control, Copy Path / Relative Path / Branch Name, Markdown plans in the Markdown preview; `src/links/branchGraph.ts`: GitLens Commit Graph or built-in Source Control Graph, with "Copy Branch Name" when neither exists |
 | Info Panel | Branch row menu (Open All Changes, Open in Built-in Graph, Copy Branch Name); file row menu and inline Open File (`$(go-to-file)`); "all branch changes" view with git status letters (`src/views/FileDecorations.ts`, scoped by a URI query so Explorer and SCM are untouched), "agent" marker, toggle remembered per session, default from the new setting `sunbeam.modifiedFiles.defaultView` (`agent` \| `branch`) |
 | Tests | `test/unit/git.test.ts` (9), `test/integration/git.test.ts` (9, temporary repositories and worktrees), `test/support/gitRepo.ts`; the extension and Info Panel suites now use a real repository and worktree instead of a fake `.git` |
@@ -2763,7 +2781,8 @@ Branch: `phase-5-git-and-diff-links` (#5, also closes #17).
 6. **Merge-base cache**: we never cache while the repository's HEAD is unknown (state still loading). A freshly
    opened repository gets one `status()` before it is used.
 7. **Untracked files**: with the default `git.untrackedChanges: "mixed"` they come in `workingTreeChanges` with
-   status `UNTRACKED`, not in `untrackedChanges`; both are read.
+   status `UNTRACKED`, not in `untrackedChanges`; both are read. Branch changes read them from git instead
+   (`git ls-files --others`, #109); the Git extension's state remains the fallback.
 8. **Markdown plans**: `markdown.showPreview` runs unconditionally, so the extension activates on the command.
    It is not listed by `getCommands` before activation, so the earlier check always fell back to plain text.
    Plain text remains the fallback if the command fails.
