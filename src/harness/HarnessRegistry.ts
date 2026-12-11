@@ -2,6 +2,8 @@ import os from 'node:os';
 import * as vscode from 'vscode';
 import { errorMessage, type Logger } from '../util/logger';
 import { ensureBinaryInstalled } from './binaryInstaller';
+import { BUILTIN_HARNESSES } from './builtins';
+import { detectLocalCommands } from './localCli';
 import { RegistryCache, type RegistryResult } from './registryCache';
 import { buildHarnessDefinitions, describeLaunch, expandLaunch, platformKey } from './resolve';
 import { type HarnessDefinition, type LaunchSpec } from './types';
@@ -26,6 +28,13 @@ export class HarnessRegistry implements vscode.Disposable {
   private readonly cache: RegistryCache;
   private registry?: RegistryResult;
   private definitions: HarnessDefinition[] = [];
+  /**
+   * Harness ID → detected local CLI path (#150); re-detected on every registry refresh and when the workspace
+   * becomes trusted. Empty in Restricted Mode: detection runs the CLI.
+   */
+  private localCommands: Record<string, string> = {};
+  /** Only the newest detection's result is kept (a refresh may overlap a trust grant). */
+  private detectionSeq = 0;
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChange = this.emitter.event;
   private readonly disposables: { dispose(): void }[] = [this.emitter];
@@ -41,15 +50,23 @@ export class HarnessRegistry implements vscode.Disposable {
         if (e.affectsConfiguration('sunbeam.harnesses')) this.rebuild();
         if (e.affectsConfiguration('sunbeam.registryUrl')) void this.refresh(true);
       }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => {
+        void this.detectLocalCommands().then(() => {
+          this.rebuild();
+        });
+      }),
     );
   }
 
-  /** Loads the registry (cache first, network at most daily). Never throws. */
+  /** Loads the registry (cache first, network at most daily) and detects local CLIs. Never throws. */
   async refresh(force = false): Promise<RegistryResult> {
     const url = vscode.workspace
       .getConfiguration('sunbeam')
       .get<string>('registryUrl', DEFAULT_REGISTRY_URL);
-    const result = await this.cache.get(url, { force });
+    const [result] = await Promise.all([
+      this.cache.get(url, { force }),
+      this.detectLocalCommands(),
+    ]);
     if (result.error) this.logger.warn(result.error + (result.doc ? ' (using cached copy)' : ''));
     else
       this.logger.info(
@@ -58,6 +75,25 @@ export class HarnessRegistry implements vscode.Disposable {
     this.registry = result;
     this.rebuild();
     return result;
+  }
+
+  /**
+   * Detects local CLIs (#150). The capability probe runs an executable found on PATH, so it is skipped in
+   * Restricted Mode like any agent launch; the trust grant runs it again. Never throws.
+   */
+  private async detectLocalCommands(): Promise<void> {
+    const seq = ++this.detectionSeq;
+    const found = vscode.workspace.isTrusted
+      ? await detectLocalCommands(BUILTIN_HARNESSES, {
+          pathEnv: process.env['PATH'],
+          userHome: os.homedir(),
+          platform: process.platform,
+        })
+      : {};
+    if (seq !== this.detectionSeq) return;
+    this.localCommands = found;
+    for (const [id, command] of Object.entries(found))
+      this.logger.info(`Using the local CLI for ${id}: ${command}`);
   }
 
   get registryStatus(): RegistryResult | undefined {
@@ -73,6 +109,7 @@ export class HarnessRegistry implements vscode.Disposable {
       (message) => {
         this.logger.warn(`Invalid setting: ${message}`);
       },
+      this.localCommands,
     );
     this.emitter.fire();
   }

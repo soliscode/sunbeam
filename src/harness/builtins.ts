@@ -1,5 +1,17 @@
 import { type StartPreset } from './startOptions';
 
+/** A locally installed CLI that a built-in harness prefers over its registry distribution (#150). */
+export interface LocalCli {
+  /** Executable name, looked up on PATH, then in `homeDirs` (`.exe` added on Windows). */
+  command: string;
+  /** Arguments that start its ACP server. */
+  args: readonly string[];
+  /** Capability probe: the CLI is used only when this exits 0. */
+  probeArgs: readonly string[];
+  /** Install directories relative to the user's home, searched after PATH. */
+  homeDirs: readonly string[];
+}
+
 export interface BuiltinHarness {
   id: string;
   displayName: string;
@@ -10,6 +22,8 @@ export interface BuiltinHarness {
   presets?: readonly StartPreset[];
   /** Default environment for the agent process: over the registry env, under the settings env. */
   env?: Readonly<Record<string, string>>;
+  /** Launched instead of the registry distribution when installed (`sunbeam.harnesses` commands still win). */
+  localCli?: LocalCli;
 }
 
 /** The built-in harnesses (overview D3). Registry IDs verified against the live registry on 2026-12-08. */
@@ -35,11 +49,19 @@ export const BUILTIN_HARNESSES: readonly BuiltinHarness[] = [
     ],
   },
   { id: 'codex', displayName: 'Codex', icon: 'hubot', registryIds: ['codex-acp'] },
-  // Replaced Gemini CLI on 2026-12-08 (user decision, overview D3). Distributed as a registry binary only.
+  // Replaced Gemini CLI on 2026-12-08 (user decision, overview D3). The registry has only an older binary
+  // (1.5.2, 3 slash commands); the Antigravity CLI's `agy acp` (1.5.26) has the full command set and reuses the
+  // CLI login and data dir (~/.gemini/antigravity-cli), so it wins when installed (#150).
   {
     id: 'antigravity',
     displayName: 'Antigravity',
     icon: 'rocket',
     registryIds: ['antigravity-acp'],
+    localCli: {
+      command: 'agy',
+      args: ['acp'],
+      probeArgs: ['acp', '--help'],
+      homeDirs: ['.local/bin'],
+    },
   },
 ];

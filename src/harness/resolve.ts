@@ -5,7 +5,9 @@ import {
   type DistributionKind,
   type HarnessDefinition,
   type HarnessSetting,
+  type LaunchOption,
   type LaunchSpec,
+  type LaunchVariant,
   type RegistryAgent,
   type RegistryDocument,
 } from './types';
@@ -138,6 +140,33 @@ function mergeEnv(
   return Object.keys(merged).length ? merged : undefined;
 }
 
+/** A settings entry's `args`/`env`/`cwdPolicy` over a launch option (no `command`). */
+function applyPartial(option: LaunchOption, s: HarnessSetting, appendArgs: boolean): LaunchOption {
+  const { launch, install } = option;
+  if (launch) {
+    return {
+      ...option,
+      launch: {
+        ...launch,
+        args: s.args ? (appendArgs ? [...launch.args, ...s.args] : s.args) : launch.args,
+        env: s.env ? { ...launch.env, ...s.env } : launch.env,
+        cwdPolicy: s.cwdPolicy ?? launch.cwdPolicy,
+      },
+    };
+  }
+  if (install) {
+    return {
+      ...option,
+      install: {
+        ...install,
+        args: s.args ?? install.args,
+        env: s.env ? { ...install.env, ...s.env } : install.env,
+      },
+    };
+  }
+  return option;
+}
+
 function applySetting(
   def: HarnessDefinition,
   s: HarnessSetting,
@@ -164,22 +193,14 @@ function applySetting(
     next.install = undefined;
     next.launchError = undefined;
     next.source = 'settings';
+    next.launchVariant = undefined;
+    next.registryFallback = undefined;
   } else if (s.args || s.env || s.cwdPolicy) {
-    // Partial override of a registry launch: args replace, env merges.
-    if (next.launch) {
-      next.launch = {
-        ...next.launch,
-        args: s.args ?? next.launch.args,
-        env: s.env ? { ...next.launch.env, ...s.env } : next.launch.env,
-        cwdPolicy: s.cwdPolicy ?? next.launch.cwdPolicy,
-      };
-    } else if (next.install) {
-      next.install = {
-        ...next.install,
-        args: s.args ?? next.install.args,
-        env: s.env ? { ...next.install.env, ...s.env } : next.install.env,
-      };
-    }
+    // Partial override: args replace, env merges. A local CLI keeps its ACP subcommand and gets the args
+    // appended (`agy acp --sandbox`, #150); the registry fallback gets the same override as a registry launch.
+    Object.assign(next, applyPartial(next, s, next.launchVariant === 'local'));
+    if (next.registryFallback)
+      next.registryFallback = applyPartial(next.registryFallback, s, false);
     next.source = 'settings';
   }
   return next;
@@ -187,7 +208,8 @@ function applySetting(
 
 /**
  * Merges built-ins (resolved from the registry) with the `sunbeam.harnesses` setting.
- * Settings win over the registry. Settings entries with unknown IDs become Custom command harnesses.
+ * Launch precedence: a settings `command`, then a detected local CLI (#150), then the registry.
+ * Settings entries with unknown IDs become Custom command harnesses.
  */
 export function buildHarnessDefinitions(
   registry: RegistryDocument | undefined,
@@ -196,6 +218,8 @@ export function buildHarnessDefinitions(
   platform: string | undefined,
   /** Reports invalid settings (left out, never thrown). */
   warn: (message: string) => void = () => undefined,
+  /** Harness ID → path of its detected local CLI (`detectLocalCommands`, #150). */
+  localCommands: Readonly<Record<string, string>> = {},
 ): HarnessDefinition[] {
   const result: HarnessDefinition[] = [];
   const settingsById = new Map<string, HarnessSetting>();
@@ -234,6 +258,31 @@ export function buildHarnessDefinitions(
         ? `${b.displayName} is not listed in the ACP Registry.`
         : 'The ACP Registry is not available yet (offline and no cached copy).';
     }
+    const localCommand = b.localCli && localCommands[b.id];
+    if (b.localCli) def.launchVariant = 'registry';
+    if (b.localCli && localCommand) {
+      // The local CLI is preferred over the registry launch, which stays for the sessions it created; the
+      // registry entry still supplies icon and description.
+      def = {
+        ...def,
+        source: 'local',
+        launchVariant: 'local',
+        registryFallback: {
+          launch: def.launch,
+          install: def.install,
+          launchError: def.launchError,
+        },
+        launch: {
+          command: localCommand,
+          args: [...b.localCli.args],
+          env: mergeEnv(b.env),
+          cwdPolicy: 'session',
+        },
+        install: undefined,
+        launchError: undefined,
+        registry: def.registry && { ...def.registry, distributionKind: undefined },
+      };
+    }
     const s = settingsById.get(b.id);
     if (s) {
       def = applySetting(def, s, warn, b.env);
@@ -266,6 +315,27 @@ export function buildHarnessDefinitions(
     result.push(def);
   }
   return result;
+}
+
+/**
+ * The harness launched as `variant` (#150): the registry fallback when the local CLI is preferred, else the
+ * harness as resolved (no variant asked, a settings command, or the variant is already the preferred one).
+ */
+export function withLaunchVariant(
+  def: HarnessDefinition,
+  variant: LaunchVariant | undefined,
+): HarnessDefinition {
+  const fallback = def.registryFallback;
+  if (variant !== 'registry' || def.launchVariant !== 'local' || !fallback) return def;
+  return {
+    ...def,
+    source: def.source === 'local' ? 'registry' : def.source,
+    launch: fallback.launch,
+    install: fallback.install,
+    launchError: fallback.launchError,
+    launchVariant: 'registry',
+    registryFallback: undefined,
+  };
 }
 
 export interface TemplateVars {

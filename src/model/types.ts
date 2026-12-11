@@ -52,6 +52,11 @@ export interface SessionRecord {
    * and Open Chat no longer reconnect it automatically; a manual Reconnect that succeeds clears it.
    */
   reconnectFailed?: { at: string; message: string } | undefined;
+  /**
+   * #150: the implementation of a built-in with a local CLI that created the session (`agy acp` or the registry
+   * binary); they keep separate session stores, so reconnects use the same one. Absent on older records.
+   */
+  launchVariant?: 'local' | 'registry' | undefined;
 }
 
 /** What a temporary session is for (#134): a review whose findings go back, or a transform of the editor's text. */

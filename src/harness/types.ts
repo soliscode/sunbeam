@@ -3,7 +3,8 @@ import { type StartOptionsSpec, type StartPreset } from './startOptions';
 /** Where the harness process runs. `session` = the session's cwd (default). */
 type CwdPolicy = 'session' | 'workspace' | 'home';
 
-type HarnessSource = 'registry' | 'settings' | 'custom';
+/** `local`: a built-in launched from its locally installed CLI instead of the registry (#150). */
+type HarnessSource = 'registry' | 'local' | 'settings' | 'custom';
 
 /** A concrete, launchable process description. Args and env values may contain templates. */
 export interface LaunchSpec {
@@ -24,6 +25,19 @@ export interface BinaryInstall {
 }
 
 export type DistributionKind = 'npx' | 'uvx' | 'binary';
+
+/**
+ * Which implementation of a built-in with a local CLI is launched (#150): the CLI (`agy acp`) or the registry
+ * distribution. They keep separate session stores, so each session reconnects with the one that created it.
+ */
+export type LaunchVariant = 'local' | 'registry';
+
+/** One way to launch a harness: a command, a binary to install first, or the reason it cannot be launched. */
+export interface LaunchOption {
+  launch?: LaunchSpec | undefined;
+  install?: BinaryInstall | undefined;
+  launchError?: string | undefined;
+}
 
 interface RegistryInfo {
   /** ID of the agent in the ACP Registry (differs from our harness ID). */
@@ -52,6 +66,10 @@ export interface HarnessDefinition {
   install?: BinaryInstall | undefined;
   /** Human-readable reason why the harness cannot be launched as-is. */
   launchError?: string | undefined;
+  /** Set for built-ins with a local CLI: which implementation `launch`/`install` start (#150). */
+  launchVariant?: LaunchVariant | undefined;
+  /** The registry option while the local CLI is preferred, for sessions the registry binary created (#150). */
+  registryFallback?: LaunchOption | undefined;
   protocolPreference?: 1 | 2 | undefined;
   modelProvider?: ModelProviderDescriptor | undefined;
   registry?: RegistryInfo | undefined;

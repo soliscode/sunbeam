@@ -427,7 +427,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       const status = registry.registryStatus;
       const items = registry.getAll().map((h) => ({
         label: `$(${h.icon && !h.icon.includes('/') ? h.icon : 'hubot'}) ${h.displayName}`,
-        description: `${h.id} · ${h.source}${h.registry?.version ? ` · v${h.registry.version}` : ''}`,
+        // The registry version does not describe a local CLI (#150).
+        description: `${h.id} · ${h.source}${h.registry?.version && h.source !== 'local' ? ` · v${h.registry.version}` : ''}`,
         detail: registry.describe(h),
       }));
       await vscode.window.showQuickPick(items, {

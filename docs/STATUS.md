@@ -67,6 +67,15 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-10 — Antigravity prefers the local `agy acp` (overview D3; #150)
+
+- Built-in launch precedence: a `sunbeam.harnesses` `command`, then the harness's local CLI, then the ACP Registry.
+- **User decisions (#150, 2026-12-10):** look up `agy` on PATH, then `~/.local/bin`; use it when `agy acp --help`
+  exits 0, without a version comparison; keep `agy`'s default data dir (`~/.gemini/antigravity-cli`, shared with the
+  CLI); partial settings `args` are appended after `acp`; the registry entry still supplies icon and description.
+- New record field `launchVariant` (overview §5): sessions reconnect with the implementation that created them
+  (review finding on PR #155).
+
 ### 2026-12-10 — Reconnecting sessions the agent cannot resume (overview §5, §8 Persistence; #152)
 
 - New record fields `neverPrompted` and `reconnectFailed`. A session that never ran a prompt is started fresh on
@@ -379,6 +388,45 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #150 — Antigravity: prefer the local `agy acp` ✅
+
+Branch: `feature/150-agy-acp`. The ACP Registry's `antigravity-acp` is still 1.5.2 (`agy_acp_server.par`, 3 slash
+commands, `authenticate` on every connection). The Antigravity CLI 1.5.26 ships `agy acp` with 13 commands and
+skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/new` without `authenticate`, v1).
+
+- `BuiltinHarness.localCli` (data, overview D3): Antigravity → `agy`, args `acp`, probe `acp --help`, home dir
+  `.local/bin`. `harness/localCli.ts` finds it (PATH, then the home dirs; `agy.exe` on Windows) and runs the probe.
+  `HarnessRegistry.refresh` detects alongside the registry load (window load, Refresh Registry, registry URL
+  change) and logs the CLI it uses; `rebuild` passes the result to `buildHarnessDefinitions`.
+- **Probe deadline (review finding):** `probeCommand` spawns with `stdio: 'ignore'` and settles on `exit` or at a
+  hard 5 s deadline, when the CLI is killed with SIGKILL and counts as failed. `execFile`'s timeout only sent
+  SIGTERM and waited for the pipes to close, so a CLI that ignored it could stall the refresh indefinitely.
+- A detected CLI gives the harness `source: 'local'` and is launched for new sessions instead of the registry; it also
+  works offline and on platforms with no registry binary (Windows). The registry metadata stays, without
+  `distributionKind`; Show Harnesses hides the registry version for a local harness.
+- **Workspace Trust (review finding):** the probe runs an executable found on PATH, so detection is skipped in
+  Restricted Mode (like every agent launch) and runs when trust is granted (`onDidGrantWorkspaceTrust` → rebuild).
+  Only the newest detection's result is kept.
+- **Fully qualified PATH entries only (review findings):** relative entries (`.`, `node_modules/.bin`) and, on
+  Windows, drive-relative ones (`\tools`, `C:tools`) are skipped rather than resolved against the extension host's
+  working directory: the probe and the agent launch run in different directories, and that directory may be the
+  untrusted workspace. The stored command is always absolute.
+- **Implementation choices:**
+  - Detection runs per registry refresh (and trust grant), not per settings change; installing `agy` takes effect
+    after a reload or Refresh Registry.
+- **Per-session implementation (review finding):** `agy acp` and the registry binary keep separate session stores
+  (`~/.gemini/antigravity-cli` vs `antigravity-acp`), so installing `agy` must not strand older sessions.
+  - The resolved harness keeps the registry option as `registryFallback` next to the preferred local launch;
+    `launchVariant` says which one `launch`/`install` start (`registry` for built-ins with a local CLI that is not
+    installed). A settings `command` clears both and wins for every session; partial settings apply to both.
+  - `ConnectionManager.connect(…, variant)` picks the implementation (`withLaunchVariant`) and the connection
+    carries it; new sessions record it as `SessionRecord.launchVariant`, and reconnects ask for that one.
+  - Older records (no `launchVariant`) reconnect with the preferred launch; if the local CLI refuses the
+    resume/load (JSON-RPC error), the registry binary is tried once in the same attempt (installed first if needed)
+    before #152 keeps the failure. A successful reconnect records the variant that worked.
+  - If the recorded `local` CLI is no longer installed, the registry binary is launched; its refusal is kept (#152).
+- **Gate (2026-12-10):** `npm run check:full` passed (467 unit, 161 integration, VSIX smoke).
 
 ## #152 — Codex session with no turns cannot be reconnected ✅
 
