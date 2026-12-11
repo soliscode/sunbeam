@@ -37,7 +37,10 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** The run's state as a status icon (§6.4 shapes): live while it runs, else how it ended. */
+/**
+ * The run's state as a status icon (§6.4 shapes): live while it runs, else how it ended. A run that ended without
+ * an error shows the disconnected icon (#156): a green check reads as a connected session's "new result".
+ */
 export function temporaryStatus(store: SessionStore, session: SessionLive): StatusPresentation {
   const info = temporaryOf(session.record);
   switch (info?.state) {
@@ -45,9 +48,17 @@ export function temporaryStatus(store: SessionStore, session: SessionLive): Stat
     case 'running':
       return statusOf(store, session);
     case 'done':
-      return { icon: 'pass-filled', color: 'charts.green', label: 'Done' };
+      return {
+        icon: 'debug-disconnect',
+        color: 'disabledForeground',
+        label: 'Disconnected — done',
+      };
     case 'cancelled':
-      return { icon: 'circle-slash', color: 'descriptionForeground', label: 'Cancelled' };
+      return {
+        icon: 'debug-disconnect',
+        color: 'disabledForeground',
+        label: 'Disconnected — cancelled',
+      };
     case 'failed':
       return { icon: 'error', color: 'errorForeground', label: 'Failed' };
     case 'interrupted':

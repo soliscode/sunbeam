@@ -49,6 +49,7 @@ import {
   temporaryDescription,
   temporaryGroupLabel,
   temporarySessions,
+  temporaryStatus,
   temporaryTooltipLines,
 } from '../../src/views/temporaryPresentation';
 import { mockLaunch } from '../support/mockAgent';
@@ -540,8 +541,20 @@ suite('Temporary sessions: panel rows and Run With… (#134)', () => {
     );
     const lines = Object.fromEntries(temporaryTooltipLines(store, done, 'Codex', 'en-US'));
     assert.equal(lines['Preset'], 'Default');
-    assert.equal(lines['State'], 'Done');
+    assert.equal(lines['State'], 'Disconnected — done');
     assert.equal(temporaryContextValue(true), 'sunbeam.temporarySession running');
+  });
+
+  test('a finished temporary row looks disconnected; errors stay red (#156)', () => {
+    const status = (id: string, state: TemporaryState) => {
+      const s = temporaryStatus(store, temp(id, { state }));
+      return [s.icon, s.color, s.label];
+    };
+    const off = ['debug-disconnect', 'disabledForeground'];
+    assert.deepEqual(status('d', 'done'), [...off, 'Disconnected — done']);
+    assert.deepEqual(status('c', 'cancelled'), [...off, 'Disconnected — cancelled']);
+    assert.deepEqual(status('f', 'failed'), ['error', 'errorForeground', 'Failed']);
+    assert.deepEqual(status('i', 'interrupted'), ['error', 'errorForeground', 'Interrupted']);
   });
 
   test('a temporary session of a removed original says so; unknown cost is a dash', () => {
