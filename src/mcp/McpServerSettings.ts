@@ -8,8 +8,12 @@ import * as vscode from 'vscode';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
 import { isExecutableFile } from '../harness/localCli';
 import { type Logger } from '../util/logger';
+import { describeApproval, McpJsonApprovals, type ApprovalStore } from './mcpJsonApprovals';
 import { type SkippedMcpServer } from './mcpServers';
 import { resolveMcpServers, type ResolvedMcpServers } from './resolveMcpServers';
+
+const ALLOW = 'Allow';
+const DENY = "Don't Allow";
 
 async function readIfExists(file: string): Promise<string | undefined> {
   try {
@@ -23,11 +27,28 @@ async function readIfExists(file: string): Promise<string | undefined> {
 export class McpServerSettings {
   /** Configuration warnings and skipped servers already shown (each once per window). */
   private readonly shown = new Set<string>();
+  /** Repository `.mcp.json` approvals (review finding on #161), kept in `globalState` on this machine. */
+  readonly approvals: McpJsonApprovals;
 
   constructor(
     private readonly registry: HarnessRegistry,
     private readonly logger: Logger,
-  ) {}
+    store: ApprovalStore,
+  ) {
+    this.approvals = new McpJsonApprovals(store, async (request) => {
+      const choice = await vscode.window.showWarningMessage(
+        `Allow the MCP servers in ${request.file}?`,
+        { modal: true, detail: describeApproval(request) },
+        ALLOW,
+        DENY,
+      );
+      const approved = choice === ALLOW;
+      this.logger.info(
+        `${request.file}: MCP servers ${approved ? 'approved' : 'declined'} (${request.hash.slice(0, 12)}).`,
+      );
+      return approved;
+    });
+  }
 
   resolve(harnessId: string, cwd: string): Promise<ResolvedMcpServers> {
     const def = this.registry.get(harnessId);
@@ -52,6 +73,11 @@ export class McpServerSettings {
         warn: (message) => {
           if (this.once(`config:${message}`)) this.logger.warn(`Invalid MCP setting: ${message}`);
         },
+        note: (message) => {
+          if (this.once(`note:${message}`)) this.logger.info(message);
+        },
+        realpath: (file) => fs.realpath(file),
+        approveMcpJson: (request) => this.approvals.approve(request),
       },
     );
   }

@@ -483,6 +483,20 @@ context tools, shared host for #29 and #158) follows. Decisions are recorded on 
 - **Absolute stdio commands:** ACP requires them. A bare name is looked up on PATH (fully qualified entries only, as
   for `agy`; Windows tries `.exe`, `.cmd`, `.bat`, so `npx` works). A path with a separator resolves against the
   session folder. A bare name that is not found skips the server. `findExecutable` gained `windowsExtensions`.
+- **`.mcp.json` approval (review finding P0 on #161):** the file is part of the repository, and the session folder
+  may lie outside the trusted VS Code workspace. Its servers are therefore passed only after the user approves that
+  file's content.
+  - A modal lists each server's command/args or URL, env and header keys, and the `${VAR}`s it would read
+    (unexpanded).
+  - The decision is kept in `globalState`, keyed by the file's canonical path (symlinks resolved) and the SHA-256
+    of the canonical JSON of its `mcpServers`, so any change asks again.
+  - Declining (or closing the dialog) is remembered until the content changes, and nothing from the file is used.
+  - Concurrent setups (reconnects after a reload) share one question per file and content.
+  - `Sunbeam: Reset MCP Server Approvals` forgets all decisions.
+  - **User decisions (2026-12-11):** per file (not per server); remember declines; ask during automatic reconnects
+    too.
+  - Settings servers (`sunbeam.mcpServers`, harness entries) need no approval: user settings are the user's own,
+    and workspace settings are covered by workspace trust.
 - **Filtering:** `SessionService.mcpServersFor` drops servers whose transport the agent does not advertise. Each
   skip is logged as a warning, and `McpServerSettings` shows one notification per harness, server and reason per
   window (with Open Settings). Session start never fails because of MCP configuration.

