@@ -50,8 +50,14 @@ suite('Delegate sessions (integration, #29)', function () {
     // Every session this suite started (callers in subfolders, delegates in worktrees too): later suites list
     // the worktrees Sunbeam created.
     const ours = (cwd: string) => cwd === dir || cwd.startsWith(`${dir}${path.sep}`);
+    // Callers first: forgetting one forgets its delegates in the background, so those are only waited for.
     for (const s of api.store.topLevel())
-      if (ours(s.record.cwd) && api.store.getSession(s.id)) await api.sessions.forget(s.id);
+      if (ours(s.record.cwd) && !delegateOf(s.record)) await api.sessions.forget(s.id);
+    await waitFor(
+      () => !api.store.topLevel().some((s) => ours(s.record.cwd)),
+      10_000,
+      "the suite's delegates forgotten with their callers",
+    );
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -200,6 +206,64 @@ suite('Delegate sessions (integration, #29)', function () {
 
     await port.end(isolated.delegateId);
     assert.equal(api.store.getSession(isolated.delegateId)?.connected, false);
+    await api.sessions.close(caller);
+  });
+
+  test('the port under parallel calls: one slot per maxRunning, distinct worktree branches, untracked folders', async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo2');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    // Not committed: the worktree has no such folder.
+    const untracked = path.join(repo, 'scratch');
+    await fs.mkdir(untracked);
+    const caller = (await api.sessions.startSession('mock-delegate-caller', untracked)).id;
+    const port = api.delegation;
+    const request = (harnessId: string, worktree: boolean) => ({
+      harnessId,
+      prompt: 'Write delegated.txt.',
+      title: 'Parallel · Mock',
+      worktree,
+    });
+
+    await config().update('delegation.maxRunning', 1, vscode.ConfigurationTarget.Global);
+    try {
+      const both = await Promise.allSettled([
+        port.start(caller, request('mock-delegate-slow', false)),
+        port.start(caller, request('mock-delegate-slow', false)),
+      ]);
+      const started = both.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      const refused = both.flatMap((r) => (r.status === 'rejected' ? [String(r.reason)] : []));
+      assert.equal(started.length, 1, 'one slot');
+      assert.match(refused[0] ?? '', /sunbeam\.delegation\.maxRunning/);
+      await port.end(started[0]!.delegateId);
+      assert.equal((await started[0]!.done).state, 'cancelled');
+    } finally {
+      await config().update('delegation.maxRunning', undefined, vscode.ConfigurationTarget.Global);
+    }
+
+    // Same harness, same minute: two worktrees, two branches.
+    const [a, b] = await Promise.all([
+      port.start(caller, request('mock-delegate-codex', true)),
+      port.start(caller, request('mock-delegate-codex', true)),
+    ]);
+    assert.equal((await a.done).state, 'done');
+    assert.equal((await b.done).state, 'done');
+    const trees = port.delegates(caller).flatMap((d) => (d.worktree ? [d.worktree] : []));
+    assert.equal(trees.length, 2);
+    assert.notEqual(trees[0]?.branch, trees[1]?.branch);
+    for (const t of trees)
+      assert.equal(
+        api.store.topLevel().find((s) => s.record.createdWorktree === t.path)?.record.cwd,
+        t.path,
+        "the caller's untracked folder is not in the worktree: its root",
+      );
     await api.sessions.close(caller);
   });
 });

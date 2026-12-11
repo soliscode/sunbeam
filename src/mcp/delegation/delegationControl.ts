@@ -50,9 +50,14 @@ export interface DelegationPort {
   delegates(callerId: string): DelegateSummary[];
   /** Turns running for the caller's delegates. */
   runningFor(callerId: string): number;
+  /** The id a delegate has now (a delegate started fresh on reconnect gets a new one). */
+  currentId(delegateId: string): string;
   /** `sunbeam.delegation.maxRunning` (0: no limit). */
   maxRunning(): number;
-  /** Starts a delegate and its first turn; rejects when it cannot start. */
+  /**
+   * Starts a delegate and its first turn; rejects when it cannot start or the caller is at `maxRunning` (checked
+   * and reserved before anything is awaited, so parallel calls cannot exceed it).
+   */
   start(
     callerId: string,
     request: DelegateRequest,

@@ -454,9 +454,22 @@ Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions a
     start keeps its worktree (never deleted without the user) and the tool error says so.
   - `get_delegate_result` after a window reload answers the persisted turn state (`interrupted`: send it again).
   - The test API exposes the port as `delegation`.
+- **Review fixes:**
+  - Parallel `delegate` calls could all pass `sunbeam.delegation.maxRunning` (P2): a new delegate's turn is
+    registered only after its launch. `VscodeDelegation.start` checks the cap and reserves a slot before anything
+    is awaited (`runningFor` counts delegates still launching).
+  - Two worktree delegates of one harness in the same minute picked the same branch (P2): branch names are
+    reserved before `branchExists` is awaited, so a parallel call takes the next suffix.
+  - A delegate started fresh on reconnect (#152) has a new id (P3): `DelegateSessions.currentId` follows it, the
+    tools accept the old id, and a `running` answer gives the new one.
+  - The caller's subfolder in a worktree used the recorded cwd against git's physical root (P3): the cwd is
+    resolved first (a workspace opened through a symlink), and a folder the worktree lacks (untracked) falls back
+    to the worktree's root.
+  - The integration suite's teardown forgets callers and waits for their delegates instead of forgetting both (P3).
 - **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; the group on the host, off at the next
   request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:
-  in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`).
+  in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`; parallel calls: the cap, distinct
+  branches, an untracked folder).
 
 ## #29 — Cross-harness delegation (PR A of 2: delegate sessions) 🚧
 

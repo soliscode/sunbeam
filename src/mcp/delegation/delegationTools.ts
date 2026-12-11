@@ -213,7 +213,8 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       }),
       annotations: AGENT,
     },
-    async ({ delegateId, prompt }) => {
+    async ({ delegateId: given, prompt }) => {
+      const delegateId = port.currentId(given);
       const caller = callerOrError();
       if ('error' in caller) return caller.error;
       const own = ownDelegate(caller.id, delegateId);
@@ -231,7 +232,8 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
         return toolError(errorMessage(err));
       }
       const result = await waitFor(done, b.waitMs());
-      return result ? turnResult(result) : stillRunning(delegateId);
+      // A delegate that never ran a prompt is started fresh under a new id (#152): report the one it has now.
+      return result ? turnResult(result) : stillRunning(port.currentId(delegateId));
     },
   );
 
@@ -245,7 +247,8 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       inputSchema: z.object({ delegateId: z.string() }),
       annotations: READ_ONLY,
     },
-    async ({ delegateId }) => {
+    async ({ delegateId: given }) => {
+      const delegateId = port.currentId(given);
       const caller = callerOrError();
       if ('error' in caller) return caller.error;
       const own = ownDelegate(caller.id, delegateId);
@@ -253,7 +256,7 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       const running = port.running(delegateId);
       if (running) {
         const result = await waitFor(running, b.waitMs());
-        return result ? turnResult(result) : stillRunning(delegateId);
+        return result ? turnResult(result) : stillRunning(port.currentId(delegateId));
       }
       const last = port.lastResult(delegateId);
       if (last) return turnResult(last);
@@ -280,7 +283,8 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       inputSchema: z.object({ delegateId: z.string() }),
       annotations: STOP,
     },
-    async ({ delegateId }) => {
+    async ({ delegateId: given }) => {
+      const delegateId = port.currentId(given);
       const caller = callerOrError();
       if ('error' in caller) return caller.error;
       const own = ownDelegate(caller.id, delegateId);

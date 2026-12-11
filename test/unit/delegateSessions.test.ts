@@ -360,6 +360,8 @@ suite('Delegate sessions (#29, mock agent)', function () {
     const result = await r.delegates.continue(delegateId, 'Again.');
     assert.equal(result.state, 'done', result.error);
     assert.notEqual(result.delegateId, delegateId, 'a new session took its place');
+    assert.equal(r.delegates.currentId(delegateId), result.delegateId, 'the old id leads to it');
+    assert.equal(r.delegates.currentId(result.delegateId), result.delegateId);
     assert.equal(r.store.getSession(delegateId), undefined);
     const fresh = r.store.getSession(result.delegateId)!;
     assert.equal(delegateOf(fresh.record)?.callerId, caller.id);

@@ -94,6 +94,11 @@ class FakePort implements DelegationPort {
   maxRunning() {
     return this.max;
   }
+  /** Old id → new id (a delegate started fresh on reconnect). */
+  replacedIds = new Map<string, string>();
+  currentId(id: string) {
+    return this.replacedIds.get(id) ?? id;
+  }
   private track(id: string, turn: Promise<DelegateTurnResult>) {
     this.runningTurns.set(id, turn);
     void turn.then((r) => {
@@ -271,6 +276,22 @@ suite('built-in MCP (#29): delegation tools', function () {
       port.continued.map((c) => c.prompt),
       ['More', 'Slow'],
     );
+  });
+
+  test('a delegate started fresh under a new id: running answers and later calls use the new id', async () => {
+    // As DelegateSessions does on a fresh start: the turn moves to the new id while it runs.
+    port.continue = (id: string, prompt: string) => {
+      port.continued.push({ id, prompt });
+      port.replacedIds.set(id, 'd1b');
+      port.byCaller.set('s1', [summary({ id: 'd1b', turnState: 'running' })]);
+      return new Promise<DelegateTurnResult>(() => undefined);
+    };
+    const first = parse(await client.call('continue', { delegateId: 'd1', prompt: 'Go' }));
+    assert.equal(first['state'], 'running');
+    assert.equal(first['delegateId'], 'd1b', 'the id it has now');
+    port.results.set('d1b', done('d1b', { reply: 'Moved.' }));
+    const byOld = parse(await client.call('get_delegate_result', { delegateId: 'd1' }));
+    assert.equal(byOld['reply'], 'Moved.', 'the old id still finds it');
   });
 
   test('get_delegate_result after a reload; end_delegate ends only own delegates', async () => {

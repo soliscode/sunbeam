@@ -157,6 +157,19 @@ export class DelegateSessions {
     return [...this.turns.values()].filter((t) => t.callerId === callerId).length;
   }
 
+  /**
+   * The id a delegate has now: a delegate started fresh on reconnect (#152) has a new id, and a caller may still
+   * hold the old one.
+   */
+  currentId(delegateId: string): string {
+    let id = delegateId;
+    for (const seen = new Set<string>(); this.replaced.has(id) && !seen.has(id);) {
+      seen.add(id);
+      id = this.replaced.get(id) ?? id;
+    }
+    return id;
+  }
+
   /** The running turn's result promise, if one runs. */
   running(delegateId: string): Promise<DelegateTurnResult> | undefined {
     return this.turns.get(delegateId)?.done;
