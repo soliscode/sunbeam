@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Delegate sessions (overview §5, §6.1, §6.3; #29)
+
+- New record field `delegate` (`callerId`, last `turn`). Delegates show in a Delegates node under their caller with
+  their own menus, have a read-only chat with a caller banner, and are never reconnected by a window load.
+
 ### 2026-12-11 — Sunbeam MCP server: configuration tools (overview §8 Settings and Security; #158)
 
 - `sunbeam.mcpServers` scopes are layered by whole entry (§8 Settings): a workspace entry replaces the user entry
@@ -420,6 +425,39 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #29 — Cross-harness delegation (PR A of 2: delegate sessions) 🚧
+
+Branch: `feature/29-delegate-sessions` off `main`. Decisions are recorded on #29 (2026-12-11, two rounds). PR B adds
+the `delegation` tool group on the built-in MCP server (`list_agents`, `delegate`, `continue`,
+`get_delegate_result`, `end_delegate`), the settings (`sunbeam.mcp.delegation`, `sunbeam.delegation.waitSeconds`,
+`lifetime`, `maxRunning`, `turnTimeoutMinutes`) and the worktree flag.
+
+- **Model** (`src/model/DelegateSessions.ts`): `start` creates the delegate session (the caller's base ref; title
+  from the request) and runs its first turn after the preset's startup commands; `continue` runs a follow-up turn,
+  reconnecting first (a reconnect other than resumed/loaded fails the turn). A turn's result: state (`done`,
+  `failed`, `cancelled`), the reply (`lastReply`), stop reason, error, files whose edit count grew (relative to the
+  delegate's cwd), the cost difference of the agent's cumulative reports, and the duration. Lifetime `turn`
+  (default) closes the process after each turn when the harness can resume or load
+  (`SessionCapabilities.resume`); otherwise, and with `caller`, it stays alive. An optional turn timeout cancels
+  the turn and says which setting did it.
+- **Caller ends:** a caller that disconnects (closed, archived) cancels its delegates' running turns and closes live
+  delegates; a caller that leaves the store (deleted, forgotten) takes its delegates with it, after a running turn
+  settles. A delegate is forgotten only when a caller seen before is gone, since restore may add it first.
+- **Reload:** `restore()` marks a running turn `interrupted` and never queues delegates for reconnecting;
+  `reconnectAll` skips them. A caller that reconnects as a new session (#152) passes its delegates to the new id.
+- **Panel and chat:** see the spec update above. Delegates are also left out of drag and drop, Archive All Idle,
+  Close All, Run With… and the MCP `list_sessions` tool (so the UI control tools cannot rename or archive them).
+  `DelegateSessions` is created at activation (defaults until PR B's settings) and exposed on the test API.
+- **Fixes found on the way:**
+  - `TranscriptCache.remove` now waits for a write already in progress; before, that write could finish after the
+    delete and bring back a forgotten session's transcript file.
+  - `SessionService.close` no longer writes the record back when the session was forgotten while its process
+    stopped.
+- **Tests:** `test/unit/delegateSessions.test.ts` (mock agent: result fields, resume on `continue`, no-resume and
+  caller lifetimes, caller close and delete, timeout, reload; panel helpers), a delegate header case in
+  `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts` (tree nesting, menus, `reveal`, read-only
+  chat, caller close cancelling a turn). New mock scenarios `delegate-edit` and `delegate-no-resume`.
 
 ## #158 — Sunbeam MCP server: drive Sunbeam from chat (PR A of 2: UI control) 🚧
 

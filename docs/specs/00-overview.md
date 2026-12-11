@@ -171,6 +171,10 @@ interface SessionRecord {            // persisted
     state: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
     result?: string; finishedAt?: string; cost?: { amount: number; currency: string };
   };
+  delegate?: {                       // #29: a delegate session (another harness runs a task for its caller)
+    callerId: string;
+    turn?: { state: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'; startedAt: string; finishedAt?: string };
+  };
   neverPrompted?: true;              // #152: started by Sunbeam, no prompt sent yet (reconnect starts it fresh)
   reconnectFailed?: { at: string; message: string }; // #152: the agent refused the last resume/load
   launchVariant?: 'local' | 'registry'; // #150: implementation that created it (agy acp vs registry binary)
@@ -230,6 +234,16 @@ while it runs), Delete Temporary Session… (Sunbeam forgets it). No Archive, Gr
 newest `sunbeam.temporarySessions.keep` (default 10) closed ones are kept; older ones are forgotten (Sunbeam created
 them). Temporary sessions are never reconnected and raise no attention signals (§8): the card in the original chat
 covers them.
+
+**Delegates** (#29): a delegate session (a task the caller handed to another harness, §6.3) is not a root row while
+its caller exists: it is listed, oldest first, in a **Delegates** node (codicon `git-pull-request-go-to-changes`,
+expanded, description = count and "· N working") under its caller, after Config and Subagents. Row: the session row
+with `· <last turn>` (starting, working, finished, failed, cancelled, interrupted by a reload) after harness and model,
+and no Config node (only the caller changes it). Context menu: Open Chat, Cancel Turn (inline too, while active),
+Close Session (while connected), Copy Session ID, Reveal Working Directory, Open Protocol Log. No Rename, Archive,
+Group, Reconnect or drag and drop; Archive All Idle and Close All skip delegates. A delegate whose caller was
+removed shows at the root like any session. Delegates raise the usual attention signals (§8); their cost is never
+added to the caller's.
 
 **Expanded children** (#103): a **Config** node (codicon `settings-gear`, collapsed) with the field rows below, and
 a **Subagents** node (codicon `type-hierarchy-sub`, expanded, description = count) shown only when the session has
@@ -358,6 +372,14 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   gets one card per run (chat-only): progress with Open and Cancel, a link to a pending permission request, errors,
   and for a review "Review from \<harness>" with finding cards whose Ask agent to fix goes to the original agent.
   Closing or deleting the original cancels its runs; a window reload marks running ones interrupted.
+- Delegate sessions (#29): a session hands a task to another configured harness through the built-in MCP server's
+  delegation tools. The delegate runs in the caller's folders (or a worktree created for it), one turn per caller
+  prompt; each turn's answer, stop reason, changed files, cost and duration go back to the caller. Its chat shows
+  "Delegate of \<caller> — \<last turn>, read-only · Open caller chat" and no composer: the user watches, answers its
+  permission requests and can cancel, but only the caller prompts it. Between turns the agent process ends (the
+  next turn resumes the session) unless the harness cannot resume. Closing or archiving the caller cancels a running
+  turn and ends its delegates; deleting the caller forgets them. A window reload marks a running turn interrupted;
+  delegates are never reconnected by a window load, and a caller replaced on reconnect (#152) keeps its delegates.
 - Prompt editor (#97): the composer's Edit button opens its text in a CodeMirror editor tab right of the chat tab
   (webview `sunbeam.promptEditor`, one per session), in Plain text or Markdown (toolbar list, remembered), with
   Markdown buttons and a preview. Send sends it like the composer and closes the tab; Cancel or closing discards it.
