@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { redactSecrets } from '../../acp/redact';
-import { isAllowedPath } from '../../util/roots';
+import { isAllowedPath, leavesBase } from '../../util/roots';
 
 /** One-based line and column, as editors show them. */
 interface Position {
@@ -84,7 +84,7 @@ const MAX_RAW_RUN_OUTPUT_CHARS = 2 * MAX_RUN_OUTPUT_CHARS;
 /** True when `file` is `root` or inside it. Compared as written: case differences count as different paths. */
 function isWithin(root: string, file: string, paths: path.PlatformPath = path): boolean {
   const rel = paths.relative(root, file);
-  return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel));
+  return !leavesBase(rel, paths);
 }
 
 function inRoots(roots: readonly string[], file: string, paths: path.PlatformPath = path): boolean {

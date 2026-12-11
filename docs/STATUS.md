@@ -436,6 +436,10 @@ transports; all four tools; terminal runs scoped to session roots; output redact
   `isAllowedPath` resolves symlinks in the path and the roots, so a file opened through a symlink inside a root
   that points outside it is dropped. `keepInRealRoots` checks each distinct path once per tool call; a check
   that fails drops the item.
+- **Names starting with two dots (review finding P3 on #163):** containment (`isWithinRoots`, which `fs/*`
+  requests and `isAllowedPath` use, and the IDE tool scoping) now goes through `leavesBase` in `src/util/roots.ts`.
+  Only `..`, `..` plus the platform separator, or an absolute path leave a root, so `..fixtures/a.ts` stays inside.
+  The same pattern elsewhere in the extension is #165.
 - **Terminal redaction (review finding P0 on #163):**
   - **Quoted values:** the shared `redactText` now handles quoted values: `TOKEN="…"`, `KEY='…'`,
     `password: "…"`, escaped quotes inside, values left unterminated by a cut, and JSON-escaped `\"` as in

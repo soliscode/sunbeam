@@ -6,6 +6,14 @@ function norm(p: string, platform: NodeJS.Platform): string {
   return platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
+/**
+ * True when `rel` (a `path.relative` result) leaves its base: `..` itself, `..` followed by a separator, or an
+ * absolute path (another drive on Windows). Names that merely start with two dots (`..fixtures`) stay inside.
+ */
+export function leavesBase(rel: string, paths: path.PlatformPath = path): boolean {
+  return rel === '..' || rel.startsWith(`..${paths.sep}`) || paths.isAbsolute(rel);
+}
+
 /** True when `target` equals or is inside one of `roots` (lexical check on absolute, normalized paths). */
 export function isWithinRoots(
   target: string,
@@ -17,7 +25,7 @@ export function isWithinRoots(
   return roots.some((root) => {
     if (!root || !path.isAbsolute(root)) return false;
     const rel = path.relative(norm(root, platform), t);
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    return !leavesBase(rel);
   });
 }
 

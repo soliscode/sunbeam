@@ -70,6 +70,12 @@ suite('built-in MCP (#66): scoping', () => {
     assert.equal(resolveInRoots(roots, '../w2/a.ts', P), undefined);
     assert.equal(resolveInRoots(roots, '/w/../etc/passwd', P), undefined);
     assert.equal(resolveInRoots(roots, '/wx/a', P), undefined, 'a sibling with the same prefix');
+    assert.equal(resolveInRoots(roots, '..fixtures/a.ts', P), '/w/..fixtures/a.ts');
+    assert.equal(
+      resolveInRoots(['C:\\w'], '..fixtures\\a.ts', path.win32),
+      'C:\\w\\..fixtures\\a.ts',
+    );
+    assert.equal(resolveInRoots(['C:\\w'], '..\\a.ts', path.win32), undefined);
   });
 
   test('diagnostics: in roots only, most severe first, by path and minimum severity, limited', () => {
@@ -114,6 +120,10 @@ suite('built-in MCP (#66): scoping', () => {
     };
     assert.equal(scopeActiveEditor(editor, roots, P), undefined);
     assert.equal(scopeActiveEditor({ ...editor, path: '/w/a' }, roots, P)?.path, '/w/a');
+    assert.equal(
+      scopeActiveEditor({ ...editor, path: '/w/..fixtures/a' }, roots, P)?.path,
+      '/w/..fixtures/a',
+    );
     const tabs = [
       { path: '/w/a', isActive: true, isDirty: false, isPreview: false, group: 1 },
       { path: '/elsewhere/b', isActive: false, isDirty: true, isPreview: false, group: 1 },
@@ -128,13 +138,14 @@ suite('built-in MCP (#66): scoping', () => {
     const runs = [
       run('/w', 'npm test', 'ok'),
       run('/other', 'ls', 'x'),
+      run('/w/..cache', 'make', 'built'),
       run(undefined, 'pwd', 'y'),
       run('/w/sub', 'export API_TOKEN=abc123', 'API_KEY=sk-secret-value\ndone'),
     ];
     const scoped = scopeTerminalRuns(runs, roots, 5, P);
     assert.deepEqual(
       scoped.map((r) => r.cwd),
-      ['/w/sub', '/w'],
+      ['/w/sub', '/w/..cache', '/w'],
     );
     assert.doesNotMatch(JSON.stringify(scoped), /abc123|sk-secret-value/);
     assert.equal(scopeTerminalRuns(runs, roots, 1, P).length, 1);
