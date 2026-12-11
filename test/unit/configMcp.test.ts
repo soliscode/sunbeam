@@ -465,4 +465,32 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.equal(port.confirms.length, 0);
     assert.equal(port.writes, 0);
   });
+
+  test('review P1: dialogs say which scope applies when both have the name', async () => {
+    port.settings.user.mcpServers = { a: { command: 'u', args: ['--u'], env: { U: '1' } } };
+    await client.call('set_mcp_server', { name: 'a', command: 'w', scope: 'workspace' });
+    const set = port.confirms[0]?.detail ?? '';
+    assert.match(
+      set,
+      /replaces the User settings entry "a" as a whole; none of its values carry over/,
+    );
+    assert.doesNotMatch(
+      set.split('Note:')[0]!,
+      /--u|U = 1/,
+      'the preview is the workspace entry only',
+    );
+
+    await client.call('remove_mcp_server', { name: 'a', scope: 'workspace' });
+    assert.match(
+      port.confirms[1]?.detail ?? '',
+      /the User settings entry "a" applies again:\n.*\nCommand: u --u/,
+    );
+
+    port.settings.workspace.mcpServers = { a: { command: 'w' } };
+    await client.call('set_mcp_server', { name: 'a', command: 'v' });
+    assert.match(
+      port.confirms[2]?.detail ?? '',
+      /in this workspace, the Workspace settings entry "a" replaces this one as a whole/,
+    );
+  });
 });

@@ -7,6 +7,8 @@ import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 const HARNESS = 'mock-mcp-config';
+/** Says the `mcpServers` it got on session setup. */
+const REPORTER = 'mock-mcp-config-reporter';
 // cspell:ignore ghp
 /** A GitHub-token-shaped literal: refused by the tools and redacted in the protocol log. */
 const TOKEN = `ghp_${'a1B2c3D4'.repeat(5)}`;
@@ -57,6 +59,7 @@ suite('Sunbeam MCP server: configuration (integration, #158)', function () {
     await config().update('log.level', 'trace', vscode.ConfigurationTarget.Global);
     const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     const launch = mockLaunch('mcp-ui-control');
+    const reporter = mockLaunch('mcp-v1');
     await config().update(
       'harnesses',
       [
@@ -66,6 +69,13 @@ suite('Sunbeam MCP server: configuration (integration, #158)', function () {
           command: launch.command,
           args: launch.args,
           env: launch.env,
+        },
+        {
+          id: REPORTER,
+          displayName: 'Mock MCP reporter',
+          command: reporter.command,
+          args: reporter.args,
+          env: reporter.env,
         },
       ],
       vscode.ConfigurationTarget.Global,
@@ -79,6 +89,7 @@ suite('Sunbeam MCP server: configuration (integration, #158)', function () {
     api.connections.setLogSinkFactory(undefined);
     for (const key of ['harnesses', 'mcpServers', 'log.level', 'mcp.configuration'])
       await config().update(key, undefined, vscode.ConfigurationTarget.Global);
+    await config().update('mcpServers', undefined, vscode.ConfigurationTarget.Workspace);
   });
 
   setup(() => {
@@ -133,5 +144,48 @@ suite('Sunbeam MCP server: configuration (integration, #158)', function () {
     const echo = await call('list_mcp_servers');
     assert.match(echo, /^tool-error:/);
     await config().update('mcp.configuration', undefined, vscode.ConfigurationTarget.Global);
+  });
+
+  test('review P1: a workspace server entry replaces the user entry as a whole', async () => {
+    const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    await config().update(
+      'mcpServers',
+      { layered: { command: process.execPath, args: ['--from-user'], env: { FROM_USER: '1' } } },
+      vscode.ConfigurationTarget.Global,
+    );
+    await config().update(
+      'mcpServers',
+      { layered: { command: process.execPath, args: ['--from-workspace'] } },
+      vscode.ConfigurationTarget.Workspace,
+    );
+    try {
+      // VS Code's own merge is deep: the workspace entry would inherit the user's env.
+      assert.deepEqual(
+        config().get<Record<string, { env?: unknown } | undefined>>('mcpServers')?.['layered']?.env,
+        { FROM_USER: '1' },
+        'precondition: VS Code merges object settings deeply',
+      );
+      const session = await api.sessions.startSession(REPORTER, workspace);
+      await api.sessions.prompt(session.id, 'which servers?');
+      const said = api.store
+        .getSession(session.id)!
+        .transcript.flatMap((t) => (t.kind === 'message' && t.role === 'agent' ? [t.text] : []))
+        .join('\n');
+      const line = said.split('\n').find((l) => l.startsWith('mcp-servers:'));
+      assert.ok(line, said);
+      const servers = JSON.parse(line.slice('mcp-servers:'.length)) as {
+        name: string;
+        args?: string[];
+        env?: unknown;
+      }[];
+      const layered = servers.find((s) => s.name === 'layered');
+      assert.ok(layered, line);
+      assert.deepEqual(layered.args, ['--from-workspace']);
+      assert.doesNotMatch(JSON.stringify(layered.env ?? []), /FROM_USER/);
+      await api.sessions.close(session.id);
+    } finally {
+      await config().update('mcpServers', undefined, vscode.ConfigurationTarget.Workspace);
+      await config().update('mcpServers', undefined, vscode.ConfigurationTarget.Global);
+    }
   });
 });

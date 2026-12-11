@@ -69,6 +69,9 @@ above are deliberate policy, not suppressions.
 
 ### 2026-12-11 — Sunbeam MCP server: configuration tools (overview §8 Settings and Security; #158)
 
+- `sunbeam.mcpServers` scopes are layered by whole entry (§8 Settings): a workspace entry replaces the user entry
+  of the same name instead of being merged with it (review finding P1).
+
 - New setting `sunbeam.mcp.configuration` (default on, never in untrusted workspaces): tools to list and change MCP
   servers, harnesses and start presets, each change confirmed. The protocol log's trace payloads now also redact
   secret text inside strings (`redactSecrets`), not only values under secret-named keys.
@@ -521,6 +524,14 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
  When the workspace sets its own
   `sunbeam.harnesses`, harness and preset dialogs say the change does not apply in this workspace. Declining answers
   `{ ok: false, cancelled: true }` and writes nothing; an unchanged value is reported without asking.
+- **Workspace and user entries of one name** (review finding P1): VS Code merges object settings deeply
+  (verified with VS Code 1.150 in the integration test), so a workspace server entry inherited the `args`, `env`
+  and `headers` it did not set from the user entry of that name. The command then launched with values that no
+  dialog had shown together. Sunbeam now reads both scopes with `inspect` and layers them by whole entry
+  (`layerMcpServerSettings`; `McpServerSettings.resolve`), so the entry the dialog previews is the entry that runs.
+  Dialogs also say when the other scope has the name: a workspace entry replaces the user one, removing it brings
+  the user entry back (shown), or the workspace entry overrides (or turns off) a user change here. This changes
+  behavior for hand-written settings that relied on the deep merge; they now need the full entry in the workspace.
 - **Concurrent changes** (review finding P2): writes from all sessions run one at a time, and each re-reads the
   setting after the confirmation. It writes only when the target entry is still what the user was shown (else a
   tool error asks the agent to read again), and replaces only that entry, so other entries changed meanwhile stay.

@@ -241,6 +241,37 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       ? raw
       : `sunbeam.mcpServers in ${scopeLabel(scope)} is not an object; fix it in the settings first.`;
   };
+  /**
+   * Dialog lines about the same name in the other scope. Sunbeam layers the scopes by whole entry
+   * (`layerMcpServerSettings`), so nothing carries over between them; the user is told which entry applies here.
+   */
+  const otherScopeNote = (name: string, scope: SettingsScope, removing: boolean): string[] => {
+    const other: SettingsScope = scope === 'user' ? 'workspace' : 'user';
+    const servers = serversIn(other);
+    if (typeof servers === 'string' || !(name in servers)) return [];
+    const there = servers[name];
+    if (scope === 'user')
+      return [
+        '',
+        there === null
+          ? `Note: this workspace turns "${name}" off (null in Workspace settings).`
+          : `Note: in this workspace, the Workspace settings entry "${name}" replaces this one as a whole.`,
+      ];
+    if (!removing)
+      return [
+        '',
+        `Note: in this workspace this replaces the User settings entry "${name}" as a whole; none of its ` +
+          'values carry over.',
+      ];
+    const { entry } = parseServer(name, there);
+    return there === null
+      ? []
+      : [
+          '',
+          `In this workspace, the User settings entry "${name}" applies again:`,
+          ...(entry ? describeServer(entry) : ['(invalid entry)']),
+        ];
+  };
   /** The user's `sunbeam.harnesses` list (a copy), or an error message when it is something else. */
   const userHarnesses = (): unknown[] | string => {
     const raw = port.harnessSettings('user');
@@ -413,6 +444,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const detail = [
         ...describeServer(entry),
         ...(beforeEntry ? ['', 'Currently:', ...describeServer(beforeEntry)] : []),
+        ...otherScopeNote(name, scope, false),
       ].join('\n');
       if (
         !(await port.confirm(
@@ -467,7 +499,10 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       if (
         !(await port.confirm(
           `An agent wants to remove the MCP server "${name}" from ${scopeLabel(scope)}.`,
-          entry ? describeServer(entry).join('\n') : 'The entry is invalid.',
+          [
+            ...(entry ? describeServer(entry) : ['The entry is invalid.']),
+            ...otherScopeNote(name, scope, true),
+          ].join('\n'),
           'Remove MCP Server',
         ))
       )

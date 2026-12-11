@@ -12,6 +12,7 @@ import { buildHarnessDefinitions } from '../../src/harness/resolve';
 import {
   expandMcpJsonVars,
   filterBySupport,
+  layerMcpServerSettings,
   mergeMcpServers,
   parseMcpServers,
   passesMcpJson,
@@ -690,5 +691,24 @@ suite('MCP servers (#66): sent on new and resume (mock agent)', function () {
     const r = await roundTrip('mcp-v1', []);
     assert.deepEqual(r.first, [[]]);
     assert.deepEqual(r.skipped, []);
+  });
+});
+
+suite('sunbeam.mcpServers scopes (#158 review)', () => {
+  test('a workspace entry replaces the user entry of that name as a whole', () => {
+    const user = { a: { command: 'u', args: ['--u'], env: { U: '1' } }, b: { command: 'b' } };
+    const workspace = { a: { command: 'w' }, c: null };
+    assert.deepEqual(layerMcpServerSettings(user, workspace), {
+      a: { command: 'w' },
+      b: { command: 'b' },
+      c: null,
+    });
+    assert.equal(layerMcpServerSettings(user, undefined), user);
+    assert.equal(layerMcpServerSettings(undefined, workspace), workspace);
+    assert.equal(
+      layerMcpServerSettings(user, 'bad'),
+      'bad',
+      'an invalid workspace value is reported',
+    );
   });
 });

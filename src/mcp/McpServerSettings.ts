@@ -9,7 +9,7 @@ import { type HarnessRegistry } from '../harness/HarnessRegistry';
 import { isExecutableFile } from '../harness/localCli';
 import { type Logger } from '../util/logger';
 import { describeApproval, McpJsonApprovals, type ApprovalStore } from './mcpJsonApprovals';
-import { type SkippedMcpServer } from './mcpServers';
+import { layerMcpServerSettings, type SkippedMcpServer } from './mcpServers';
 import { resolveMcpServers, type ResolvedMcpServers } from './resolveMcpServers';
 
 const ALLOW = 'Allow';
@@ -57,7 +57,7 @@ export class McpServerSettings {
         harnessId,
         harnessServers: def?.mcpServers,
         readMcpJson: def?.readMcpJson,
-        globalServers: vscode.workspace.getConfiguration('sunbeam').get<unknown>('mcpServers'),
+        globalServers: settingsServers(),
         cwd,
         vars: {
           userHome: os.homedir(),
@@ -104,4 +104,10 @@ export class McpServerSettings {
     this.shown.add(key);
     return true;
   }
+}
+
+/** `sunbeam.mcpServers`, user and workspace scopes layered by name (not VS Code's deep merge). */
+function settingsServers(): unknown {
+  const i = vscode.workspace.getConfiguration('sunbeam').inspect<unknown>('mcpServers');
+  return layerMcpServerSettings(i?.globalValue, i?.workspaceValue);
 }

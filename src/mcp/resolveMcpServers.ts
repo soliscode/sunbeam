@@ -27,7 +27,7 @@ export interface ResolveMcpInput {
   harnessServers: unknown;
   /** `sunbeam.harnesses[].readMcpJson`. */
   readMcpJson: boolean | undefined;
-  /** Raw `sunbeam.mcpServers` (user and workspace scope already merged by VS Code). */
+  /** Raw `sunbeam.mcpServers`: user and workspace scope layered by whole entry (`layerMcpServerSettings`). */
   globalServers: unknown;
   /** The session's working directory: where `.mcp.json` is read and relative commands resolve. */
   cwd: string;
