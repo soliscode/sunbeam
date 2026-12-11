@@ -25,7 +25,7 @@ import {
 } from './persistence';
 import { type SessionStore } from './SessionStore';
 import { turnActive } from './stateDeriver';
-import { replacementPatches } from './replaceSession';
+import { replacementPatches, type SessionOrigin } from './replaceSession';
 import {
   type AgentInstructionsState,
   type PromptAttachment,
@@ -145,7 +145,20 @@ export interface SessionServiceOptions {
 
 /** How reconnecting a session ended. */
 export type ReconnectOutcome =
-  'resumed' | 'loaded' | 'alreadyConnected' | 'missingFolder' | 'cannotReconnect' | 'failed';
+  | 'resumed'
+  | 'loaded'
+  /** #152: the session never ran a prompt, so a new session took its place (see `onDidReplaceSession`). */
+  | 'startedFresh'
+  | 'alreadyConnected'
+  | 'missingFolder'
+  | 'cannotReconnect'
+  | 'failed';
+
+/** #152: a session that never ran a prompt was replaced by a new one on reconnect. */
+export interface SessionReplacement {
+  oldId: string;
+  newId: string;
+}
 
 /**
  * Feeds the `SessionStore` from ACP connections and performs session actions on behalf of the UI. Views read
@@ -170,6 +183,9 @@ export class SessionService {
   private readonly reconnectEmitter = new Emitter<void>();
   /** Reconnects started, finished or queued (status bar progress). */
   readonly onDidChangeReconnects = this.reconnectEmitter.event;
+  private readonly replaceEmitter = new Emitter<SessionReplacement>();
+  /** #152: a reconnect started a new session in place of one that never ran a prompt (chat tabs follow it). */
+  readonly onDidReplaceSession = this.replaceEmitter.event;
 
   constructor(private readonly options: SessionServiceOptions) {
     this.now = options.now ?? (() => new Date());
@@ -291,6 +307,22 @@ export class SessionService {
     } = {},
   ): Promise<SessionLive> {
     const connection = await this.options.connections.connect(harnessId, cwd);
+    return this.createSession(connection, harnessId, cwd, additionalDirectories, origin, start);
+  }
+
+  /** `session/new` on a launched agent and the new session's record; stops the agent when it fails. */
+  private async createSession(
+    connection: AcpConnection,
+    harnessId: string,
+    cwd: string,
+    additionalDirectories: string[],
+    origin: SessionOrigin,
+    start: {
+      presetId?: string | undefined;
+      title?: string | undefined;
+      temporary?: TemporaryInfo | undefined;
+    },
+  ): Promise<SessionLive> {
     const opts = this.startOptionsFor(harnessId, start.presetId);
     const instructions = this.agentInstructionsFor(harnessId, connection);
     // Updates can follow the `session/new` response before the session is attached (e.g. Claude Agent's
@@ -331,6 +363,7 @@ export class SessionService {
       archived: false,
       createdAt: at,
       lastSeenAt: at,
+      neverPrompted: true,
     };
     this.options.records.upsert(record);
     const node = this.options.store.addSession(record, {
@@ -664,6 +697,8 @@ export class SessionService {
       store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
       return 'failed';
     }
+    // #152: nothing to resume yet (codex-acp: "no rollout found"); start a new session in its place.
+    if (node.record.neverPrompted) return this.startFresh(node.record, connection);
     const caps = connection.capabilities;
     const method = caps.resumeSession ? 'resume' : caps.loadSession ? 'load' : undefined;
     if (!method) {
@@ -737,6 +772,55 @@ export class SessionService {
       store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
       return 'failed';
     }
+  }
+
+  /**
+   * #152: replaces a session that never ran a prompt with a new one on the launched agent: same folders, preset,
+   * title, group, archive state and origin (base ref, extension-created worktree). The old record and its cache
+   * are forgotten (there was no conversation); chat tabs follow via `onDidReplaceSession`.
+   */
+  private async startFresh(
+    old: SessionRecord,
+    connection: AcpConnection,
+  ): Promise<ReconnectOutcome> {
+    const { store, records, logger, transcripts } = this.options;
+    let fresh: SessionLive;
+    try {
+      fresh = await this.createSession(
+        connection,
+        old.harnessId,
+        old.cwd,
+        old.additionalDirectories,
+        {
+          baseRef: old.baseRef,
+          startCommit: old.startCommit,
+          createdWorktree: old.createdWorktree,
+          createdBranch: old.createdBranch,
+          worktreeRepo: old.worktreeRepo,
+        },
+        { presetId: old.startPresetId, title: old.titleOverride },
+      );
+    } catch (err) {
+      logger.warn(`Starting a new session in place of ${old.id} failed: ${errorMessage(err)}`);
+      store.setIssue(old.id, { kind: 'failed', message: errorMessage(err) });
+      return 'failed';
+    }
+    store.updateRecord(fresh.id, {
+      group: old.group,
+      archived: old.archived,
+      fixedTitle: old.fixedTitle,
+      ...(old.title !== undefined ? { title: old.title } : {}),
+    });
+    store.removeSession(old.id);
+    records.remove(old.id);
+    await transcripts?.remove(old.id);
+    logger.info(`Session ${old.id} never ran a prompt; started ${fresh.id} in its place`);
+    store.addDivider(fresh.id, 'New session — the previous one never ran a prompt');
+    this.replaceEmitter.fire({ oldId: old.id, newId: fresh.id });
+    this.runStartup(fresh.id).catch((err: unknown) => {
+      logger.warn(`Session ${fresh.id}: startup commands failed: ${errorMessage(err)}`);
+    });
+    return 'startedFresh';
   }
 
   /** Shows the cached transcript again after a replay was abandoned. */
@@ -821,9 +905,10 @@ export class SessionService {
     text: string,
     attachments: PromptAttachment[] = [],
   ): Promise<PromptResult> {
-    this.requireTopLevel(id, 'Prompting');
+    const node = this.requireTopLevel(id, 'Prompting');
     const connection = this.connectionFor(id);
     const { store } = this.options;
+    if (node.record.neverPrompted) store.updateRecord(id, { neverPrompted: undefined });
     const { body, blocks, input, skippedImages } = promptContent(
       connection.capabilities,
       text,
@@ -1067,6 +1152,7 @@ export class SessionService {
     for (const d of this.disposables) d.dispose();
     for (const id of [...this.subscriptions.keys()]) this.detach(id);
     this.reconnectEmitter.dispose();
+    this.replaceEmitter.dispose();
     await this.options.records.flush();
     await this.options.transcripts?.flush();
   }
