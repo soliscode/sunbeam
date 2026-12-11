@@ -385,6 +385,12 @@ Branch: `feature/59-image-attachments`. Requirements and decisions: #59 and its 
   warning notice says so (fallback only: the composer refuses them first). `SessionCapabilities.images` carries the
   capability to the UI. Agent image blocks are message attachments without `[image]` text. `cacheSnapshot` drops the
   `data` of image blocks (also inside tool call `content` wrappers) and records `bytes`.
+- **Size limit (review finding, 2026-12-10):** the 5 MB cap is measured on the base64 string, not the decoded bytes,
+  so about 3.75 MB of image data fits (`MAX_IMAGE_BASE64`, `fitsImageLimit`). Verified in the vision docs
+  (platform.claude.com, 2026-12-10): "The maximum size per image is 10 MB (base64-encoded) on the Claude API and
+  Claude Models on Google Cloud (Google managed). 5 MB (base64-encoded) on Amazon Bedrock." Sunbeam does not know
+  which backend an agent uses (Claude Agent can run on Bedrock), so it keeps the stricter 5 MB. Before, a 3.75–5 MB
+  image passed every check and the agent's request failed.
 - **Composer:** the webview decodes images with `createImageBitmap`, resizes on a canvas and sends `attachImage`; the
   host checks capability, count, type, base64 and size again (`imageAttachmentProblem`). Images already within limits
   are sent unchanged (a GIF keeps its animation; a resized GIF becomes PNG). Explorer and tab drags arrive as

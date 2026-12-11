@@ -156,7 +156,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   thumbnail and is sent as an ACP `image` block. Only when the agent advertises `image` (v1
   `promptCapabilities.image`, v2 `session.prompt.image`); otherwise the image is refused with a notice under the
   composer. Accepted: PNG, JPEG, GIF, WebP (no SVG). Images wider or taller than 2000 px are resized in the webview;
-  anything still over 5 MB is re-encoded as JPEG, else refused; at most 10 images per prompt. Files dragged from the
+  anything whose base64 is still over 5 MB (about 3.75 MB of image data) is re-encoded as JPEG, else refused; at
+  most 10 images per prompt. Files dragged from the
   Explorer or an editor tab: image files become image attachments (with their `file:` URI), other files become file
   references like `@`. Files dropped from outside VS Code: only images.
 - Image blocks in tool calls, agent and thought messages and the user's own prompts render inline as `data:`

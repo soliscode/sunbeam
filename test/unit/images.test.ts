@@ -8,7 +8,9 @@ import {
   IMAGE_TYPES_NOTICE,
   imageDataUri,
   imageMimeForName,
-  MAX_IMAGE_BYTES,
+  base64Length,
+  fitsImageLimit,
+  MAX_IMAGE_BASE64,
   MAX_IMAGES,
   NO_IMAGES_NOTICE,
   scaledSize,
@@ -127,11 +129,29 @@ suite('Image attachments in the chat (#59)', () => {
       imageAttachmentProblem({ ...ok, data: 'not base64!' }),
       'The image could not be read.',
     );
-    const big = 'A'.repeat(Math.ceil((MAX_IMAGE_BYTES + 3) / 3) * 4);
-    assert.match(
-      imageAttachmentProblem({ ...ok, data: big }) ?? '',
-      /too large \(5\.0 MB; the limit is 5\.0 MB\)/,
+    // The limit is on the base64 size, as the API measures it (#59 review).
+    const atLimit = 'A'.repeat(MAX_IMAGE_BASE64);
+    assert.equal(
+      imageAttachmentProblem({ ...ok, data: atLimit }),
+      undefined,
+      'exactly 5 MB of base64',
     );
+    const fourMb = 'A'.repeat(base64Length(4 * 1024 * 1024));
+    assert.equal(
+      imageAttachmentProblem({ ...ok, data: fourMb }),
+      'The image is too large (4.0 MB; the limit is 5 MB once base64-encoded, about 3.75 MB of image data).',
+      '4 MB of image data is about 5.3 MB of base64',
+    );
+  });
+
+  test('the size limit counts base64-encoded bytes', () => {
+    assert.equal(base64Length(0), 0);
+    assert.equal(base64Length(1), 4);
+    assert.equal(base64Length(3), 4);
+    assert.equal(base64Length(4), 8);
+    assert.equal(fitsImageLimit((MAX_IMAGE_BASE64 / 4) * 3), true, '3.75 MB of data fits');
+    assert.equal(fitsImageLimit((MAX_IMAGE_BASE64 / 4) * 3 + 1), false);
+    assert.equal(fitsImageLimit(4 * 1024 * 1024), false);
   });
 
   test('shared helpers: types by name, scaled sizes, data URIs', () => {

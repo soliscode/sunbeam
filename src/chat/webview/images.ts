@@ -4,8 +4,13 @@
 
 /** Image types accepted as attachments and rendered inline (no SVG: it can carry scripts and links). */
 const IMAGE_MIME_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-/** Largest image sent to the agent, after downscaling. */
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * Largest image sent to the agent, after downscaling, measured as base64 like the API measures it: Amazon Bedrock's
+ * per-image limit (the Claude API allows 10 MB), so an image fits whichever backend the agent uses.
+ */
+export const MAX_IMAGE_BASE64 = 5 * 1024 * 1024;
+/** The limit in words: about 3.75 MB of image data. */
+const IMAGE_LIMIT_TEXT = '5 MB once base64-encoded, about 3.75 MB of image data';
 /** Images wider or taller than this are downscaled before they are attached. */
 const MAX_IMAGE_SIDE = 2000;
 /** Images attached to one prompt at most. */
@@ -16,6 +21,21 @@ export const MAX_IMAGE_FILE_BYTES = 40 * 1024 * 1024;
 export const NO_IMAGES_NOTICE = 'This agent does not accept images.';
 export const IMAGE_TYPES_NOTICE = 'Only PNG, JPEG, GIF and WebP images can be attached.';
 export const TOO_MANY_IMAGES_NOTICE = `A prompt can carry at most ${MAX_IMAGES} images.`;
+
+/** The base64 length of `bytes` bytes of data (with padding). */
+export function base64Length(bytes: number): number {
+  return Math.ceil(bytes / 3) * 4;
+}
+
+/** Whether `bytes` bytes of image data fit `MAX_IMAGE_BASE64` once base64-encoded. */
+export function fitsImageLimit(bytes: number): boolean {
+  return base64Length(bytes) <= MAX_IMAGE_BASE64;
+}
+
+/** Why an image of `bytes` bytes is refused (`after` adds "even after resizing"). */
+export function imageTooLargeNotice(name: string, bytes: number, after = false): string {
+  return `${name} is too large${after ? ', even after resizing' : ''} (${formatBytes(bytes)}; the limit is ${IMAGE_LIMIT_TEXT}).`;
+}
 
 const EXTENSION_TYPES: Record<string, string> = {
   png: 'image/png',

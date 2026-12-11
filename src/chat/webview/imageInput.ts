@@ -1,14 +1,14 @@
 /**
  * Pasted and dropped images (#59): decoded in the webview, downscaled when wider or taller than `MAX_IMAGE_SIDE`,
- * and re-encoded (as JPEG as a last resort) when still over `MAX_IMAGE_BYTES`.
+ * and re-encoded (as JPEG as a last resort) when their base64 is still over `MAX_IMAGE_BASE64`.
  */
 import {
   extensionForMime,
-  formatBytes,
+  fitsImageLimit,
   IMAGE_TYPES_NOTICE,
   imageMimeForName,
+  imageTooLargeNotice,
   isImageMime,
-  MAX_IMAGE_BYTES,
   scaledSize,
 } from './images';
 
@@ -67,7 +67,7 @@ export async function prepareImage(blob: Blob, name: string): Promise<PreparedIm
     const size = scaledSize(bitmap.width, bitmap.height);
     const fits = size.width === bitmap.width && size.height === bitmap.height;
     // Small enough already: sent unchanged (GIFs keep their animation).
-    if (fits && blob.size <= MAX_IMAGE_BYTES) return { name, mimeType, data: await toBase64(blob) };
+    if (fits && fitsImageLimit(blob.size)) return { name, mimeType, data: await toBase64(blob) };
     const canvas = document.createElement('canvas');
     canvas.width = size.width;
     canvas.height = size.height;
@@ -76,19 +76,21 @@ export async function prepareImage(blob: Blob, name: string): Promise<PreparedIm
     context.drawImage(bitmap, 0, 0, size.width, size.height);
     // GIFs become PNGs (a canvas cannot write GIF); others keep their type, then JPEG if still too large.
     const first = mimeType === 'image/gif' ? 'image/png' : mimeType;
+    let smallest = Infinity;
     for (const [type, quality] of [
       [first, 0.92],
       ['image/jpeg', 0.85],
     ] as const) {
       const out = await encode(canvas, type, quality);
-      if (out && out.size <= MAX_IMAGE_BYTES)
+      if (out) smallest = Math.min(smallest, out.size);
+      if (out && fitsImageLimit(out.size))
         return {
           name: renamed(name, out.type || type),
           mimeType: out.type || type,
           data: await toBase64(out),
         };
     }
-    return `${name} is too large, even after resizing (the limit is ${formatBytes(MAX_IMAGE_BYTES)}).`;
+    return imageTooLargeNotice(name, Number.isFinite(smallest) ? smallest : blob.size, true);
   } finally {
     bitmap.close();
   }
