@@ -1,0 +1,15 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-agent",
+    "title": "Mock No Images",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "sayPromptBlocks": true
+      }
+    ]
+  }
+}

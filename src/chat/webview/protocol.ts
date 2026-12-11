@@ -566,7 +566,17 @@ export type HostMessage =
       mod?: boolean | undefined;
     }
   | { type: 'testHover'; seq: number; selector: string }
-  | { type: 'testWidth'; seq: number; width?: number | undefined };
+  | { type: 'testWidth'; seq: number; width?: number | undefined }
+  /** Test mode only (#59): paste image files into the composer, or drop files / VS Code URIs onto it. */
+  | { type: 'testPaste'; seq: number; files: TestFile[] }
+  | { type: 'testDrop'; seq: number; files?: TestFile[] | undefined; uris?: string[] | undefined };
+
+/** A file for `testPaste` / `testDrop` (#59): base64 contents. */
+export interface TestFile {
+  name: string;
+  mimeType: string;
+  data: string;
+}
 
 export interface AttachmentView {
   /** Opaque id (host keeps the URI). */

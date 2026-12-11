@@ -53,6 +53,7 @@ import {
   type RenderedTheme,
   type RenderedToolGroup,
   type RenderedButton,
+  type TestFile,
   type RenderedHeaderToggle,
   type RenderedTooltip,
   type WebviewMessage,
@@ -330,7 +331,9 @@ class ChatPanel implements vscode.Disposable {
           mod?: boolean | undefined;
         }
       | { type: 'testHover'; selector: string }
-      | { type: 'testWidth'; width?: number | undefined },
+      | { type: 'testWidth'; width?: number | undefined }
+      | { type: 'testPaste'; files: TestFile[] }
+      | { type: 'testDrop'; files?: TestFile[] | undefined; uris?: string[] | undefined },
   ): void {
     const seq = ++this.testSeq;
     const full: HostMessage = { ...message, seq };
@@ -1173,6 +1176,15 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
 
   testWidth(sessionId: string, width: number | undefined): void {
     this.panels.get(sessionId)?.sendTest({ type: 'testWidth', width });
+  }
+
+  /** Test mode (#59): paste image files into the composer, or drop files or VS Code URIs onto it. */
+  testPaste(sessionId: string, files: TestFile[]): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testPaste', files });
+  }
+
+  testDrop(sessionId: string, drop: { files?: TestFile[]; uris?: string[] }): void {
+    this.panels.get(sessionId)?.sendTest({ type: 'testDrop', ...drop });
   }
 
   dispose(): void {

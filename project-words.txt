@@ -69,3 +69,6 @@ svgicons
 svgfont
 pathdata
 yerror
+IDAT
+IEND
+IHDR

@@ -1807,6 +1807,26 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       post({ type: 'testAck', seq: msg.seq });
       return;
     }
+    case 'testPaste':
+    case 'testDrop': {
+      if (!view?.testMode) return;
+      // Real events through the real handlers; only the DataTransfer is made up.
+      const data = new DataTransfer();
+      for (const f of msg.files ?? [])
+        data.items.add(new File([fromBase64(f.data, f.mimeType)], f.name, { type: f.mimeType }));
+      if (msg.type === 'testPaste') {
+        input.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+        );
+      } else {
+        if (msg.uris) data.setData('text/uri-list', msg.uris.join('\r\n'));
+        const init = { dataTransfer: data, bubbles: true, cancelable: true };
+        composer.dispatchEvent(new DragEvent('dragover', init));
+        composer.dispatchEvent(new DragEvent('drop', init));
+      }
+      post({ type: 'testAck', seq: msg.seq });
+      return;
+    }
     case 'testWidth':
       if (!view?.testMode) return;
       composer.style.width = msg.width === undefined ? '' : `${msg.width}px`;
