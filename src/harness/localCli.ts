@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { type BuiltinHarness, type LocalCli } from './builtins';
@@ -59,11 +59,40 @@ async function isExecutableFile(file: string): Promise<boolean> {
   }
 }
 
-/** Runs `command args` and resolves true when it exits 0 within the timeout. Never rejects. */
-function probe(command: string, args: readonly string[]): Promise<boolean> {
+/**
+ * Runs `command args` and resolves true when it exits 0 within `timeoutMs`. Never rejects, and always settles by
+ * the deadline: a CLI that outlives it is killed (SIGKILL, which cannot be ignored) and counts as failed. Output
+ * is discarded (`stdio: 'ignore'`), so a child that keeps the pipes open cannot hold the result back either.
+ */
+export function probeCommand(
+  command: string,
+  args: readonly string[],
+  timeoutMs = PROBE_TIMEOUT_MS,
+): Promise<boolean> {
   return new Promise((resolve) => {
-    execFile(command, [...args], { timeout: PROBE_TIMEOUT_MS, windowsHide: true }, (err) => {
-      resolve(!err);
+    let child: ChildProcess;
+    try {
+      child = spawn(command, [...args], { stdio: 'ignore', windowsHide: true });
+    } catch {
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    const done = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      done(false);
+    }, timeoutMs);
+    child.once('error', () => {
+      done(false);
+    });
+    child.once('exit', (code) => {
+      done(code === 0);
     });
   });
 }
@@ -98,7 +127,8 @@ export async function detectLocalCommands(
         platform: opts.platform,
         isExecutable: opts.isExecutable ?? isExecutableFile,
       });
-      if (command && (await (opts.probe ?? probe)(command, cli.probeArgs))) found[b.id] = command;
+      if (command && (await (opts.probe ?? probeCommand)(command, cli.probeArgs)))
+        found[b.id] = command;
     }),
   );
   return found;

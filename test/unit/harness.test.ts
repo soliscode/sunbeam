@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ensureBinaryInstalled, resolveInside, sha256Hex } from '../../src/harness/binaryInstaller';
 import { BUILTIN_HARNESSES } from '../../src/harness/builtins';
-import { detectLocalCommands, findExecutable } from '../../src/harness/localCli';
+import { detectLocalCommands, findExecutable, probeCommand } from '../../src/harness/localCli';
 import {
   REGISTRY_MAX_AGE_MS,
   RegistryCache,
@@ -385,6 +385,21 @@ suite('harness resolution', () => {
       'C:\\Tools\\agy.exe',
       'Windows: `;` separator and `.exe`',
     );
+  });
+
+  test('probeCommand: exit 0 passes; failures, missing commands and hung CLIs fail by the deadline (#150)', async () => {
+    const node = (code: string, timeoutMs?: number) =>
+      probeCommand(process.execPath, ['-e', code], timeoutMs);
+    assert.equal(await node('process.exit(0)'), true);
+    assert.equal(await node('process.exit(2)'), false);
+    assert.equal(await probeCommand(path.join(os.tmpdir(), 'no-such-agy-cli'), ['acp']), false);
+    // Ignores SIGTERM and keeps running: the probe still settles at the deadline and kills it.
+    const started = Date.now();
+    assert.equal(
+      await node("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);", 300),
+      false,
+    );
+    assert.ok(Date.now() - started < 3000, 'settled at the deadline');
   });
 
   test('detectLocalCommands keeps only CLIs whose probe succeeds (#150)', async () => {

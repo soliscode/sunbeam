@@ -396,9 +396,12 @@ commands, `authenticate` on every connection). The Antigravity CLI 1.5.26 ships 
 skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/new` without `authenticate`, v1).
 
 - `BuiltinHarness.localCli` (data, overview D3): Antigravity → `agy`, args `acp`, probe `acp --help`, home dir
-  `.local/bin`. `harness/localCli.ts` finds it (PATH, then the home dirs; `agy.exe` on Windows) and runs the probe
-  (5 s timeout). `HarnessRegistry.refresh` detects alongside the registry load (window load, Refresh Registry,
-  registry URL change) and logs the CLI it uses; `rebuild` passes the result to `buildHarnessDefinitions`.
+  `.local/bin`. `harness/localCli.ts` finds it (PATH, then the home dirs; `agy.exe` on Windows) and runs the probe.
+  `HarnessRegistry.refresh` detects alongside the registry load (window load, Refresh Registry, registry URL
+  change) and logs the CLI it uses; `rebuild` passes the result to `buildHarnessDefinitions`.
+- **Probe deadline (review finding):** `probeCommand` spawns with `stdio: 'ignore'` and settles on `exit` or at a
+  hard 5 s deadline, when the CLI is killed with SIGKILL and counts as failed. `execFile`'s timeout only sent
+  SIGTERM and waited for the pipes to close, so a CLI that ignored it could stall the refresh indefinitely.
 - A detected CLI gives the harness `source: 'local'` and is launched for new sessions instead of the registry; it also
   works offline and on platforms with no registry binary (Windows). The registry metadata stays, without
   `distributionKind`; Show Harnesses hides the registry version for a local harness.
