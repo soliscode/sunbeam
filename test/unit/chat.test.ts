@@ -232,6 +232,13 @@ suite('chat view model', () => {
       state: 'finished',
     });
     assert.equal(view.header.connection, undefined);
+    store.setConnected('d', true);
+    const live = chatView(ctx, store.get('d')!);
+    assert.ok(
+      live.header.settings.every((x) => !x.editable),
+      'settings are read-only',
+    );
+    assert.equal(live.composer.canCycleMode, false);
     store.removeSession('s');
     assert.equal(
       chatView(ctx, store.get('d')!).header.delegateOf?.callerTitle,

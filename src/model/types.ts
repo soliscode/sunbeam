@@ -119,6 +119,14 @@ export function temporaryOf(record: SessionRecord): TemporaryInfo | undefined {
   };
 }
 
+/**
+ * Whether the user prompts and configures the session: not a temporary session (#134, one prompt) nor a delegate
+ * (#29, only its caller prompts it). Those chats are read-only: the user watches, answers requests and cancels.
+ */
+export function userDriven(record: SessionRecord): boolean {
+  return !record.temporary && !record.delegate;
+}
+
 /** How a delegate's last turn stands (#29). `interrupted`: the window reloaded while it ran. */
 export type DelegateTurnState = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
 

@@ -8,7 +8,12 @@ import { nextMode } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
-import { type PromptAttachment, type QueuedPrompt, type SessionNode } from '../model/types';
+import {
+  type PromptAttachment,
+  type QueuedPrompt,
+  type SessionNode,
+  userDriven,
+} from '../model/types';
 import { type TranscriptTarget } from '../model/transcriptSearch';
 import { errorMessage, type Logger } from '../util/logger';
 import { LatestRequest } from '../util/latest';
@@ -170,6 +175,20 @@ interface TabIcon {
   dark: vscode.Uri;
 }
 
+/** Messages that prompt or reconfigure the session: refused for temporary and delegate sessions (#134, #29). */
+const USER_DRIVEN_ONLY: ReadonlySet<WebviewMessage['type']> = new Set<WebviewMessage['type']>([
+  'send',
+  'usePrompt',
+  'editPrompt',
+  'review',
+  'fixFinding',
+  'applySetting',
+  'cycleMode',
+  'changeSetting',
+  'reconnect',
+  'archive',
+]);
+
 export interface RenderedChat {
   items: RenderedItem[];
   title: string;
@@ -279,14 +298,7 @@ class ChatPanel implements vscode.Disposable {
     this.updateTitle();
     this.disposables.push(
       panel.webview.onDidReceiveMessage((raw: unknown) => {
-        const msg = parseWebviewMessage(raw);
-        if (!msg) {
-          deps.log.warn(`Ignored an invalid chat webview message for ${sessionId}`);
-          return;
-        }
-        this.handle(msg).catch((err: unknown) => {
-          deps.reportError(sessionId, err);
-        });
+        void this.receive(raw);
       }),
       panel.onDidChangeViewState((e) => {
         // Hidden webviews are destroyed (no retainContextWhenHidden); they send `ready` when shown again.
@@ -593,8 +605,28 @@ class ChatPanel implements vscode.Disposable {
     return this.node()?.pendingRequests.some((r) => r.key === key) ?? false;
   }
 
+  /** A message from the webview (untrusted): parsed, then handled; failures are reported, never thrown. */
+  async receive(raw: unknown): Promise<void> {
+    const msg = parseWebviewMessage(raw);
+    if (!msg) {
+      this.deps.log.warn(`Ignored an invalid chat webview message for ${this.sessionId}`);
+      return;
+    }
+    try {
+      await this.handle(msg);
+    } catch (err) {
+      this.deps.reportError(this.sessionId, err);
+    }
+  }
+
   private async handle(msg: WebviewMessage): Promise<void> {
     const { deps } = this;
+    // The webview is untrusted: a read-only chat (temporary or delegate session) never prompts or reconfigures.
+    const session = deps.store.getSession(this.sessionId);
+    if (USER_DRIVEN_ONLY.has(msg.type) && session && !userDriven(session.record)) {
+      deps.log.warn(`Chat ${this.sessionId}: ${msg.type} ignored, the session is read-only`);
+      return;
+    }
     switch (msg.type) {
       case 'ready':
         this.ready = true;
@@ -1206,6 +1238,11 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
   /** Test mode: click an element in the node's webview, or type into its composer. */
   testClick(sessionId: string, selector: string): void {
     this.panels.get(sessionId)?.sendTest({ type: 'testClick', selector });
+  }
+
+  /** Test mode: a raw message as if the node's webview had sent it. */
+  testReceive(sessionId: string, raw: unknown): Promise<void> {
+    return this.panels.get(sessionId)?.receive(raw) ?? Promise.resolve();
   }
 
   testInput(sessionId: string, text: string): void {

@@ -15,7 +15,13 @@ import { type KeyValueStore } from '../model/persistence';
 import { getConfig, getOtherConfig, LEGACY_MODE_OPTION_ID, type ConfigView } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
-import { delegateOf, type SessionLive, type SessionRecord, temporaryOf } from '../model/types';
+import {
+  delegateOf,
+  type SessionLive,
+  type SessionRecord,
+  temporaryOf,
+  userDriven,
+} from '../model/types';
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
 import { inheritedOrigin } from '../model/replaceSession';
@@ -620,6 +626,12 @@ export class SessionsPanel implements vscode.Disposable {
     const session = this.deps.store.getSession(sessionId);
     const view = session ? this.configView(session, optionId) : undefined;
     if (!session || !view) return;
+    if (!userDriven(session.record)) {
+      void vscode.window.showInformationMessage(
+        'This session keeps the settings it was started with: only the session that started it drives it.',
+      );
+      return;
+    }
     if (!session.connected) {
       void vscode.window.showInformationMessage('The session is not connected.');
       return;

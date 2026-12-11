@@ -34,6 +34,7 @@ suite('Delegate sessions (integration, #29)', function () {
         harness('mock-delegate-caller', 'temp-no-marker'),
         harness('mock-delegate-codex', 'delegate-edit'),
         harness('mock-delegate-slow', 'temp-slow'),
+        harness('mock-delegate-live', 'delegate-no-resume'),
       ],
       vscode.ConfigurationTarget.Global,
     );
@@ -104,6 +105,29 @@ suite('Delegate sessions (integration, #29)', function () {
       'banner',
     );
     assert.equal(api.chat.rendered(delegateId)?.composerVisible, false);
+  });
+
+  test('the host refuses messages from a delegate chat that would prompt or reconfigure it', async () => {
+    const caller = (await api.sessions.startSession('mock-delegate-caller', dir)).id;
+    // This harness cannot resume, so the delegate stays connected: a prompt would reach the agent.
+    const { delegateId, done } = await start(caller, 'mock-delegate-live');
+    assert.equal((await done).state, 'done');
+    assert.equal(api.store.getSession(delegateId)?.connected, true);
+    api.chat.open(delegateId);
+    await waitFor(() => api.chat.rendered(delegateId) !== undefined, 10_000, 'chat');
+    // The webview is untrusted: these come from it whatever it shows.
+    await api.chat.testReceive(delegateId, {
+      type: 'send',
+      text: 'from the user',
+      attachmentIds: [],
+    });
+    await api.chat.testReceive(delegateId, { type: 'applySetting', text: '/compact' });
+    await new Promise((res) => setTimeout(res, 300));
+    const prompts = (api.store.getSession(delegateId)?.transcript ?? []).flatMap((t) =>
+      t.kind === 'message' && t.role === 'user' ? [t.text] : [],
+    );
+    assert.deepEqual(prompts, ['Write delegated.txt.']);
+    await api.sessions.close(caller);
   });
 
   test('closing the caller cancels a running delegate turn; deleting it removes the delegate', async () => {

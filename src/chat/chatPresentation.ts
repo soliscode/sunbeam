@@ -19,6 +19,7 @@ import {
   type TemporaryInfo,
   temporaryOf,
   delegateOf,
+  userDriven,
   type TerminalState,
   type ToolCall,
   type TranscriptItem,
@@ -763,7 +764,7 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
           });
         else if (t.role === 'agent') {
           const review = inReview
-            ? reviewParts(ctx, roots, t.text, node.kind === 'session')
+            ? reviewParts(ctx, roots, t.text, node.kind === 'session' && userDriven(node.record))
             : undefined;
           items.push({
             id,
@@ -1112,7 +1113,11 @@ export function chatView(
   const root = store.rootOf(node.id);
   const harness = root ? harnessName(root, ctx.harnessDisplayName(root.record.harnessId)) : '';
   const connected = root?.connected === true;
-  const settings = headerSettings(node, connected && node.kind === 'session');
+  // Temporary and delegate sessions (#134, #29) keep the settings they were started with.
+  const settings = headerSettings(
+    node,
+    connected && node.kind === 'session' && userDriven(node.record),
+  );
   // The model is in the settings when the node exposes one; a subagent without its own shows its parent's.
   const model = settings.some((s) => s.label === 'Model')
     ? undefined
@@ -1183,7 +1188,8 @@ export function chatView(
       })),
       prompts: isSession ? (ctx.prompts?.() ?? []) : [],
       history: isSession ? promptHistory(node.transcript, MAX_HISTORY) : [],
-      canCycleMode: isSession && connected && nextMode(node) !== undefined,
+      canCycleMode:
+        isSession && connected && userDriven(node.record) && nextMode(node) !== undefined,
       canSteer:
         node.kind === 'session' &&
         connected &&
