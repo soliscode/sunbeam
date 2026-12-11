@@ -22,6 +22,8 @@ import {
   steeringWheelIcon,
   untitledButtons,
 } from './dom';
+import { droppedUris, fromBase64, imageFiles, prepareImage } from './imageInput';
+import { MAX_IMAGES, NO_IMAGES_NOTICE, TOO_MANY_IMAGES_NOTICE } from './images';
 import {
   type AttachmentView,
   type ChatItem,
@@ -77,12 +79,15 @@ const post = (message: WebviewMessage) => {
   vscode.postMessage(message);
 };
 
+/** Image data by key (#59), sent by the host before the items that show it. */
+const imageData = new Map<string, { mimeType: string; data: string }>();
 const ctx: RenderContext = {
   post,
   open: new Map(),
   reveal: (itemId) => {
     scrollToItem(itemId);
   },
+  image: (key) => imageData.get(key),
 };
 
 // ---------------- layout ----------------
@@ -688,6 +693,9 @@ function setReviewContext(sessionId: string): void {
 const chips = h('div', { class: 'attachments' });
 const queue = h('ul', { class: 'queue', 'aria-label': 'Queued prompts', hidden: true });
 const reason = h('div', { class: 'reason muted' });
+/** Short notices (#59), e.g. why a pasted image was not attached; hidden again after a while. */
+const notice = h('div', { class: 'composer-notice', role: 'status', hidden: true });
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 // Slash-command completion (#80): names on the left, the selected one's details on the right (below in a
 // narrow tab), like VS Code's suggest widget with "Read More" open.
 const suggestList = h('ul', { class: 'suggest-list', id: 'suggest-list', role: 'listbox' });
@@ -718,6 +726,7 @@ composer.append(
     ),
     h('div', { class: 'end' }, steerButton, sendButton),
   ),
+  notice,
   reason,
 );
 
@@ -777,7 +786,15 @@ function renderChips(): void {
       const remove = iconButton('close', `Remove ${a.label}`, () => {
         post({ type: 'removeAttachment', id: a.id });
       });
-      return h('span', { class: 'chip' }, icon('file'), ` ${a.label} `, remove);
+      return a.thumbnail
+        ? h(
+            'span',
+            { class: 'chip image-chip', title: a.label },
+            h('img', { class: 'chip-thumb', src: a.thumbnail, alt: '' }),
+            ` ${a.label} `,
+            remove,
+          )
+        : h('span', { class: 'chip' }, icon('file'), ` ${a.label} `, remove);
     }),
   );
 }
@@ -1202,6 +1219,81 @@ function onKey(e: KeyboardEvent): void {
 }
 input.addEventListener('keydown', onKey);
 
+// ---------------- images (#59) ----------------
+
+function showNotice(text: string): void {
+  notice.textContent = text;
+  notice.hidden = false;
+  if (noticeTimer) clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    notice.hidden = true;
+  }, 8000);
+  reportRendered();
+}
+
+/** Resizes and attaches pasted or dropped images, up to `MAX_IMAGES` per prompt; the host checks again. */
+async function attachImages(images: { blob: Blob; name: string; uri?: string }[]): Promise<void> {
+  if (!view?.composer.enabled) return;
+  if (!view.composer.acceptsImages) {
+    showNotice(NO_IMAGES_NOTICE);
+    return;
+  }
+  const room = MAX_IMAGES - attachments.filter((a) => a.thumbnail).length;
+  if (images.length > room) showNotice(TOO_MANY_IMAGES_NOTICE);
+  for (const image of images.slice(0, Math.max(0, room))) {
+    const prepared = await prepareImage(image.blob, image.name);
+    if (typeof prepared === 'string') showNotice(prepared);
+    else post({ type: 'attachImage', ...prepared, ...(image.uri ? { uri: image.uri } : {}) });
+  }
+}
+
+// A pasted screenshot or copied image file becomes an attachment; text in the clipboard is pasted as usual.
+input.addEventListener('paste', (e) => {
+  const data = e.clipboardData;
+  if (!data) return;
+  const files = imageFiles(data.files);
+  if (files.length === 0) return;
+  if (!data.types.includes('text/plain')) e.preventDefault();
+  void attachImages(files.map((f) => ({ blob: f, name: f.name || 'image.png' })));
+});
+
+/** A drag the composer takes: files from the OS, or URIs from the Explorer and editor tabs. */
+function isAttachDrag(e: DragEvent): boolean {
+  const types = e.dataTransfer?.types ?? [];
+  return (
+    types.includes('Files') ||
+    types.includes('text/uri-list') ||
+    types.includes('application/vnd.code.uri-list')
+  );
+}
+
+composer.addEventListener('dragover', (e) => {
+  if (!isAttachDrag(e) || !view?.composer.enabled) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  composer.classList.add('drop-target');
+});
+composer.addEventListener('dragleave', (e) => {
+  if (!composer.contains(e.relatedTarget as Node | null)) composer.classList.remove('drop-target');
+});
+composer.addEventListener('drop', (e) => {
+  composer.classList.remove('drop-target');
+  const data = e.dataTransfer;
+  if (!data || !isAttachDrag(e) || !view?.composer.enabled) return;
+  e.preventDefault();
+  // VS Code drags carry URIs: the host reads the files (images come back as `prepareImage`).
+  const uris = droppedUris(data);
+  if (uris.length) {
+    post({ type: 'dropUris', uris });
+    return;
+  }
+  const files = [...data.files];
+  const images = imageFiles(files);
+  if (images.length < files.length)
+    showNotice('Only images can be dropped from outside VS Code; use @ to attach other files.');
+  void attachImages(images.map((f) => ({ blob: f, name: f.name || 'image.png' })));
+});
+
 /** ArrowUp on the first line / ArrowDown on the last line browse the prompts sent before (#62). */
 function recallPrompt(e: KeyboardEvent): void {
   if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
@@ -1604,6 +1696,12 @@ function reportRendered(): void {
     inputFocused: document.activeElement === input,
     inputHint: ghost.hidden ? '' : (ghost.lastElementChild?.textContent ?? ''),
     attachments: attachments.map((a) => a.label),
+    composerNotice: notice.hidden ? '' : notice.textContent,
+    images: {
+      inline: list.querySelectorAll('img.inline-image').length,
+      placeholders: list.querySelectorAll('.image-placeholder').length,
+      thumbnails: chips.querySelectorAll('img.chip-thumb').length,
+    },
     untitledButtons: untitledButtons(document),
     markdown: renderedMarkdown(),
     scroll: {
@@ -1753,6 +1851,17 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       renderSendButton();
       input.focus();
       reportRendered();
+      return;
+    case 'images':
+      for (const i of msg.images) imageData.set(i.key, { mimeType: i.mimeType, data: i.data });
+      return;
+    case 'prepareImage':
+      void attachImages([
+        { blob: fromBase64(msg.data, msg.mimeType), name: msg.name, uri: msg.uri },
+      ]);
+      return;
+    case 'composerNotice':
+      showNotice(msg.text);
       return;
     case 'restoreInput':
       restoreInput(msg.text);

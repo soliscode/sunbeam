@@ -1,6 +1,7 @@
 /** Validation of messages from the chat webview (pure; the webview is untrusted input). */
 import {
   type RenderedComposer,
+  type RenderedImages,
   type RenderedItem,
   type RenderedMarkdown,
   type RenderedScroll,
@@ -122,6 +123,24 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return isString(m['key']) ? { type: 'openElicitationUrl', key: m['key'] } : undefined;
     case 'copy':
       return isString(m['text']) ? { type: 'copy', text: m['text'] } : undefined;
+    case 'attachImage':
+      return isString(m['name']) && isString(m['mimeType']) && isString(m['data'])
+        ? {
+            type: 'attachImage',
+            name: m['name'],
+            mimeType: m['mimeType'],
+            data: m['data'],
+            ...(isString(m['uri']) ? { uri: m['uri'] } : {}),
+          }
+        : undefined;
+    case 'dropUris':
+      return Array.isArray(m['uris'])
+        ? { type: 'dropUris', uris: m['uris'].filter(isString) }
+        : undefined;
+    case 'openImage':
+      return isString(m['mimeType']) && isString(m['data'])
+        ? { type: 'openImage', mimeType: m['mimeType'], data: m['data'] }
+        : undefined;
     case 'openLink':
       return isString(m['href']) ? { type: 'openLink', href: m['href'] } : undefined;
     case 'testAck':
@@ -159,6 +178,12 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             inputFocused: m['inputFocused'] === true,
             inputHint: typeof m['inputHint'] === 'string' ? m['inputHint'] : '',
             attachments: Array.isArray(m['attachments']) ? m['attachments'].filter(isString) : [],
+            composerNotice: isString(m['composerNotice']) ? m['composerNotice'] : '',
+            // Test mode only, recorded as is (like `items`).
+            images:
+              typeof m['images'] === 'object' && m['images'] !== null
+                ? (m['images'] as RenderedImages)
+                : undefined,
             untitledButtons: Array.isArray(m['untitledButtons'])
               ? m['untitledButtons'].map(String)
               : [],

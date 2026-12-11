@@ -505,6 +505,8 @@ interface SessionCapabilities {
   quota?: boolean | undefined;
   /** Input can be sent into the running turn (#84). */
   steering?: boolean | undefined;
+  /** Prompts can carry images (#59): `image` in v1 `promptCapabilities` / v2 `session.prompt`. */
+  images?: boolean | undefined;
 }
 
 /**

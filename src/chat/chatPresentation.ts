@@ -35,6 +35,8 @@ import {
   sessionTitle,
   statusOf,
 } from '../views/sessionPresentation';
+import { base64Bytes } from '../model/images';
+import { type ImageRegistry } from './imageRegistry';
 import { unifiedDiff } from './lineDiff';
 import { commandSegments, shellCommand, shellDescription, shellTitle } from './shellCommand';
 import { isReviewPrompt } from './reviewCommands';
@@ -47,6 +49,7 @@ import {
   type ConnectionBanner,
   type ElicitationFieldView,
   type HeaderSetting,
+  type ImageView,
   type ReviewPart,
   type TitlePart,
   type ToolBlock,
@@ -83,6 +86,8 @@ export interface ChatContext {
   fileExists?: FileExists | undefined;
   /** The Prompt Library prompts the composer offers after `//` (#131). */
   prompts?: (() => ComposerPrompt[]) | undefined;
+  /** Keys for image data (#59); without it, images show as placeholders. */
+  images?: ImageRegistry | undefined;
 }
 
 /** See `ChatContext.fileExists`; `roots` are the session's absolute roots (for the symlink check). */
@@ -128,14 +133,57 @@ function text(...candidates: unknown[]): string {
   return '';
 }
 
-/** Markdown for one ACP content block (text, resource link, embedded resource). */
-function blockText(block: unknown): ToolBlock {
+function isImageBlock(block: unknown): block is Record<string, unknown> {
+  return isRecord(block) && block['type'] === 'image';
+}
+
+/** An ACP image block for the chat (#59): its data by key, or a placeholder (cached blocks keep `bytes`). */
+function imageView(ctx: ChatContext, block: Record<string, unknown>): ImageView {
+  const key = ctx.images?.key(block);
+  const data = block['data'];
+  const bytes =
+    typeof data === 'string'
+      ? base64Bytes(data)
+      : typeof block['bytes'] === 'number'
+        ? block['bytes']
+        : undefined;
+  return {
+    mimeType: text(block['mimeType'], 'image'),
+    ...(key ? { key } : {}),
+    ...(bytes === undefined ? {} : { bytes }),
+  };
+}
+
+/** The images among a message's attachments (#59). */
+function messageImages(
+  ctx: ChatContext,
+  attachments: unknown[] | undefined,
+): ImageView[] | undefined {
+  const images = (attachments ?? []).filter(isImageBlock).map((b) => imageView(ctx, b));
+  return images.length ? images : undefined;
+}
+
+/** Image keys the items show (#59), so their data can be sent first. */
+export function chatImageKeys(items: readonly ChatItem[]): string[] {
+  const keys: string[] = [];
+  const add = (images: readonly ImageView[] | undefined) => {
+    for (const i of images ?? []) if (i.key) keys.push(i.key);
+  };
+  for (const item of items) {
+    if (item.kind === 'user' || item.kind === 'agent' || item.kind === 'thought') add(item.images);
+    else if (item.kind === 'tool') add(item.blocks.filter((b) => b.type === 'image'));
+  }
+  return keys;
+}
+
+/** Markdown for one ACP content block (text, resource link, embedded resource); images by key (#59). */
+function blockText(ctx: ChatContext, block: unknown): ToolBlock {
   if (!isRecord(block)) return { type: 'other', text: String(block) };
   switch (block['type']) {
     case 'text':
       return { type: 'markdown', text: text(block['text']) };
     case 'image':
-      return { type: 'image', mimeType: text(block['mimeType'], 'image') };
+      return { type: 'image', ...imageView(ctx, block) };
     case 'resource_link': {
       const name = text(block['title'], block['name'], block['uri']);
       return { type: 'markdown', text: `📎 ${name}` };
@@ -178,6 +226,7 @@ function terminalBlock(
 
 /** Blocks of a tool call's content (v1 and v2 shapes). */
 function toolBlocks(
+  ctx: ChatContext,
   store: SessionStore,
   node: SessionNode,
   tc: ToolCall,
@@ -210,7 +259,7 @@ function toolBlocks(
           text(raw['content']['text']).trim() === description
         )
           return;
-        blocks.push(blockText(raw['content']));
+        blocks.push(blockText(ctx, raw['content']));
         return;
       case 'diff': {
         if (typeof raw['path'] === 'string') {
@@ -696,25 +745,34 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
   for (const t of transcript) {
     const id = idOf(t);
     switch (t.kind) {
-      case 'message':
+      case 'message': {
         if (t.role === 'user') inReview = isReviewPrompt(t.text);
+        const images = messageImages(ctx, t.attachments);
         if (t.role === 'user')
           items.push({
             id,
             kind: 'user',
             text: t.text,
-            attachments: (t.attachments ?? []).map((a) =>
-              isRecord(a) ? text(a['title'], a['name'], a['uri']) : '',
-            ),
+            attachments: (t.attachments ?? [])
+              .filter((a) => !isImageBlock(a))
+              .map((a) => (isRecord(a) ? text(a['title'], a['name'], a['uri']) : '')),
+            ...(images ? { images } : {}),
             ...(t.steered ? { steered: true } : {}),
           });
         else if (t.role === 'agent') {
           const review = inReview
             ? reviewParts(ctx, roots, t.text, node.kind === 'session')
             : undefined;
-          items.push({ id, kind: 'agent', text: t.text, ...(review ? { review } : {}) });
-        } else items.push({ id, kind: 'thought', text: t.text });
+          items.push({
+            id,
+            kind: 'agent',
+            text: t.text,
+            ...(review ? { review } : {}),
+            ...(images ? { images } : {}),
+          });
+        } else items.push({ id, kind: 'thought', text: t.text, ...(images ? { images } : {}) });
         break;
+      }
       case 'toolCall': {
         const tc = node.toolCalls.get(t.toolCallId);
         if (!tc) break;
@@ -729,7 +787,7 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
           ...(parts ? { titleParts: parts } : {}),
           toolKind: tc.kind ?? 'other',
           status: tc.status ?? 'pending',
-          blocks: toolBlocks(store, node, tc, cwd),
+          blocks: toolBlocks(ctx, store, node, tc, cwd),
           locations: locations(tc, cwd),
           canCancel: tc.canCancel === true,
         });
@@ -1108,6 +1166,7 @@ export function chatView(
         connected &&
         (inFlight || running) &&
         node.capabilities?.steering === true,
+      acceptsImages: node.kind === 'session' && node.capabilities?.images === true,
     },
     pendingKeys: node.pendingRequests.map((r) => r.key),
   };

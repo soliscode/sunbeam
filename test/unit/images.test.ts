@@ -1,9 +1,27 @@
 import assert from 'node:assert/strict';
+import { type ChatContext, chatImageKeys, chatItems } from '../../src/chat/chatPresentation';
+import { imageAttachmentProblem } from '../../src/chat/imageAttachments';
+import { ImageRegistry } from '../../src/chat/imageRegistry';
+import {
+  extensionForMime,
+  formatBytes,
+  IMAGE_TYPES_NOTICE,
+  imageDataUri,
+  imageMimeForName,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES,
+  NO_IMAGES_NOTICE,
+  scaledSize,
+  TOO_MANY_IMAGES_NOTICE,
+} from '../../src/chat/webview/images';
+import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { blocksText } from '../../src/model/adapters/common';
 import { base64Bytes, withoutImageData } from '../../src/model/images';
 import { cacheSnapshot } from '../../src/model/persistence';
 import { promptContent } from '../../src/model/SessionService';
+import { SessionStore } from '../../src/model/SessionStore';
 import { emptySessionData, type SessionNode } from '../../src/model/types';
+import { MemoryLogger } from '../support/fakes';
 
 const PNG = 'iVBORw0KGgo=';
 
@@ -92,5 +110,136 @@ suite('Image attachments (#59)', () => {
       block,
       'live data kept',
     );
+  });
+});
+
+suite('Image attachments in the chat (#59)', () => {
+  const png = 'iVBORw0KGgo=';
+
+  test('imageAttachmentProblem: capability, count, type, data, size', () => {
+    const ok = { acceptsImages: true, imageCount: 0, mimeType: 'image/png', data: png };
+    assert.equal(imageAttachmentProblem(ok), undefined);
+    assert.equal(imageAttachmentProblem({ ...ok, mimeType: 'IMAGE/PNG' }), undefined);
+    assert.equal(imageAttachmentProblem({ ...ok, acceptsImages: false }), NO_IMAGES_NOTICE);
+    assert.equal(imageAttachmentProblem({ ...ok, imageCount: MAX_IMAGES }), TOO_MANY_IMAGES_NOTICE);
+    assert.equal(imageAttachmentProblem({ ...ok, mimeType: 'image/svg+xml' }), IMAGE_TYPES_NOTICE);
+    assert.equal(
+      imageAttachmentProblem({ ...ok, data: 'not base64!' }),
+      'The image could not be read.',
+    );
+    const big = 'A'.repeat(Math.ceil((MAX_IMAGE_BYTES + 3) / 3) * 4);
+    assert.match(
+      imageAttachmentProblem({ ...ok, data: big }) ?? '',
+      /too large \(5\.0 MB; the limit is 5\.0 MB\)/,
+    );
+  });
+
+  test('shared helpers: types by name, scaled sizes, data URIs', () => {
+    assert.equal(imageMimeForName('/a/Shot.PNG'), 'image/png');
+    assert.equal(imageMimeForName('photo.jpeg'), 'image/jpeg');
+    assert.equal(imageMimeForName('logo.svg'), undefined);
+    assert.equal(imageMimeForName('README'), undefined);
+    assert.equal(extensionForMime('image/jpeg'), 'jpg');
+    assert.equal(extensionForMime('image/webp'), 'webp');
+    assert.deepEqual(scaledSize(1000, 500), { width: 1000, height: 500 });
+    assert.deepEqual(scaledSize(4000, 1000), { width: 2000, height: 500 });
+    assert.deepEqual(scaledSize(1000, 3000, 300), { width: 100, height: 300 });
+    assert.equal(imageDataUri('image/png', png), `data:image/png;base64,${png}`);
+    assert.equal(imageDataUri('image/svg+xml', png), undefined, 'no SVG');
+    assert.equal(imageDataUri('image/png', 'abc'), undefined, 'malformed base64');
+    assert.equal(imageDataUri('image/png', ''), undefined);
+    assert.equal(formatBytes(340 * 1024), '340 KB');
+    assert.equal(formatBytes(1.25 * 1024 * 1024), '1.3 MB');
+  });
+
+  test('ImageRegistry: one key per block, weakly held, invalid images get none', () => {
+    const images = new ImageRegistry();
+    const block = { type: 'image', data: png, mimeType: 'image/PNG' };
+    const key = images.key(block);
+    assert.ok(key);
+    assert.equal(images.key(block), key, 'same block, same key');
+    assert.notEqual(images.key({ ...block }), key, 'keys follow block identity');
+    assert.deepEqual(images.get(key), { mimeType: 'image/png', data: png });
+    assert.equal(images.key({ type: 'image', data: png, mimeType: 'image/svg+xml' }), undefined);
+    assert.equal(images.key({ type: 'image', mimeType: 'image/png', bytes: 3 }), undefined);
+    assert.equal(images.get('nope'), undefined);
+  });
+
+  test('chat items: images by key on messages and tool calls, placeholders without data', () => {
+    const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+    store.addSession(
+      {
+        id: 's',
+        harnessId: 'mock',
+        cwd: '/repo',
+        additionalDirectories: [],
+        archived: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        lastSeenAt: '2026-01-01T00:00:00.000Z',
+      },
+      { connected: true },
+    );
+    const ctx: ChatContext = {
+      store,
+      harnessDisplayName: () => 'Mock',
+      images: new ImageRegistry(),
+    };
+    const image = { type: 'image', data: 'YWJj', mimeType: 'image/png' };
+    store.apply('s', [
+      {
+        type: 'MessageUpsert',
+        role: 'user',
+        messageId: 'u1',
+        text: 'see',
+        attachments: [image, { type: 'resource_link', uri: 'file:///repo/a.ts', name: 'a.ts' }],
+      },
+      { type: 'MessageChunk', role: 'agent', messageId: 'a1', text: 'Here', attachments: [image] },
+      {
+        type: 'ToolCallUpsert',
+        toolCallId: 'c1',
+        replace: true,
+        patch: {
+          title: 'Screenshot',
+          status: 'completed',
+          content: [
+            { type: 'content', content: image },
+            { type: 'content', content: { type: 'image', mimeType: 'image/webp', bytes: 2048 } },
+          ],
+          locations: [],
+        },
+      },
+    ]);
+    const items = chatItems(ctx, store.get('s')!);
+    const user = items.find((i) => i.kind === 'user');
+    assert.ok(user?.kind === 'user');
+    assert.deepEqual(user.attachments, ['a.ts'], 'images are not file chips');
+    const key = user.images?.[0]?.key;
+    assert.ok(key);
+    assert.deepEqual(user.images, [{ mimeType: 'image/png', key, bytes: 3 }]);
+    const agent = items.find((i) => i.kind === 'agent');
+    assert.ok(agent?.kind === 'agent');
+    assert.equal(agent.images?.length, 1);
+    const tool = items.find((i) => i.kind === 'tool');
+    assert.ok(tool?.kind === 'tool');
+    assert.deepEqual(tool.blocks[1], { type: 'image', mimeType: 'image/webp', bytes: 2048 });
+    assert.equal(
+      chatImageKeys(items).length,
+      3,
+      'user, agent and tool image (no key for the placeholder)',
+    );
+    assert.ok(!JSON.stringify(items).includes('YWJj'), 'items carry keys, not image data');
+  });
+
+  test('webview messages: image attach, drops and open are validated', () => {
+    assert.deepEqual(
+      parseWebviewMessage({ type: 'attachImage', name: 'a.png', mimeType: 'image/png', data: png }),
+      { type: 'attachImage', name: 'a.png', mimeType: 'image/png', data: png },
+    );
+    assert.equal(parseWebviewMessage({ type: 'attachImage', name: 'a.png', data: png }), undefined);
+    assert.deepEqual(parseWebviewMessage({ type: 'dropUris', uris: ['file:///a', 3] }), {
+      type: 'dropUris',
+      uris: ['file:///a'],
+    });
+    assert.equal(parseWebviewMessage({ type: 'openImage', mimeType: 'image/png' }), undefined);
   });
 });
