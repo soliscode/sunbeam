@@ -530,4 +530,22 @@ suite('built-in MCP (#158): configuration tools', function () {
       url: 'https://f.test',
     });
   });
+
+  test('review P1: a preset with a ${env:…} template is refused, not saved unexpanded', async () => {
+    for (const args of [
+      { meta: { auth: { token: '${env:GH_TOKEN}' } } },
+      { configOptions: { model: '${env:MODEL}' } },
+      { startupCommands: ['/login ${env:TOKEN}'] },
+    ]) {
+      const r = await client.call('set_start_preset', {
+        harnessId: 'claude-acp',
+        id: 'p',
+        ...args,
+      });
+      assert.equal(r.isError, true, JSON.stringify(args));
+      assert.match(text(r), /presets do not expand/);
+    }
+    assert.equal(port.confirms.length, 0);
+    assert.equal(port.writes, 0);
+  });
 });

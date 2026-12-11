@@ -4,8 +4,9 @@
  * - Reads run directly; they show env and header names, never their values.
  * - Every write and removal asks the user first, showing everything it changes: the command line, URL, env and
  *   header values, `_meta`. Declining changes nothing and answers cancelled.
- * - Secret-looking values must be `${env:NAME}` templates (`configSecrets`); literal ones are refused. Values the
- *   user typed into the settings are kept and masked in dialogs and listings.
+ * - Secret-looking values in MCP servers and harness launches must be `${env:NAME}` templates (`configSecrets`);
+ *   literal ones are refused. Presets are sent as stored (no expansion), so they take neither secrets nor templates.
+ *   Values the user typed into the settings are kept and masked in dialogs and listings.
  * - MCP servers go to user settings, or the workspace's on request; harnesses and presets only to user settings,
  *   because VS Code does not merge the `sunbeam.harnesses` list across scopes.
  * - Writes are serialized and re-read the setting after the confirmation: when the entry changed meanwhile (another
@@ -18,8 +19,8 @@ import { parseMcpServers, type McpServerEntry } from '../mcpServers';
 import { json, toolError } from '../toolResults';
 import {
   argsProblems,
-  jsonProblems,
   mapProblems,
+  presetJsonProblems,
   shownArgs,
   shownValue,
   textProblems,
@@ -179,9 +180,11 @@ function presetSecrets(raw: Raw, before: Raw | undefined): string[] {
       : [];
   const old = commandTexts(before);
   return [
-    ...jsonProblems('configOptions', raw['configOptions'], before?.['configOptions']),
-    ...jsonProblems('meta', raw['meta'], before?.['meta']),
-    ...commandTexts(raw).flatMap((text, i) => textProblems(`startupCommands[${i}]`, text, old[i])),
+    ...presetJsonProblems('configOptions', raw['configOptions'], before?.['configOptions']),
+    ...presetJsonProblems('meta', raw['meta'], before?.['meta']),
+    ...commandTexts(raw).flatMap((text, i) =>
+      textProblems(`startupCommands[${i}]`, text, old[i], false),
+    ),
   ];
 }
 
@@ -757,7 +760,8 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         "Adds or changes a harness's start preset (offered in New Session) in user settings, after the user " +
         'confirms. A preset sets config options (configId → value, e.g. mode or model), `_meta` for the setup ' +
         'requests, and startup commands sent before the first prompt. A preset with the id of a built-in one ' +
-        'replaces it. Fields you leave out keep their value.',
+        'replaces it. Fields you leave out keep their value. Preset values are sent to the agent as stored ' +
+        '(`${env:NAME}` is not expanded), so they cannot hold secrets: put those in the harness env (set_harness).',
       inputSchema: z.object({
         harnessId: z.string(),
         id: z.string(),

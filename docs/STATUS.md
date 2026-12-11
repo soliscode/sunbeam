@@ -541,10 +541,16 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
 - **Concurrent changes** (review finding P2): writes from all sessions run one at a time, and each re-reads the
   setting after the confirmation. It writes only when the target entry is still what the user was shown (else a
   tool error asks the agent to read again), and replaces only that entry, so other entries changed meanwhile stay.
-- **Secrets** (`src/mcp/config/configSecrets.ts`): a value under a secret-looking name (env, header, the argument
-  after a `--token`-style flag) must be a `${env:NAME}` template, optionally after a scheme word (`Bearer …`); any
-  other value, URL, startup command or `_meta`/config option string with a token shape or `name=secret` text is
-  refused. Refusals name the field, never the value, and happen before the confirmation.
+- **Secrets** (`src/mcp/config/configSecrets.ts`): in MCP server entries and harness launches, where Sunbeam expands
+  `${env:NAME}`, a value under a secret-looking name (env, header, the argument after a `--token`-style flag) must
+  be such a template, optionally after a scheme word (`Bearer …`); any other value or URL with a token shape or
+  `name=secret` text is refused. Refusals name the field, never the value, and happen before the confirmation.
+- **Presets hold no secrets** (review finding P1): `resolveStartOptions` passes `_meta`, config options and startup
+  command text to the agent as stored; nothing expands `${env:…}` there, so the agent got the placeholder text. The
+  checks used to require templates in those fields too. They now refuse any `${env:…}` template, any value under a
+  secret-looking name, and secret-looking text in presets, and point to the harness's `env` (`set_harness`) instead.
+  Expanding presets was not chosen: a startup command is sent as a prompt, so an expanded secret would be stored in
+  the transcript, and config option values in the session state.
 - **Protocol log:** `formatPayload` now runs `redactSecrets` over every string in the payload, so a token inside an
   argument, URL or prompt text is redacted in trace output too. It runs per string (review finding P3): over the
   serialized JSON, its `name: value` rule also redacted `idempotencyKey`. `redact()` also masks the array element

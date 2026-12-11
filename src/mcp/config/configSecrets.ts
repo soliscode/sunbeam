@@ -1,8 +1,10 @@
 /**
- * #158: agents never write a secret into Sunbeam's settings. A value whose name looks secret (an env variable, an
- * HTTP header, a `--token` style argument's value, a `_meta` field) must take the secret from an `${env:NAME}`
- * template; an auth scheme word such as `Bearer` may stay literal. No value, argument or URL may contain a
- * secret-looking literal (`TOKEN=…`, `sk-…`, `ghp_…`, private keys …). Pure.
+ * #158: agents never write a secret into Sunbeam's settings. Where Sunbeam expands `${env:NAME}` (MCP server entries,
+ * harness launches), a value whose name looks secret (an env variable, an HTTP header, a `--token` style argument's
+ * value) must take the secret from such a template; an auth scheme word such as `Bearer` may stay literal. Preset
+ * values (`_meta`, config options, startup commands) are sent to the agent as stored, so they cannot hold a secret at
+ * all and a template there is refused too. No value, argument or URL may contain a secret-looking literal
+ * (`TOKEN=…`, `sk-…`, `ghp_…`, private keys …). Pure.
  */
 import { isSecretKey, REDACTED, redactSecrets, SECRET_FLAG } from '../../acp/redact';
 
@@ -11,9 +13,29 @@ const SCHEME_ONLY = /^\s*(?:Bearer|Basic|Token|Bot)?\s*$/i;
 const HOW =
   'put it in an environment variable and write `${env:NAME}` instead (e.g. "Bearer ${env:GITHUB_TOKEN}"); ' +
   'VS Code must be started with NAME set.';
+const NOT_IN_PRESETS =
+  'Presets are sent to the agent as stored and cannot hold secrets: give the harness an environment variable ' +
+  'instead (set_harness with env {"NAME": "${env:NAME}"}), which Sunbeam expands when it starts the agent.';
 
-/** Why `value` (named `name`, at `where`) may not be written, or undefined when it may. */
-function valueProblem(where: string, name: string | undefined, value: string): string | undefined {
+/**
+ * Why `value` (named `name`, at `where`) may not be written, or undefined when it may. `expands`: whether Sunbeam
+ * expands `${env:NAME}` in this field (false for presets: the agent would get the template text).
+ */
+function valueProblem(
+  where: string,
+  name: string | undefined,
+  value: string,
+  expands = true,
+): string | undefined {
+  if (!expands) {
+    if (value.includes('${env:'))
+      return `${where} uses \`\${env:…}\`, which presets do not expand (the agent would get the text as is). ${NOT_IN_PRESETS}`;
+    if (name !== undefined && value.trim())
+      return `${where} looks like a secret ("${name}"). ${NOT_IN_PRESETS}`;
+    return redactSecrets(value) !== value
+      ? `${where} contains a secret-looking value. ${NOT_IN_PRESETS}`
+      : undefined;
+  }
   const literal = value.replace(ENV_TEMPLATE, '');
   const templated = literal !== value;
   if (name !== undefined && literal.trim() && !(templated && SCHEME_ONLY.test(literal)))
@@ -55,21 +77,41 @@ export function argsProblems(
   });
 }
 
-/** Problems in a single value (a URL, a startup command). */
-export function textProblems(where: string, value: string | undefined, before?: string): string[] {
+/** Problems in a single value (a URL; with `expands` false, a preset's startup command). */
+export function textProblems(
+  where: string,
+  value: string | undefined,
+  before?: string,
+  expands = true,
+): string[] {
   const problem =
-    value === undefined || value === before ? undefined : valueProblem(where, undefined, value);
+    value === undefined || value === before
+      ? undefined
+      : valueProblem(where, undefined, value, expands);
   return problem ? [problem] : [];
 }
 
-/** Problems in JSON (a preset's `_meta`): secret-named string fields must be templates, no secret literals. */
-export function jsonProblems(where: string, value: unknown, before?: unknown, depth = 0): string[] {
+/**
+ * Problems in a preset's JSON (`_meta`, config options), sent as stored: no secret-named field may hold a value, no
+ * `${env:…}` template (not expanded there), no secret literals.
+ */
+export function presetJsonProblems(
+  where: string,
+  value: unknown,
+  before?: unknown,
+  depth = 0,
+): string[] {
   if (depth > 32) return [];
   if (typeof value === 'string')
-    return textProblems(where, value, typeof before === 'string' ? before : undefined);
+    return textProblems(where, value, typeof before === 'string' ? before : undefined, false);
   if (Array.isArray(value))
     return value.flatMap((v, i) =>
-      jsonProblems(`${where}[${i}]`, v, Array.isArray(before) ? before[i] : undefined, depth + 1),
+      presetJsonProblems(
+        `${where}[${i}]`,
+        v,
+        Array.isArray(before) ? before[i] : undefined,
+        depth + 1,
+      ),
     );
   if (!value || typeof value !== 'object') return [];
   const old =
@@ -80,8 +122,8 @@ export function jsonProblems(where: string, value: unknown, before?: unknown, de
     typeof v === 'string'
       ? old[k] === v
         ? []
-        : (valueProblem(`${where}.${k}`, isSecretKey(k) ? k : undefined, v) ?? [])
-      : jsonProblems(`${where}.${k}`, v, old[k], depth + 1),
+        : (valueProblem(`${where}.${k}`, isSecretKey(k) ? k : undefined, v, false) ?? [])
+      : presetJsonProblems(`${where}.${k}`, v, old[k], depth + 1),
   );
 }
 

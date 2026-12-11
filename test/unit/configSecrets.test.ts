@@ -3,8 +3,8 @@ import { REDACTED } from '../../src/acp/redact';
 import { formatPayload } from '../../src/acp/trafficFormat';
 import {
   argsProblems,
-  jsonProblems,
   mapProblems,
+  presetJsonProblems,
   textProblems,
 } from '../../src/mcp/config/configSecrets';
 
@@ -48,10 +48,20 @@ suite('configuration tools (#158): no secrets written by agents', () => {
     assert.deepEqual(textProblems('url', 'https://api.example.com/mcp'), []);
     assert.equal(textProblems('url', 'https://api.example.com/mcp?api_key=abc123').length, 1);
     assert.deepEqual(textProblems('url', 'https://api.example.com/mcp?api_key=${env:K}'), []);
-    assert.deepEqual(jsonProblems('meta', { claudeCode: { options: { model: 'opus' } } }), []);
-    assert.equal(jsonProblems('meta', { auth: { token: 'abc' } }).length, 1);
-    assert.deepEqual(jsonProblems('meta', { auth: { token: '${env:T}' } }), []);
-    assert.equal(jsonProblems('meta', { list: ['ok', 'ghp_abcdefghijklmnopqrstuv'] }).length, 1);
+    assert.deepEqual(
+      presetJsonProblems('meta', { claudeCode: { options: { model: 'opus' } } }),
+      [],
+    );
+    assert.equal(presetJsonProblems('meta', { auth: { token: 'abc' } }).length, 1);
+    // Presets are sent as stored: a template would reach the agent as text (review finding P1).
+    assert.match(
+      presetJsonProblems('meta', { auth: { token: '${env:T}' } })[0] ?? '',
+      /do not expand .*set_harness/,
+    );
+    assert.equal(
+      presetJsonProblems('meta', { list: ['ok', 'ghp_abcdefghijklmnopqrstuv'] }).length,
+      1,
+    );
   });
 
   test('protocol log payloads redact secret text inside strings too', () => {
@@ -101,11 +111,32 @@ suite('configuration tools (#158): no secrets written by agents', () => {
     );
     assert.deepEqual(textProblems('url', 'https://a/?token=old', 'https://a/?token=old'), []);
     assert.equal(textProblems('url', 'https://a/?token=new', 'https://a/?token=old').length, 1);
-    assert.deepEqual(jsonProblems('meta', { a: { apiKey: 'old' } }, { a: { apiKey: 'old' } }), []);
+    assert.deepEqual(
+      presetJsonProblems('meta', { a: { apiKey: 'old' } }, { a: { apiKey: 'old' } }),
+      [],
+    );
     assert.equal(
-      jsonProblems('meta', { a: { apiKey: 'new' } }, { a: { apiKey: 'old' } }).length,
+      presetJsonProblems('meta', { a: { apiKey: 'new' } }, { a: { apiKey: 'old' } }).length,
       1,
     );
-    assert.equal(jsonProblems('meta', { list: ['token=new'] }, { list: ['token=old'] }).length, 1);
+    assert.equal(
+      presetJsonProblems('meta', { list: ['token=new'] }, { list: ['token=old'] }).length,
+      1,
+    );
+  });
+
+  test('review P1: presets take neither secrets nor templates; MCP fields still take templates', () => {
+    assert.match(
+      textProblems('startupCommands[0]', '/login ${env:TOKEN}', undefined, false)[0] ?? '',
+      /presets do not expand/,
+    );
+    assert.deepEqual(textProblems('startupCommands[0]', '/clear', undefined, false), []);
+    assert.match(
+      presetJsonProblems('configOptions', { apiKey: 'abc' })[0] ?? '',
+      /looks like a secret .*cannot hold secrets/,
+    );
+    assert.deepEqual(presetJsonProblems('configOptions', { model: 'opus', fast: 'true' }), []);
+    assert.deepEqual(textProblems('url', 'https://a/?key=${env:K}'), [], 'MCP urls are expanded');
+    assert.deepEqual(mapProblems('env', { API_KEY: '${env:K}' }), []);
   });
 });

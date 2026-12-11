@@ -475,8 +475,9 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   only through the prefilled New Session form, and open files and diffs only inside the calling session's roots.
   Its configuration tools (#158) change settings only after a confirmation that shows everything the change sets
   (command line or URL, env and header values, preset `_meta`; secrets the user typed earlier masked), refuse
-  secret-looking literals (they must be `${env:NAME}` templates), write harnesses and presets to user settings only
-  (VS Code does not merge the list across scopes), and write nothing when the entry changed while the user was asked.
+  secret-looking literals (in MCP servers and harness launches they must be `${env:NAME}` templates; presets are sent
+  as stored, so they take neither secrets nor templates), write harnesses and presets to user settings only (VS Code
+  does not merge the list across scopes), and write nothing when the entry changed while the user was asked.
   Tool groups are read at every MCP request, so turning one off takes effect at the agent's next call.
 
 ## 9. Phase plan
