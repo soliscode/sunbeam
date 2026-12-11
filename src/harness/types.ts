@@ -82,6 +82,10 @@ export interface HarnessDefinition {
    * global setting.
    */
   agentInstructions?: string | undefined;
+  /** Raw `sunbeam.harnesses[].mcpServers` (#66), parsed when a session starts (`src/mcp/`). */
+  mcpServers?: unknown;
+  /** Whether sessions get the workspace `.mcp.json` servers (#66); undefined: all harnesses but Claude Agent. */
+  readMcpJson?: boolean | undefined;
 }
 
 /** One entry of the `sunbeam.harnesses` setting. */
@@ -101,6 +105,10 @@ export interface HarnessSetting {
   presets?: unknown;
   /** Raw: a string, else ignored with a warning (#55). */
   agentInstructions?: unknown;
+  /** Raw: an object of MCP servers by name (#66), parsed when a session starts. */
+  mcpServers?: unknown;
+  /** Raw: a boolean, else ignored with a warning (#66). */
+  readMcpJson?: unknown;
 }
 
 // ---- ACP Registry JSON (v1) — shape verified against the live registry on 2026-12-08 ----

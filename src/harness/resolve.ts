@@ -132,6 +132,19 @@ function agentInstructionsSetting(
   return { agentInstructions: def.agentInstructions };
 }
 
+/** A settings entry's MCP fields (#66): `mcpServers` kept raw, `readMcpJson` a boolean or warned about. */
+function mcpSetting(
+  def: Pick<HarnessDefinition, 'mcpServers' | 'readMcpJson'>,
+  s: HarnessSetting,
+  warn: (message: string) => void,
+): Pick<HarnessDefinition, 'mcpServers' | 'readMcpJson'> {
+  let readMcpJson = def.readMcpJson;
+  if (typeof s.readMcpJson === 'boolean') readMcpJson = s.readMcpJson;
+  else if (s.readMcpJson !== undefined)
+    warn(`sunbeam.harnesses["${s.id}"].readMcpJson: expected true or false; ignored.`);
+  return { mcpServers: s.mcpServers ?? def.mcpServers, readMcpJson };
+}
+
 /** Merges env maps left to right; undefined when the result is empty. */
 function mergeEnv(
   ...envs: (Readonly<Record<string, string>> | undefined)[]
@@ -181,6 +194,7 @@ function applySetting(
     modelProvider: s.modelProvider ?? def.modelProvider,
     ...startSettings(def, s, warn),
     ...agentInstructionsSetting(def, s, warn),
+    ...mcpSetting(def, s, warn),
   };
   if (s.command) {
     // A settings command replaces any registry launch (and any pending binary install).
@@ -301,6 +315,7 @@ export function buildHarnessDefinitions(
       modelProvider: s.modelProvider,
       ...startSettings({ startPresets: [] }, s, warn),
       ...agentInstructionsSetting({}, s, warn),
+      ...mcpSetting({}, s, warn),
     };
     if (s.command) {
       def.launch = {

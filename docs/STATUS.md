@@ -67,6 +67,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — MCP servers on session setup (overview §3.2, §4, §8 Settings; #66)
+
+- New settings `sunbeam.mcpServers` and per-harness `mcpServers` / `readMcpJson`; the session folder's `.mcp.json`
+  is read too. The resolved servers go into `mcpServers` on `session/new`, `session/load` and `session/resume`
+  (was always `[]` on v1 and absent on v2). New folder `src/mcp/`.
+
 ### 2026-12-11 — Finished temporary sessions look disconnected (overview §6.1; #156)
 
 - A done or cancelled temporary session's row shows `debug-disconnect` ("Disconnected — done" / "Disconnected —
@@ -394,6 +400,56 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #66 — MCP servers on session setup (PR A of 2) 🚧
+
+Branch: `feature/66-mcp-servers`. PR A passes configured MCP servers. PR B (built-in Sunbeam MCP server with IDE
+context tools, shared host for #29 and #158) follows. Decisions are recorded on #66 (2026-12-11).
+
+- **Verified 2026-12-11 (SDK 2.13.2):** v1 `McpServer` is stdio (no `type`; `args`, `env` required), `http`, `sse`
+  (`headers` required), plus unstable `acp`. Capabilities are in `agentCapabilities.mcpCapabilities.{http,sse}`, and
+  stdio is baseline. v2 has `stdio`/`http` only (each typed, `args`/`env`/`headers` optional, stdio `command` must be
+  absolute) under `capabilities.session.mcp`, both opt-in. The SDK's MCP-over-ACP helper (`fromMcpServer`) needs the
+  optional peer `@modelcontextprotocol/server`, which is not installed yet (PR B).
+- **Sources and precedence:** `.mcp.json` in the session folder < `sunbeam.mcpServers` (user + workspace, merged
+  by VS Code) < `sunbeam.harnesses[].mcpServers`. A `null` entry removes a name. `.mcp.json` is skipped for
+  `claude-agent` (it loads it natively) unless `readMcpJson: true`, and `readMcpJson: false` turns it off for others.
+- **Variables:** settings use the harness templates (`${env:NAME}`, `${userHome}`, `${workspaceFolder}`,
+  `${cwd}`); `.mcp.json` uses Claude Code's `${VAR}` / `${VAR:-default}`. Values sent are redacted in the
+  protocol log (the existing `env`/`headers` rule; covered end to end at `trace` level).
+- **Absolute stdio commands:** ACP requires them. A bare name is looked up on PATH (fully qualified entries only, as
+  for `agy`; Windows tries `.exe`, `.cmd`, `.bat`, so `npx` works). A path with a separator resolves against the
+  session folder. A bare name that is not found skips the server. `findExecutable` gained `windowsExtensions`.
+- **`.mcp.json` approval (review finding P0 on #161):** the file is part of the repository, and the session folder
+  may lie outside the trusted VS Code workspace. Its servers are therefore passed only after the user approves that
+  file's content.
+  - A modal lists each server's command/args or URL, env and header keys, and the `${VAR}`s it would read
+    (unexpanded).
+  - The decision is kept in `globalState`, keyed by `.mcp.json` in the session folder's canonical path and the
+    SHA-256 of the canonical JSON of its `mcpServers`, so any change asks again.
+  - Only the folder is resolved, never the file (review finding P1 on #161): servers run from the session folder
+    (relative commands, `npx` with the folder's `node_modules`), so a `.mcp.json` symlinked to a file approved in
+    another folder is asked about again. A session folder reached through a symlink is the same folder.
+  - Declining (or closing the dialog) is remembered until the content changes, and nothing from the file is used.
+  - Concurrent setups (reconnects after a reload) share one question per file and content.
+  - `Sunbeam: Reset MCP Server Approvals` forgets all decisions.
+  - **User decisions (2026-12-11):** per file (not per server); remember declines; ask during automatic reconnects
+    too.
+  - Settings servers (`sunbeam.mcpServers`, harness entries) need no approval: user settings are the user's own,
+    and workspace settings are covered by workspace trust.
+- **Filtering:** `SessionService.mcpServersFor` drops servers whose transport the agent does not advertise. Each
+  skip is logged as a warning, and `McpServerSettings` shows one notification per harness, server and reason per
+  window (with Open Settings). Session start never fails because of MCP configuration.
+- **Implementation choices:**
+  - Servers are resolved again on every setup, so a reconnect sends the current configuration.
+  - `.mcp.json` is read from the session's cwd, so a worktree session reads the worktree's copy.
+  - Invalid entries are warned about once per window in the extension log and left out. They are not validated
+    when settings change.
+- **Tests:** `test/unit/mcpServers.test.ts` covers parsing, merging, variables, resolution (fake fs/PATH, Windows
+  `.cmd`), v1/v2 wire shapes, and SessionService against the mock agent (v1 and v2: new and resume, skipped SSE,
+  no capabilities, traffic-log redaction). The mock agent gained `mcp` capabilities, `-32602` validation of
+  `mcpServers` and a `sayMcpServers` step.
+- **Follow-ups:** UI (Add MCP Server QuickPick, per-session picker) → #159. Built-in server → #66 PR B.
 
 ## #150 — Antigravity: prefer the local `agy acp` ✅
 

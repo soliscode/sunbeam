@@ -40,7 +40,41 @@ export interface NormalizedAgentCapabilities {
    * we never use `override`.
    */
   systemPrompt: boolean;
+  /** MCP server transports accepted in `mcpServers` on session setup (#66). */
+  mcp: McpSupport;
 }
+
+/**
+ * MCP transports an agent accepts on `session/new`, `session/load` and `session/resume` (#66). v1: `stdio` is
+ * baseline, `http`/`sse` from `agentCapabilities.mcpCapabilities`. v2: `capabilities.session.mcp.stdio`/`http`;
+ * v2 has no `sse`.
+ */
+export interface McpSupport {
+  stdio: boolean;
+  http: boolean;
+  sse: boolean;
+}
+
+export type McpTransport = keyof McpSupport;
+
+/**
+ * A configured MCP server, resolved and ready to send (#66): templates expanded and a stdio `command` made
+ * absolute. Version-neutral; the protocol drivers turn it into the v1/v2 wire shape.
+ */
+export type McpServerSpec =
+  | {
+      transport: 'stdio';
+      name: string;
+      command: string;
+      args: string[];
+      env: Record<string, string>;
+    }
+  | {
+      transport: 'http' | 'sse';
+      name: string;
+      url: string;
+      headers: Record<string, string>;
+    };
 
 export interface AuthMethodInfo {
   id: string;
@@ -134,6 +168,8 @@ export interface NewSessionParams {
   meta?: Record<string, unknown> | undefined;
   /** Text appended to the agent's system prompt (#55); sent only when the agent advertises `systemPrompt`. */
   systemPrompt?: string | undefined;
+  /** MCP servers (#66), already filtered to the transports the agent advertises. */
+  mcpServers?: McpServerSpec[] | undefined;
 }
 
 /** What `session/load` and `session/resume` send again besides the roots (#28, #55). */
@@ -142,6 +178,8 @@ export interface SetupExtras {
   meta?: Record<string, unknown> | undefined;
   /** Text appended to the agent's system prompt; sent only when the agent advertises `systemPrompt`. */
   systemPrompt?: string | undefined;
+  /** MCP servers (#66), already filtered to the transports the agent advertises. */
+  mcpServers?: McpServerSpec[] | undefined;
 }
 
 export interface SessionSetupResult {

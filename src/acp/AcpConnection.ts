@@ -380,6 +380,7 @@ export class AcpConnection {
       this.driver().resumeSession(sessionId, roots, !!options.replay, {
         meta: options.meta,
         systemPrompt: options.systemPrompt,
+        mcpServers: options.mcpServers,
       }),
     );
   }

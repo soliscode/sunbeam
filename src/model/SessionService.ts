@@ -16,6 +16,9 @@ import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
 import { isClearCommand, settingsCommand } from './commands';
 import { normalizeConfigOptions } from './adapters/common';
 import { type StartOptions } from '../harness/startOptions';
+import { type McpServerSpec } from '../acp/types';
+import { filterBySupport, type SkippedMcpServer } from '../mcp/mcpServers';
+import { type ResolvedMcpServers } from '../mcp/resolveMcpServers';
 import { LEGACY_MODE_OPTION_ID } from './config';
 import {
   cacheSnapshot,
@@ -171,6 +174,13 @@ export interface SessionServiceOptions {
    * Read at every setup (new, load, resume), so a reconnect sends the current text.
    */
   agentInstructions?: ((harnessId: string) => string | undefined) | undefined;
+  /**
+   * MCP servers of a harness for a session in `cwd` (#66). Read at every setup (new, load, resume), so a
+   * reconnect sends the current configuration.
+   */
+  mcpServers?: ((harnessId: string, cwd: string) => Promise<ResolvedMcpServers>) | undefined;
+  /** Configured MCP servers that were not sent (unsupported transport, command not found), per setup. */
+  onMcpServersSkipped?: ((harnessId: string, skipped: SkippedMcpServer[]) => void) | undefined;
 }
 
 /** How reconnecting a session ended. */
@@ -355,6 +365,7 @@ export class SessionService {
   ): Promise<SessionLive> {
     const opts = this.startOptionsFor(harnessId, start.presetId);
     const instructions = this.agentInstructionsFor(harnessId, connection);
+    const mcpServers = await this.mcpServersFor(harnessId, cwd, connection);
     // Updates can follow the `session/new` response before the session is attached (e.g. Claude Agent's
     // slash commands, ~2 ms later, while the base ref is read): keep them and apply them on attach (#56).
     const early: SessionUpdateEvent[] = [];
@@ -367,6 +378,7 @@ export class SessionService {
         configOptions: opts.configOptions,
         meta: opts.meta,
         systemPrompt: instructions.systemPrompt,
+        mcpServers,
       });
     } catch (err) {
       buffering.dispose();
@@ -416,6 +428,38 @@ export class SessionService {
     if (!connection.capabilities.sessionOptions && opts.configOptions.length)
       await this.applyConfigOptions(node.id, opts.configOptions);
     return node;
+  }
+
+  /**
+   * The MCP servers for a setup request (#66): the configured ones the agent advertises a transport for. The rest
+   * are logged and reported to `onMcpServersSkipped`. Never throws: a failing resolution sends none.
+   */
+  private async mcpServersFor(
+    harnessId: string,
+    cwd: string,
+    connection: AcpConnection,
+    sessionId?: string,
+  ): Promise<McpServerSpec[]> {
+    const resolve = this.options.mcpServers;
+    if (!resolve) return [];
+    const subject = sessionId ? `Session ${sessionId}` : `New ${harnessId} session`;
+    let resolved: ResolvedMcpServers;
+    try {
+      resolved = await resolve(harnessId, cwd);
+    } catch (err) {
+      this.options.logger.warn(`${subject}: MCP servers not sent: ${errorMessage(err)}`);
+      return [];
+    }
+    const { sent, skipped } = filterBySupport(resolved.servers, connection.capabilities.mcp);
+    const all = [...resolved.skipped, ...skipped];
+    for (const s of all)
+      this.options.logger.warn(`${subject}: MCP server "${s.name}" not sent: ${s.reason}.`);
+    if (sent.length)
+      this.options.logger.info(
+        `${subject}: MCP servers: ${sent.map((s) => `${s.name} (${s.transport})`).join(', ')}`,
+      );
+    if (all.length) this.options.onMcpServersSkipped?.(harnessId, all);
+    return sent;
   }
 
   /**
@@ -758,7 +802,8 @@ export class SessionService {
     // ACP: send the same system prompt again on load/resume (Claude Agent keeps the one recorded with the
     // conversation until the next compaction).
     const instructions = this.agentInstructionsFor(harnessId, connection, id);
-    const extras = { meta, systemPrompt: instructions.systemPrompt };
+    const mcpServers = await this.mcpServersFor(harnessId, cwd, connection, id);
+    const extras = { meta, systemPrompt: instructions.systemPrompt, mcpServers };
     // v1 resume never replays; v2 resume replays from the start; load always replays.
     let replay = method === 'load' || connection.protocolVersion === 2;
     store.beginReconnect(id, replay ? 'replay' : 'keep');

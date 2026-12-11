@@ -14,6 +14,8 @@ export interface FindExecutableOptions {
   platform: NodeJS.Platform;
   /** True when `file` exists and can be executed. */
   isExecutable: (file: string) => Promise<boolean>;
+  /** Windows: file extensions tried in order (default `.exe`; MCP servers also need `.cmd`, e.g. `npx.cmd`). */
+  windowsExtensions?: readonly string[] | undefined;
 }
 
 /**
@@ -28,8 +30,9 @@ function isFullyQualified(dir: string, platform: NodeJS.Platform): boolean {
 }
 
 /**
- * First executable named `name` on `PATH`, then in `extraDirs` (`name.exe` on Windows). Only fully qualified
- * directories are searched (`isFullyQualified`), so the result is an absolute path.
+ * First executable named `name` on `PATH`, then in `extraDirs` (`name.exe` on Windows, or each of
+ * `windowsExtensions`). Only fully qualified directories are searched (`isFullyQualified`), so the result is an
+ * absolute path.
  */
 export async function findExecutable(
   name: string,
@@ -37,18 +40,23 @@ export async function findExecutable(
 ): Promise<string | undefined> {
   const sep = opts.platform === 'win32' ? ';' : ':';
   const paths = opts.platform === 'win32' ? path.win32 : path.posix;
-  const file = opts.platform === 'win32' ? `${name}.exe` : name;
+  const files =
+    opts.platform === 'win32'
+      ? (opts.windowsExtensions ?? ['.exe']).map((ext) => `${name}${ext}`)
+      : [name];
   const dirs = [...(opts.pathEnv ?? '').split(sep), ...opts.extraDirs].filter((d) =>
     isFullyQualified(d, opts.platform),
   );
   for (const dir of new Set(dirs)) {
-    const candidate = paths.join(dir, file);
-    if (await opts.isExecutable(candidate)) return candidate;
+    for (const file of files) {
+      const candidate = paths.join(dir, file);
+      if (await opts.isExecutable(candidate)) return candidate;
+    }
   }
   return undefined;
 }
 
-async function isExecutableFile(file: string): Promise<boolean> {
+export async function isExecutableFile(file: string): Promise<boolean> {
   try {
     const stat = await fs.stat(file);
     if (!stat.isFile()) return false;

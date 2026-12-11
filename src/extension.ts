@@ -8,6 +8,7 @@ import { HarnessIconCache } from './harness/harnessIcons';
 import { HarnessRegistry } from './harness/HarnessRegistry';
 import { resolveStartOptions } from './harness/startOptions';
 import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/agentInstructions';
+import { McpServerSettings } from './mcp/McpServerSettings';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { SessionService } from './model/SessionService';
 import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
@@ -151,6 +152,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     }),
     clientInfo: { name: 'sunbeam', title: 'Sunbeam', version },
   });
+  const mcpSettings = new McpServerSettings(registry, log, context.globalState);
   sessions = new SessionService({
     store,
     connections: manager,
@@ -167,6 +169,10 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
         registry.get(harnessId)?.agentInstructions,
         settings().get<string>('agentInstructions', DEFAULT_AGENT_INSTRUCTIONS),
       ),
+    mcpServers: (harnessId, cwd) => mcpSettings.resolve(harnessId, cwd),
+    onMcpServersSkipped: (harnessId, skipped) => {
+      mcpSettings.skipped(harnessId, skipped);
+    },
   });
   const temps = new TemporarySessions({
     store,
@@ -445,6 +451,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     vscode.commands.registerCommand('sunbeam.showProtocolLog', (sessionId?: unknown) =>
       manager?.showProtocolLog(typeof sessionId === 'string' ? sessionId : undefined),
     ),
+    vscode.commands.registerCommand('sunbeam.resetMcpServerApprovals', async () => {
+      await mcpSettings.approvals.reset();
+      void vscode.window.showInformationMessage(
+        'Sunbeam will ask again before passing MCP servers from .mcp.json files.',
+      );
+    }),
     vscode.commands.registerCommand('sunbeam.forgetAuthMethods', () =>
       forgetAuthMethods(context.globalState, (id) => registry.get(id)?.displayName),
     ),
