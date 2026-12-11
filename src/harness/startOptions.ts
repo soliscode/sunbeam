@@ -41,6 +41,47 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** An `${env:NAME}` template, the form Sunbeam expands in MCP servers and harness launches. */
+const ENV_TEMPLATE = /\$\{env:[^}]+\}/;
+
+/** Every field path below `value` that holds a string with a template; the value itself is never returned. */
+function templatePaths(value: unknown, path: string, out: string[]): void {
+  if (typeof value === 'string') {
+    if (ENV_TEMPLATE.test(value)) out.push(path);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => {
+      templatePaths(v, `${path}[${i}]`, out);
+    });
+    return;
+  }
+  if (isRecord(value))
+    for (const [k, v] of Object.entries(value)) templatePaths(v, `${path}.${k}`, out);
+}
+
+/**
+ * Warns about `${env:NAME}` in start options: those are not expanded (#158 decided so — an expanded secret would be
+ * stored in the transcript or the session state), so the agent gets the placeholder text. Named per field, never
+ * with the value, and the value is still passed through.
+ */
+function warnTemplates(
+  where: string,
+  fields: readonly (readonly [string, unknown])[],
+  warn: (message: string) => void,
+): void {
+  for (const [label, value] of fields) {
+    const paths: string[] = [];
+    templatePaths(value, label, paths);
+    for (const p of paths)
+      warn(
+        `${where}.${p}: \${env:…} is not expanded — start presets do not expand templates, so the agent gets the ` +
+          'placeholder; put the variable in the harness "env" setting and use the same template in the harness ' +
+          'launch instead.',
+      );
+  }
+}
+
 /**
  * Validates start options from the settings (untrusted input). Invalid parts are reported through `warn` and left
  * out; nothing throws.
@@ -91,6 +132,15 @@ export function parseStartOptions(
           );
       });
   }
+  warnTemplates(
+    where,
+    [
+      ['configOptions', Object.fromEntries(configOptions.map((o) => [o.configId, o.value]))],
+      ['meta', meta],
+      ['startupCommands', startupCommands.map((c) => c.text)],
+    ],
+    warn,
+  );
   return { configOptions, ...(meta ? { meta } : {}), startupCommands };
 }
 
