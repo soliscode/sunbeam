@@ -382,7 +382,8 @@ until it is shown again) or the test click was dropped (`testClick` is acknowled
 nothing). The setup only needs three turns in the transcript, so it now sends them with `api.sessions.prompt`, waits
 for `idle` in the store, then opens the chat and waits until it renders the three replies (user decision). If a
 setup wait times out, the error adds the session state, transcript size, whether the chat is open and visible, and
-the rendered item count. Scope: this suite only; #39 keeps its composer-driven turns.
+the rendered item count; each prompt has a 15 s deadline, so a stalled response reports the same.
+Scope: this suite only; #39 keeps its composer-driven turns.
 
 - **Gate (2026-12-10):** the suite passed 10 consecutive runs alone (`MOCHA_GREP="Search Sessions"`) with one
   `yes` process per CPU running (load average ~16); `npm run check:full` passed (455 unit, 160 integration).

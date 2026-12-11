@@ -61,7 +61,18 @@ suite('Search Sessions (integration)', function () {
    * chat tab (destroyed webview, no rendered report) or a dropped test click made the setup time out in full runs.
    */
   async function turn(text: string): Promise<void> {
-    await api.sessions.prompt(sessionId, text);
+    // Bounded: a prompt that never gets its response fails here with the diagnostics, not at Mocha's hook timeout.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`Timed out waiting for the prompt "${text}": ${diagnose()}`));
+      }, 15_000);
+    });
+    try {
+      await Promise.race([api.sessions.prompt(sessionId, text), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
     await waitOrExplain(
       () => api.store.get(sessionId)?.state === 'idle',
       10_000,
