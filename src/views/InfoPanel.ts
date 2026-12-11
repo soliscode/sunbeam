@@ -124,8 +124,18 @@ export class InfoPanel implements vscode.Disposable {
     const branchNode = (arg: InfoElement | string | undefined) =>
       typeof arg === 'string' ? arg : arg?.nodeId;
     const branchCommands: [string, (nodeId: string) => Promise<void>][] = [
-      ['sunbeam.info.openAllChanges', (id) => links.openAllChanges(id)],
-      ['sunbeam.info.openInBuiltInGraph', (id) => links.openInBuiltInGraph(id)],
+      [
+        'sunbeam.info.openAllChanges',
+        async (id) => {
+          await links.openAllChanges(id);
+        },
+      ],
+      [
+        'sunbeam.info.openInBuiltInGraph',
+        async (id) => {
+          await links.openInBuiltInGraph(id);
+        },
+      ],
       ['sunbeam.info.copyBranchName', (id) => links.copyBranchName(id)],
     ];
     for (const [id, run] of branchCommands) {

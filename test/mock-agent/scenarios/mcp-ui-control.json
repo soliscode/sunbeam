@@ -1,0 +1,12 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-mcp-ui-control",
+    "title": "Mock MCP UI control",
+    "version": "1.0.0"
+  },
+  "mcp": { "acp": true },
+  "prompt": {
+    "v1": [{ "callSunbeamToolFromPrompt": true }]
+  }
+}

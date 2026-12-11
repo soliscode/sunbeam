@@ -309,7 +309,7 @@ suite('built-in MCP (#66): loopback HTTP and stdio bridge', () => {
       return reg;
     };
     const host = new BuiltinMcpHost({
-      enabled: () => true,
+      groups: () => ({ ideContext: true, uiControl: false }),
       source: fakeSource('/w'),
       loopback,
       bridge: { command: 'node', args: [], env: {} },
@@ -563,7 +563,7 @@ function window(cacheDir: string, root: string, enabled: boolean): Rig {
   const sinks: MemorySink[] = [];
   const loopback = new LoopbackMcpServer(logger);
   const host = new BuiltinMcpHost({
-    enabled: () => enabled,
+    groups: () => ({ ideContext: enabled, uiControl: false }),
     source: fakeSource(root),
     loopback,
     bridge: { command: process.execPath, args: [BRIDGE], env: { ELECTRON_RUN_AS_NODE: '1' } },

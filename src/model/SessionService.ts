@@ -183,10 +183,15 @@ export interface SessionServiceOptions {
   onMcpServersSkipped?: ((harnessId: string, skipped: SkippedMcpServer[]) => void) | undefined;
   /**
    * The built-in Sunbeam MCP server for a setup (#66): its `mcpServers` entry bound to the session's roots, or
-   * undefined when off. Read at every setup; the registration ends with the connection.
+   * undefined when off. Read at every setup; the registration ends with the connection. `caller` names the
+   * session once known (#158: a new session's id arrives with the `session/new` answer).
    */
   builtinMcp?:
-    | ((connection: AcpConnection, roots: SessionRoots) => Promise<McpServerSpec | undefined>)
+    | ((
+        connection: AcpConnection,
+        roots: SessionRoots,
+        caller: () => string | undefined,
+      ) => Promise<McpServerSpec | undefined>)
     | undefined;
 }
 
@@ -372,10 +377,14 @@ export class SessionService {
   ): Promise<SessionLive> {
     const opts = this.startOptionsFor(harnessId, start.presetId);
     const instructions = this.agentInstructionsFor(harnessId, connection);
+    // The built-in MCP server learns the session's id once `session/new` answers.
+    const created: { id?: string } = {};
     const mcpServers = await this.mcpServersFor(
       harnessId,
       { cwd, additionalDirectories },
       connection,
+      undefined,
+      () => created.id,
     );
     // Updates can follow the `session/new` response before the session is attached (e.g. Claude Agent's
     // slash commands, ~2 ms later, while the base ref is read): keep them and apply them on attach (#56).
@@ -396,6 +405,7 @@ export class SessionService {
       await connection.shutdown();
       throw err;
     }
+    created.id = setup.sessionId;
     const at = this.now().toISOString();
     const base =
       origin.baseRef !== undefined
@@ -450,6 +460,7 @@ export class SessionService {
     roots: SessionRoots,
     connection: AcpConnection,
     sessionId?: string,
+    caller: () => string | undefined = () => sessionId,
   ): Promise<McpServerSpec[]> {
     const subject = sessionId ? `Session ${sessionId}` : `New ${harnessId} session`;
     let resolved: ResolvedMcpServers = { servers: [], skipped: [] };
@@ -461,7 +472,7 @@ export class SessionService {
     const filtered = filterBySupport(resolved.servers, connection.capabilities.mcp);
     const sent = filtered.sent;
     const skipped = filtered.skipped;
-    const builtin = await this.options.builtinMcp?.(connection, roots);
+    const builtin = await this.options.builtinMcp?.(connection, roots, caller);
     if (builtin) {
       // Names must be unique in `mcpServers`: the built-in server takes its name.
       const clash = sent.findIndex((s) => s.name === builtin.name);

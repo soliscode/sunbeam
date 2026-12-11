@@ -129,7 +129,8 @@ extension.ts
  ├─ chat/          ChatPanelManager (WebviewPanel per session), serializer, webview app; prompt editor tab (#97)
  ├─ prompts/       Prompt Library (#131): built-ins, user library (synced), repository prompts, variables
  ├─ mcp/           MCP servers passed on session setup (#66): settings, `.mcp.json`, resolution, filtering;
- │                 built-in Sunbeam MCP server (ide/ tools, loopback HTTP host, stdio bridge `dist/mcpBridge.js`)
+ │                 built-in Sunbeam MCP server (ide/ and ui/ tools, loopback HTTP host, stdio bridge
+ │                 `dist/mcpBridge.js`)
  ├─ links/         LinkService: openBranchGraph, openFileDiff, openAllChanges, openFile, reveal…
  └─ attention/     badge, status bar item, notifications
 ```
@@ -453,7 +454,8 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   resume; a session folder's `.mcp.json` servers only after the user approves that file's content, asked again
   when it changes; a server the agent has no transport for, or whose command is not on PATH, is skipped with one
   warning per harness and server; #66), `mcp.ideContext` (default `true`: the built-in `sunbeam` MCP server with
-  read-only IDE context tools; #66),
+  read-only IDE context tools; #66), `mcp.uiControl` (default `true`: tools on the same server to drive Sunbeam
+from the chat: Prompt Library, sessions, navigation; #158),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
   `temporarySessions.keep` (default 10, #134), `notifications`,
@@ -463,8 +465,12 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
 - **Security:** never auto-approve permissions; workspace trust required to launch agents; restrict
   `fs/*` requests to the session's effective roots (cwd + additionalDirectories); redact env/secret-
   looking values in the traffic log. The built-in Sunbeam MCP server (#66) is never attached in untrusted
-  workspaces, its tools only read inside the session's roots, terminal output is redacted, and its loopback HTTP
-  endpoint binds 127.0.0.1 with a per-session bearer token (Host and Origin checked).
+  workspaces, its IDE tools only read inside the session's roots, terminal output is redacted, and its loopback HTTP
+  endpoint binds 127.0.0.1 with a per-session bearer token (Host and Origin checked). Its UI control tools (#158)
+  never write a prompt themselves (a proposal opens the Prompt Library editor prefilled; the user saves), ask before
+  deleting or resetting a prompt or archiving a working session, never let a session archive itself, start sessions
+  only through the prefilled New Session form, and open files and diffs only inside the calling session's roots.
+  Tool groups are read at every MCP request, so turning one off takes effect at the agent's next call.
 
 ## 9. Phase plan
 

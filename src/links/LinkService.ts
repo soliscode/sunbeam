@@ -5,7 +5,7 @@ import { type GitService } from '../git/GitService';
 import { findPlan } from '../model/plans';
 import { type SessionStore } from '../model/SessionStore';
 import { sessionTitle } from '../views/sessionPresentation';
-import { openBranchGraph, type GraphDeps } from './branchGraph';
+import { openBranchGraph, type GraphDeps, type GraphOutcome } from './branchGraph';
 import { filePatch, reverseApply } from './patch';
 
 const PLAN_SCHEME = 'sunbeam-plan';
@@ -13,12 +13,36 @@ const PLAN_SCHEME = 'sunbeam-plan';
 const EDIT_SCHEME = 'sunbeam-edit';
 
 /** Opens things the panels and the chat link to (overview §4 `links/`, §7). */
+/** Decides whether a change may be shown, from its paths (current first, then a rename's original). */
+export type ChangeFilter = (paths: readonly string[]) => Promise<boolean>;
+
+/**
+ * What `openFileDiff` opened (#158): the diff vs the merge-base, the agent's previous text vs the file (no
+ * repository), just the file (no earlier text known), or nothing (the file exists on neither side).
+ */
+export type FileDiffOutcome = 'merge-base' | 'agent-text' | 'file' | 'nothing';
+
+/** What a branch graph link opened (#158), or `no-repository` when the session is not in a git repository. */
+export type BranchGraphOutcome = GraphOutcome | 'no-repository';
+
+/** What `openAllChanges` showed. */
+export interface ChangesShown {
+  shown: number;
+  /** Changes `keep` refused. */
+  hidden: number;
+}
+
 export interface LinkService {
   openPlan(nodeId: string, planId: string): Promise<void>;
-  openFileDiff(nodeId: string, filePath: string): Promise<void>;
-  openBranchGraph(nodeId: string): Promise<void>;
-  openInBuiltInGraph(nodeId: string): Promise<void>;
-  openAllChanges(nodeId: string): Promise<void>;
+  openFileDiff(nodeId: string, filePath: string): Promise<FileDiffOutcome>;
+  openBranchGraph(nodeId: string): Promise<BranchGraphOutcome>;
+  openInBuiltInGraph(nodeId: string): Promise<BranchGraphOutcome>;
+  /**
+   * Multi-file diff of the branch's changes vs the merge-base. `keep` (#158) gets each change's paths (the current
+   * one, and for a rename the original) and leaves out the changes it refuses. Resolves to how many changes were
+   * shown and left out, or undefined when git has no changes for the session.
+   */
+  openAllChanges(nodeId: string, keep?: ChangeFilter): Promise<ChangesShown | undefined>;
   copyBranchName(nodeId: string): Promise<void>;
   openFile(filePath: string): Promise<void>;
   openChangesVsHead(filePath: string): Promise<void>;
@@ -181,9 +205,10 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
 
   /**
    * Diff of a modified file against the merge-base. Added → empty left side; deleted → empty right side.
-   * Outside a repository: the agent's last previous text vs the current file, else just the file.
+   * Outside a repository: the agent's last previous text vs the current file, else just the file. A file that
+   * exists neither at the merge-base nor in the working tree opens nothing (a message says so).
    */
-  async openFileDiff(nodeId: string, filePath: string): Promise<void> {
+  async openFileDiff(nodeId: string, filePath: string): Promise<FileDiffOutcome> {
     const name = path.basename(filePath);
     const [base, root, inTree] = await Promise.all([
       this.git.mergeBase(nodeId),
@@ -192,6 +217,12 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
     ]);
     if (base && root && !path.relative(root, filePath).startsWith('..')) {
       const atBase = await this.git.existsAt(filePath, base.sha);
+      if (!atBase && !inTree) {
+        void vscode.window.showInformationMessage(
+          `${name} exists neither at the merge-base nor in the working tree.`,
+        );
+        return 'nothing';
+      }
       const left = atBase ? this.git.toGitUri(filePath, base.sha) : emptyUri(name);
       const right = inTree ? vscode.Uri.file(filePath) : emptyUri(name);
       await vscode.commands.executeCommand(
@@ -200,7 +231,7 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
         right,
         `${name} (merge-base ↔ working tree)`,
       );
-      return;
+      return 'merge-base';
     }
     const old = this.store.get(nodeId)?.modifiedFiles.get(filePath)?.lastOldText;
     if (typeof old === 'string') {
@@ -211,22 +242,35 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
         right,
         `${name} (agent's previous text ↔ working tree)`,
       );
-      return;
+      return 'agent-text';
     }
-    if (inTree) await this.openFile(filePath);
+    if (inTree) {
+      await this.openFile(filePath);
+      return 'file';
+    }
+    void vscode.window.showInformationMessage(`${name} is not in the working tree.`);
+    return 'nothing';
   }
 
   /** Multi-diff of every change on the branch vs the merge-base (`vscode.changes`). */
-  async openAllChanges(nodeId: string): Promise<void> {
-    const [changes, base, info] = await Promise.all([
+  async openAllChanges(nodeId: string, keep?: ChangeFilter): Promise<ChangesShown | undefined> {
+    const [all, base, info] = await Promise.all([
       this.git.branchChanges(nodeId),
       this.git.mergeBase(nodeId),
       this.git.branchInfo(nodeId),
     ]);
-    if (!changes || !base) {
+    if (!all || !base) {
       void vscode.window.showInformationMessage('No git changes are available for this session.');
-      return;
+      return undefined;
     }
+    const allowed = keep
+      ? await Promise.all(
+          all.map((c) => keep(c.originalPath ? [c.path, c.originalPath] : [c.path])),
+        )
+      : all.map(() => true);
+    const changes = all.filter((_c, i) => allowed[i]);
+    const counts = { shown: changes.length, hidden: all.length - changes.length };
+    if (!changes.length) return counts;
     const resources = changes.map((c) => {
       const file = vscode.Uri.file(c.path);
       const original =
@@ -242,6 +286,7 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
       `${branch} vs merge-base (${base.sha.slice(0, 7)})`,
       resources,
     );
+    return counts;
   }
 
   private async graphTarget(
@@ -254,11 +299,11 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
     return { branch: info?.branch, repoRoot };
   }
 
-  private async graph(nodeId: string, builtInOnly: boolean): Promise<void> {
+  private async graph(nodeId: string, builtInOnly: boolean): Promise<BranchGraphOutcome> {
     const target = await this.graphTarget(nodeId);
     if (!target) {
       void vscode.window.showInformationMessage('This session is not in a git repository.');
-      return;
+      return 'no-repository';
     }
     const outcome = await openBranchGraph(target, this.graphDeps, { builtInOnly });
     this.log.info(
@@ -266,19 +311,24 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
     );
     if (outcome === 'unavailable') {
       const copy = 'Copy Branch Name';
-      const choice = await vscode.window.showWarningMessage(
-        'No commit graph is available (GitLens is not installed and the Source Control Graph command was not found).',
-        copy,
-      );
-      if (choice === copy) await this.copyBranchName(nodeId);
+      // Not awaited: the caller learns the outcome now, not when the user answers the message.
+      void vscode.window
+        .showWarningMessage(
+          'No commit graph is available (GitLens is not installed and the Source Control Graph command was not found).',
+          copy,
+        )
+        .then(async (choice) => {
+          if (choice === copy) await this.copyBranchName(nodeId);
+        });
     }
+    return outcome;
   }
 
-  openBranchGraph(nodeId: string): Promise<void> {
+  openBranchGraph(nodeId: string): Promise<BranchGraphOutcome> {
     return this.graph(nodeId, false);
   }
 
-  openInBuiltInGraph(nodeId: string): Promise<void> {
+  openInBuiltInGraph(nodeId: string): Promise<BranchGraphOutcome> {
     return this.graph(nodeId, true);
   }
 

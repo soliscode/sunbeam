@@ -1601,6 +1601,11 @@
           "default": true,
           "markdownDescription": "Give every session Sunbeam's built-in MCP server (`sunbeam`) with read-only IDE context tools: diagnostics, the active editor and selection, open editors, and recent terminal commands (shell integration; output redacted). Scoped to the session's folders; never in untrusted workspaces. Served over MCP over ACP when the agent supports it, otherwise over loopback HTTP or a stdio bridge."
         },
+        "sunbeam.mcp.uiControl": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Give every session tools on Sunbeam's built-in MCP server (`sunbeam`) to drive Sunbeam from the chat: list, read and propose Prompt Library prompts (created or changed prompts open in the Prompt Library editor for you to save), list, rename, archive and group sessions, open their chats, open the New Session form prefilled, and open files, diffs and the branch graph of the session's folders. Deleting a prompt and archiving a working session ask you first. Never in untrusted workspaces."
+        },
         "sunbeam.registryUrl": {
           "type": "string",
           "default": "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
