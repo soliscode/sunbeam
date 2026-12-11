@@ -11,6 +11,13 @@ import {
   TOO_MANY_IMAGES_NOTICE,
 } from './webview/images';
 
+/** Images of a queued prompt that were not put back into the composer, and why (the first problem). */
+export function imagesNotRestoredNotice(names: readonly string[], reason: string): string {
+  const which =
+    names.length === 1 ? `${names[0] ?? 'An image'} was` : `${names.length} images were`;
+  return `${which} not put back: ${reason}`;
+}
+
 /** Why an image cannot be attached, or undefined when it can. */
 export function imageAttachmentProblem(image: {
   acceptsImages: boolean;

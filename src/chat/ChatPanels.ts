@@ -29,7 +29,7 @@ import { fixPrompt } from './reviewFindings';
 import { FileExistenceCache, isFileInRoots } from './fileExistence';
 import { type PromptTarget } from './promptEditor';
 import { isString, parseWebviewMessage } from './webviewMessages';
-import { imageAttachmentProblem } from './imageAttachments';
+import { imageAttachmentProblem, imagesNotRestoredNotice } from './imageAttachments';
 import {
   extensionForMime,
   imageDataUri,
@@ -514,8 +514,30 @@ class ChatPanel implements vscode.Disposable {
 
   /** Puts a prompt back into the composer: its text above what is typed, its attachments as chips. */
   private restoreInput(prompt: QueuedPrompt): void {
-    for (const a of prompt.attachments) this.addAttachment(a);
+    // Images pass the same checks as pasted ones (#59): merged queued prompts can bring back more than the limit,
+    // and the agent may no longer accept images (it reconnected with other options).
+    let images = this.imageCount();
+    const dropped: string[] = [];
+    let reason = '';
+    for (const a of prompt.attachments) {
+      if (a.image) {
+        const problem = imageAttachmentProblem({
+          acceptsImages: this.acceptsImages(),
+          imageCount: images,
+          mimeType: a.image.mimeType,
+          data: a.image.data,
+        });
+        if (problem) {
+          dropped.push(a.name);
+          reason ||= problem;
+          continue;
+        }
+        images++;
+      }
+      this.addAttachment(a);
+    }
     this.post({ type: 'restoreInput', text: prompt.text });
+    if (dropped.length) this.notice(imagesNotRestoredNotice(dropped, reason));
   }
 
   /** Queued prompts handed back by a cancel or a disconnect, once the webview can show them. */

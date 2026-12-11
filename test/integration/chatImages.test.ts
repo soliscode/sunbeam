@@ -52,6 +52,7 @@ suite('Chat images (integration, #59)', function () {
         harness('mock-images', 'images-v1'),
         harness('mock-images-v2', 'images-v2'),
         harness('mock-no-images', 'images-none'),
+        harness('mock-images-busy', 'images-busy'),
       ],
       vscode.ConfigurationTarget.Global,
     );
@@ -126,6 +127,31 @@ suite('Chat images (integration, #59)', function () {
         agentSaid(id, 'resource_link'),
       10_000,
       'image block with its file URI, and a resource link for the text file',
+    );
+  });
+
+  test('queued prompts handed back keep at most 10 images, with a notice for the rest', async () => {
+    const id = await open('mock-images-busy');
+    await send(id, 'start');
+    await waitFor(() => api.store.get(id)?.state === 'running', 10_000, 'turn running');
+    const six = Array.from({ length: 6 }, (_, i) => ({
+      name: `shot${i}.png`,
+      mimeType: 'image/png',
+      data: ONE_PIXEL,
+    }));
+    for (const batch of ['first batch', 'second batch']) {
+      api.chat.testPaste(id, six);
+      await waitFor(() => rendered(id)?.images?.thumbnails === 6, 10_000, `${batch} chips`);
+      await send(id, batch);
+      await waitFor(() => rendered(id)?.images?.thumbnails === 0, 10_000, `${batch} queued`);
+    }
+    assert.equal(api.store.getSession(id)?.queuedPrompts.length, 2);
+    // Stop hands both queued prompts back as one draft: 12 images, only 10 fit.
+    await api.sessions.cancel(id);
+    await waitFor(() => rendered(id)?.images?.thumbnails === 10, 10_000, 'ten chips back');
+    assert.equal(
+      rendered(id)?.composerNotice,
+      '2 images were not put back: A prompt can carry at most 10 images.',
     );
   });
 

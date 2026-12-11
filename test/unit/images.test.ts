@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ChatContext, chatImageKeys, chatItems } from '../../src/chat/chatPresentation';
-import { imageAttachmentProblem } from '../../src/chat/imageAttachments';
+import { imageAttachmentProblem, imagesNotRestoredNotice } from '../../src/chat/imageAttachments';
 import { ImageRegistry, imageSync } from '../../src/chat/imageRegistry';
 import {
   extensionForMime,
@@ -141,6 +141,17 @@ suite('Image attachments in the chat (#59)', () => {
       imageAttachmentProblem({ ...ok, data: fourMb }),
       'The image is too large (4.0 MB; the limit is 5 MB once base64-encoded, about 3.75 MB of image data).',
       '4 MB of image data is about 5.3 MB of base64',
+    );
+  });
+
+  test('imagesNotRestoredNotice names one image, counts several', () => {
+    assert.equal(
+      imagesNotRestoredNotice(['shot.png'], NO_IMAGES_NOTICE),
+      'shot.png was not put back: This agent does not accept images.',
+    );
+    assert.equal(
+      imagesNotRestoredNotice(['a.png', 'b.png'], TOO_MANY_IMAGES_NOTICE),
+      '2 images were not put back: A prompt can carry at most 10 images.',
     );
   });
 

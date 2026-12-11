@@ -407,6 +407,10 @@ Branch: `feature/59-image-attachments`. Requirements and decisions: #59 and its 
   or v2 message upsert re-sending the same image got a new key, changed the item and sent the data again, and the
   webview never dropped old copies. Keys now follow the content and the webview prunes unused data; the v1 mock
   scenario re-sends its screenshot and the integration test checks one copy per distinct image.
+- **Restored drafts (review finding, 2026-12-10):** queued prompts handed back to the composer (Stop, disconnect,
+  Edit) put their images through `imageAttachmentProblem` like pasted ones: at most 10, and only if the agent still
+  accepts images; the rest are dropped with a notice (`N images were not put back: …`). Capabilities survive a
+  disconnect and drafts live only in memory, so the last known capability is always there.
 - **Small decisions (Claude):** paste keeps the clipboard's text when it has both text and an image (e.g. copied
   from a browser) and attaches the image too.
 - **Not verified by eye:** dropping from Finder or the Explorer in a real window (VS Code may need Shift held to drop
