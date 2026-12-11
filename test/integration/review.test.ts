@@ -182,7 +182,11 @@ suite('Code review (integration, #82)', function () {
     api.chat.open(id);
     await waitFor(() => api.chat.rendered(id)?.composerEnabled === true, 10_000, 'chat ready');
     const review = api.chat.rendered(id)?.composer?.tools.find((b) => b.action === 'review');
-    assert.deepEqual([review?.icon, review?.title], ['code-review', 'Review changes…']);
+    // Badged (#140): the button runs a Prompt Library prompt.
+    assert.deepEqual(
+      [review?.icon, review?.title],
+      ['sunbeam-prompt-code-review', 'Review changes…'],
+    );
     prompter.pickWith = (items) => items.find((i) => i.value === 'uncommitted');
     api.chat.testClick(id, '[data-action="review"]');
     await agentDone(id, 1);
@@ -193,6 +197,16 @@ suite('Code review (integration, #82)', function () {
         ['branch', 'vs main'],
         ['commit', undefined],
         ['file', undefined],
+      ],
+    );
+    // Each choice runs a review prompt: badged icons (#140).
+    assert.deepEqual(
+      prompter.picks[0].map((i) => /^\$\(([^)]+)\)/.exec(i.label)?.[1]),
+      [
+        'sunbeam-prompt-diff',
+        'sunbeam-prompt-git-compare',
+        'sunbeam-prompt-git-commit',
+        'sunbeam-prompt-file-code',
       ],
     );
     assert.ok(userPrompts(id)[0]?.startsWith('Review the uncommitted changes'));

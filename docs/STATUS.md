@@ -15,6 +15,7 @@ No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `
 | dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
 | Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
 | Status icons | `scripts/gen-status-icons.mjs` | — (run by hand) | Writes `media/status/*.svg` (committed): the session status codicons in default-theme colors (#54); the unit tests check every status has both files |
+| Prompt icons | `scripts/gen-prompt-icons.mjs` | — (run by hand) | Writes `src/chat/webview/sunbeam-icons.woff`, `promptIcons.ts` and `promptIcons.css` (committed): the badged `sunbeam-prompt-*` glyphs (#140); the unit tests check `contributes.icons` against the font |
 | Packaging gate | `scripts/package-check.mjs`, `scripts/third-party-notices.mjs`, `scripts/bundles.mjs`, `.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB, `dist/promptEditor.js` ≤ 1 MB, `dist/mermaid.js` ≤ 6 MB — `BUDGETS` in the script), warning-free `vsce package` |
 | VSIX smoke test | `scripts/vsix-smoke.mjs`, `test/smoke/` | `package:smoke` | The packaged VSIX installs into a clean VS Code and its panels work against the mock agent (phase 8) |
 | markdownlint-cli2 | `.markdownlint-cli2.jsonc` | `lint:md` | Default rules; prose ≤ 120 columns (tables and code blocks exempt) |
@@ -65,6 +66,11 @@ dependency-cruiser exceptions beyond the documented entry points and the `dot` b
 above are deliberate policy, not suppressions.
 
 ## Spec updates
+
+### 2026-12-10 — Badged prompt icons (chat spec §2, §4a; #140)
+
+- Buttons and commands that run a Prompt Library prompt get badged icons (`sunbeam-prompt-*`) from Sunbeam's own
+  icon font; the prompt editor's Improve button changes from `sparkle` to `wand` (the badge is a sparkle).
 
 ### 2026-12-10 — Temporary sessions (overview §5, §6.1, §6.3, §8 Settings; chat spec §4a; #134)
 
@@ -355,6 +361,49 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #140 — Badged prompt icons ✅
+
+Branch: `feature/prompt-badge-icons`. Requirements and decisions: #140 and its comment of 2026-12-10.
+
+- **Decisions (user):** a 4-point sparkle badge at the top right, Improve's base glyph `wand`; toolchain `paper` +
+  `svgicons2svgfont` + `svg2ttf` + `ttf2woff` (devDependencies, build-time only), `opentype.js` for the tests; one
+  `.woff` for both the native icons and the webviews; no extras (monochrome, tooltips unchanged); the Review
+  QuickPick choices are badged too.
+- **Generator:** `node scripts/gen-prompt-icons.mjs` reads the codicon SVGs from `@vscode/codicons`, unites each
+  glyph's paths, cuts a gap around the badge, drops specks under 0.8 square units the cut leaves, adds the sparkle and
+  writes the font plus the generated `promptIcons.ts` (codepoints) and `promptIcons.css` (`@font-face` and
+  `.prompt-icon-<base>::before`). The output is deterministic (`svg2ttf` `ts: 0`), so a rerun without changes leaves
+  the committed files identical. `--preview <dir>` also writes each glyph as SVG. Codepoints are Private Use Area
+  `U+E000…` and append-only: a new icon gets the next one; never renumber. Font metrics follow the codicon font
+  (ascent = em, descent 0), so a badged icon sits where its codicon would.
+- **Node.js 22 (review finding, 2026-12-10):** `svgicons2svgfont` is pinned to `^15.0.1`. Version 16 and the
+  `svg-pathdata` and `yerror` versions it pulls in declare `engines.node >=24.14.0`, so a clean `npm ci` with
+  `engine-strict` failed on Node.js 22 although ordinary builds never run the generator. Version 15 (`>=20.11.1`)
+  produces a byte-identical font. No package in the lockfile now excludes Node.js 22 (checked with
+  `semver.intersects(range, '22.x')`). Check the engines before upgrading the font tools.
+- **Regenerate** after a `@vscode/codicons` upgrade, a badge change or a new icon (add it to `ICONS`, then to
+  `contributes.icons`); commit the three outputs.
+- **Delivery:** esbuild's `file` loader copies the `.woff` imported by `promptIcons.css` to
+  `dist/sunbeam-icons.woff` (`assetNames: '[name]'`), the path `contributes.icons` uses, so the VSIX holds one copy.
+  The webview CSS loads it from `dist/`, already a `localResourceRoot`; the CSP needed no change (font-src
+  `cspSource`). Glyphs are `::before` content, so no Private Use characters reach `textContent`. `.vscodeignore`
+  and `package-check.mjs` allow `dist/sunbeam-icons.woff`.
+- **Licensing:** the glyphs are modified codicons (CC BY 4.0); `third-party-notices.mjs` adds a "Modified" note to the
+  `@vscode/codicons` entry naming the font. The font tools are not bundled and are not listed.
+- **Verified (2026-12-10) in the VS Code source (1.106 engine):** `contributes.icons` takes
+  `{description, default: {fontPath, fontCharacter}}`, ids need two segments, woff/woff2/ttf fonts inside the
+  extension; the workbench generates `.codicon-<id>` rules for contributed icons, so `$(sunbeam-prompt-…)` also works
+  in QuickPick labels. Command icons show only in toolbars and inline actions; context menus and the Command Palette
+  show text, so natively the badge shows on Session Info's inline Review Uncommitted / Review Branch buttons.
+- **Small decisions (Claude):** `opentype.js` has no types; `test/types/opentype.d.ts` declares the part the tests
+  use. The prompt editor's report gained `improve.icon`.
+- **Not verified by eye:** Light+, Dark+ and high contrast in the Extension Development Host. The glyphs were checked
+  as rendered previews read back from the font.
+- **Tests:** unit `promptIcons.test.ts` (every contributed icon points at the shipped font and a glyph with an outline,
+  codepoints match `promptIcons.ts` and the CSS; the seven prompt commands and only those are badged, management
+  commands are not; every `$(sunbeam-prompt-…)` used is contributed); integration: the composer's Review button, the
+  Review picker labels and the prompt editor's Improve button render the badged glyphs.
 
 ## #134 — Temporary sessions (Run With…, Improve) ✅
 

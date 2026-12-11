@@ -36,6 +36,8 @@ const ALLOWLIST = [
   /^dist\/promptEditor\.css$/,
   /^dist\/promptLibrary\.css$/,
   /^dist\/codicon\.ttf$/,
+  // Badged prompt icons (#140): webviews and contributes.icons share this one copy.
+  /^dist\/sunbeam-icons\.woff$/,
   /^media\//,
   /^(icon|logo)\.(png|svg)$/,
 ];

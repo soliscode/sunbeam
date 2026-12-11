@@ -264,31 +264,31 @@
         "command": "sunbeam.review",
         "title": "Review Changes…",
         "category": "Sunbeam",
-        "icon": "$(code-review)"
+        "icon": "$(sunbeam-prompt-code-review)"
       },
       {
         "command": "sunbeam.review.uncommitted",
         "title": "Review Uncommitted Changes",
         "category": "Sunbeam",
-        "icon": "$(code-review)"
+        "icon": "$(sunbeam-prompt-code-review)"
       },
       {
         "command": "sunbeam.review.branch",
         "title": "Review Branch Changes vs Base",
         "category": "Sunbeam",
-        "icon": "$(code-review)"
+        "icon": "$(sunbeam-prompt-code-review)"
       },
       {
         "command": "sunbeam.review.commit",
         "title": "Review Commit…",
         "category": "Sunbeam",
-        "icon": "$(git-commit)"
+        "icon": "$(sunbeam-prompt-git-commit)"
       },
       {
         "command": "sunbeam.review.file",
         "title": "Review File",
         "category": "Sunbeam",
-        "icon": "$(code-review)"
+        "icon": "$(sunbeam-prompt-code-review)"
       },
       {
         "command": "sunbeam.prompts.add",
@@ -542,15 +542,59 @@
         "command": "sunbeam.review.runWith",
         "title": "Run Review With…",
         "category": "Sunbeam",
-        "icon": "$(code-review)"
+        "icon": "$(sunbeam-prompt-code-review)"
       },
       {
         "command": "sunbeam.promptEditor.improveWith",
         "title": "Run Improve With…",
         "category": "Sunbeam",
-        "icon": "$(sparkle)"
+        "icon": "$(sunbeam-prompt-wand)"
       }
     ],
+    "icons": {
+      "sunbeam-prompt-code-review": {
+        "description": "Review (runs a Prompt Library prompt)",
+        "default": {
+          "fontPath": "./dist/sunbeam-icons.woff",
+          "fontCharacter": "\\E000"
+        }
+      },
+      "sunbeam-prompt-git-commit": {
+        "description": "Review a commit (runs a Prompt Library prompt)",
+        "default": {
+          "fontPath": "./dist/sunbeam-icons.woff",
+          "fontCharacter": "\\E001"
+        }
+      },
+      "sunbeam-prompt-wand": {
+        "description": "Improve (runs a Prompt Library prompt)",
+        "default": {
+          "fontPath": "./dist/sunbeam-icons.woff",
+          "fontCharacter": "\\E002"
+        }
+      },
+      "sunbeam-prompt-diff": {
+        "description": "Review uncommitted changes (runs a Prompt Library prompt)",
+        "default": {
+          "fontPath": "./dist/sunbeam-icons.woff",
+          "fontCharacter": "\\E003"
+        }
+      },
+      "sunbeam-prompt-git-compare": {
+        "description": "Review branch changes (runs a Prompt Library prompt)",
+        "default": {
+          "fontPath": "./dist/sunbeam-icons.woff",
+          "fontCharacter": "\\E004"
+        }
+      },
+      "sunbeam-prompt-file-code": {
+        "description": "Review a file (runs a Prompt Library prompt)",
+        "default": {
+          "fontPath": "./dist/sunbeam-icons.woff",
+          "fontCharacter": "\\E005"
+        }
+      }
+    },
     "menus": {
       "editor/title": [
         {
@@ -1725,7 +1769,12 @@
     "lefthook": "^2.3.2",
     "markdownlint-cli2": "^0.24.2",
     "mocha": "^12.0.3",
+    "opentype.js": "^2.0.1",
+    "paper": "^0.17.0",
     "prettier": "^3.10.2",
+    "svg2ttf": "^6.1.0",
+    "svgicons2svgfont": "^15.0.1",
+    "ttf2woff": "^3.0.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0"
   }

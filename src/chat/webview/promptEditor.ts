@@ -6,6 +6,8 @@
 import '@vscode/codicons/dist/codicon.css';
 import './chat.css';
 import './promptEditor.css';
+// Badged codicons for prompt-powered buttons (#140).
+import './promptIcons.css';
 import {
   defaultKeymap,
   history,
@@ -29,7 +31,7 @@ import {
   type KeyBinding,
 } from '@codemirror/view';
 import { tagHighlighter, tags } from '@lezer/highlight';
-import { DICTATE_TITLE, h, icon, steeringWheelIcon, untitledButtons } from './dom';
+import { DICTATE_TITLE, h, icon, promptIcon, steeringWheelIcon, untitledButtons } from './dom';
 import { type MarkdownAction, markdownEdit } from './markdownEdits';
 import { renderMarkdown } from './markdown';
 import {
@@ -287,7 +289,8 @@ sendButton.addEventListener('click', () => {
 const improveButton = h(
   'button',
   { class: 'button secondary improve', 'data-action': 'improve', hidden: true },
-  icon('sparkle'),
+  // Badged wand (#140): Improve runs a Prompt Library prompt.
+  promptIcon('sunbeam-prompt-wand'),
   ' Improve',
 );
 improveButton.addEventListener('click', () => {
@@ -457,6 +460,7 @@ function report(): void {
       disabled: improveButton.disabled,
       title: improveButton.title,
       context: improveButton.dataset['vscodeContext'] ?? '',
+      icon: improveButton.querySelector('[data-icon]')?.getAttribute('data-icon') ?? '',
     },
     improving,
     readOnly: view.state.readOnly,

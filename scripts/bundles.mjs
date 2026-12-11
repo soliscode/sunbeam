@@ -31,7 +31,7 @@ export function shippedBundles(production) {
       outfile: 'dist/webview.js',
       // CSS imported by the webview (our styles + codicons) lands in dist/webview.css; the codicon font is
       // copied next to it.
-      loader: { '.ttf': 'file' },
+      loader: { '.ttf': 'file', '.woff': 'file' },
       assetNames: '[name]',
     },
     {
@@ -53,7 +53,7 @@ export function shippedBundles(production) {
       external: [],
       entryPoints: ['src/views/newSession/webview/main.ts'],
       outfile: 'dist/newSession.js',
-      loader: { '.ttf': 'file' },
+      loader: { '.ttf': 'file', '.woff': 'file' },
       assetNames: '[name]',
     },
     {
@@ -66,7 +66,7 @@ export function shippedBundles(production) {
       external: [],
       entryPoints: ['src/chat/webview/promptEditor.ts'],
       outfile: 'dist/promptEditor.js',
-      loader: { '.ttf': 'file' },
+      loader: { '.ttf': 'file', '.woff': 'file' },
       assetNames: '[name]',
     },
     {
@@ -79,7 +79,7 @@ export function shippedBundles(production) {
       external: [],
       entryPoints: ['src/chat/webview/promptLibraryEditor.ts'],
       outfile: 'dist/promptLibrary.js',
-      loader: { '.ttf': 'file' },
+      loader: { '.ttf': 'file', '.woff': 'file' },
       assetNames: '[name]',
     },
   ];

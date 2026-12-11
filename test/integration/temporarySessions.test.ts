@@ -226,6 +226,7 @@ suite('Temporary sessions (integration, #134)', function () {
     api.chat.testClick(origin, '[data-action="edit-prompt"]');
     await waitFor(() => editor()?.text === 'fix login', 10_000, 'prompt editor');
     assert.equal(editor()?.improve.hidden, false, 'Improve is offered (a transform prompt exists)');
+    assert.equal(editor()?.improve.icon, 'sunbeam-prompt-wand', 'the badged wand (#140)');
     assert.deepEqual(JSON.parse(editor()!.improve.context), {
       webviewSection: 'improve',
       sessionId: origin,

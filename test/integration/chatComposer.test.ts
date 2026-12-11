@@ -72,7 +72,7 @@ suite('Chat composer button row (integration, #91)', function () {
           'mic',
           "Dictate: starts your system's dictation (macOS Dictation, Windows voice typing), which types here",
         ],
-        ['review', 'code-review', 'Review changes…'],
+        ['review', 'sunbeam-prompt-code-review', 'Review changes…'],
       ],
     );
     assert.deepEqual(

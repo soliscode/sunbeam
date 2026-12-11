@@ -233,11 +233,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     else the only such session; else a QuickPick of them. With none, a notice `No connected session works in
     <folder>.` offers **New Session…**, which opens the New Session form on that workspace folder.
   - Embedded text is cut at 100,000 characters.
-- Code review (#82, #131): a **Review** button (codicon `code-review`, "Review changes…") after the mic opens a
-  QuickPick: **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`), **Review
-  Commit…** and **Review File…**. The same four are commands (`sunbeam.review.uncommitted`, `.branch`, `.commit`,
-  `.file`; palette and Session Info; Review File also in the Explorer and editor tab context menus, with the clicked
-  file) that act on the chat in use, else the selected session. The button is disabled with the composer; the
+- Code review (#82, #131): a **Review** button (badged icon `sunbeam-prompt-code-review`, "Review changes…") after the
+  mic opens a QuickPick: **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`),
+  **Review Commit…** and **Review File…**. The same four are commands (`sunbeam.review.uncommitted`, `.branch`,
+  `.commit`, `.file`; palette and Session Info; Review File also in the Explorer and editor tab context menus, with the
+  clicked file) that act on the chat in use, else the selected session. The button is disabled with the composer; the
   commands refuse a disconnected session with a notice.
   - What is sent (#131): the action's required Prompt Library prompt (Review uncommitted changes, Review branch,
     Review commit, Review file), with the session's harness override and its variables filled (§4a). The agent's
@@ -333,6 +333,17 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   - Its cost shows on its own row, never added to the original; it raises no notifications. Closing or deleting
     the original cancels its runs ("Cancelled").
 
+- **Badged prompt icons (#140):** every button that runs a Prompt Library prompt shows its codicon with a small
+  4-point sparkle at the top right, cut free of the glyph by a gap; monochrome, so it follows the theme like any
+  codicon. They come from Sunbeam's own icon font (`sunbeam-icons.woff`), contributed as `sunbeam-prompt-*` icons
+  (`contributes.icons`) and used by the same file in the webviews: the composer's Review button
+  (`code-review`), the prompt editor's Improve button (`wand`), the Review commands (Review Changes, Review
+  Uncommitted Changes, Review Branch Changes vs Base, Review File, Run Review With…: `code-review`; Review Commit:
+  `git-commit`), Improve With… (`wand`) and the Review QuickPick choices (`diff`, `git-compare`, `git-commit`,
+  `file-code`). Prompt Library management (Add, Edit, Delete, Open Prompt File, the `//` picker, the library
+  editor), Ask agent to fix and the IDE actions keep plain codicons. Tooltips are unchanged. VS Code draws command
+  icons only in toolbars and inline actions, so natively the badge shows on Session Info's inline review buttons;
+  context menus and the Command Palette show text.
 - **Prompt Library view** (`sunbeam.prompts`, under AI Sessions): every prompt with its source (lock icon for
   required ones; replaced built-ins crossed out) and the files not used. Click or Edit opens the editor; Add Prompt
   in the title; Delete (not for required prompts) asks first, and a repository prompt's file goes to the trash;
