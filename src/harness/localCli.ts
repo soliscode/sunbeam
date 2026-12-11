@@ -17,8 +17,19 @@ export interface FindExecutableOptions {
 }
 
 /**
- * First executable named `name` on `PATH`, then in `extraDirs` (`name.exe` on Windows). Relative directories
- * (`.`, `node_modules/.bin`) are skipped: they would resolve against a folder the user may not trust.
+ * True for a directory that names the same place from any working directory. Relative entries (`.`,
+ * `node_modules/.bin`) are not, and on Windows neither are drive-relative ones (`\\tools` resolves against the
+ * current drive): the probe and the agent launch run in different directories, and the folder may be untrusted.
+ */
+function isFullyQualified(dir: string, platform: NodeJS.Platform): boolean {
+  return platform === 'win32'
+    ? /^([A-Za-z]:[\\/]|\\\\[^\\])/.test(dir)
+    : path.posix.isAbsolute(dir);
+}
+
+/**
+ * First executable named `name` on `PATH`, then in `extraDirs` (`name.exe` on Windows). Only fully qualified
+ * directories are searched (`isFullyQualified`), so the result is an absolute path.
  */
 export async function findExecutable(
   name: string,
@@ -28,7 +39,7 @@ export async function findExecutable(
   const paths = opts.platform === 'win32' ? path.win32 : path.posix;
   const file = opts.platform === 'win32' ? `${name}.exe` : name;
   const dirs = [...(opts.pathEnv ?? '').split(sep), ...opts.extraDirs].filter((d) =>
-    paths.isAbsolute(d),
+    isFullyQualified(d, opts.platform),
   );
   for (const dir of new Set(dirs)) {
     const candidate = paths.join(dir, file);

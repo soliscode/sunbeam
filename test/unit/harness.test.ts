@@ -358,6 +358,26 @@ suite('harness resolution', () => {
     assert.equal(
       await findExecutable('agy', {
         platform: 'win32',
+        isExecutable: (f) => Promise.resolve(f.endsWith('agy.exe')),
+        pathEnv: '\\tools;C:tools;tools',
+        extraDirs: [],
+      }),
+      undefined,
+      'Windows: drive-relative and relative entries are never searched',
+    );
+    assert.equal(
+      await findExecutable('agy', {
+        platform: 'win32',
+        isExecutable: (f) => Promise.resolve(f.endsWith('agy.exe')),
+        pathEnv: '\\tools;\\\\server\\share\\bin',
+        extraDirs: [],
+      }),
+      '\\\\server\\share\\bin\\agy.exe',
+      'Windows: UNC paths are fully qualified',
+    );
+    assert.equal(
+      await findExecutable('agy', {
+        platform: 'win32',
         isExecutable,
         pathEnv: 'C:\\Windows;C:\\Tools',
         extraDirs: [],

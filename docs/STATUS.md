@@ -404,7 +404,11 @@ skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/n
   `distributionKind`; Show Harnesses hides the registry version for a local harness.
 - **Workspace Trust (review finding):** the probe runs an executable found on PATH, so detection is skipped in
   Restricted Mode (like every agent launch) and runs when trust is granted (`onDidGrantWorkspaceTrust` → rebuild).
-  Relative PATH entries (`.`, `node_modules/.bin`) are never searched. Only the newest detection's result is kept.
+  Only the newest detection's result is kept.
+- **Fully qualified PATH entries only (review findings):** relative entries (`.`, `node_modules/.bin`) and, on
+  Windows, drive-relative ones (`\tools`, `C:tools`) are skipped rather than resolved against the extension host's
+  working directory: the probe and the agent launch run in different directories, and that directory may be the
+  untrusted workspace. The stored command is always absolute.
 - **Implementation choices:**
   - Detection runs per registry refresh (and trust grant), not per settings change; installing `agy` takes effect
     after a reload or Refresh Registry.
