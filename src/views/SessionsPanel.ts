@@ -92,6 +92,8 @@ export interface SessionsPanelDeps {
   testMode?: boolean | undefined;
   /** Temporary sessions (#134): Cancel and Delete on their rows. */
   temporary?: { cancel(id: string): Promise<void>; delete(id: string): Promise<void> } | undefined;
+  /** Delegates (#29): Cancel Turn also stops a turn waiting for its delegate to reconnect. */
+  delegates?: { cancel(id: string): Promise<void> } | undefined;
 }
 
 /** A command argument: a tree element (menus), a session id (internal calls) or nothing (palette, keys). */
@@ -499,7 +501,11 @@ export class SessionsPanel implements vscode.Disposable {
     );
     register('sunbeam.cancelTurn', async (arg: SessionArg) => {
       const session = this.session(arg);
-      if (session) await this.run('Cancel', () => sessions.cancel(session.id));
+      if (!session) return;
+      const { delegates } = this.deps;
+      if (delegates && delegateOf(session.record))
+        await this.run('Cancel', () => delegates.cancel(session.id));
+      else await this.run('Cancel', () => sessions.cancel(session.id));
     });
     register('sunbeam.closeSession', async (arg: SessionArg) => {
       const session = this.session(arg);

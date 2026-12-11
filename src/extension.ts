@@ -433,6 +433,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     extensionUri: context.extensionUri,
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
     temporary: { cancel: (id) => temps.cancel(id), delete: (id) => temps.delete(id) },
+    delegates: { cancel: (id) => delegates.cancel(id) },
   });
   late.uiControl = new VscodeUiControl({
     store,

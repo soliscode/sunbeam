@@ -481,10 +481,14 @@ the `delegation` tool group on the built-in MCP server (`list_agents`, `delegate
     `remove` waited only for the second and the first could recreate the file; both used the same `.tmp` path.
     Writes now form one chain per session, and `remove` and `flush` wait for all of it
     (`test/unit/modelParts.test.ts`).
+  - A delegate reconnecting for a turn showed "working" without Cancel Turn (P2): the menu read the live ACP state.
+    The row is `active` while its turn state is `running` too, and the panel's Cancel Turn on a delegate goes
+    through `DelegateSessions.cancel`, which marks a turn cancelled before its session is connected. A turn
+    cancelled during the reconnect ends the process that just started again.
 - **Tests:** `test/unit/delegateSessions.test.ts` (mock agent: result fields, resume on `continue`, no-resume and
   caller lifetimes, caller close and delete, timeout, reload, cancel during startup, close mid-turn, fresh start,
-  reconnect commands awaited before a follow-up, caller ending during launch, an agent that ignores the cancel;
-  panel helpers), a delegate header case in `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts`
+  reconnect commands awaited before a follow-up, caller ending during launch, an agent that ignores the cancel,
+  cancel while reconnecting; panel helpers), a delegate header case in `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts`
   (tree nesting, menus, `reveal`, read-only chat, the host refusing a prompt from a delegate chat, caller close
   cancelling a turn). New mock scenarios `delegate-edit` and `delegate-no-resume`.
 

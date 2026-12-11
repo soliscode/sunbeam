@@ -215,6 +215,26 @@ suite('Delegate sessions (#29, mock agent)', function () {
     assert.deepEqual(sent.slice(-2), ['/remote-control', 'Again.']);
   });
 
+  test('Cancel while the delegate reconnects ends the turn before its prompt; the process ends again', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    const { delegateId, done } = await r.delegates.start(start(caller.id));
+    await done;
+    const second = r.delegates.continue(delegateId, 'Again.');
+    // Still reconnecting: not connected, but its turn shows as running.
+    assert.equal(r.store.getSession(delegateId)?.connected, false);
+    assert.equal(delegateOf(r.store.getSession(delegateId)!.record)?.turn?.state, 'running');
+    await r.delegates.cancel(delegateId);
+    assert.equal((await second).state, 'cancelled');
+    const node = r.store.getSession(delegateId)!;
+    assert.equal(node.connected, false, 'the reconnected process ended again');
+    assert.equal(delegateOf(node.record)?.turn?.state, 'cancelled');
+    const sent = node.transcript.flatMap((t) =>
+      t.kind === 'message' && t.role === 'user' ? [t.text] : [],
+    );
+    assert.equal(sent.includes('Again.'), false, 'the prompt was never sent');
+  });
+
   test('a harness that cannot resume keeps its delegate alive; so does the caller lifetime', async () => {
     r = rig(kv, path.join(dir, '.cache'));
     const caller = await r.service.startSession('temp-no-marker', dir);
@@ -479,8 +499,11 @@ suite('Delegate sessions: panel rows (#29)', () => {
   });
 
   test('the row menus: Cancel Turn while active, Close while connected, never the session-only ones', () => {
+    const idle = delegate('m0', 4, 'caller', 'done');
+    assert.equal(delegateContextValue(idle), 'sunbeam.delegateSession disconnected');
+    // Its turn runs while it still reconnects: no live state yet, Cancel Turn is offered all the same.
     const d = delegate('m1', 5, 'caller', 'running');
-    assert.equal(delegateContextValue(d), 'sunbeam.delegateSession disconnected');
+    assert.equal(delegateContextValue(d), 'sunbeam.delegateSession active disconnected');
     store.setConnected('m1', true);
     store.setPromptInFlight('m1', true);
     const live = store.getSession('m1')!;

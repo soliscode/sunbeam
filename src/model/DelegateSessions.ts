@@ -325,7 +325,8 @@ export class DelegateSessions {
         });
       else rerun = true;
     }
-    if (isCancelled(turn)) return result({ state: 'cancelled' });
+    // Cancelled while it reconnected: the process that just started ends again (`turn` lifetime).
+    if (isCancelled(turn)) return this.finish(turn, result({ state: 'cancelled' }));
     const before = store.getSession(id);
     if (!before) return result({ state: 'failed', error: 'The delegate session is gone.' });
     const editsBefore = new Map([...before.modifiedFiles].map(([p, f]) => [p, f.editCount]));
