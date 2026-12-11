@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { BuiltinMcpHost, type McpConnection } from '../../src/mcp/BuiltinMcpHost';
 import { runBridge } from '../../src/mcp/bridge/stdioBridge';
@@ -170,9 +173,19 @@ class FakePort implements UiControlPort {
     this.calls.push(`diff ${sessionId} ${file}`);
     return Promise.resolve();
   }
-  openAllChanges(sessionId: string): Promise<void> {
+  /** The branch's changes as git reports them: each change's paths (current first, then a rename's original). */
+  branchChanges: string[][] | undefined = [['/w/src/a.ts']];
+  /** The changes the last `openAllChanges` showed. */
+  shownChanges: string[][] = [];
+  async openAllChanges(sessionId: string, keep: (paths: readonly string[]) => Promise<boolean>) {
     this.calls.push(`changes ${sessionId}`);
-    return Promise.resolve();
+    if (!this.branchChanges) return undefined;
+    const allowed = await Promise.all(this.branchChanges.map((c) => keep(c)));
+    this.shownChanges = this.branchChanges.filter((_c, i) => allowed[i]);
+    return {
+      shown: this.shownChanges.length,
+      hidden: this.branchChanges.length - this.shownChanges.length,
+    };
   }
   openBranchGraph(sessionId: string): Promise<void> {
     this.calls.push(`graph ${sessionId}`);
@@ -532,6 +545,65 @@ suite('built-in MCP (#158): UI control tools', function () {
     }
     assert.equal((await client.call('open_file_diff', { path: '/etc/passwd' })).isError, true);
     assert.equal(port.calls.length, 5);
+  });
+
+  test("open_all_changes: only changes in the caller's folders, both paths of a rename", async () => {
+    port.branchChanges = [
+      ['/w/src/a.ts'],
+      ['/extra/b.ts'],
+      ['/sibling/c.ts'],
+      ['/w/moved.ts', '/sibling/old.ts'],
+      ['/sibling/out.ts', '/w/was-in.ts'],
+      ['/w/renamed.ts', '/w/src/before.ts'],
+      ['/wx/prefix.ts'],
+    ];
+    const r = await client.call('open_all_changes');
+    assert.equal(r.isError, undefined);
+    assert.deepEqual(port.shownChanges, [
+      ['/w/src/a.ts'],
+      ['/extra/b.ts'],
+      ['/w/renamed.ts', '/w/src/before.ts'],
+    ]);
+    assert.match(
+      text(r),
+      /Opened 3 changed files\. 4 changed files outside this session's folders left out\./,
+    );
+
+    port.branchChanges = [['/sibling/c.ts']];
+    assert.match(
+      text(await client.call('open_all_changes')),
+      /No changes in this session's folders/,
+    );
+    port.branchChanges = undefined;
+    const none = await client.call('open_all_changes');
+    assert.equal(none.isError, true);
+    assert.match(text(none), /No git changes/);
+  });
+
+  test('open_all_changes: a change reached through a symlink to outside the roots is left out', async () => {
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-158-changes-')));
+    const root = path.join(dir, 'session');
+    const outside = path.join(dir, 'outside');
+    await fs.mkdir(root);
+    await fs.mkdir(outside);
+    await fs.writeFile(path.join(outside, 'secret.ts'), 'x');
+    await fs.writeFile(path.join(root, 'own.ts'), 'x');
+    await fs.symlink(outside, path.join(root, 'link'));
+    const linked = await connect(loopback, () =>
+      createSunbeamMcpServer({
+        roots: [root],
+        ui: { port, caller: () => 's1', roots: [root], proposals: new ProposalTracker() },
+        version: '0',
+      }),
+    );
+    try {
+      port.branchChanges = [[path.join(root, 'own.ts')], [path.join(root, 'link', 'secret.ts')]];
+      await linked.call('open_all_changes');
+      assert.deepEqual(port.shownChanges, [[path.join(root, 'own.ts')]]);
+    } finally {
+      await linked.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

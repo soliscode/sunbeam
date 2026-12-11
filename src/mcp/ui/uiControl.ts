@@ -99,7 +99,14 @@ export interface UiControlPort {
 
   openFile(file: string, line: number | undefined): Promise<void>;
   openFileDiff(sessionId: string, file: string): Promise<void>;
-  openAllChanges(sessionId: string): Promise<void>;
+  /**
+   * The multi-file diff of the session's branch, with only the changes whose paths `keep` accepts. Resolves to the
+   * numbers shown and left out, or undefined when git has no changes for the session.
+   */
+  openAllChanges(
+    sessionId: string,
+    keep: (paths: readonly string[]) => Promise<boolean>,
+  ): Promise<{ shown: number; hidden: number } | undefined>;
   openBranchGraph(sessionId: string): Promise<void>;
 
   /** A modal confirmation; true when the user chose `action`. */

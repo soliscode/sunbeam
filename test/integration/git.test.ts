@@ -233,6 +233,29 @@ suite('Git integration and links (integration, temp repositories)', function () 
     assert.equal(activeTab()?.label, `feature vs merge-base (${m1.slice(0, 7)}) (4 files)`);
   });
 
+  test('Open All Changes with a filter (#158): refused changes are left out and counted', async () => {
+    const seen: string[][] = [];
+    const shown = await api.links.openAllChanges(S, (paths) => {
+      seen.push([...paths]);
+      return Promise.resolve(path.basename(paths[0]!) !== 'a.txt');
+    });
+    assert.deepEqual(shown, { shown: 3, hidden: 1 });
+    assert.equal(seen.length, 4, 'every change is checked');
+    await waitFor(
+      () => activeTab()?.label === `feature vs merge-base (${m1.slice(0, 7)}) (3 files)`,
+      5000,
+      'multi-diff without the refused file',
+    );
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    const nothing = await api.links.openAllChanges(S, () => Promise.resolve(false));
+    assert.deepEqual(nothing, { shown: 0, hidden: 4 });
+    assert.notEqual(
+      activeTab()?.label.startsWith('feature vs merge-base'),
+      true,
+      'no empty multi-diff',
+    );
+  });
+
   test('a worktree subagent gets its own branch, base (parent branch) and merge-base', async () => {
     worktree = path.join(base, 'repo-wt');
     git(repo, 'worktree', 'add', '-q', '-b', 'wt-branch', worktree);

@@ -13,12 +13,27 @@ const PLAN_SCHEME = 'sunbeam-plan';
 const EDIT_SCHEME = 'sunbeam-edit';
 
 /** Opens things the panels and the chat link to (overview §4 `links/`, §7). */
+/** Decides whether a change may be shown, from its paths (current first, then a rename's original). */
+export type ChangeFilter = (paths: readonly string[]) => Promise<boolean>;
+
+/** What `openAllChanges` showed. */
+export interface ChangesShown {
+  shown: number;
+  /** Changes `keep` refused. */
+  hidden: number;
+}
+
 export interface LinkService {
   openPlan(nodeId: string, planId: string): Promise<void>;
   openFileDiff(nodeId: string, filePath: string): Promise<void>;
   openBranchGraph(nodeId: string): Promise<void>;
   openInBuiltInGraph(nodeId: string): Promise<void>;
-  openAllChanges(nodeId: string): Promise<void>;
+  /**
+   * Multi-file diff of the branch's changes vs the merge-base. `keep` (#158) gets each change's paths (the current
+   * one, and for a rename the original) and leaves out the changes it refuses. Resolves to how many changes were
+   * shown and left out, or undefined when git has no changes for the session.
+   */
+  openAllChanges(nodeId: string, keep?: ChangeFilter): Promise<ChangesShown | undefined>;
   copyBranchName(nodeId: string): Promise<void>;
   openFile(filePath: string): Promise<void>;
   openChangesVsHead(filePath: string): Promise<void>;
@@ -217,16 +232,24 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
   }
 
   /** Multi-diff of every change on the branch vs the merge-base (`vscode.changes`). */
-  async openAllChanges(nodeId: string): Promise<void> {
-    const [changes, base, info] = await Promise.all([
+  async openAllChanges(nodeId: string, keep?: ChangeFilter): Promise<ChangesShown | undefined> {
+    const [all, base, info] = await Promise.all([
       this.git.branchChanges(nodeId),
       this.git.mergeBase(nodeId),
       this.git.branchInfo(nodeId),
     ]);
-    if (!changes || !base) {
+    if (!all || !base) {
       void vscode.window.showInformationMessage('No git changes are available for this session.');
-      return;
+      return undefined;
     }
+    const allowed = keep
+      ? await Promise.all(
+          all.map((c) => keep(c.originalPath ? [c.path, c.originalPath] : [c.path])),
+        )
+      : all.map(() => true);
+    const changes = all.filter((_c, i) => allowed[i]);
+    const counts = { shown: changes.length, hidden: all.length - changes.length };
+    if (!changes.length) return counts;
     const resources = changes.map((c) => {
       const file = vscode.Uri.file(c.path);
       const original =
@@ -242,6 +265,7 @@ export class DefaultLinkService implements LinkService, vscode.Disposable {
       `${branch} vs merge-base (${base.sha.slice(0, 7)})`,
       resources,
     );
+    return counts;
   }
 
   private async graphTarget(

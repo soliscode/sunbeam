@@ -506,15 +506,24 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
     {
       title: 'Open all changes',
       description:
-        "Opens a multi-file diff of everything this session's branch changed against its merge-base.",
+        "Opens a multi-file diff of what this session's branch changed against its merge-base, limited to the " +
+        "session's folders (changes elsewhere in the repository are left out).",
       inputSchema: z.object({}),
       annotations: NAVIGATION,
     },
     async () => {
       const id = callerId();
       if (!id) return toolError('This session is still starting; try again in a moment.');
-      await port.openAllChanges(id);
-      return ok('Opened all changes.');
+      // Both paths of a rename must be inside the roots (symlinks resolved), like every other path the tools take.
+      const inRoots = async (paths: readonly string[]) =>
+        (await Promise.all(paths.map(fileInRoots))).every((p) => p !== undefined);
+      const shown = await port.openAllChanges(id, inRoots);
+      if (!shown) return toolError('No git changes are available for this session.');
+      const outside = shown.hidden
+        ? ` ${shown.hidden} changed file${shown.hidden === 1 ? '' : 's'} outside this session's folders left out.`
+        : '';
+      if (!shown.shown) return ok(`No changes in this session's folders.${outside}`);
+      return ok(`Opened ${shown.shown} changed file${shown.shown === 1 ? '' : 's'}.${outside}`);
     },
   );
 

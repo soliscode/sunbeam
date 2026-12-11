@@ -447,6 +447,10 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
       tool answers with an error instead (own review, P2).
   - Navigation, limited to the caller's roots (lexical check and `isAllowedPath` for symlinks): `open_file`
     (one-based line), `open_file_diff` (vs the caller's merge-base), `open_all_changes`, `open_branch_graph`.
+    `open_all_changes` (review finding P1): git lists the whole repository's changes, so a session started in a
+    subfolder would see its siblings. `LinkService.openAllChanges` takes a filter; the tool keeps a change only
+    when its path, and for a rename also the original path, pass the same roots check. It reports how many
+    changes it left out, and opens nothing when none remain.
 - **Calling session:** the host gets `caller()` per setup. Load and resume know the id; `session/new` fills it in
   when the answer arrives. Calls made before that get a "still starting" error.
 - **Groups:** `BuiltinMcpHost` takes `groups()` (trust plus `sunbeam.mcp.ideContext` / `sunbeam.mcp.uiControl`). It

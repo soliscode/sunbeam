@@ -145,8 +145,11 @@ export class VscodeUiControl implements UiControlPort {
     return this.d.links.openFileDiff(sessionId, file);
   }
 
-  openAllChanges(sessionId: string): Promise<void> {
-    return this.d.links.openAllChanges(sessionId);
+  openAllChanges(
+    sessionId: string,
+    keep: (paths: readonly string[]) => Promise<boolean>,
+  ): Promise<{ shown: number; hidden: number } | undefined> {
+    return this.d.links.openAllChanges(sessionId, keep);
   }
 
   openBranchGraph(sessionId: string): Promise<void> {
