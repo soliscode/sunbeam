@@ -404,6 +404,19 @@ Branch: `feature/146-prompt-library-grouping`. Requirements and decisions (user,
 - **Tests:** unit (group order, hidden empty groups, shadowing, row tags); integration (default grouped, toggle both
   ways, persisted value, Not used group).
 
+## #142 — Sessions panel requires_action test failed when run alone ✅
+
+Branch: `feature/142-sessions-panel-requires-action`. The test was at fault, not the roll-up. `MOCHA_GREP="Sessions
+panel"` also runs two infoPanel tests (their titles mention the Sessions panel), whose `basic-v1`/`basic-v2` sessions
+announce a subagent `child-1`. The `panel-child` scenario used the same ID, so the store kept the infoPanel node
+(disconnected → `unknown`) and ignored the new announcement, as designed for colliding ACP IDs (#20). Why the full
+run usually passed was not pinned down (suites in between change the store); the cause is gone either way. The
+scenario now uses `panel-child-1`, and the test also asserts that the subagent belongs to the new session.
+
+- **Gate (2026-12-10):** the suite passed 4 consecutive runs alone (`MOCHA_GREP="Sessions panel"`). `npm run check:full`:
+  455 unit passed, 159 of 160 integration passed (this test included); the one failure was the known git merge-base
+  flake (#109), which passed when rerun alone.
+
 ## #59 — Chat: image paste, drag-and-drop and inline images ✅
 
 Branch: `feature/59-image-attachments`. Requirements and decisions: #59 and its comment of 2026-12-10.

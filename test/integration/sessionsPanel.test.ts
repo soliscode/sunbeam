@@ -278,7 +278,15 @@ suite('Sessions panel (integration)', () => {
       const turn = api.sessions.prompt(id, 'go');
       await waitFor(() => broker.pending === 1, 5000, 'child permission');
       api.store.flush();
-      assert.equal(api.store.get('child-1')?.state, 'requires_action');
+      // The scenario's subagent ID is unique across the mock scenarios: ACP IDs are only unique per agent, so
+      // a `child-1` left by another suite's session would be kept and this one ignored (#20, #142).
+      const child = api.store.get('panel-child-1');
+      assert.equal(
+        child?.kind === 'subagent' ? child.parentId : undefined,
+        id,
+        'the subagent belongs to this session',
+      );
+      assert.equal(child?.state, 'requires_action');
       assert.equal(api.store.get(id)?.state, 'running', 'the parent itself is running');
       const item = sessionItem(id);
       assert.equal(iconId(item), 'question', 'aggregate state on the parent');
