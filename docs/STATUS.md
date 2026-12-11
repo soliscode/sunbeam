@@ -67,6 +67,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Built-in Sunbeam MCP server (overview §3.4, §4, §8 Settings and Security; #66)
+
+- New setting `sunbeam.mcp.ideContext` (default on): every session gets the `sunbeam` MCP server with read-only IDE
+  context tools, served over MCP over ACP (`mcp/message`, now a client request we serve) or loopback HTTP or a stdio
+  bridge. Shared host for #29 and #158.
+
 ### 2026-12-11 — MCP servers on session setup (overview §3.2, §4, §8 Settings; #66)
 
 - New settings `sunbeam.mcpServers` and per-harness `mcpServers` / `readMcpJson`; the session folder's `.mcp.json`
@@ -400,6 +406,63 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #66 — Built-in Sunbeam MCP server with IDE context tools (PR B of 2) 🚧
+
+Branch: `feature/66-mcp-ide-server`, stacked on PR A (#161). Decisions are recorded on #66 (2026-12-11): all three
+transports; all four tools; terminal runs scoped to session roots; output redacted, on with the group.
+
+- **Verified 2026-12-11:** `@modelcontextprotocol/server` 2.5.0 (new dependency; the ACP SDK's optional peer
+  `^2.4.0`) implements MCP 2026-07-28. Its `createMcpHandler` also serves 2025-era clients without sessions
+  (`legacy: 'stateless'`). Modern HTTP requests must mirror the envelope in headers (`MCP-Protocol-Version`,
+  `Mcp-Method`, `Mcp-Name`). The ACP SDK's MCP-over-ACP binding (`McpOverAcpProvider`, `fromMcpServer`) supports
+  MCP 2026-07-28 only and exists for v1 only (unstable `mcpCapabilities.acp`); v2 in SDK 2.13.2 has no `acp`.
+  The ACP SDK's `mcp-http` bridge is agent-side (it exposes ACP-declared servers over HTTP), so it is not used.
+- **VS Code API:** terminal output is not readable on the stable API (`onDidWriteTerminalData` is proposed). Runs
+  come from shell integration (`onDidStartTerminalShellExecution` + `execution.read()`), so only commands started
+  after Sunbeam activated, in terminals with shell integration, are seen. The last 50 are kept, each with a
+  20,000-character tail and escape sequences removed.
+- **Tools** (`src/mcp/ide/`, all read-only, one-based positions):
+  - `get_diagnostics`: `path`, `minSeverity` and `limit` (default 200); most severe first.
+  - `get_active_editor`: path, language, dirty state, selections plus text (capped at 20,000 characters). While
+    focus is in a webview (the Sunbeam chat), it falls back to the last focused text editor if that is still
+    visible.
+  - `get_open_editors`: tabs with a file in the roots.
+  - `get_terminal_output`: `limit` (default 5, at most 20) newest runs whose cwd is in the roots; command line
+    and output pass through `redactSecrets`.
+  - Paths outside the session's roots are refused with a tool error.
+- **Transport per setup** (`BuiltinMcpHost`): MCP over ACP when advertised, else loopback HTTP when `http` is
+  advertised, else stdio (baseline on v1).
+  - **MCP over ACP:** the v1 driver serves `mcp/message` (unstable, so it goes through the parser overload of
+    `onRequest`).
+  - **Loopback HTTP** (`LoopbackMcpServer`): one `127.0.0.1` listener per window on a random port. Each
+    registration gets its own UUID route and a 256-bit bearer token, compared in constant time. Requests with a
+    foreign `Host` or any `Origin` are refused.
+  - **stdio bridge** (`dist/mcpBridge.js`, 2 KB): VS Code's runtime with `ELECTRON_RUN_AS_NODE=1` relays
+    newline-delimited JSON-RPC to that endpoint, remembering the negotiated version for the
+    `MCP-Protocol-Version` header. URL and token travel in `env`, so the protocol log redacts them.
+- **Lifecycle and safety:**
+  - Registrations are disposed when the connection disconnects (one agent process per session).
+  - The host is skipped unless the workspace is trusted and `sunbeam.mcp.ideContext` is on, both read at every
+    setup.
+  - A configured server named `sunbeam` is dropped with a warning (names must be unique).
+- **Implementation choices:**
+  - Server name `sunbeam`; #29 and #158 add their groups to the same server.
+  - The MCP SDK's CJS and ESM typings differ nominally; esbuild bundles one copy. One commented cast sits where
+    the factory meets `fromMcpServer`, and one where the unstable `acp` declaration enters the stable v1 request
+    type.
+  - Bundle: production `dist/extension.js` 967 KB (budget 2 MB). New budget: `dist/mcpBridge.js` 32 KB.
+    THIRD_PARTY_NOTICES regenerated (+ MCP core/server, `@opentelemetry/api`).
+- **Tests:** `test/unit/builtinMcp.test.ts`:
+  - scoping (paths, diagnostics, editors, terminal runs, redaction);
+  - loopback auth (token, route, Host, Origin, dispose);
+  - the bridge (2025-era initialize, tools/list and tools/call against the loopback server);
+  - end to end: the mock agent calls `get_diagnostics` through `SessionService` over acp, http and stdio, the
+    outside-roots refusal, tokens redacted in the protocol log, and nothing declared when off.
+
+  The mock agent gained `mcp.acp` and a `callSunbeamTool` step.
+- **Not verified with real agents yet:** Claude Agent ACP (MCP over ACP) and codex-acp (http/stdio). Opt-in
+  check: `npm run test:real-agent` (#9).
 
 ## #66 — MCP servers on session setup (PR A of 2) 🚧
 

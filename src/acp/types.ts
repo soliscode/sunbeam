@@ -1,3 +1,5 @@
+import type { McpServer } from '@modelcontextprotocol/server';
+
 /**
  * Version-neutral shapes exposed by `AcpConnection`. Protocol drivers translate v1/v2 wire shapes into these;
  * phase 2's adapters translate session updates into the internal model.
@@ -46,13 +48,14 @@ export interface NormalizedAgentCapabilities {
 
 /**
  * MCP transports an agent accepts on `session/new`, `session/load` and `session/resume` (#66). v1: `stdio` is
- * baseline, `http`/`sse` from `agentCapabilities.mcpCapabilities`. v2: `capabilities.session.mcp.stdio`/`http`;
- * v2 has no `sse`.
+ * baseline, `http`/`sse` from `agentCapabilities.mcpCapabilities`, and the unstable MCP-over-ACP `acp`. v2:
+ * `capabilities.session.mcp.stdio`/`http`; v2 has no `sse` and (in SDK 2.13.2) no `acp`.
  */
 export interface McpSupport {
   stdio: boolean;
   http: boolean;
   sse: boolean;
+  acp: boolean;
 }
 
 export type McpTransport = keyof McpSupport;
@@ -74,7 +77,18 @@ export type McpServerSpec =
       name: string;
       url: string;
       headers: Record<string, string>;
-    };
+    }
+  /** MCP over ACP (#66): a server Sunbeam serves on the connection itself (`mcp/message`). */
+  | { transport: 'acp'; name: string; serverId: string };
+
+/** Builds the MCP SDK server that answers one MCP request (MCP 2026-07-28 servers are per request). */
+export type McpServerFactory = () => McpServer;
+
+/** A server registered on a connection for MCP over ACP; dispose it when the session no longer needs it. */
+export interface McpServerHandle {
+  spec: McpServerSpec;
+  dispose(): Promise<void>;
+}
 
 export interface AuthMethodInfo {
   id: string;

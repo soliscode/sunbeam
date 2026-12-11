@@ -1591,6 +1591,11 @@
           },
           "markdownDescription": "MCP servers passed to every session Sunbeam starts, loads or resumes (ACP `mcpServers`), by name: `{\"github\": {\"type\": \"http\", \"url\": \"https://api.githubcopilot.com/mcp/\", \"headers\": {\"Authorization\": \"Bearer ${env:GITHUB_TOKEN}\"}}}` or `{\"playwright\": {\"command\": \"npx\", \"args\": [\"@playwright/mcp@latest\"]}}`. User and workspace values are merged. Servers in the session folder's `.mcp.json` are added too (except for Claude Agent, which reads it itself; see `readMcpJson` in `#sunbeam.harnesses#`), and a harness's own `mcpServers` win on a name clash. Servers using a transport the agent does not advertise are skipped with a warning."
         },
+        "sunbeam.mcp.ideContext": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Give every session Sunbeam's built-in MCP server (`sunbeam`) with read-only IDE context tools: diagnostics, the active editor and selection, open editors, and recent terminal commands (shell integration; output redacted). Scoped to the session's folders; never in untrusted workspaces. Served over MCP over ACP when the agent supports it, otherwise over loopback HTTP or a stdio bridge."
+        },
         "sunbeam.registryUrl": {
           "type": "string",
           "default": "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
@@ -1877,6 +1882,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "@lezer/highlight": "^1.2.5",
+    "@modelcontextprotocol/server": "2.5.0",
     "@vscode/codicons": "0.0.46-24",
     "dompurify": "^3.5.1",
     "highlight.js": "^11.12.0",

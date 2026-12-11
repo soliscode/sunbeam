@@ -1,0 +1,123 @@
+/**
+ * stdio ↔ loopback HTTP relay for the built-in Sunbeam MCP server (#66), bundled as `dist/mcpBridge.js`. Agents
+ * that accept only stdio MCP servers launch it (with VS Code's own runtime, `ELECTRON_RUN_AS_NODE=1`); it reads
+ * newline-delimited JSON-RPC on stdin, POSTs each message to `SUNBEAM_MCP_URL` with `SUNBEAM_MCP_TOKEN`, and
+ * writes every JSON-RPC message of the reply (JSON or SSE) to stdout. Stand-alone: no VS Code API, no imports
+ * from the extension, so it stays small.
+ */
+import { createInterface } from 'node:readline';
+
+type Json = Record<string, unknown>;
+
+export interface BridgeOptions {
+  url: string;
+  token: string;
+  input: NodeJS.ReadableStream;
+  write: (line: string) => void;
+  fetch?: typeof fetch;
+}
+
+/** JSON-RPC messages in an SSE body: the `data:` lines of each event, joined. */
+export function sseMessages(body: string): unknown[] {
+  const out: unknown[] = [];
+  for (const event of body.split(/\r?\n\r?\n/)) {
+    const data = event
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('data:'))
+      .map((l) => l.slice(5).replace(/^ /, ''))
+      .join('\n');
+    if (!data) continue;
+    try {
+      out.push(JSON.parse(data));
+    } catch {
+      // Not JSON (e.g. a priming event); skip.
+    }
+  }
+  return out;
+}
+
+function errorReply(id: unknown, message: string): Json {
+  return { jsonrpc: '2.0', id, error: { code: -32603, message } };
+}
+
+/** Relays until `input` ends and every request is answered. */
+export async function runBridge(o: BridgeOptions): Promise<void> {
+  const doFetch = o.fetch ?? fetch;
+  // 2025-era clients negotiate a version in `initialize`; later HTTP requests must name it in a header.
+  let protocolVersion: string | undefined;
+  const pending = new Set<Promise<void>>();
+
+  const relay = async (line: string): Promise<void> => {
+    let message: Json;
+    try {
+      message = JSON.parse(line) as Json;
+    } catch {
+      o.write(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: 'Parse error' },
+        }),
+      );
+      return;
+    }
+    const id = message['id'];
+    const isRequest = id !== undefined && typeof message['method'] === 'string';
+    try {
+      const res = await doFetch(o.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: `Bearer ${o.token}`,
+          ...(protocolVersion ? { 'mcp-protocol-version': protocolVersion } : {}),
+        },
+        body: line,
+      });
+      const type = res.headers.get('content-type') ?? '';
+      const text = await res.text();
+      let replies: unknown[] = [];
+      if (type.includes('text/event-stream')) replies = sseMessages(text);
+      else if (type.includes('application/json') && text) {
+        const parsed = JSON.parse(text) as unknown;
+        replies = Array.isArray(parsed) ? parsed : [parsed];
+      }
+      if (!replies.length && isRequest && !res.ok)
+        replies = [errorReply(id, `Sunbeam MCP: HTTP ${res.status} ${text.slice(0, 200)}`.trim())];
+      for (const r of replies) {
+        if (message['method'] === 'initialize') {
+          const v = ((r as Json)['result'] as Json | undefined)?.['protocolVersion'];
+          if (typeof v === 'string') protocolVersion = v;
+        }
+        o.write(JSON.stringify(r));
+      }
+    } catch (err) {
+      if (isRequest)
+        o.write(JSON.stringify(errorReply(id, `Sunbeam MCP unreachable: ${String(err)}`)));
+    }
+  };
+
+  const lines = createInterface({ input: o.input, crlfDelay: Infinity });
+  for await (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const p = relay(line).finally(() => pending.delete(p));
+    pending.add(p);
+  }
+  await Promise.all(pending);
+}
+
+if (require.main === module) {
+  const url = process.env['SUNBEAM_MCP_URL'];
+  const token = process.env['SUNBEAM_MCP_TOKEN'];
+  if (!url || !token) {
+    process.stderr.write('mcpBridge: SUNBEAM_MCP_URL and SUNBEAM_MCP_TOKEN are required\n');
+    process.exit(2);
+  }
+  void runBridge({
+    url,
+    token,
+    input: process.stdin,
+    write: (line) => process.stdout.write(`${line}\n`),
+  }).then(() => process.exit(0));
+}

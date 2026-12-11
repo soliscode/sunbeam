@@ -217,7 +217,12 @@ export function toSpec(entry: McpServerEntry): McpServerSpec {
     : { transport: entry.transport, name: entry.name, url: entry.url, headers: entry.headers };
 }
 
-const TRANSPORT_LABEL: Record<McpTransport, string> = { stdio: 'stdio', http: 'HTTP', sse: 'SSE' };
+const TRANSPORT_LABEL: Record<McpTransport, string> = {
+  stdio: 'stdio',
+  http: 'HTTP',
+  sse: 'SSE',
+  acp: 'MCP over ACP',
+};
 
 /** Splits servers into those the agent accepts and those it doesn't advertise a transport for. */
 export function filterBySupport(

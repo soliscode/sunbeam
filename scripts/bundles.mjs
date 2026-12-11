@@ -21,6 +21,12 @@ export function shippedBundles(production) {
   return [
     { ...nodeOptions(production), entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js' },
     {
+      // stdio ↔ loopback HTTP relay for the built-in Sunbeam MCP server (#66), launched by stdio-only agents.
+      ...nodeOptions(production),
+      entryPoints: ['src/mcp/bridge/stdioBridge.ts'],
+      outfile: 'dist/mcpBridge.js',
+    },
+    {
       // Chat webview UI: runs in the browser sandbox of a VS Code webview.
       ...nodeOptions(production),
       platform: 'browser',

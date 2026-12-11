@@ -1,0 +1,17 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-mcp-builtin",
+    "title": "Mock MCP built-in (stdio)",
+    "version": "1.0.0"
+  },
+  "mcp": {},
+  "prompt": {
+    "v1": [
+      {
+        "callSunbeamTool": { "name": "get_diagnostics", "arguments": { "minSeverity": "warning" } }
+      },
+      { "callSunbeamTool": { "name": "get_diagnostics", "arguments": { "path": "/elsewhere" } } }
+    ]
+  }
+}

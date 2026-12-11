@@ -1,11 +1,17 @@
 import * as acp from '@agentclientprotocol/sdk';
 import type * as acpUnstable from '@agentclientprotocol/sdk/unstable';
+import { McpOverAcpProvider } from '@agentclientprotocol/sdk/unstable';
+import { fromMcpServer } from '@agentclientprotocol/sdk/experimental/mcp-server';
+
+type McpOverAcpServer = ReturnType<Parameters<typeof fromMcpServer>[0]>;
 import { tapStream } from '../streamTap';
 import {
   type AuthMethodInfo,
   type InitialConfigEntry,
   type InitializeOutcome,
   type ListSessionsResult,
+  type McpServerFactory,
+  type McpServerHandle,
   type McpServerSpec,
   type NewSessionParams,
   type PromptInput,
@@ -32,14 +38,17 @@ import {
 
 /**
  * `mcpServers` for a v1 setup request (#66): stdio entries carry no `type`; `args`, `env` and `headers` are
- * required. The servers are already filtered to the advertised transports.
+ * required. `acp` (MCP over ACP) is unstable. The servers are already filtered to the advertised transports.
  */
 export function toV1McpServers(servers: readonly McpServerSpec[] | undefined): acp.McpServer[] {
-  return (servers ?? []).map((s) =>
-    s.transport === 'stdio'
-      ? { name: s.name, command: s.command, args: s.args, env: namedValues(s.env) }
-      : { type: s.transport, name: s.name, url: s.url, headers: namedValues(s.headers) },
-  );
+  const list = (servers ?? []).map((s): acpUnstable.McpServer => {
+    if (s.transport === 'stdio')
+      return { name: s.name, command: s.command, args: s.args, env: namedValues(s.env) };
+    if (s.transport === 'acp') return { type: 'acp', name: s.name, serverId: s.serverId };
+    return { type: s.transport, name: s.name, url: s.url, headers: namedValues(s.headers) };
+  });
+  // The unstable `acp` variant is not in the stable request type; the binding sends params as given.
+  return list as acp.McpServer[];
 }
 
 /** `session/update` variants known to the stable v1 schema of the SDK version we ship. */
@@ -108,8 +117,16 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
   };
 
   const s = o.services;
+  // MCP over ACP (#66, unstable): servers Sunbeam serves on this connection, answered through `mcp/message`.
+  const mcp = new McpOverAcpProvider();
   const app = acp
     .client({ name: o.clientInfo.name })
+    // Unstable: the stable v1 client has no typed `mcp/message`; the provider validates the envelope itself.
+    .onRequest(
+      'mcp/message',
+      (params) => params as acpUnstable.McpMessageParams,
+      (ctx) => mcp.handleRequest(ctx),
+    )
     .onRequest(acp.methods.client.session.requestPermission, async ({ params, signal }) => {
       const outcome = await s.requestPermission(
         {
@@ -307,6 +324,10 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
             stdio: true,
             http: !!capabilities.mcpCapabilities?.http,
             sse: !!capabilities.mcpCapabilities?.sse,
+            // Unstable MCP over ACP: not in the stable schema; the initialize response is not validated.
+            acp:
+              (capabilities.mcpCapabilities as Record<string, unknown> | undefined)?.['acp'] ===
+              true,
           },
         },
         authMethods,
@@ -426,6 +447,20 @@ export function createV1Driver(o: DriverOptions): ProtocolDriver {
     async quotaStatus() {
       const res: unknown = await agent.request(QUOTA_STATUS, {});
       return toQuotaSnapshot(res, o.logger);
+    },
+
+    registerMcpServer(name: string, factory: McpServerFactory): McpServerHandle {
+      // Same MCP SDK module at runtime (esbuild bundles its ESM build once); TypeScript sees our CJS typings and the
+      // ACP SDK's ESM typings as different `McpServer` classes.
+      const adapter = fromMcpServer(() => factory() as unknown as McpOverAcpServer);
+      const registration = mcp.registerServer(agent, { name, handler: adapter.handler });
+      return {
+        spec: { transport: 'acp', name, serverId: registration.serverId },
+        dispose: async () => {
+          await registration.dispose();
+          await adapter.close();
+        },
+      };
     },
 
     close() {

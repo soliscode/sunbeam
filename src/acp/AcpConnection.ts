@@ -25,6 +25,8 @@ import {
   type SetupExtras,
   type SessionSetupResult,
   type SessionUpdateEvent,
+  type McpServerFactory,
+  type McpServerHandle,
 } from './types';
 
 /** JSON-RPC error code agents use when authentication is required. */
@@ -244,6 +246,15 @@ export class AcpConnection {
   }
   get isConnected(): boolean {
     return !this.disconnected && !this.disposed;
+  }
+
+  /**
+   * Serves an MCP server on this connection (MCP over ACP, `mcp/message`; #66). Undefined when the agent does not
+   * advertise `mcpCapabilities.acp` or the connection is gone. Registrations end with the connection.
+   */
+  registerMcpServer(name: string, factory: McpServerFactory): McpServerHandle | undefined {
+    if (!this.isConnected || !this.capabilities.mcp.acp) return undefined;
+    return this.driver().registerMcpServer(name, factory);
   }
 
   /**
