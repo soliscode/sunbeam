@@ -463,6 +463,11 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
     subfolder would see its siblings. `LinkService.openAllChanges` takes a filter; the tool keeps a change only
     when its path, and for a rename also the original path, pass the same roots check. It reports how many
     changes it left out, and opens nothing when none remain.
+    Navigation results say what opened (review finding P2). `LinkService.openFileDiff` returns `merge-base`,
+    `agent-text`, `file` or `nothing`, and `openBranchGraph` / `openInBuiltInGraph` return `gitlens`, `builtin`,
+    `unavailable` or `no-repository`. The tools answer with `opened` and a message, or a tool error when nothing
+    opened. A file on neither side of the diff no longer opens two empty documents (a message says so, for the
+    panels too). The "no commit graph" warning is no longer awaited, so the caller gets the outcome at once.
 - **Calling session:** the host gets `caller()` per setup. Load and resume know the id; `session/new` fills it in
   when the answer arrives. Calls made before that get a "still starting" error.
 - **Groups:** `BuiltinMcpHost` takes `groups()` (trust plus `sunbeam.mcp.ideContext` / `sunbeam.mcp.uiControl`). It

@@ -170,9 +170,10 @@ class FakePort implements UiControlPort {
     this.calls.push(`open ${file}${line ? `:${line}` : ''}`);
     return Promise.resolve();
   }
-  openFileDiff(sessionId: string, file: string): Promise<void> {
+  diffOutcome: 'merge-base' | 'agent-text' | 'file' | 'nothing' = 'merge-base';
+  openFileDiff(sessionId: string, file: string) {
     this.calls.push(`diff ${sessionId} ${file}`);
-    return Promise.resolve();
+    return Promise.resolve(this.diffOutcome);
   }
   /** The branch's changes as git reports them: each change's paths (current first, then a rename's original). */
   branchChanges: string[][] | undefined = [['/w/src/a.ts']];
@@ -188,9 +189,10 @@ class FakePort implements UiControlPort {
       hidden: this.branchChanges.length - this.shownChanges.length,
     };
   }
-  openBranchGraph(sessionId: string): Promise<void> {
+  graphOutcome: 'gitlens' | 'builtin' | 'unavailable' | 'no-repository' = 'gitlens';
+  openBranchGraph(sessionId: string) {
     this.calls.push(`graph ${sessionId}`);
-    return Promise.resolve();
+    return Promise.resolve(this.graphOutcome);
   }
   /** The details of the confirmations asked. */
   confirmDetails: string[] = [];
@@ -584,6 +586,39 @@ suite('built-in MCP (#158): UI control tools', function () {
     }
     assert.equal((await client.call('open_file_diff', { path: '/etc/passwd' })).isError, true);
     assert.equal(port.calls.length, 5);
+  });
+
+  test('open_file_diff and open_branch_graph report what actually opened', async () => {
+    const diff = async () => client.call('open_file_diff', { path: 'src/a.ts' });
+    assert.equal(parsed(await diff())['opened'], 'diff');
+    port.diffOutcome = 'agent-text';
+    assert.match(text(await diff()), /previous text/);
+    port.diffOutcome = 'file';
+    const file = parsed(await diff());
+    assert.equal(file['opened'], 'file');
+    assert.match(String(file['message']), /No diff is available.*opened the file instead/);
+    port.diffOutcome = 'nothing';
+    const nothing = await diff();
+    assert.equal(nothing.isError, true);
+    assert.match(text(nothing), /neither at the merge-base nor in the working tree/);
+
+    assert.equal(parsed(await client.call('open_branch_graph'))['opened'], 'gitlens');
+    port.graphOutcome = 'builtin';
+    assert.equal(parsed(await client.call('open_branch_graph'))['opened'], 'builtin');
+    for (const [outcome, message] of [
+      ['unavailable', /No commit graph is available/],
+      ['no-repository', /not in a git repository/],
+    ] as const) {
+      port.graphOutcome = outcome;
+      const r = await client.call('open_branch_graph');
+      assert.equal(r.isError, true, outcome);
+      assert.match(text(r), message);
+      assert.match(text(r), /Nothing was opened/);
+    }
+
+    port.branchChanges = [['/sibling/x.ts']];
+    const none = parsed(await client.call('open_all_changes'));
+    assert.equal(none['opened'], false);
   });
 
   test("open_all_changes: only changes in the caller's folders, both paths of a rename", async () => {

@@ -103,7 +103,11 @@ export interface UiControlPort {
   openNewSessionForm(draft: NewSessionDraft): Promise<'opened' | 'busy'>;
 
   openFile(file: string, line: number | undefined): Promise<void>;
-  openFileDiff(sessionId: string, file: string): Promise<void>;
+  /** What opened: the diff vs the merge-base, vs the agent's previous text, just the file, or nothing. */
+  openFileDiff(
+    sessionId: string,
+    file: string,
+  ): Promise<'merge-base' | 'agent-text' | 'file' | 'nothing'>;
   /**
    * The multi-file diff of the session's branch, with only the changes whose paths `keep` accepts. Resolves to the
    * numbers shown and left out, or undefined when git has no changes for the session.
@@ -112,7 +116,10 @@ export interface UiControlPort {
     sessionId: string,
     keep: (paths: readonly string[]) => Promise<boolean>,
   ): Promise<{ shown: number; hidden: number } | undefined>;
-  openBranchGraph(sessionId: string): Promise<void>;
+  /** Which graph opened, `unavailable` (none installed) or `no-repository`. */
+  openBranchGraph(
+    sessionId: string,
+  ): Promise<'gitlens' | 'builtin' | 'unavailable' | 'no-repository'>;
 
   /** A modal confirmation; true when the user chose `action`. */
   confirm(message: string, detail: string, action: string): Promise<boolean>;

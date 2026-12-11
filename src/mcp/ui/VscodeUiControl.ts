@@ -4,7 +4,11 @@
  * objects the panels use; nothing here talks to an ACP connection.
  */
 import { type HarnessRegistry } from '../../harness/HarnessRegistry';
-import { type LinkService } from '../../links/LinkService';
+import {
+  type BranchGraphOutcome,
+  type FileDiffOutcome,
+  type LinkService,
+} from '../../links/LinkService';
 import { modelLabel } from '../../model/config';
 import { type SessionService } from '../../model/SessionService';
 import { type SessionStore } from '../../model/SessionStore';
@@ -144,7 +148,7 @@ export class VscodeUiControl implements UiControlPort {
     return this.d.links.openLocation(file, line);
   }
 
-  openFileDiff(sessionId: string, file: string): Promise<void> {
+  openFileDiff(sessionId: string, file: string): Promise<FileDiffOutcome> {
     return this.d.links.openFileDiff(sessionId, file);
   }
 
@@ -155,7 +159,7 @@ export class VscodeUiControl implements UiControlPort {
     return this.d.links.openAllChanges(sessionId, keep);
   }
 
-  openBranchGraph(sessionId: string): Promise<void> {
+  openBranchGraph(sessionId: string): Promise<BranchGraphOutcome> {
     return this.d.links.openBranchGraph(sessionId);
   }
 

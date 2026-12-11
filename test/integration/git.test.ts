@@ -192,7 +192,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
   });
 
   test('file diff opens against the merge-base; added and deleted files get an empty side', async () => {
-    await api.links.openFileDiff(S, path.join(repo, 'a.txt'));
+    assert.equal(await api.links.openFileDiff(S, path.join(repo, 'a.txt')), 'merge-base');
     let input = activeTab()?.input;
     assert.ok(input instanceof vscode.TabInputTextDiff, 'a diff editor');
     assert.equal(input.original.scheme, 'git');
@@ -209,11 +209,16 @@ suite('Git integration and links (integration, temp repositories)', function () 
     assert.ok(input instanceof vscode.TabInputTextDiff);
     assert.equal(input.original.scheme, 'sunbeam-edit', 'added: empty left side');
 
-    await api.links.openFileDiff(S, path.join(repo, 'c.txt'));
+    assert.equal(await api.links.openFileDiff(S, path.join(repo, 'c.txt')), 'merge-base');
     input = activeTab()?.input;
     assert.ok(input instanceof vscode.TabInputTextDiff);
     assert.equal(input.original.scheme, 'git');
     assert.equal(input.modified.scheme, 'sunbeam-edit', 'deleted: empty right side');
+
+    // #158: a file on neither side opens nothing (it used to open a diff of two empty documents).
+    const tabsBefore = vscode.window.tabGroups.all.flatMap((g) => g.tabs).length;
+    assert.equal(await api.links.openFileDiff(S, path.join(repo, 'never-existed.txt')), 'nothing');
+    assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).length, tabsBefore);
 
     await api.links.openChangesVsHead(path.join(repo, 'a.txt'));
     input = activeTab()?.input;
@@ -379,6 +384,21 @@ suite('Git integration and links (integration, temp repositories)', function () 
   test('the built-in Source Control Graph command exists and opens', async () => {
     const commands = await vscode.commands.getCommands(true);
     assert.ok(commands.includes('workbench.scm.history.focus'));
-    await api.links.openInBuiltInGraph(S);
+    assert.equal(await api.links.openInBuiltInGraph(S), 'builtin');
+  });
+
+  test('a session outside any git repository gets no graph (#158)', async () => {
+    const plain = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-158-plain-')));
+    const id = `${S}-plain`;
+    api.store.addSession(record(id, plain, {}), { connected: false });
+    try {
+      assert.equal(await api.links.openBranchGraph(id), 'no-repository');
+      await fs.writeFile(path.join(plain, 'f.txt'), 'x');
+      assert.equal(await api.links.openFileDiff(id, path.join(plain, 'f.txt')), 'file');
+      assert.equal(await api.links.openFileDiff(id, path.join(plain, 'gone.txt')), 'nothing');
+    } finally {
+      api.store.removeSession(id);
+      await fs.rm(plain, { recursive: true, force: true });
+    }
   });
 });

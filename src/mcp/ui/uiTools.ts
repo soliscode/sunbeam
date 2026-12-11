@@ -26,6 +26,8 @@ const CHANGE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fal
 const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
 
 const ok = (message: string) => json({ ok: true, message });
+/** A navigation result: what actually opened. */
+const opened = (what: string, message: string) => json({ ok: true, opened: what, message });
 const cancelled = (message: string) => json({ ok: false, cancelled: true, message });
 
 function promptSummary(p: PromptInfo) {
@@ -508,8 +510,25 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
       if (!id) return toolError('This session is still starting; try again in a moment.');
       const file = await fileInRoots(path);
       if (!file) return toolError(`${path} is outside the session's folders.`);
-      await port.openFileDiff(id, file);
-      return ok(`Opened the diff of ${file}.`);
+      switch (await port.openFileDiff(id, file)) {
+        case 'merge-base':
+          return opened('diff', `Opened the diff of ${file} against the merge-base.`);
+        case 'agent-text':
+          return opened(
+            'diff',
+            `No git merge-base for ${file}; opened your previous text of it against the working tree.`,
+          );
+        case 'file':
+          return opened(
+            'file',
+            `No diff is available for ${file} (not in a git repository, and no earlier text is known); ` +
+              'opened the file instead.',
+          );
+        case 'nothing':
+          return toolError(
+            `Nothing to show: ${file} exists neither at the merge-base nor in the working tree.`,
+          );
+      }
     },
   );
 
@@ -534,8 +553,16 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
       const outside = shown.hidden
         ? ` ${shown.hidden} changed file${shown.hidden === 1 ? '' : 's'} outside this session's folders left out.`
         : '';
-      if (!shown.shown) return ok(`No changes in this session's folders.${outside}`);
-      return ok(`Opened ${shown.shown} changed file${shown.shown === 1 ? '' : 's'}.${outside}`);
+      if (!shown.shown)
+        return json({
+          ok: true,
+          opened: false,
+          message: `No changes in this session's folders; nothing was opened.${outside}`,
+        });
+      return opened(
+        'changes',
+        `Opened ${shown.shown} changed file${shown.shown === 1 ? '' : 's'}.${outside}`,
+      );
     },
   );
 
@@ -552,8 +579,22 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
     async () => {
       const id = callerId();
       if (!id) return toolError('This session is still starting; try again in a moment.');
-      await port.openBranchGraph(id);
-      return ok('Opened the branch graph.');
+      switch (await port.openBranchGraph(id)) {
+        case 'gitlens':
+          return opened('gitlens', "Opened this session's branch in the GitLens Commit Graph.");
+        case 'builtin':
+          return opened(
+            'builtin',
+            "Opened VS Code's Source Control Graph for this session's repository.",
+          );
+        case 'unavailable':
+          return toolError(
+            'No commit graph is available: GitLens is not installed and the Source Control Graph command ' +
+              'was not found. Nothing was opened.',
+          );
+        case 'no-repository':
+          return toolError('This session is not in a git repository. Nothing was opened.');
+      }
     },
   );
 }
