@@ -62,6 +62,9 @@ export interface FormPrefill {
   folder: string;
   /** #33: the closed session the new one replaces; absent for a plain folder prefill (#61). */
   replaces?: { sessionId: string; title: string } | undefined;
+  /** #158: a title and first prompt proposed by an agent through the Sunbeam MCP server. */
+  title?: string | undefined;
+  prompt?: string | undefined;
 }
 
 export interface FormLookups {
@@ -137,10 +140,12 @@ export class NewSessionFormModel {
       '';
     this.branch = this.defaultBranch();
     // #34: a replacement starts with the replaced session's title.
-    if (this.prefill?.replaces?.title) {
-      this.title = this.prefill.replaces.title;
+    const title = this.prefill?.title?.trim() || this.prefill?.replaces?.title;
+    if (title) {
+      this.title = title;
       this.titleEdited = true;
     }
+    if (this.prefill?.prompt) this.prompt = this.prefill.prompt;
     await this.folderChanged();
     this.deriveTitle();
   }

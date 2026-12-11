@@ -19,7 +19,11 @@ import { type SessionLive, type SessionRecord, temporaryOf } from '../model/type
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
 import { inheritedOrigin } from '../model/replaceSession';
-import { type NewSessionPlan, RECENT_HARNESSES_KEY } from './newSession/formModel';
+import {
+  type FormPrefill,
+  type NewSessionPlan,
+  RECENT_HARNESSES_KEY,
+} from './newSession/formModel';
 import { NewSessionForms } from './newSession/NewSessionForms';
 import { pushRecent } from './newSessionPresentation';
 import {
@@ -662,6 +666,11 @@ export class SessionsPanel implements vscode.Disposable {
       folder: session.record.cwd,
       replaces: { sessionId: session.id, title: sessionTitle(session) },
     });
+  }
+
+  /** #158: the New Session form prefilled by an agent (Sunbeam MCP server); the user starts the session. */
+  async openNewSessionForm(prefill: FormPrefill): Promise<void> {
+    await this.newSessionForms.open((plan) => this.submitPlan(plan), prefill);
   }
 
   private async submitPlan(plan: NewSessionPlan): Promise<boolean> {

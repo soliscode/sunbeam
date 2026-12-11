@@ -13,6 +13,7 @@ import {
   type LibraryEditorWebviewMessage,
   type RenderedLibraryEditor,
 } from '../chat/webview/promptLibraryProtocol';
+import { type ProposalOutcome } from '../mcp/ui/uiControl';
 import { nameError } from '../prompts/libraryModel';
 import { type PromptLibrary } from '../prompts/PromptLibrary';
 import { sourceLabel } from '../prompts/presentation';
@@ -130,9 +131,17 @@ function editorHtml(webview: vscode.Webview, dist: vscode.Uri, nonce: string): s
 </html>`;
 }
 
+/** A prompt proposed by an agent through the Sunbeam MCP server (#158), shown prefilled for the user to review. */
+interface Proposal {
+  fields: LibraryEditorFields;
+  target: LibraryEditorTarget;
+  settle(outcome: ProposalOutcome): void;
+}
+
 class EditorPanel {
   ready = false;
   rendered: RenderedLibraryEditor | undefined;
+  proposal: Proposal | undefined;
   private readonly testMessages = new Map<number, LibraryEditorHostMessage>();
   private testSeq = 0;
 
@@ -179,10 +188,43 @@ export class PromptLibraryEditors implements vscode.Disposable {
       void vscode.window.showWarningMessage('That prompt no longer exists.');
       return;
     }
+    this.create(key, prompt?.name);
+  }
+
+  /**
+   * #158: opens the editor prefilled with an agent's proposal for prompt `id` (a new prompt without one) and
+   * resolves when the user saves it or closes the editor. Nothing is written until the user clicks Save. An editor
+   * already open for that prompt is left alone (`busy`), so the user's unsaved edits are never replaced.
+   */
+  propose(
+    id: string | undefined,
+    fields: LibraryEditorFields,
+    target: LibraryEditorTarget = 'user',
+  ): Promise<ProposalOutcome> {
+    const key = id ?? NEW;
+    if (this.panels.has(key)) return Promise.resolve({ outcome: 'busy' });
+    if (id !== undefined && !this.deps.library.get(id))
+      return Promise.reject(new Error(`No prompt with id "${id}".`));
+    return new Promise((resolve) => {
+      let settled = false;
+      const editor = this.create(key, fields.name || undefined);
+      editor.proposal = {
+        fields,
+        target,
+        settle: (outcome) => {
+          if (settled) return;
+          settled = true;
+          resolve(outcome);
+        },
+      };
+    });
+  }
+
+  private create(key: string, name: string | undefined): EditorPanel {
     const dist = vscode.Uri.joinPath(this.deps.extensionUri, 'dist');
     const panel = vscode.window.createWebviewPanel(
       VIEW_TYPE,
-      prompt ? `Prompt: ${prompt.name}` : 'New Prompt',
+      key !== NEW && name ? `Prompt: ${name}` : 'New Prompt',
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [dist] },
     );
@@ -202,10 +244,23 @@ export class PromptLibraryEditors implements vscode.Disposable {
     panel.onDidDispose(() => {
       subscription.dispose();
       if (this.panels.get(editor.key) === editor) this.panels.delete(editor.key);
+      editor.proposal?.settle({ outcome: 'cancelled' });
     });
+    return editor;
   }
 
-  private init(key: string): LibraryEditorInit | undefined {
+  private init(editor: EditorPanel): LibraryEditorInit | undefined {
+    const init = this.initFor(editor.key);
+    const proposal = editor.proposal;
+    if (!init || !proposal) return init;
+    // The agent's draft replaces the stored fields; its target is offered first.
+    const targets = [...init.targets].sort(
+      (a, b) => Number(b.value === proposal.target) - Number(a.value === proposal.target),
+    );
+    return { ...init, fields: { ...proposal.fields }, targets };
+  }
+
+  private initFor(key: string): LibraryEditorInit | undefined {
     const { library } = this.deps;
     const variables = PROMPT_VARIABLES.map((v) => ({ name: v.name, description: v.description }));
     const harnesses = this.deps.harnesses();
@@ -255,7 +310,7 @@ export class PromptLibraryEditors implements vscode.Disposable {
     switch (msg.type) {
       case 'ready': {
         editor.ready = true;
-        const init = this.init(editor.key);
+        const init = this.init(editor);
         if (!init) {
           editor.panel.dispose();
           return;
@@ -278,7 +333,7 @@ export class PromptLibraryEditors implements vscode.Disposable {
           editor.post({ type: 'error', message: problem });
           return;
         }
-        await library.save(
+        const savedId = await library.save(
           id,
           {
             ...msg.fields,
@@ -287,6 +342,7 @@ export class PromptLibraryEditors implements vscode.Disposable {
           },
           target,
         );
+        editor.proposal?.settle({ outcome: 'saved', id: savedId, name: msg.fields.name.trim() });
         editor.panel.dispose();
         return;
       }
@@ -302,7 +358,7 @@ export class PromptLibraryEditors implements vscode.Disposable {
           );
         if (!ok) return;
         await library.reset(p.id);
-        const init = this.init(editor.key);
+        const init = this.initFor(editor.key);
         if (init) editor.post({ type: 'init', init, testMode: this.deps.testMode === true });
         editor.panel.title = `Prompt: ${init?.fields.name ?? p.name}`;
         return;
