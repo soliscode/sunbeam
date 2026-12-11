@@ -296,6 +296,16 @@ suite('harness resolution', () => {
     );
     assert.equal(
       await findExecutable('agy', {
+        platform: 'darwin',
+        isExecutable: (f) => Promise.resolve(f === 'bin/agy' || f === 'agy'),
+        pathEnv: '.:bin',
+        extraDirs: [],
+      }),
+      undefined,
+      'relative PATH entries are never searched',
+    );
+    assert.equal(
+      await findExecutable('agy', {
         platform: 'win32',
         isExecutable,
         pathEnv: 'C:\\Windows;C:\\Tools',

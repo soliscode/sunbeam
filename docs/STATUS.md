@@ -400,9 +400,12 @@ skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/n
 - A detected CLI gives the harness `source: 'local'` and replaces the registry launch and binary install; it also
   works offline and on platforms with no registry binary (Windows). The registry metadata stays, without
   `distributionKind`; Show Harnesses hides the registry version for a local harness.
+- **Workspace Trust (review finding):** the probe runs an executable found on PATH, so detection is skipped in
+  Restricted Mode (like every agent launch) and runs when trust is granted (`onDidGrantWorkspaceTrust` → rebuild).
+  Relative PATH entries (`.`, `node_modules/.bin`) are never searched. Only the newest detection's result is kept.
 - **Implementation choices:**
-  - Detection runs per registry refresh, not per settings change; installing `agy` takes effect after a reload or
-    Refresh Registry.
+  - Detection runs per registry refresh (and trust grant), not per settings change; installing `agy` takes effect
+    after a reload or Refresh Registry.
   - Antigravity sessions created with the registry binary live in `~/.gemini/antigravity-acp` and are refused by
     `agy acp`; #152's remembered failure shows Start new session here.
 - **Gate (2026-12-10):** `npm run check:full` passed (464 unit, 161 integration, VSIX smoke).

@@ -16,7 +16,10 @@ export interface FindExecutableOptions {
   isExecutable: (file: string) => Promise<boolean>;
 }
 
-/** First executable named `name` on `PATH`, then in `extraDirs` (`name.exe` on Windows). */
+/**
+ * First executable named `name` on `PATH`, then in `extraDirs` (`name.exe` on Windows). Relative directories
+ * (`.`, `node_modules/.bin`) are skipped: they would resolve against a folder the user may not trust.
+ */
 export async function findExecutable(
   name: string,
   opts: FindExecutableOptions,
@@ -24,7 +27,9 @@ export async function findExecutable(
   const sep = opts.platform === 'win32' ? ';' : ':';
   const paths = opts.platform === 'win32' ? path.win32 : path.posix;
   const file = opts.platform === 'win32' ? `${name}.exe` : name;
-  const dirs = [...(opts.pathEnv ?? '').split(sep), ...opts.extraDirs].filter((d) => d.trim());
+  const dirs = [...(opts.pathEnv ?? '').split(sep), ...opts.extraDirs].filter((d) =>
+    paths.isAbsolute(d),
+  );
   for (const dir of new Set(dirs)) {
     const candidate = paths.join(dir, file);
     if (await opts.isExecutable(candidate)) return candidate;
