@@ -113,7 +113,29 @@ async function isDirectory(p: string): Promise<boolean> {
 
 /** The part of `ConnectionManager` the service needs (keeps this module VS Code-free and testable). */
 interface ConnectionProvider {
-  connect(harnessId: string, sessionCwd: string, forSession?: string): Promise<AcpConnection>;
+  /** `variant`: the implementation that created the session (#150); undefined = the harness's preferred one. */
+  connect(
+    harnessId: string,
+    sessionCwd: string,
+    forSession?: string,
+    variant?: LaunchVariant,
+  ): Promise<AcpConnection>;
+}
+
+type LaunchVariant = NonNullable<SessionRecord['launchVariant']>;
+
+/** #150: the recorded implementation of a record, if well-formed (records come from storage). */
+function launchVariantOf(record: SessionRecord): LaunchVariant | undefined {
+  const v: unknown = record.launchVariant;
+  return v === 'local' || v === 'registry' ? v : undefined;
+}
+
+/**
+ * #150: a resume/load the local CLI refused for a record from before `launchVariant` was recorded; the session
+ * may come from the registry binary, so the reconnect is tried once more with it before the failure is kept.
+ */
+interface LegacyRetry {
+  error: unknown;
 }
 
 /**
@@ -367,6 +389,7 @@ export class SessionService {
       // #34: new sessions keep the title they were created with; the agent's title is not used.
       ...(start.title?.trim() ? { titleOverride: start.title.trim() } : {}),
       ...(start.temporary ? { temporary: start.temporary } : {}),
+      ...(connection.launchVariant ? { launchVariant: connection.launchVariant } : {}),
       fixedTitle: true,
       archived: false,
       createdAt: at,
@@ -695,7 +718,7 @@ export class SessionService {
     return this.reconnect(id);
   }
 
-  private async doReconnect(id: string): Promise<ReconnectOutcome> {
+  private async doReconnect(id: string, legacyRetry?: LegacyRetry): Promise<ReconnectOutcome> {
     const { store, logger, transcripts } = this.options;
     const node = this.requireTopLevel(id, 'Reconnecting');
     if (node.connected) return 'alreadyConnected';
@@ -704,11 +727,19 @@ export class SessionService {
       store.setIssue(id, { kind: 'missingFolder', path: cwd });
       return 'missingFolder';
     }
+    const recordedVariant = launchVariantOf(node.record);
     let connection: AcpConnection;
     try {
-      connection = await this.options.connections.connect(harnessId, cwd, id);
+      connection = await this.options.connections.connect(
+        harnessId,
+        cwd,
+        id,
+        recordedVariant ?? (legacyRetry ? 'registry' : undefined),
+      );
     } catch (err) {
       logger.warn(`Reconnecting ${id} failed: ${errorMessage(err)}`);
+      // #150: the registry binary cannot start either; the local CLI's refusal is the answer.
+      if (legacyRetry) return this.rememberRefusal(id, legacyRetry.error);
       store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
       return 'failed';
     }
@@ -769,6 +800,9 @@ export class SessionService {
       });
       store.setConnected(id, true);
       if (current.record.reconnectFailed) store.updateRecord(id, { reconnectFailed: undefined });
+      // #150: an older record learns which implementation holds it.
+      if (connection.launchVariant && connection.launchVariant !== recordedVariant)
+        store.updateRecord(id, { launchVariant: connection.launchVariant });
       this.applySetup({ ...setup, sessionId: id });
       store.addDivider(id, replay ? 'History replayed by the agent — reconnected' : 'Reconnected');
       this.scheduleCache(id);
@@ -785,15 +819,28 @@ export class SessionService {
       transcripts?.cancel(id);
       if (replay) await this.rehydrate(id);
       store.setConnected(id, false);
-      store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
+      const refused = errorCode(err) !== undefined;
+      // #150: an older record the local CLI refused may belong to the registry binary; try it once.
+      if (refused && !recordedVariant && !legacyRetry && connection.launchVariant === 'local') {
+        logger.info(`Session ${id}: the local CLI refused it; trying the registry binary`);
+        return this.doReconnect(id, { error: err });
+      }
       // #152: the agent refused (e.g. codex-acp "no rollout found"); retrying on every load would fail again.
       // A crash or a closed connection has no JSON-RPC error code and may well work next time.
-      if (errorCode(err) !== undefined)
-        store.updateRecord(id, {
-          reconnectFailed: { at: this.now().toISOString(), message: errorMessage(err) },
-        });
+      if (refused) return this.rememberRefusal(id, err);
+      store.setIssue(id, { kind: 'failed', message: errorMessage(err) });
       return 'failed';
     }
+  }
+
+  /** #152: shows the agent's refusal and keeps it, so automatic reconnects stop retrying the session. */
+  private rememberRefusal(id: string, err: unknown): ReconnectOutcome {
+    const message = errorMessage(err);
+    this.options.store.setIssue(id, { kind: 'failed', message });
+    this.options.store.updateRecord(id, {
+      reconnectFailed: { at: this.now().toISOString(), message },
+    });
+    return 'failed';
   }
 
   /**

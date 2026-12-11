@@ -166,6 +166,7 @@ interface SessionRecord {            // persisted
   };
   neverPrompted?: true;              // #152: started by Sunbeam, no prompt sent yet (reconnect starts it fresh)
   reconnectFailed?: { at: string; message: string }; // #152: the agent refused the last resume/load
+  launchVariant?: 'local' | 'registry'; // #150: implementation that created it (agy acp vs registry binary)
 }
 interface SessionLive {              // runtime
   record: SessionRecord;

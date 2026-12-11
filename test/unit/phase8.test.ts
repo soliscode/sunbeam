@@ -433,7 +433,14 @@ interface Rig {
   connections: AcpConnection[];
   launches: number;
   peak: number;
+  /** Implementations launched, in order (`-` when the harness has none; #150). */
+  variants: string[];
+  /** The implementation a launch without a variant uses (#150). */
+  preferred: 'local' | 'registry';
 }
+
+/** #150: a harness with two implementations; each is a mock scenario. */
+type VariantScenarios = Record<string, { local: string; registry: string }>;
 
 /** A "window": store + service over shared persistence. The harness id is the mock scenario name. */
 function window(
@@ -441,6 +448,7 @@ function window(
   cacheDir: string,
   concurrency = 3,
   log?: { sinks: SessionLogSinks; level: TrafficLevel },
+  variantScenarios: VariantScenarios = {},
 ): Rig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
@@ -453,6 +461,8 @@ function window(
     connections: [],
     launches: 0,
     peak: 0,
+    variants: [],
+    preferred: 'local',
     service: undefined as unknown as SessionService,
   };
   let active = 0;
@@ -473,15 +483,19 @@ function window(
     ),
     transcripts: new TranscriptCache(cacheDir, logger, 1),
     connections: {
-      connect: async (harnessId, cwd, forSession) => {
+      connect: async (harnessId, cwd, forSession, variant) => {
         rig.launches++;
+        const scenarios = variantScenarios[harnessId];
+        const launchVariant = scenarios ? (variant ?? rig.preferred) : undefined;
+        rig.variants.push(launchVariant ?? '-');
         active++;
         rig.peak = Math.max(rig.peak, active);
         try {
           const c = await AcpConnection.start({
             harnessId,
             harnessName: harnessId,
-            launch: mockLaunch(harnessId),
+            launch: mockLaunch(launchVariant ? scenarios![launchVariant] : harnessId),
+            launchVariant,
             processCwd: cwd,
             preferV2: harnessId.endsWith('-v2'),
             clientInfo: { name: 'test', title: 'Test', version: '0' },
@@ -543,8 +557,9 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     kv: Map<string, unknown>,
     concurrency?: number,
     log?: { sinks: SessionLogSinks; level: TrafficLevel },
+    variantScenarios?: VariantScenarios,
   ) => {
-    const r = window(kv, cacheDir, concurrency, log);
+    const r = window(kv, cacheDir, concurrency, log, variantScenarios);
     rigs.push(r);
     return r;
   };
@@ -854,6 +869,67 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     // Reconnect All (the command) and Reconnect still try.
     assert.deepEqual(await third.service.reconnectAll(), ['failed']);
     assert.equal(third.launches, 1);
+  });
+
+  // #150: `agy acp` (local) and the registry binary keep separate session stores. `reconnect-no-rollout` refuses
+  // every resume (the other store's sessions), `reconnect-resume` accepts any.
+  const AGY: VariantScenarios = {
+    agy: { local: 'reconnect-no-rollout', registry: 'reconnect-resume' },
+    'agy-none': { local: 'reconnect-no-rollout', registry: 'reconnect-no-rollout' },
+  };
+
+  test('a session reconnects with the implementation that created it (#150)', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv, undefined, undefined, AGY);
+    before.preferred = 'registry'; // agy not installed yet
+    const s = await before.service.startSession('agy', dir);
+    await before.service.prompt(s.id, 'hello');
+    assert.equal(before.store.getSession(s.id)?.record.launchVariant, 'registry');
+    before.preferred = 'local'; // agy installed
+    const local = await before.service.startSession('agy', dir);
+    assert.equal(local.record.launchVariant, 'local');
+    const plain = await before.service.startSession('reconnect-resume', dir);
+    assert.equal(
+      plain.record.launchVariant,
+      undefined,
+      'harnesses without a local CLI record none',
+    );
+    await closeWindow(before);
+
+    const after = open(kv, undefined, undefined, AGY);
+    await after.service.restore();
+    assert.equal(await after.service.reconnect(s.id), 'resumed');
+    assert.deepEqual(after.variants, ['registry'], 'the registry binary, though agy is preferred');
+  });
+
+  test('an older record the local CLI refuses is tried with the registry binary (#150)', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv, undefined, undefined, AGY);
+    before.preferred = 'registry';
+    const s = await before.service.startSession('agy', dir);
+    const none = await before.service.startSession('agy-none', dir);
+    for (const id of [s.id, none.id]) {
+      await before.service.prompt(id, 'hello');
+      before.store.updateRecord(id, { launchVariant: undefined }); // recorded before #150
+    }
+    await closeWindow(before);
+
+    const after = open(kv, undefined, undefined, AGY);
+    await after.service.restore();
+    assert.equal(await after.service.reconnect(s.id), 'resumed');
+    assert.deepEqual(after.variants, ['local', 'registry']);
+    const node = after.store.getSession(s.id)!;
+    assert.equal(node.record.launchVariant, 'registry', 'learned for the next reconnect');
+    assert.equal(node.record.reconnectFailed, undefined, 'the local refusal is not kept');
+    assert.equal(node.issue, undefined);
+
+    // Refused by both: the failure is kept (#152), after one try each.
+    assert.equal(await after.service.reconnect(none.id), 'failed');
+    assert.deepEqual(after.variants.slice(2), ['local', 'registry']);
+    const failed = after.store.getSession(none.id)!;
+    assert.match(failed.record.reconnectFailed?.message ?? '', /no rollout found/);
+    assert.equal(failed.record.launchVariant, undefined);
+    assert.equal(after.store.get(none.id)?.state, 'unknown');
   });
 
   test('a successful reconnect clears a remembered failure (#152)', async () => {

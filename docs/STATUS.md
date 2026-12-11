@@ -73,6 +73,8 @@ above are deliberate policy, not suppressions.
 - **User decisions (#150, 2026-12-10):** look up `agy` on PATH, then `~/.local/bin`; use it when `agy acp --help`
   exits 0, without a version comparison; keep `agy`'s default data dir (`~/.gemini/antigravity-cli`, shared with the
   CLI); partial settings `args` are appended after `acp`; the registry entry still supplies icon and description.
+- New record field `launchVariant` (overview §5): sessions reconnect with the implementation that created them
+  (review finding on PR #155).
 
 ### 2026-12-10 — Reconnecting sessions the agent cannot resume (overview §5, §8 Persistence; #152)
 
@@ -397,7 +399,7 @@ skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/n
   `.local/bin`. `harness/localCli.ts` finds it (PATH, then the home dirs; `agy.exe` on Windows) and runs the probe
   (5 s timeout). `HarnessRegistry.refresh` detects alongside the registry load (window load, Refresh Registry,
   registry URL change) and logs the CLI it uses; `rebuild` passes the result to `buildHarnessDefinitions`.
-- A detected CLI gives the harness `source: 'local'` and replaces the registry launch and binary install; it also
+- A detected CLI gives the harness `source: 'local'` and is launched for new sessions instead of the registry; it also
   works offline and on platforms with no registry binary (Windows). The registry metadata stays, without
   `distributionKind`; Show Harnesses hides the registry version for a local harness.
 - **Workspace Trust (review finding):** the probe runs an executable found on PATH, so detection is skipped in
@@ -406,9 +408,18 @@ skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/n
 - **Implementation choices:**
   - Detection runs per registry refresh (and trust grant), not per settings change; installing `agy` takes effect
     after a reload or Refresh Registry.
-  - Antigravity sessions created with the registry binary live in `~/.gemini/antigravity-acp` and are refused by
-    `agy acp`; #152's remembered failure shows Start new session here.
-- **Gate (2026-12-10):** `npm run check:full` passed (464 unit, 161 integration, VSIX smoke).
+- **Per-session implementation (review finding):** `agy acp` and the registry binary keep separate session stores
+  (`~/.gemini/antigravity-cli` vs `antigravity-acp`), so installing `agy` must not strand older sessions.
+  - The resolved harness keeps the registry option as `registryFallback` next to the preferred local launch;
+    `launchVariant` says which one `launch`/`install` start (`registry` for built-ins with a local CLI that is not
+    installed). A settings `command` clears both and wins for every session; partial settings apply to both.
+  - `ConnectionManager.connect(…, variant)` picks the implementation (`withLaunchVariant`) and the connection
+    carries it; new sessions record it as `SessionRecord.launchVariant`, and reconnects ask for that one.
+  - Older records (no `launchVariant`) reconnect with the preferred launch; if the local CLI refuses the
+    resume/load (JSON-RPC error), the registry binary is tried once in the same attempt (installed first if needed)
+    before #152 keeps the failure. A successful reconnect records the variant that worked.
+  - If the recorded `local` CLI is no longer installed, the registry binary is launched; its refusal is kept (#152).
+- **Gate (2026-12-10):** `npm run check:full` passed (467 unit, 161 integration, VSIX smoke).
 
 ## #152 — Codex session with no turns cannot be reconnected ✅
 

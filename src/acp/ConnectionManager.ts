@@ -1,7 +1,8 @@
 import os from 'node:os';
 import * as vscode from 'vscode';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
-import { type HarnessDefinition } from '../harness/types';
+import { withLaunchVariant } from '../harness/resolve';
+import { type HarnessDefinition, type LaunchVariant } from '../harness/types';
 import { Emitter } from '../util/emitter';
 import { type Logger } from '../util/logger';
 import { AcpConnection, type AuthHandler } from './AcpConnection';
@@ -82,15 +83,18 @@ export class ConnectionManager implements vscode.Disposable {
   /**
    * Launches the harness and initializes ACP. Requires a trusted workspace. `forSession` names the session a
    * reconnect is for, so its protocol log goes to that session's channel even if the reconnect fails early.
+   * `variant` picks the implementation that created the session (#150); a settings command still wins.
    */
   async connect(
     harnessId: string,
     sessionCwd: string,
     forSession?: string,
+    variant?: LaunchVariant,
   ): Promise<AcpConnection> {
     if (!vscode.workspace.isTrusted) throw new WorkspaceTrustError();
-    const def = this.options.registry.get(harnessId);
-    if (!def) throw new Error(`Unknown harness "${harnessId}"`);
+    const resolved = this.options.registry.get(harnessId);
+    if (!resolved) throw new Error(`Unknown harness "${harnessId}"`);
+    const def = withLaunchVariant(resolved, variant);
     const launch = await this.options.registry.prepareLaunch(def, sessionCwd);
     const preferV2 =
       vscode.workspace.getConfiguration('sunbeam').get<boolean>('experimental.protocolV2', false) &&
@@ -107,6 +111,7 @@ export class ConnectionManager implements vscode.Disposable {
       harnessId: def.id,
       harnessName: def.displayName,
       launch,
+      launchVariant: def.launchVariant,
       processCwd: processCwdFor(def, sessionCwd),
       preferV2,
       clientInfo: this.options.clientInfo,

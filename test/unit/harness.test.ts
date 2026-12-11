@@ -17,6 +17,7 @@ import {
   expandTemplate,
   platformKey,
   resolveRegistryLaunch,
+  withLaunchVariant,
 } from '../../src/harness/resolve';
 import { type RegistryDocument } from '../../src/harness/types';
 
@@ -270,6 +271,56 @@ suite('harness resolution', () => {
     assert.deepEqual(partial[2]!.launch?.args, ['acp', '--sandbox']);
     assert.deepEqual(partial[2]!.launch.env, { A: '1' });
     assert.equal(partial[2]!.install, undefined);
+  });
+
+  test('the registry launch stays as a fallback for the sessions it created (#150)', () => {
+    const registryOnly = buildHarnessDefinitions(REGISTRY, [], 'darwin-aarch64');
+    assert.equal(registryOnly[2]!.launchVariant, 'registry');
+    assert.equal(registryOnly[0]!.launchVariant, undefined, 'only harnesses with a local CLI');
+    assert.equal(
+      withLaunchVariant(registryOnly[2]!, 'local'),
+      registryOnly[2],
+      'no agy: unchanged',
+    );
+
+    const local = buildHarnessDefinitions(REGISTRY, [], 'darwin-aarch64', undefined, {
+      antigravity: '/bin/agy',
+    })[2]!;
+    assert.equal(local.launchVariant, 'local');
+    assert.equal(withLaunchVariant(local, undefined), local);
+    assert.equal(withLaunchVariant(local, 'local'), local);
+    const registry = withLaunchVariant(local, 'registry');
+    assert.equal(registry.launchVariant, 'registry');
+    assert.equal(registry.source, 'registry');
+    assert.equal(registry.launch, undefined);
+    assert.equal(registry.install?.cmd, './agy_acp_server.par');
+    assert.equal(registry.registry?.agentId, 'antigravity-acp', 'install dir keyed by registry id');
+
+    const partial = buildHarnessDefinitions(
+      REGISTRY,
+      [{ id: 'antigravity', args: ['--v'], env: { A: '1' } }],
+      'darwin-aarch64',
+      undefined,
+      { antigravity: '/bin/agy' },
+    )[2]!;
+    assert.deepEqual(partial.launch?.args, ['acp', '--v']);
+    const partialRegistry = withLaunchVariant(partial, 'registry');
+    assert.deepEqual(partialRegistry.install?.args, ['--v'], 'registry args replace, as before');
+    assert.deepEqual(partialRegistry.install.env, { A: '1' });
+
+    const command = buildHarnessDefinitions(
+      REGISTRY,
+      [{ id: 'antigravity', command: '/opt/acp' }],
+      'darwin-aarch64',
+      undefined,
+      { antigravity: '/bin/agy' },
+    )[2]!;
+    assert.equal(command.launchVariant, undefined);
+    assert.equal(
+      withLaunchVariant(command, 'registry').launch?.command,
+      '/opt/acp',
+      'a command wins',
+    );
   });
 
   test('findExecutable searches PATH, then the extra dirs (#150)', async () => {

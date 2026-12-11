@@ -1,4 +1,4 @@
-import { type LaunchSpec } from '../harness/types';
+import { type LaunchSpec, type LaunchVariant } from '../harness/types';
 import { Emitter } from '../util/emitter';
 import { errorMessage, type Logger } from '../util/logger';
 import { ClientHandlers, type FileAccess } from './ClientHandlers';
@@ -49,6 +49,8 @@ export interface AcpConnectionOptions {
   harnessId: string;
   harnessName: string;
   launch: LaunchSpec;
+  /** Which implementation of the harness `launch` starts (#150); sessions record it for reconnects. */
+  launchVariant?: LaunchVariant | undefined;
   /** Working directory of the agent process. */
   processCwd: string;
   /** Request ACP v2 (setting `experimental.protocolV2`); falls back to v1 when the agent selects v1. */
@@ -227,6 +229,9 @@ export class AcpConnection {
   }
   get harnessName(): string {
     return this.options.harnessName;
+  }
+  get launchVariant(): LaunchVariant | undefined {
+    return this.options.launchVariant;
   }
   get launch(): LaunchSpec {
     return this.options.launch;
