@@ -405,7 +405,7 @@ skills, and reuses the CLI login (verified 2026-12-10: `initialize` + `session/n
     Refresh Registry.
   - Antigravity sessions created with the registry binary live in `~/.gemini/antigravity-acp` and are refused by
     `agy acp`; #152's remembered failure shows Start new session here.
-- **Gate (2026-12-10):** pending.
+- **Gate (2026-12-10):** `npm run check:full` passed (464 unit, 161 integration, VSIX smoke).
 
 ## #152 — Codex session with no turns cannot be reconnected ✅
 
