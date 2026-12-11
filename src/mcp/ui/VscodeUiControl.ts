@@ -8,6 +8,7 @@ import { type LinkService } from '../../links/LinkService';
 import { modelLabel } from '../../model/config';
 import { type SessionService } from '../../model/SessionService';
 import { type SessionStore } from '../../model/SessionStore';
+import { temporaryOf } from '../../model/types';
 import { type PromptLibrary } from '../../prompts/PromptLibrary';
 import { type PromptLibraryEditors } from '../../views/PromptLibraryEditors';
 import { type Prompter } from '../../views/Prompter';
@@ -97,6 +98,11 @@ export class VscodeUiControl implements UiControlPort {
         archived: s.record.archived,
         group: s.record.group,
       }));
+  }
+
+  originOf(id: string): string | undefined {
+    const session = this.d.store.getSession(id);
+    return session ? temporaryOf(session.record)?.originId : undefined;
   }
 
   renameSession(id: string, title: string | undefined): void {

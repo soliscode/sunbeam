@@ -14,6 +14,7 @@ import {
   type UiControlBinding,
   type UiControlPort,
 } from '../../src/mcp/ui/uiControl';
+import { ProposalTracker } from '../../src/mcp/ui/proposals';
 import { MemoryLogger } from '../support/fakes';
 
 const IDE_TOOLS = [
@@ -26,6 +27,7 @@ const UI_TOOLS = [
   'archive_session',
   'delete_prompt',
   'get_prompt',
+  'get_prompt_proposal',
   'list_prompts',
   'list_sessions',
   'open_all_changes',
@@ -99,9 +101,18 @@ class FakePort implements UiControlPort {
   prompts(): Promise<PromptInfo[]> {
     return Promise.resolve(this.promptList);
   }
+  /** Set: proposals stay open until `decide` is called (the user has not saved or closed the editor yet). */
+  deferProposals = false;
+  private decideProposal: ((outcome: ProposalOutcome) => void) | undefined;
+  decide(outcome: ProposalOutcome): void {
+    this.decideProposal?.(outcome);
+  }
   proposePrompt(id: string | undefined, draft: PromptDraft, target: 'user' | 'workspace') {
     this.proposed.push({ id, draft, target });
-    return Promise.resolve(this.proposal);
+    if (!this.deferProposals) return Promise.resolve(this.proposal);
+    return new Promise<ProposalOutcome>((resolve) => {
+      this.decideProposal = resolve;
+    });
   }
   canWriteRepositoryPrompts(): boolean {
     return this.repoPrompts;
@@ -116,6 +127,11 @@ class FakePort implements UiControlPort {
   }
   sessions(): SessionInfo[] {
     return this.sessionList;
+  }
+  /** Temporary session id → the session it runs for. */
+  origins = new Map<string, string>();
+  originOf(id: string): string | undefined {
+    return this.origins.get(id);
   }
   renameSession(id: string, title: string | undefined): void {
     this.calls.push(`rename ${id} ${title ?? '<reset>'}`);
@@ -230,12 +246,20 @@ suite('built-in MCP (#158): UI control tools', function () {
   let port: FakePort;
   let caller: string | undefined;
   let client: Awaited<ReturnType<typeof connect>>;
+  let proposals: ProposalTracker;
 
   setup(async () => {
     loopback = new LoopbackMcpServer(new MemoryLogger());
     port = new FakePort();
     caller = 's1';
-    const ui: UiControlBinding = { port, caller: () => caller, roots: ['/w', '/extra'] };
+    proposals = new ProposalTracker();
+    const ui: UiControlBinding = {
+      port,
+      caller: () => caller,
+      roots: ['/w', '/extra'],
+      proposals,
+      proposalWaitMs: 200,
+    };
     client = await connect(loopback, () =>
       createSunbeamMcpServer({ roots: ['/w', '/extra'], ui, version: '0' }),
     );
@@ -252,7 +276,7 @@ suite('built-in MCP (#158): UI control tools', function () {
       createSunbeamMcpServer({
         roots: ['/w'],
         source: noIde,
-        ui: { port, caller: () => 's1', roots: ['/w'] },
+        ui: { port, caller: () => 's1', roots: ['/w'], proposals: new ProposalTracker() },
         version: '0',
       }),
     );
@@ -296,6 +320,58 @@ suite('built-in MCP (#158): UI control tools', function () {
       target: 'workspace',
     });
     assert.match(text(noRepo), /No workspace folder/);
+  });
+
+  test('propose_prompt: an undecided proposal answers pending; get_prompt_proposal learns the outcome', async () => {
+    port.deferProposals = true;
+    const pending = parsed(await client.call('propose_prompt', { name: 'N', body: 'B' }));
+    assert.equal(pending['pending'], true, 'answered before the client gives up');
+    const proposalId = String(pending['proposalId']);
+    assert.equal(
+      parsed(await client.call('get_prompt_proposal', { proposalId }))['pending'],
+      true,
+      'still open',
+    );
+    // The user saves while no call is waiting; the next call reports it.
+    port.decide({ outcome: 'saved', id: 'user:late', name: 'N' });
+    assert.deepEqual(parsed(await client.call('get_prompt_proposal', { proposalId })), {
+      ok: true,
+      saved: { id: 'user:late', name: 'N' },
+    });
+    assert.equal(port.proposed.length, 1, 'never proposed twice');
+    assert.match(
+      text(await client.call('get_prompt_proposal', { proposalId: 'proposal-99' })),
+      /No pending proposal/,
+    );
+  });
+
+  test('get_prompt_proposal: a waiting call returns as soon as the user decides', async () => {
+    port.deferProposals = true;
+    const proposalId = String(
+      parsed(await client.call('propose_prompt', { name: 'N', body: 'B' }))['proposalId'],
+    );
+    const waiting = proposals.wait(proposalId, 5000);
+    port.decide({ outcome: 'cancelled' });
+    assert.deepEqual(await waiting, { outcome: 'cancelled' });
+  });
+
+  test('proposals are per session: another session cannot read them', async () => {
+    port.deferProposals = true;
+    const proposalId = String(
+      parsed(await client.call('propose_prompt', { name: 'N', body: 'B' }))['proposalId'],
+    );
+    const other = await connect(loopback, () =>
+      createSunbeamMcpServer({
+        roots: ['/w'],
+        ui: { port, caller: () => 's2', roots: ['/w'], proposals: new ProposalTracker() },
+        version: '0',
+      }),
+    );
+    try {
+      assert.equal((await other.call('get_prompt_proposal', { proposalId })).isError, true);
+    } finally {
+      await other.close();
+    }
   });
 
   test('propose_prompt: a change keeps the fields it leaves out', async () => {
@@ -385,6 +461,18 @@ suite('built-in MCP (#158): UI control tools', function () {
     await client.call('archive_session', { sessionId: 's3', archived: false });
     assert.deepEqual(port.calls, ['archived s2 true', 'archived s3 false']);
     assert.equal(port.confirms.length, 2, 'restoring asks nothing');
+  });
+
+  test('archive_session: a temporary session never archives the session it runs for', async () => {
+    caller = 'temp-1';
+    port.origins.set('temp-1', 's2');
+    const r = await client.call('archive_session', { sessionId: 's2' });
+    assert.equal(r.isError, true);
+    assert.match(text(r), /cannot archive the session it runs for/);
+    assert.deepEqual(port.calls, []);
+    assert.equal(port.confirms.length, 0, 'refused before asking');
+    await client.call('archive_session', { sessionId: 's1' });
+    assert.deepEqual(port.calls, ['archived s1 true'], 'other sessions still can be');
   });
 
   test('open chat and reveal', async () => {

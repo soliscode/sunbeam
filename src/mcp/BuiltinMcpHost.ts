@@ -11,6 +11,7 @@ import { errorMessage, type Logger } from '../util/logger';
 import { type IdeContextSource } from './ide/ideContext';
 import { createSunbeamMcpServer, SUNBEAM_MCP_NAME } from './ide/ideServer';
 import { type LoopbackMcpServer } from './LoopbackMcpServer';
+import { ProposalTracker } from './ui/proposals';
 import { type UiControlPort } from './ui/uiControl';
 
 /** How the stdio bridge is launched: VS Code's own runtime running `dist/mcpBridge.js`. */
@@ -59,13 +60,15 @@ export class BuiltinMcpHost {
   ): Promise<McpServerSpec | undefined> {
     if (!this.anyGroup()) return undefined;
     const allRoots = [roots.cwd, ...roots.additionalDirectories];
+    // Proposals outlive the per-request server: one tracker for the session's registration.
+    const proposals = new ProposalTracker();
     const factory = () => {
       const groups = this.o.groups();
       const ui = this.o.ui?.();
       return createSunbeamMcpServer({
         roots: allRoots,
         source: groups.ideContext ? this.o.source : undefined,
-        ui: groups.uiControl && ui ? { port: ui, caller, roots: allRoots } : undefined,
+        ui: groups.uiControl && ui ? { port: ui, caller, roots: allRoots, proposals } : undefined,
         version: this.o.version,
       });
     };

@@ -4,6 +4,10 @@
  * unit tested. `VscodeUiControl` implements it.
  */
 
+import { type ProposalOutcome, type ProposalTracker } from './proposals';
+
+export type { ProposalOutcome };
+
 /** Where a prompt lives. */
 type PromptSourceName = 'builtin' | 'user' | 'workspace';
 
@@ -31,10 +35,6 @@ export interface PromptDraft {
   body: string;
   overrides: Record<string, string>;
 }
-
-/** How a proposal ended: saved by the user, closed without saving, or not shown (an editor for it is open). */
-export type ProposalOutcome =
-  { outcome: 'saved'; id: string; name: string } | { outcome: 'cancelled' } | { outcome: 'busy' };
 
 /** A top-level session as agents see it (temporary sessions are not listed). */
 export interface SessionInfo {
@@ -83,6 +83,11 @@ export interface UiControlPort {
   resetPrompt(id: string): Promise<void>;
 
   sessions(): SessionInfo[];
+  /**
+   * The session a temporary session runs for (#134), or undefined for any other session. Closing that original
+   * cancels its temporary runs, so a temporary caller must not archive it.
+   */
+  originOf(id: string): string | undefined;
   renameSession(id: string, title: string | undefined): void;
   setArchived(id: string, archived: boolean): Promise<void>;
   setGroup(id: string, group: string | undefined): void;
@@ -108,4 +113,8 @@ export interface UiControlBinding {
   caller: () => string | undefined;
   /** cwd first, then additionalDirectories. */
   roots: readonly string[];
+  /** This session's prompt proposals still waiting for the user. */
+  proposals: ProposalTracker;
+  /** How long a call waits for the user's decision on a proposal (default `PROPOSAL_WAIT_MS`; tests). */
+  proposalWaitMs?: number | undefined;
 }

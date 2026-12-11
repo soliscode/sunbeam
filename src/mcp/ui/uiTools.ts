@@ -11,6 +11,7 @@ import { type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { keepInRealRoots, resolveInRoots } from '../ide/ideContext';
 import { json, toolError } from '../toolResults';
+import { PROPOSAL_WAIT_MS, type ProposalState } from './proposals';
 import { type PromptInfo, type SessionInfo, type UiControlBinding } from './uiControl';
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
@@ -58,6 +59,31 @@ function sessionSummary(s: SessionInfo, caller: string | undefined) {
   };
 }
 
+/** The tool result for a proposal's state (`undefined`: the id is unknown). */
+function proposalResult(proposalId: string, state: ProposalState | undefined) {
+  switch (state?.outcome) {
+    case 'saved':
+      return json({ ok: true, saved: { id: state.id, name: state.name } });
+    case 'cancelled':
+      return cancelled('The user closed the editor without saving. Nothing changed.');
+    case 'busy':
+      return toolError(
+        'The user already has the editor for this prompt open. Ask them to save or close it first.',
+      );
+    case 'open':
+      return json({
+        ok: false,
+        pending: true,
+        proposalId,
+        message:
+          'The editor is still open and the user has not decided yet. Nothing is saved until they click ' +
+          'Save; call get_prompt_proposal with this proposalId to learn the outcome. Do not propose it again.',
+      });
+    case undefined:
+      return toolError(`No pending proposal "${proposalId}" in this session.`);
+  }
+}
+
 const sessionIdArg = z
   .string()
   .optional()
@@ -66,6 +92,7 @@ const sessionIdArg = z
 /** Registers the uiControl tools on `server`. */
 export function registerUiControlTools(server: McpServer, b: UiControlBinding): void {
   const { port } = b;
+  const waitMs = b.proposalWaitMs ?? PROPOSAL_WAIT_MS;
 
   const findPrompt = async (id: string) => (await port.prompts()).find((p) => p.id === id);
   /** The session `id` names (default: the caller), or an error message. */
@@ -122,9 +149,11 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
       title: 'Propose a prompt',
       description:
         'Creates a Prompt Library prompt (no id) or changes one (id), by opening the Prompt Library editor ' +
-        'prefilled with your text. Nothing is saved until the user reviews it and clicks Save; the call waits ' +
-        'for that and returns the saved id, or cancelled when the user closes the editor. Fields you leave out ' +
-        'keep their current value. Prompt text may use variables such as {{branch}}, {{base}}, {{file}}.',
+        'prefilled with your text. Nothing is saved until the user reviews it and clicks Save. The call waits ' +
+        'for that (up to about 45 seconds) and returns the saved id, or cancelled when the user closes the ' +
+        'editor; if the user has not decided yet it returns pending with a proposalId for ' +
+        'get_prompt_proposal. Fields you leave out keep their current value. Prompt text may use variables ' +
+        'such as {{branch}}, {{base}}, {{file}}.',
       inputSchema: z.object({
         id: z.string().optional().describe('The prompt to change. Leave out to create one.'),
         name: z.string().optional().describe('Required for a new prompt.'),
@@ -160,17 +189,28 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
         body: body ?? existing?.body ?? '',
         overrides: overrides ?? existing?.overrides ?? {},
       };
-      const result = await port.proposePrompt(id, draft, target ?? 'user');
-      switch (result.outcome) {
-        case 'saved':
-          return json({ ok: true, saved: { id: result.id, name: result.name } });
-        case 'cancelled':
-          return cancelled('The user closed the editor without saving. Nothing changed.');
-        case 'busy':
-          return toolError(
-            'The user already has the editor for this prompt open. Ask them to save or close it first.',
-          );
-      }
+      const proposalId = b.proposals.track(port.proposePrompt(id, draft, target ?? 'user'));
+      return proposalResult(proposalId, await b.proposals.wait(proposalId, waitMs));
+    },
+  );
+
+  server.registerTool(
+    'get_prompt_proposal',
+    {
+      title: 'Get prompt proposal',
+      description:
+        'Whether the user saved or closed a prompt that propose_prompt left pending. Waits up to about 45 ' +
+        'seconds for the decision, then answers pending again.',
+      inputSchema: z.object({
+        proposalId: z.string().describe('The proposalId propose_prompt returned.'),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ proposalId }) => {
+      const state = await b.proposals.wait(proposalId, waitMs);
+      return state
+        ? proposalResult(proposalId, state)
+        : toolError(`No pending proposal "${proposalId}" in this session.`);
     },
   );
 
@@ -278,8 +318,14 @@ export function registerUiControlTools(server: McpServer, b: UiControlBinding): 
       const archive = archived ?? true;
       if (s.archived === archive)
         return ok(`"${s.title}" is already ${archive ? 'archived' : 'not archived'}.`);
-      if (archive && s.id === b.caller())
+      const caller = b.caller();
+      if (archive && caller !== undefined && s.id === caller)
         return toolError('A session cannot archive itself: that would end this turn.');
+      // A temporary session (#134) runs for its original: archiving that cancels this run too.
+      if (archive && caller !== undefined && s.id === port.originOf(caller))
+        return toolError(
+          'A temporary session cannot archive the session it runs for: that would cancel this run.',
+        );
       if (
         archive &&
         (s.state === 'running' || s.state === 'requires_action') &&

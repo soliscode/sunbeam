@@ -424,14 +424,21 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
       keeps the fields it leaves out. `target` is `user` or `workspace`; the requested target is listed first.
       The call waits for Save (returns the id) or close (returns cancelled). If an editor for that prompt is already
       open, it answers with an error, so the user's unsaved edits are never replaced.
+    - Bounded wait (own review, P3): a call waits at most 45 seconds (`PROPOSAL_WAIT_MS`, below the common 60 s MCP
+      client timeouts, e.g. Codex's default `tool_timeout_sec`). If the user has not decided by then, it answers
+      `pending` with a `proposalId`; the editor stays open.
+    - `get_prompt_proposal` waits up to 45 seconds again and reports saved, cancelled or still pending. A
+      `ProposalTracker` per session registration (`src/mcp/ui/proposals.ts`) keeps open proposals and the last 20
+      settled ones; a session only sees its own.
     - `delete_prompt`: always confirmed. A built-in is never deleted; an edited built-in is reset instead (also
       confirmed). Required prompts are refused.
   - Sessions (every top-level session in the window, not temporary ones):
     - `list_sessions`: archived sessions on request; the caller has `isCurrentSession`.
     - `rename_session` and `set_session_group`: this session by default.
-    - `archive_session`: never the calling session (it would end the turn). A running session or one waiting for
-      input is archived only after confirmation, like the panel's Archive. Restoring asks nothing. Unlike the
-      panel, no worktree cleanup is offered.
+    - `archive_session`: never the calling session (it would end the turn), and never the original of a calling
+      temporary session (#134: closing the original cancels its runs; own review, P3). A running session or one
+      waiting for input is archived only after confirmation, like the panel's Archive. Restoring asks nothing.
+      Unlike the panel, no worktree cleanup is offered.
     - `open_session_chat` and `reveal_session` (Show in Session Info).
     - `start_session`: harness and preset are checked (an unknown one lists the choices). Then the New Session
       form opens with harness, preset, folder (default: the caller's), title and first prompt prefilled
