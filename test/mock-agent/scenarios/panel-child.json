@@ -10,7 +10,7 @@
       {
         "update": {
           "sessionUpdate": "subagent_update",
-          "sessionId": "child-1",
+          "sessionId": "panel-child-1",
           "title": "Worker",
           "state": {
             "state": "running"
@@ -18,7 +18,7 @@
         }
       },
       {
-        "sessionId": "child-1",
+        "sessionId": "panel-child-1",
         "permission": {
           "toolCall": {
             "toolCallId": "c1",
@@ -36,7 +36,7 @@
       {
         "update": {
           "sessionUpdate": "subagent_update",
-          "sessionId": "child-1",
+          "sessionId": "panel-child-1",
           "state": {
             "state": "idle",
             "stopReason": "end_turn"
