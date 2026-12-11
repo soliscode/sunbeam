@@ -2,6 +2,8 @@ import os from 'node:os';
 import * as vscode from 'vscode';
 import { errorMessage, type Logger } from '../util/logger';
 import { ensureBinaryInstalled } from './binaryInstaller';
+import { BUILTIN_HARNESSES } from './builtins';
+import { detectLocalCommands } from './localCli';
 import { RegistryCache, type RegistryResult } from './registryCache';
 import { buildHarnessDefinitions, describeLaunch, expandLaunch, platformKey } from './resolve';
 import { type HarnessDefinition, type LaunchSpec } from './types';
@@ -26,6 +28,8 @@ export class HarnessRegistry implements vscode.Disposable {
   private readonly cache: RegistryCache;
   private registry?: RegistryResult;
   private definitions: HarnessDefinition[] = [];
+  /** Harness ID → detected local CLI path (#150); re-detected on every registry refresh. */
+  private localCommands: Record<string, string> = {};
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChange = this.emitter.event;
   private readonly disposables: { dispose(): void }[] = [this.emitter];
@@ -44,12 +48,22 @@ export class HarnessRegistry implements vscode.Disposable {
     );
   }
 
-  /** Loads the registry (cache first, network at most daily). Never throws. */
+  /** Loads the registry (cache first, network at most daily) and detects local CLIs. Never throws. */
   async refresh(force = false): Promise<RegistryResult> {
     const url = vscode.workspace
       .getConfiguration('sunbeam')
       .get<string>('registryUrl', DEFAULT_REGISTRY_URL);
-    const result = await this.cache.get(url, { force });
+    const [result, localCommands] = await Promise.all([
+      this.cache.get(url, { force }),
+      detectLocalCommands(BUILTIN_HARNESSES, {
+        pathEnv: process.env['PATH'],
+        userHome: os.homedir(),
+        platform: process.platform,
+      }),
+    ]);
+    this.localCommands = localCommands;
+    for (const [id, command] of Object.entries(localCommands))
+      this.logger.info(`Using the local CLI for ${id}: ${command}`);
     if (result.error) this.logger.warn(result.error + (result.doc ? ' (using cached copy)' : ''));
     else
       this.logger.info(
@@ -73,6 +87,7 @@ export class HarnessRegistry implements vscode.Disposable {
       (message) => {
         this.logger.warn(`Invalid setting: ${message}`);
       },
+      this.localCommands,
     );
     this.emitter.fire();
   }

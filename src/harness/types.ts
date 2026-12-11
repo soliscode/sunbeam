@@ -3,7 +3,8 @@ import { type StartOptionsSpec, type StartPreset } from './startOptions';
 /** Where the harness process runs. `session` = the session's cwd (default). */
 type CwdPolicy = 'session' | 'workspace' | 'home';
 
-type HarnessSource = 'registry' | 'settings' | 'custom';
+/** `local`: a built-in launched from its locally installed CLI instead of the registry (#150). */
+type HarnessSource = 'registry' | 'local' | 'settings' | 'custom';
 
 /** A concrete, launchable process description. Args and env values may contain templates. */
 export interface LaunchSpec {

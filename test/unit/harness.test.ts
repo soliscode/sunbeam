@@ -3,6 +3,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ensureBinaryInstalled, resolveInside, sha256Hex } from '../../src/harness/binaryInstaller';
+import { BUILTIN_HARNESSES } from '../../src/harness/builtins';
+import { detectLocalCommands, findExecutable } from '../../src/harness/localCli';
 import {
   REGISTRY_MAX_AGE_MS,
   RegistryCache,
@@ -217,6 +219,120 @@ suite('harness resolution', () => {
       'darwin-aarch64',
     );
     assert.deepEqual(defs[0]!.launch?.env, { CLAUDE_CODE_ENABLE_TODO_TOOLS: '0' });
+  });
+
+  test('a detected local agy replaces the Antigravity registry binary (#150)', () => {
+    const local = { antigravity: '/home/u/.local/bin/agy' };
+    const defs = buildHarnessDefinitions(REGISTRY, [], 'darwin-aarch64', undefined, local);
+    const agy = defs.find((d) => d.id === 'antigravity')!;
+    assert.equal(agy.source, 'local');
+    assert.deepEqual(agy.launch, {
+      command: '/home/u/.local/bin/agy',
+      args: ['acp'],
+      env: undefined,
+      cwdPolicy: 'session',
+    });
+    assert.equal(agy.install, undefined, 'no registry binary download');
+    assert.equal(agy.registry?.agentId, 'antigravity-acp', 'registry metadata (icon) is kept');
+    assert.equal(agy.registry.distributionKind, undefined);
+    assert.equal(describeLaunch(agy), '/home/u/.local/bin/agy acp');
+    assert.equal(defs[0]!.source, 'registry', 'harnesses without a local CLI are untouched');
+
+    const windows = buildHarnessDefinitions(REGISTRY, [], 'windows-x86_64', undefined, local);
+    assert.equal(windows[2]!.launchError, undefined, 'local CLI works where no binary exists');
+    const offline = buildHarnessDefinitions(undefined, [], undefined, undefined, local);
+    assert.equal(offline[2]!.launch?.command, '/home/u/.local/bin/agy', 'and without a registry');
+    assert.equal(offline[2]!.launchError, undefined);
+  });
+
+  test('settings: a command beats the local CLI; partial args append after `acp` (#150)', () => {
+    const local = { antigravity: '/bin/agy' };
+    const command = buildHarnessDefinitions(
+      REGISTRY,
+      [{ id: 'antigravity', command: '/opt/agy-acp', args: ['--x'] }],
+      'darwin-aarch64',
+      undefined,
+      local,
+    );
+    assert.equal(command[2]!.source, 'settings');
+    assert.deepEqual(
+      [command[2]!.launch?.command, ...command[2]!.launch!.args],
+      ['/opt/agy-acp', '--x'],
+    );
+
+    const partial = buildHarnessDefinitions(
+      REGISTRY,
+      [{ id: 'antigravity', args: ['--sandbox'], env: { A: '1' } }],
+      'darwin-aarch64',
+      undefined,
+      local,
+    );
+    assert.deepEqual(partial[2]!.launch?.args, ['acp', '--sandbox']);
+    assert.deepEqual(partial[2]!.launch.env, { A: '1' });
+    assert.equal(partial[2]!.install, undefined);
+  });
+
+  test('findExecutable searches PATH, then the extra dirs (#150)', async () => {
+    const present = new Set(['/home/u/.local/bin/agy', '/usr/bin/agy', 'C:\\Tools\\agy.exe']);
+    const isExecutable = (f: string): Promise<boolean> => Promise.resolve(present.has(f));
+    const posix = { platform: 'darwin' as const, isExecutable };
+    assert.equal(
+      await findExecutable('agy', {
+        ...posix,
+        pathEnv: '/bin::/usr/bin',
+        extraDirs: ['/home/u/.local/bin'],
+      }),
+      '/usr/bin/agy',
+      'PATH first',
+    );
+    assert.equal(
+      await findExecutable('agy', { ...posix, pathEnv: '/bin', extraDirs: ['/home/u/.local/bin'] }),
+      '/home/u/.local/bin/agy',
+      'then the installer default',
+    );
+    assert.equal(
+      await findExecutable('agy', { ...posix, pathEnv: undefined, extraDirs: [] }),
+      undefined,
+    );
+    assert.equal(
+      await findExecutable('agy', {
+        platform: 'win32',
+        isExecutable,
+        pathEnv: 'C:\\Windows;C:\\Tools',
+        extraDirs: [],
+      }),
+      'C:\\Tools\\agy.exe',
+      'Windows: `;` separator and `.exe`',
+    );
+  });
+
+  test('detectLocalCommands keeps only CLIs whose probe succeeds (#150)', async () => {
+    const probed: string[][] = [];
+    const opts = {
+      pathEnv: '/usr/bin',
+      userHome: '/home/u',
+      platform: 'linux' as const,
+      isExecutable: (f: string) => Promise.resolve(f === '/home/u/.local/bin/agy'),
+    };
+    assert.deepEqual(
+      await detectLocalCommands(BUILTIN_HARNESSES, {
+        ...opts,
+        probe: (command, args) => {
+          probed.push([command, ...args]);
+          return Promise.resolve(true);
+        },
+      }),
+      { antigravity: '/home/u/.local/bin/agy' },
+    );
+    assert.deepEqual(probed, [['/home/u/.local/bin/agy', 'acp', '--help']]);
+    assert.deepEqual(
+      await detectLocalCommands(BUILTIN_HARNESSES, {
+        ...opts,
+        probe: () => Promise.resolve(false),
+      }),
+      {},
+      'an agy without `acp` falls back to the registry binary',
+    );
   });
 
   test('templates expand env, home, workspace and cwd', () => {

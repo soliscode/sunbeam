@@ -165,11 +165,16 @@ function applySetting(
     next.launchError = undefined;
     next.source = 'settings';
   } else if (s.args || s.env || s.cwdPolicy) {
-    // Partial override of a registry launch: args replace, env merges.
+    // Partial override of a registry launch: args replace, env merges. A local CLI keeps its ACP
+    // subcommand and gets the args appended (`agy acp --sandbox`, #150).
     if (next.launch) {
       next.launch = {
         ...next.launch,
-        args: s.args ?? next.launch.args,
+        args: s.args
+          ? def.source === 'local'
+            ? [...next.launch.args, ...s.args]
+            : s.args
+          : next.launch.args,
         env: s.env ? { ...next.launch.env, ...s.env } : next.launch.env,
         cwdPolicy: s.cwdPolicy ?? next.launch.cwdPolicy,
       };
@@ -187,7 +192,8 @@ function applySetting(
 
 /**
  * Merges built-ins (resolved from the registry) with the `sunbeam.harnesses` setting.
- * Settings win over the registry. Settings entries with unknown IDs become Custom command harnesses.
+ * Launch precedence: a settings `command`, then a detected local CLI (#150), then the registry.
+ * Settings entries with unknown IDs become Custom command harnesses.
  */
 export function buildHarnessDefinitions(
   registry: RegistryDocument | undefined,
@@ -196,6 +202,8 @@ export function buildHarnessDefinitions(
   platform: string | undefined,
   /** Reports invalid settings (left out, never thrown). */
   warn: (message: string) => void = () => undefined,
+  /** Harness ID → path of its detected local CLI (`detectLocalCommands`, #150). */
+  localCommands: Readonly<Record<string, string>> = {},
 ): HarnessDefinition[] {
   const result: HarnessDefinition[] = [];
   const settingsById = new Map<string, HarnessSetting>();
@@ -233,6 +241,23 @@ export function buildHarnessDefinitions(
       def.launchError = registry
         ? `${b.displayName} is not listed in the ACP Registry.`
         : 'The ACP Registry is not available yet (offline and no cached copy).';
+    }
+    const localCommand = b.localCli && localCommands[b.id];
+    if (b.localCli && localCommand) {
+      // The local CLI replaces the registry launch; the registry entry still supplies icon and description.
+      def = {
+        ...def,
+        source: 'local',
+        launch: {
+          command: localCommand,
+          args: [...b.localCli.args],
+          env: mergeEnv(b.env),
+          cwdPolicy: 'session',
+        },
+        install: undefined,
+        launchError: undefined,
+        registry: def.registry && { ...def.registry, distributionKind: undefined },
+      };
     }
     const s = settingsById.get(b.id);
     if (s) {
