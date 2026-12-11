@@ -31,16 +31,42 @@ suite('Search Sessions (integration)', function () {
     );
   }
 
-  async function turn(text: string, n: number): Promise<void> {
-    api.chat.testInput(sessionId, text);
-    api.chat.testClick(sessionId, '.send');
-    await waitFor(
-      () =>
-        (rendered()?.items.filter((i) => i.text.includes('End of the reply.')).length ?? 0) === n,
-      15_000,
-      `turn ${n} finished`,
+  /** Why a wait timed out: the session, the chat tab and its rendered report (#143). */
+  function diagnose(): string {
+    const node = api.store.get(sessionId);
+    const r = rendered();
+    return JSON.stringify({
+      state: node?.state,
+      transcriptItems: node?.transcript.length,
+      chatOpen: api.chat.isOpen(sessionId),
+      chatVisible: api.chat.isVisible(sessionId),
+      renderedItems: r ? r.items.length : 'none',
+      composerEnabled: r?.composerEnabled,
+    });
+  }
+
+  async function waitOrExplain(predicate: () => boolean, timeoutMs: number, what: string) {
+    try {
+      await waitFor(predicate, timeoutMs, what);
+    } catch (e) {
+      throw new Error(`${(e as Error).message}: ${diagnose()}`, { cause: e });
+    }
+  }
+
+  const replies = () =>
+    rendered()?.items.filter((i) => i.text.includes('End of the reply.')).length ?? 0;
+
+  /**
+   * #143: the turns go through the API, not the composer. The tests only need them in the transcript, and a hidden
+   * chat tab (destroyed webview, no rendered report) or a dropped test click made the setup time out in full runs.
+   */
+  async function turn(text: string): Promise<void> {
+    await api.sessions.prompt(sessionId, text);
+    await waitOrExplain(
+      () => api.store.get(sessionId)?.state === 'idle',
+      10_000,
+      `idle after "${text}"`,
     );
-    await waitFor(() => api.store.get(sessionId)?.state === 'idle', 10_000, 'idle');
   }
 
   suiteSetup(async () => {
@@ -69,11 +95,15 @@ suite('Search Sessions (integration)', function () {
     const workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     sessionId = (await api.sessions.startSession('mock-search', workspace)).id;
     api.store.updateRecord(sessionId, { titleOverride: 'Search target session' });
+    await turn('needle-alpha in the first prompt');
+    await turn('second prompt');
+    await turn('third prompt');
     api.chat.open(sessionId);
-    await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'composer ready');
-    await turn('needle-alpha in the first prompt', 1);
-    await turn('second prompt', 2);
-    await turn('third prompt', 3);
+    await waitOrExplain(
+      () => replies() === 3 && rendered()?.composerEnabled === true,
+      10_000,
+      'the chat shows the 3 turns',
+    );
   });
 
   suiteTeardown(async () => {

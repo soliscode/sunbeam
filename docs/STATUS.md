@@ -373,6 +373,20 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #143 — Flaky Search Sessions setup ✅
+
+Branch: `feature/143-search-sessions-flake`. The `before all` hook timed out on "turn 1 finished" after 15 s, but a
+`chat-scroll` turn streams in well under a second, so the timeout was not the limit: either the chat tab was hidden
+(the webview is destroyed when hidden, `retainContextWhenHidden: false`, and `reloading()` clears the rendered report
+until it is shown again) or the test click was dropped (`testClick` is acknowledged even when the click does
+nothing). The setup only needs three turns in the transcript, so it now sends them with `api.sessions.prompt`, waits
+for `idle` in the store, then opens the chat and waits until it renders the three replies (user decision). If a
+setup wait times out, the error adds the session state, transcript size, whether the chat is open and visible, and
+the rendered item count. Scope: this suite only; #39 keeps its composer-driven turns.
+
+- **Gate (2026-12-10):** the suite passed 10 consecutive runs alone (`MOCHA_GREP="Search Sessions"`) with one
+  `yes` process per CPU running (load average ~16); `npm run check:full` passed (455 unit, 160 integration).
+
 ## #146 — Prompt Library view grouped by source ✅
 
 Branch: `feature/146-prompt-library-grouping`. Requirements and decisions (user, recorded in #146).
