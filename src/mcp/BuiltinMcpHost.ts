@@ -13,6 +13,7 @@ import { createSunbeamMcpServer, SUNBEAM_MCP_NAME } from './ide/ideServer';
 import { type LoopbackMcpServer } from './LoopbackMcpServer';
 import { ProposalTracker } from './ui/proposals';
 import { type UiControlPort } from './ui/uiControl';
+import { type ConfigControlPort } from './config/configControl';
 
 /** How the stdio bridge is launched: VS Code's own runtime running `dist/mcpBridge.js`. */
 interface BridgeLaunch {
@@ -27,6 +28,8 @@ interface SunbeamMcpGroups {
   ideContext: boolean;
   /** `sunbeam.mcp.uiControl` (#158). */
   uiControl: boolean;
+  /** `sunbeam.mcp.configuration` (#158). */
+  configuration: boolean;
 }
 
 export interface BuiltinMcpHostOptions {
@@ -34,6 +37,8 @@ export interface BuiltinMcpHostOptions {
   source: IdeContextSource;
   /** The UI control group's access to Sunbeam (#158; bound once the views exist); the group is off without it. */
   ui?: (() => UiControlPort | undefined) | undefined;
+  /** The configuration group's access to settings (#158); the group is off without it. */
+  config?: ConfigControlPort | undefined;
   loopback: LoopbackMcpServer;
   bridge: BridgeLaunch;
   version: string;
@@ -69,6 +74,7 @@ export class BuiltinMcpHost {
         roots: allRoots,
         source: groups.ideContext ? this.o.source : undefined,
         ui: groups.uiControl && ui ? { port: ui, caller, roots: allRoots, proposals } : undefined,
+        config: groups.configuration ? this.o.config : undefined,
         version: this.o.version,
       });
     };
@@ -121,6 +127,10 @@ export class BuiltinMcpHost {
 
   private anyGroup(): boolean {
     const groups = this.o.groups();
-    return groups.ideContext || (groups.uiControl && this.o.ui?.() !== undefined);
+    return (
+      groups.ideContext ||
+      (groups.uiControl && this.o.ui?.() !== undefined) ||
+      (groups.configuration && this.o.config !== undefined)
+    );
   }
 }

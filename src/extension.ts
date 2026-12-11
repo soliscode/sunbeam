@@ -11,6 +11,7 @@ import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/
 import { McpServerSettings } from './mcp/McpServerSettings';
 import { BuiltinMcpHost } from './mcp/BuiltinMcpHost';
 import { type UiControlPort } from './mcp/ui/uiControl';
+import { VscodeConfigControl } from './mcp/config/VscodeConfigControl';
 import { VscodeUiControl } from './mcp/ui/VscodeUiControl';
 import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
 import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
@@ -170,10 +171,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       return {
         ideContext: trusted && settings().get<boolean>('mcp.ideContext', true),
         uiControl: trusted && settings().get<boolean>('mcp.uiControl', true),
+        configuration: trusted && settings().get<boolean>('mcp.configuration', true),
       };
     },
     source: ideContext,
     ui: () => late.uiControl,
+    config: new VscodeConfigControl({ registry, prompter: () => prompter }),
     loopback,
     bridge: {
       command: process.execPath,

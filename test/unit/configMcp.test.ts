@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict';
+import {
+  type ConfigControlPort,
+  type HarnessView,
+  type SettingsScope,
+} from '../../src/mcp/config/configControl';
+import { createSunbeamMcpServer } from '../../src/mcp/ide/ideServer';
+import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
+import { MemoryLogger } from '../support/fakes';
+import { connect, type ToolResult } from '../support/mcpClient';
+
+const CONFIG_TOOLS = [
+  'list_harnesses',
+  'list_mcp_servers',
+  'remove_harness',
+  'remove_mcp_server',
+  'remove_start_preset',
+  'set_harness',
+  'set_mcp_server',
+  'set_start_preset',
+];
+
+/** Settings in memory; `answer` scripts the confirmation. */
+class FakeConfig implements ConfigControlPort {
+  settings: Record<SettingsScope, { mcpServers?: unknown; harnesses?: unknown }> = {
+    user: {},
+    workspace: {},
+  };
+  views: HarnessView[] = [
+    {
+      id: 'claude-acp',
+      name: 'Claude Agent',
+      builtin: true,
+      command: 'npx',
+      args: ['claude-agent-acp'],
+      envNames: [],
+      presets: [{ id: 'plan', label: 'Plan' }],
+    },
+  ];
+  answer = true;
+  confirms: { message: string; detail: string; action: string }[] = [];
+  writes = 0;
+  workspaceOpen = true;
+
+  mcpServers(scope: SettingsScope): unknown {
+    return this.settings[scope].mcpServers;
+  }
+  writeMcpServers(scope: SettingsScope, value: Record<string, unknown> | undefined): Promise<void> {
+    this.writes++;
+    this.settings[scope].mcpServers = value;
+    return Promise.resolve();
+  }
+  harnessSettings(scope: SettingsScope): unknown {
+    return this.settings[scope].harnesses;
+  }
+  writeUserHarnesses(value: unknown[] | undefined): Promise<void> {
+    this.writes++;
+    this.settings.user.harnesses = value;
+    return Promise.resolve();
+  }
+  harnesses(): HarnessView[] {
+    return this.views;
+  }
+  canWriteWorkspace(): boolean {
+    return this.workspaceOpen;
+  }
+  confirm(message: string, detail: string, action: string): Promise<boolean> {
+    this.confirms.push({ message, detail, action });
+    return Promise.resolve(this.answer);
+  }
+}
+
+const text = (r: ToolResult) => r.content[0]?.text ?? '';
+const parsed = (r: ToolResult) => JSON.parse(text(r)) as Record<string, unknown>;
+
+suite('built-in MCP (#158): configuration tools', function () {
+  this.timeout(20_000);
+  let loopback: LoopbackMcpServer;
+  let port: FakeConfig;
+  let client: Awaited<ReturnType<typeof connect>>;
+
+  setup(async () => {
+    loopback = new LoopbackMcpServer(new MemoryLogger());
+    port = new FakeConfig();
+    client = await connect(loopback, () =>
+      createSunbeamMcpServer({ roots: ['/w'], config: port, version: '0' }),
+    );
+  });
+
+  teardown(async () => {
+    await client.close();
+    await loopback.dispose();
+  });
+
+  test('lists the configuration tools only', async () => {
+    assert.deepEqual(await client.tools(), CONFIG_TOOLS);
+  });
+
+  test('set_mcp_server confirms with the command line and env names, then writes', async () => {
+    const r = await client.call('set_mcp_server', {
+      name: 'docs',
+      command: 'npx',
+      args: ['-y', 'docs server'],
+      env: { API_TOKEN: '${env:DOCS_TOKEN}', MODE: 'fast' },
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    const c = port.confirms[0];
+    assert.ok(c);
+    assert.match(c.message, /add the MCP server "docs" in User settings/);
+    assert.match(c.detail, /Command: npx -y "docs server"/);
+    assert.match(c.detail, /API_TOKEN = \$\{env:DOCS_TOKEN\}, MODE/);
+    assert.doesNotMatch(c.detail, /fast/);
+    assert.deepEqual(port.settings.user.mcpServers, {
+      docs: {
+        command: 'npx',
+        args: ['-y', 'docs server'],
+        env: { API_TOKEN: '${env:DOCS_TOKEN}', MODE: 'fast' },
+      },
+    });
+  });
+
+  test('declining changes nothing and answers cancelled', async () => {
+    port.answer = false;
+    port.settings.user.mcpServers = { old: { command: 'a' } };
+    const r = await client.call('set_mcp_server', { name: 'web', url: 'https://x.test/mcp' });
+    assert.deepEqual(parsed(r)['cancelled'], true);
+    const rm = await client.call('remove_mcp_server', { name: 'old' });
+    assert.deepEqual(parsed(rm)['cancelled'], true);
+    assert.equal(port.writes, 0);
+    assert.deepEqual(port.settings.user.mcpServers, { old: { command: 'a' } });
+  });
+
+  test('secret literals are refused before any confirmation', async () => {
+    const cases: Record<string, unknown>[] = [
+      { name: 'a', command: 'srv', env: { API_KEY: 'sk-live-123456' } },
+      { name: 'b', command: 'srv', args: ['--token', 'abcdef123456'] },
+      { name: 'c', url: 'https://x.test', headers: { Authorization: 'Bearer abc123def456' } },
+      { name: 'd', url: 'https://x.test/?api_key=abcdef123456' },
+    ];
+    for (const args of cases) {
+      const r = await client.call('set_mcp_server', args);
+      assert.equal(r.isError, true, JSON.stringify(args));
+      assert.match(text(r), /\$\{env:NAME\}/);
+    }
+    assert.equal(port.confirms.length, 0);
+    const ok = await client.call('set_mcp_server', {
+      name: 'c',
+      url: 'https://x.test',
+      headers: { Authorization: 'Bearer ${env:X_TOKEN}' },
+    });
+    assert.equal(parsed(ok)['ok'], true, text(ok));
+  });
+
+  test('editing keeps omitted fields; workspace scope; reserved name', async () => {
+    port.settings.workspace.mcpServers = { docs: { command: 'npx', args: ['a'], env: { K: 'v' } } };
+    const r = await client.call('set_mcp_server', {
+      name: 'docs',
+      args: ['b'],
+      scope: 'workspace',
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    assert.match(port.confirms[0]?.detail ?? '', /Currently:\n.*\nCommand: npx a/);
+    assert.deepEqual(port.settings.workspace.mcpServers, {
+      docs: { command: 'npx', args: ['b'], env: { K: 'v' } },
+    });
+    assert.equal(
+      (await client.call('set_mcp_server', { name: 'Sunbeam', command: 'x' })).isError,
+      true,
+    );
+    port.workspaceOpen = false;
+    assert.equal(
+      (await client.call('set_mcp_server', { name: 'z', command: 'x', scope: 'workspace' }))
+        .isError,
+      true,
+    );
+  });
+
+  test('remove_mcp_server points at the other scope', async () => {
+    port.settings.workspace.mcpServers = { docs: { command: 'npx' } };
+    const r = await client.call('remove_mcp_server', { name: 'docs' });
+    assert.equal(r.isError, true);
+    assert.match(text(r), /Workspace settings \(scope "workspace"\)/);
+    const ok = await client.call('remove_mcp_server', { name: 'docs', scope: 'workspace' });
+    assert.equal(parsed(ok)['ok'], true);
+    assert.equal(port.settings.workspace.mcpServers, undefined);
+  });
+
+  test('list_mcp_servers shows names, never env or header values', async () => {
+    port.settings.user.mcpServers = {
+      docs: { command: 'npx', env: { K: 'secret-value' } },
+      web: { type: 'http', url: 'https://x.test', headers: { Authorization: 'v' } },
+    };
+    const r = text(await client.call('list_mcp_servers'));
+    assert.doesNotMatch(r, /secret-value/);
+    assert.match(r, /"envNames": \[\s*"K"\s*\]/);
+    assert.match(r, /"headerNames": \[\s*"Authorization"\s*\]/);
+  });
+
+  test('set_harness adds a custom harness and overrides a built-in', async () => {
+    const r = await client.call('set_harness', {
+      id: 'my-agent',
+      command: 'my-agent',
+      args: ['--acp'],
+      env: { MY_KEY: '${env:MY_KEY}' },
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    assert.match(port.confirms[0]?.detail ?? '', /Command: my-agent --acp/);
+    assert.equal(port.confirms[0]?.action, 'Add Harness');
+    const b = await client.call('set_harness', { id: 'claude-acp', env: { DEBUG: '1' } });
+    assert.equal(parsed(b)['ok'], true, text(b));
+    assert.equal(port.confirms[1]?.action, 'Change Harness');
+    assert.deepEqual(port.settings.user.harnesses, [
+      { id: 'my-agent', command: 'my-agent', args: ['--acp'], env: { MY_KEY: '${env:MY_KEY}' } },
+      { id: 'claude-acp', env: { DEBUG: '1' } },
+    ]);
+    assert.equal((await client.call('set_harness', { id: 'new-one' })).isError, true);
+    assert.equal(
+      (await client.call('set_harness', { id: 'x', command: 'x', env: { TOKEN: 'abc123def456' } }))
+        .isError,
+      true,
+    );
+  });
+
+  test('a workspace harness list is noted in the confirmation', async () => {
+    port.settings.workspace.harnesses = [];
+    await client.call('set_harness', { id: 'claude-acp', displayName: 'Claude' });
+    assert.match(port.confirms[0]?.detail ?? '', /this workspace sets its own sunbeam\.harnesses/);
+  });
+
+  test('remove_harness resets a built-in', async () => {
+    port.settings.user.harnesses = [{ id: 'claude-acp', presets: [{ id: 'p', label: 'P' }] }];
+    const r = await client.call('remove_harness', { id: 'claude-acp' });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    assert.equal(port.confirms[0]?.action, 'Reset Harness');
+    assert.match(String(port.confirms.at(0)?.detail), /presets/);
+    assert.equal(port.settings.user.harnesses, undefined);
+    assert.equal((await client.call('remove_harness', { id: 'claude-acp' })).isError, true);
+  });
+
+  test('start presets: add, refuse secrets, remove; built-ins cannot be removed', async () => {
+    const r = await client.call('set_start_preset', {
+      harnessId: 'claude-acp',
+      id: 'fast',
+      label: 'Fast',
+      configOptions: { model: 'haiku' },
+      startupCommands: ['/clear'],
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    assert.match(port.confirms[0]?.detail ?? '', /Config options: model = haiku/);
+    assert.deepEqual(port.settings.user.harnesses, [
+      {
+        id: 'claude-acp',
+        presets: [
+          {
+            id: 'fast',
+            label: 'Fast',
+            configOptions: { model: 'haiku' },
+            startupCommands: ['/clear'],
+          },
+        ],
+      },
+    ]);
+    const secret = await client.call('set_start_preset', {
+      harnessId: 'claude-acp',
+      id: 's',
+      meta: { apiKey: 'abcdef123456' },
+    });
+    assert.equal(secret.isError, true);
+    const builtin = await client.call('remove_start_preset', {
+      harnessId: 'claude-acp',
+      presetId: 'plan',
+    });
+    assert.match(text(builtin), /built-in preset/);
+    const rm = await client.call('remove_start_preset', {
+      harnessId: 'claude-acp',
+      presetId: 'fast',
+    });
+    assert.equal(parsed(rm)['ok'], true, text(rm));
+    assert.deepEqual(port.settings.user.harnesses, [{ id: 'claude-acp' }]);
+  });
+});

@@ -1606,6 +1606,11 @@
           "default": true,
           "markdownDescription": "Give every session tools on Sunbeam's built-in MCP server (`sunbeam`) to drive Sunbeam from the chat: list, read and propose Prompt Library prompts (created or changed prompts open in the Prompt Library editor for you to save), list, rename, archive and group sessions, open their chats, open the New Session form prefilled, and open files, diffs and the branch graph of the session's folders. Deleting a prompt and archiving a working session ask you first. Never in untrusted workspaces."
         },
+        "sunbeam.mcp.configuration": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Give every session tools on Sunbeam's built-in MCP server (`sunbeam`) to change Sunbeam's configuration from the chat: list, add, change and remove MCP servers (`#sunbeam.mcpServers#`, user or workspace settings), harnesses and their start presets (`#sunbeam.harnesses#`, user settings). Every change asks you first and shows the command line or URL and the env and header names. Secret-looking values are refused unless written as `${env:NAME}`. Never in untrusted workspaces."
+        },
         "sunbeam.registryUrl": {
           "type": "string",
           "default": "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",

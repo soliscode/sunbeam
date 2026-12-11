@@ -1,6 +1,6 @@
 /**
  * The built-in Sunbeam MCP server (#66): one `McpServer` per request (as the MCP SDK requires), with the tools of
- * the enabled groups bound to one session's roots. Groups: IDE context (#66, read-only), UI control (#158);
+ * the enabled groups bound to one session's roots. Groups: IDE context (#66, read-only), UI control and configuration (#158);
  * #29 (delegation) adds its own.
  */
 import { McpServer } from '@modelcontextprotocol/server';
@@ -18,6 +18,8 @@ import {
 import { json, toolError } from '../toolResults';
 import { type UiControlBinding } from '../ui/uiControl';
 import { registerUiControlTools } from '../ui/uiTools';
+import { type ConfigControlPort } from '../config/configControl';
+import { registerConfigTools } from '../config/configTools';
 
 /** Server name in `mcpServers` and the agent's tool names (`mcp__sunbeam__…` in Claude Code). */
 export const SUNBEAM_MCP_NAME = 'sunbeam';
@@ -29,6 +31,8 @@ export interface IdeServerOptions {
   source?: IdeContextSource | undefined;
   /** UI control tools (#158); left out when that group is off. */
   ui?: UiControlBinding | undefined;
+  /** Configuration tools (#158); left out when that group is off. */
+  config?: ConfigControlPort | undefined;
   version: string;
 }
 
@@ -139,5 +143,6 @@ export function createSunbeamMcpServer(o: IdeServerOptions): McpServer {
   const server = new McpServer({ name: SUNBEAM_MCP_NAME, title: 'Sunbeam', version: o.version });
   if (o.source) registerIdeContextTools(server, { roots: o.roots, source: o.source });
   if (o.ui) registerUiControlTools(server, o.ui);
+  if (o.config) registerConfigTools(server, o.config);
   return server;
 }
