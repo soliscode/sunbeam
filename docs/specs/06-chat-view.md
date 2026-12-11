@@ -37,8 +37,9 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   - Tool call card: kind icon, title, status (pending/in progress/completed/failed/cancelled),
     collapsible body, **collapsed by default** (#30), with content blocks: text/markdown, **diff**
     (compact inline unified diff + "Open diff" link), **terminal output** (monospace, ANSI colors,
-    streamed, exit status). The user's open/closed choice survives updates. A collapsed card is one line: the
-    title is cut off with an ellipsis, and its tooltip shows the full title. An open card shows the full title (#48).
+    streamed, exit status), **images** (#59, see below). The user's open/closed choice survives updates. A
+    collapsed card is one line: the title is cut off with an ellipsis, and its tooltip shows the full title. An
+    open card shows the full title (#48).
     Tool call cards have the chat's background (`editor.background`) and a 1px outline in the theme's
     `panel.border` color. Other cards (permission, elicitation, plan) keep the widget background (#57).
   - Shell tool calls (#112): an `execute` tool call with a command (`rawInput.command`, a string or a Codex argv) is
@@ -151,6 +152,17 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   resource link content blocks
   (only if the agent's prompt capabilities allow embedded context/resource links; otherwise plain
   path text).
+- Images (#59): a pasted image (`Cmd/Ctrl+V`) or an image dropped onto the composer becomes a removable chip with a
+  thumbnail and is sent as an ACP `image` block. Only when the agent advertises `image` (v1
+  `promptCapabilities.image`, v2 `session.prompt.image`); otherwise the image is refused with a notice under the
+  composer. Accepted: PNG, JPEG, GIF, WebP (no SVG). Images wider or taller than 2000 px are resized in the webview;
+  anything still over 5 MB is re-encoded as JPEG, else refused; at most 10 images per prompt. Files dragged from the
+  Explorer or an editor tab: image files become image attachments (with their `file:` URI), other files become file
+  references like `@`. Files dropped from outside VS Code: only images.
+- Image blocks in tool calls, agent and thought messages and the user's own prompts render inline as `data:`
+  images (CSP `img-src data:`, accepted types only); clicking one opens it in VS Code's image preview (a temp file
+  under `<tmpdir>/sunbeam-images`). The transcript cache keeps no image data: after a reload an image shows as a
+  placeholder with its type and size.
 - "Add Selection to Chat" (editor context menu, `Alt+K` with a selection, #62): sends the current selection as an
   embedded resource to the last active chat tab's session (its parent for a subagent tab), else the session
   selected in the Sessions panel. Only when neither is connected does a QuickPick ask which session.
