@@ -65,3 +65,5 @@ frontmost
 keybd
 osascript
 systempreferences
+svgicons
+svgfont

@@ -132,15 +132,16 @@ export class ReviewActions implements vscode.Disposable {
 
   private async pickKind(sessionId: string): Promise<ReviewKind | undefined> {
     const base = (await this.deps.git.branchInfo(sessionId).catch(() => undefined))?.baseRef;
+    // Badged icons (#140): each choice runs a Prompt Library prompt.
     const items: PickItem[] = [
-      { label: '$(diff) Review Uncommitted Changes', value: 'uncommitted' },
+      { label: '$(sunbeam-prompt-diff) Review Uncommitted Changes', value: 'uncommitted' },
       {
-        label: '$(git-compare) Review Branch Changes vs Base',
+        label: '$(sunbeam-prompt-git-compare) Review Branch Changes vs Base',
         ...(base ? { description: `vs ${base}` } : {}),
         value: 'branch',
       },
-      { label: '$(git-commit) Review Commit…', value: 'commit' },
-      { label: '$(file-code) Review File…', value: 'file' },
+      { label: '$(sunbeam-prompt-git-commit) Review Commit…', value: 'commit' },
+      { label: '$(sunbeam-prompt-file-code) Review File…', value: 'file' },
     ];
     const picked = await this.deps.prompter().pick(items, {
       title: `Review: ${nodeTitle(this.deps.store, sessionId)}`,

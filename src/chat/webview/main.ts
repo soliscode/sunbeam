@@ -4,6 +4,8 @@
  */
 import '@vscode/codicons/dist/codicon.css';
 import './chat.css';
+// Badged codicons for prompt-powered buttons (#140).
+import './promptIcons.css';
 import {
   completionContext,
   highlightParts,
@@ -11,7 +13,15 @@ import {
   rankMatches,
   type Ranked,
 } from './completion';
-import { DICTATE_TITLE, h, icon, steeringWheelIcon, untitledButtons } from './dom';
+import {
+  DICTATE_TITLE,
+  h,
+  icon,
+  isPromptIcon,
+  promptIcon,
+  steeringWheelIcon,
+  untitledButtons,
+} from './dom';
 import {
   type AttachmentView,
   type ChatItem,
@@ -145,7 +155,11 @@ document.addEventListener(MARKDOWN_CHANGED, () => {
 });
 
 function iconButton(id: string, title: string, onClick: () => void): HTMLButtonElement {
-  const b = h('button', { class: 'icon-button', title, 'aria-label': title }, icon(id));
+  const b = h(
+    'button',
+    { class: 'icon-button', title, 'aria-label': title },
+    isPromptIcon(id) ? promptIcon(id) : icon(id),
+  );
   b.dataset['codicon'] = id;
   b.addEventListener('click', onClick);
   return b;
@@ -158,7 +172,9 @@ function iconButton(id: string, title: string, onClick: () => void): HTMLButtonE
 function setIconButton(b: HTMLButtonElement, id: string, title: string, label = title): void {
   if (b.dataset['codicon'] !== id) {
     b.dataset['codicon'] = id;
-    b.replaceChildren(isCustomIcon(id) ? customIcon(id) : icon(id));
+    b.replaceChildren(
+      isCustomIcon(id) ? customIcon(id) : isPromptIcon(id) ? promptIcon(id) : icon(id),
+    );
   }
   if (tooltipOf(b) !== title) b.title = title;
   if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
@@ -651,7 +667,8 @@ const dictateButton = iconButton('mic', DICTATE_TITLE, () => {
 });
 dictateButton.dataset['action'] = 'dictate';
 /** Code review (#82): the host asks which review to run (uncommitted, branch vs base, a commit). */
-const reviewButton = iconButton('code-review', 'Review changes…', () => {
+// Badged (#140): it runs a Prompt Library prompt.
+const reviewButton = iconButton('sunbeam-prompt-code-review', 'Review changes…', () => {
   hideSuggestions();
   post({ type: 'review' });
 });
@@ -1414,7 +1431,8 @@ function renderedComposer(): RenderedComposer {
     const codicon = [...(b.querySelector('.codicon')?.classList ?? [])].find(
       (c) => c.startsWith('codicon-') && !c.startsWith('codicon-modifier-'),
     );
-    const svgIcon = b.querySelector('svg[data-icon]')?.getAttribute('data-icon');
+    // Hand-drawn SVGs (#101) and badged prompt icons (#140) name themselves.
+    const svgIcon = b.querySelector('[data-icon]')?.getAttribute('data-icon');
     return {
       action: b.dataset['mode'] ?? b.dataset['action'] ?? '',
       icon: codicon ? codicon.slice('codicon-'.length) : (svgIcon ?? b.textContent.trim()),

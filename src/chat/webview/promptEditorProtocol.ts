@@ -86,7 +86,8 @@ export interface RenderedPromptEditor {
   highlighted: boolean;
   send: { disabled: boolean; title: string };
   /** The Improve button (#134), and while a run goes on its progress label and whether the editor is locked. */
-  improve: { hidden: boolean; disabled: boolean; title: string; context: string };
+  /** `icon`: the badged prompt icon's id (#140). */
+  improve: { hidden: boolean; disabled: boolean; title: string; context: string; icon: string };
   improving: string;
   readOnly: boolean;
   /** The Steer button (#84), when shown; `leftOfSend`: directly left of Send. */

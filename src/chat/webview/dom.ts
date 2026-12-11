@@ -1,4 +1,5 @@
 /** Tiny DOM builder: text only goes in through `textContent`, never through HTML strings. */
+import { PROMPT_ICON_CODEPOINTS, type PromptIconBase } from './promptIcons';
 
 type Child = Node | string | null | undefined | false;
 
@@ -50,6 +51,30 @@ export function icon(id: string, extra = ''): HTMLElement {
     class:
       `codicon codicon-${name ?? id}${modifier ? ` codicon-modifier-${modifier}` : ''} ${extra}`.trim(),
     'aria-hidden': 'true',
+  });
+}
+
+const PROMPT_ICON_PREFIX = 'sunbeam-prompt-';
+
+/** A badged codicon (#140) for buttons that run a Prompt Library prompt; the same ids as `contributes.icons`. */
+export type PromptIconId = `sunbeam-prompt-${PromptIconBase}`;
+
+export function isPromptIcon(id: string): id is PromptIconId {
+  return (
+    id.startsWith(PROMPT_ICON_PREFIX) &&
+    id.slice(PROMPT_ICON_PREFIX.length) in PROMPT_ICON_CODEPOINTS
+  );
+}
+
+/**
+ * The badged glyph from sunbeam-icons.woff (promptIcons.css), sized and aligned like a codicon. `data-icon` names
+ * it for the test-mode reports.
+ */
+export function promptIcon(id: PromptIconId): HTMLElement {
+  return h('span', {
+    class: `prompt-icon prompt-icon-${id.slice(PROMPT_ICON_PREFIX.length)}`,
+    'aria-hidden': 'true',
+    'data-icon': id,
   });
 }
 
