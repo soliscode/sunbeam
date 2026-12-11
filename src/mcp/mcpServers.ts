@@ -1,7 +1,8 @@
 /**
  * MCP servers passed to agents on session setup (#66). Three sources, later ones winning on a name clash:
  * the workspace `.mcp.json` (skipped for harnesses that read it themselves), the `sunbeam.mcpServers` setting
- * (user and workspace scope, merged by VS Code), and a harness's own `sunbeam.harnesses[].mcpServers`. A `null`
+ * (user and workspace scope; a workspace entry replaces the user entry of that name as a whole, see
+ * `layerMcpServerSettings`), and a harness's own `sunbeam.harnesses[].mcpServers`. A `null`
  * entry removes a server of the same name from the earlier sources. Pure: no VS Code API, no file system.
  */
 import type { McpServerSpec, McpSupport, McpTransport } from '../acp/types';
@@ -68,6 +69,18 @@ function stringMap(
  * of `.mcp.json`, `sunbeam.mcpServers` and `sunbeam.harnesses[].mcpServers`. `type` defaults to `stdio` with a
  * `command`, `http` with a `url`. Invalid entries are warned about and left out.
  */
+/**
+ * `sunbeam.mcpServers` from the user and workspace scopes, by name: a workspace entry replaces the user entry of the
+ * same name as a whole. VS Code's own merge (`getConfiguration().get`) is deep, so a workspace entry would inherit the
+ * user entry's `args`, `env` or `headers` it does not set, and launch with values nobody saw together (review
+ * finding on #158). A workspace value that is not an object is passed on as is (the parser reports it).
+ */
+export function layerMcpServerSettings(user: unknown, workspace: unknown): unknown {
+  if (workspace === undefined || workspace === null) return user;
+  if (!isRecord(workspace) || !isRecord(user)) return workspace;
+  return { ...user, ...workspace };
+}
+
 export function parseMcpServers(
   raw: unknown,
   at: string,

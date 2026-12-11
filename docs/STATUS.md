@@ -67,6 +67,15 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Sunbeam MCP server: configuration tools (overview §8 Settings and Security; #158)
+
+- `sunbeam.mcpServers` scopes are layered by whole entry (§8 Settings): a workspace entry replaces the user entry
+  of the same name instead of being merged with it (review finding P1).
+
+- New setting `sunbeam.mcp.configuration` (default on, never in untrusted workspaces): tools to list and change MCP
+  servers, harnesses and start presets, each change confirmed. The protocol log's trace payloads now also redact
+  secret text inside strings (`redactSecrets`), not only values under secret-named keys.
+
 ### 2026-12-11 — Sunbeam MCP server: UI control tools (overview §4, §8 Settings and Security; #158)
 
 - New setting `sunbeam.mcp.uiControl` (default on, never in untrusted workspaces): Prompt Library, session and
@@ -481,6 +490,89 @@ Branch: `feature/158-mcp-ui-control`. Decisions are recorded on #158 (2026-12-11
     proposes a prompt (editor prefilled, saved only on Save, cancelled on Cancel), deletes it (declined, then
     accepted), lists and renames sessions, opens a file inside and is refused outside the roots, and loses the
     tools when the setting is off.
+
+## #158 — Sunbeam MCP server: drive Sunbeam from chat (PR B of 2: configuration) 🚧
+
+Branch: `feature/158-mcp-configuration` off `main` (PR A merged as #166). Decisions are on #158; one was revised
+2026-12-11: harness and preset changes go to user settings only, because VS Code replaces the whole
+`sunbeam.harnesses` list per scope (a workspace write would hide every user harness there). MCP servers may also
+go to workspace settings (`scope: "workspace"`, needs an open folder).
+
+- **Tools** (`src/mcp/config/configTools.ts`; port `ConfigControlPort` in `configControl.ts`, implemented by
+  `VscodeConfigControl` with `inspect` reads and Global/Workspace writes):
+  - MCP servers: `list_mcp_servers` (user, workspace and per-harness servers; env and header names only, args and
+    URLs through `redactSecrets`; `.mcp.json` servers are not listed or edited), `set_mcp_server` (add or change;
+    when the transport stays the same, omitted fields keep their value; entries are validated with
+    `parseMcpServers`; the name `sunbeam` is reserved), `remove_mcp_server` (a server in the other scope is named
+    in the error).
+  - Harnesses: `list_harnesses` (launch command, env names, presets, which have a user-settings entry),
+    `set_harness` (a new Custom command harness needs an id and a command; a built-in is changed as an override;
+    a harness defined only in workspace settings is refused), `remove_harness` (custom: gone; built-in: back to its
+    defaults, listing what its entry held).
+  - Start presets: `set_start_preset` (validated with `parseStartPresets`; one with a built-in preset's id replaces
+    it), `remove_start_preset` (only presets in user settings; built-ins cannot be removed).
+- **Confirmation:** every write and removal asks first (`Prompter.confirm`). The dialog shows everything the change
+  sets: the command line (args quoted when needed) or URL, env and header values, a built-in harness's argument and
+  env overrides, a preset's config options, startup commands and full `_meta`; for a change, also what is there now.
+  Values cannot be hidden (review finding P1): new values have passed the secret checks, and a non-secret one can
+  still run code (`NODE_OPTIONS`, `LD_PRELOAD`) or change agent options (`_meta`). Only secrets the user typed into
+  the settings are masked (`shownValue`, `shownArgs`), in dialogs and listings.
+  Preset dialogs (review finding P0) list each startup command with its reconnect behavior (sent once, or again
+  after every reconnect) and show the full proposed `_meta` as JSON, never cut off. They no longer use the protocol
+  log formatter, which masked every `env` and `headers` value inside `_meta` and truncated it. A string there, or
+  in config options and startup commands, is masked only when it is unchanged from the user's settings.
+ When the workspace sets its own
+  `sunbeam.harnesses`, harness and preset dialogs say the change does not apply in this workspace. Declining answers
+  `{ ok: false, cancelled: true }` and writes nothing; an unchanged value is reported without asking.
+- **Workspace and user entries of one name** (review finding P1): VS Code merges object settings deeply
+  (verified with VS Code 1.150 in the integration test), so a workspace server entry inherited the `args`, `env`
+  and `headers` it did not set from the user entry of that name. The command then launched with values that no
+  dialog had shown together. Sunbeam now reads both scopes with `inspect` and layers them by whole entry
+  (`layerMcpServerSettings`; `McpServerSettings.resolve`), so the entry the dialog previews is the entry that runs.
+  Dialogs also say when the other scope has the name: a workspace entry replaces the user one, removing it brings
+  the user entry back (shown), or the workspace entry overrides (or turns off) a user change here. This changes
+  behavior for hand-written settings that relied on the deep merge; they now need the full entry in the workspace.
+- **Transport of an existing server** (review finding P1): a URL without `type` used to select http before the
+  existing transport was considered, so a URL edit turned an sse server into http and dropped its headers. An
+  existing server now keeps its transport unless `type` changes it; fields of the other kind (a `url` for a stdio
+  server, a `command` for a remote one) without `type` are refused instead of guessed. Only a new server's transport
+  is inferred (`url` → http, else stdio). Switching between http and sse keeps `url` and `headers`; switching between
+  stdio and remote starts from the given fields only.
+- **Duplicate ids** (review finding P2): the registry uses the last user entry with a trimmed id
+  (`buildHarnessDefinitions`), and the last preset with an id (`mergePresets`), while the tools edited the first.
+  So a write could succeed and change nothing that runs. The tools now look up the last entry, as the registry does,
+  and refuse to change a harness or preset whose id appears more than once, before the dialog and again before
+  writing. Editing only the last copy would leave the stale one behind, and removing it would bring that one back.
+- **Concurrent changes** (review finding P2): writes from all sessions run one at a time, and each re-reads the
+  setting after the confirmation. It writes only when the target entry is still what the user was shown (else a
+  tool error asks the agent to read again), and replaces only that entry, so other entries changed meanwhile stay.
+- **Secrets** (`src/mcp/config/configSecrets.ts`): in MCP server entries and harness launches, where Sunbeam expands
+  `${env:NAME}`, a value under a secret-looking name (env, header, the argument after a `--token`-style flag) must
+  be such a template, optionally after a scheme word (`Bearer …`); any other value or URL with a token shape or
+  `name=secret` text is refused. Refusals name the field, never the value, and happen before the confirmation.
+- **Presets hold no secrets** (review finding P1): `resolveStartOptions` passes `_meta`, config options and startup
+  command text to the agent as stored; nothing expands `${env:…}` there, so the agent got the placeholder text. The
+  checks used to require templates in those fields too. They now refuse any `${env:…}` template, any value under a
+  secret-looking name, and secret-looking text in presets, and point to the harness's `env` (`set_harness`) instead.
+  Expanding presets was not chosen: a startup command is sent as a prompt, so an expanded secret would be stored in
+  the transcript, and config option values in the session state.
+- **Protocol log:** `formatPayload` now runs `redactSecrets` over every string in the payload, so a token inside an
+  argument, URL or prompt text is redacted in trace output too. It runs per string (review finding P3): over the
+  serialized JSON, its `name: value` rule also redacted `idempotencyKey`. `redact()` also masks the array element
+  after a `--token` style flag (`SECRET_FLAG`, now in `redact.ts`; review finding P2), which has no token shape.
+- **Secrets already in the settings** (review finding P3): a secret the user typed themselves does not block changing
+  something else in that entry. Each check takes the field's current settings value and skips only a value carried
+  forward unchanged (same place, same text); every changed value is checked. The first version compared the
+  problem messages instead, which name the field but not the value, so replacing a typed secret with another literal
+  in the same field passed (review finding P0). A value that moved (an argument at another index) is checked again.
+- **Workspace harness lists** (review finding P3): a user harness hidden from the registry by a workspace list is
+  still found by `set_harness` (reported as a change) and `set_start_preset`.
+- **Groups:** `groups()` gained `configuration` (trust plus `sunbeam.mcp.configuration`); the port is bound at
+  activation (it needs only settings, the registry and the prompter).
+- **Tests:** `test/unit/configSecrets.test.ts`; `test/unit/configMcp.test.ts` (every tool against a fake port:
+  confirmation text, cancel, refusals, scopes, merge rules); `test/integration/mcpConfiguration.test.ts` (mock
+  agent: declined then accepted `set_mcp_server` writing user settings, a refused token absent from the trace log,
+  the group turned off). The MCP test client moved to `test/support/mcpClient.ts`.
 
 ## #66 — Built-in Sunbeam MCP server with IDE context tools (PR B of 2) 🚧
 

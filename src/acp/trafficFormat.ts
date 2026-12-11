@@ -1,5 +1,5 @@
 import { errorDetail } from '../util/logger';
-import { redact } from './redact';
+import { redact, redactSecrets } from './redact';
 
 export type Direction = 'out' | 'in';
 export type TrafficLevel = 'off' | 'info' | 'trace';
@@ -48,13 +48,33 @@ export function summarize(direction: Direction, message: unknown, methodForId?: 
   return `${arrow} #${String(m.id)}${method} ok`;
 }
 
-/** Pretty-printed, redacted payload, truncated past 8 KB with a marker. */
+/**
+ * `redactSecrets` on every string in `value`, one string at a time: run over the serialized JSON instead, its
+ * `name: value` rule would match keys `redact` deliberately keeps (`idempotencyKey`).
+ */
+function redactStrings(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return redactSecrets(value);
+  if (depth > 64 || !value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((v) => redactStrings(v, depth + 1));
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+      k,
+      redactStrings(v, depth + 1),
+    ]),
+  );
+}
+
+/**
+ * Pretty-printed, redacted payload, truncated past 8 KB with a marker. Secret-named fields, `env` and `headers` are
+ * replaced; secret-looking text inside other strings (a `--token=…` argument, an `sk-…` key in a URL or an MCP tool
+ * call's arguments, #158) too.
+ */
 export function formatPayload(message: unknown, maxBytes = MAX_PAYLOAD_BYTES): string {
   let text: string;
   try {
-    text = JSON.stringify(redact(message), null, 2);
+    text = JSON.stringify(redactStrings(redact(message)), null, 2);
   } catch {
-    text = String(message);
+    text = redactSecrets(String(message));
   }
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= maxBytes) return text;

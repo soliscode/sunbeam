@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
 import { BuiltinMcpHost, type McpConnection } from '../../src/mcp/BuiltinMcpHost';
-import { runBridge } from '../../src/mcp/bridge/stdioBridge';
 import { createSunbeamMcpServer } from '../../src/mcp/ide/ideServer';
 import { type IdeContextSource } from '../../src/mcp/ide/ideContext';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
@@ -19,6 +17,7 @@ import {
 } from '../../src/mcp/ui/uiControl';
 import { ProposalTracker } from '../../src/mcp/ui/proposals';
 import { MemoryLogger } from '../support/fakes';
+import { connect, type ToolResult } from '../support/mcpClient';
 
 const IDE_TOOLS = [
   'get_active_editor',
@@ -201,59 +200,6 @@ class FakePort implements UiControlPort {
     this.confirmDetails.push(detail);
     return Promise.resolve(this.confirmAnswer);
   }
-}
-
-interface ToolResult {
-  isError?: boolean;
-  content: { text: string }[];
-}
-
-/** An MCP client over the stdio bridge to a loopback registration (2025-era, as in the #66 tests). */
-async function connect(
-  loopback: LoopbackMcpServer,
-  factory: Parameters<LoopbackMcpServer['register']>[0],
-) {
-  const reg = await loopback.register(factory);
-  const input = new PassThrough();
-  const replies = new Map<number, { result?: Record<string, unknown>; error?: unknown }>();
-  const done = runBridge({
-    url: reg.url,
-    token: reg.token,
-    input,
-    write: (l) => {
-      const m = JSON.parse(l) as { id: number; result?: Record<string, unknown>; error?: unknown };
-      replies.set(m.id, m);
-    },
-  });
-  let nextId = 1;
-  const request = async (method: string, params?: unknown) => {
-    const id = nextId++;
-    input.write(
-      `${JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) })}\n`,
-    );
-    for (let i = 0; i < 400 && !replies.has(id); i++) await new Promise((r) => setTimeout(r, 10));
-    const reply = replies.get(id);
-    assert.ok(reply, `no reply to ${method}`);
-    assert.equal(reply.error, undefined, JSON.stringify(reply.error));
-    return reply.result ?? {};
-  };
-  await request('initialize', {
-    protocolVersion: '2025-11-25',
-    capabilities: {},
-    clientInfo: { name: 't', version: '1' },
-  });
-  input.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
-  return {
-    tools: async () =>
-      ((await request('tools/list'))['tools'] as { name: string }[]).map((t) => t.name).sort(),
-    call: async (name: string, args: Record<string, unknown> = {}) =>
-      (await request('tools/call', { name, arguments: args })) as unknown as ToolResult,
-    close: async () => {
-      input.end();
-      await done;
-      await reg.dispose();
-    },
-  };
 }
 
 const text = (r: ToolResult) => r.content[0]?.text ?? '';
@@ -686,7 +632,7 @@ suite('built-in MCP (#158): tool groups on the host', function () {
 
   test('each group is read at every request; all off declares no server', async () => {
     const loopback = new LoopbackMcpServer(new MemoryLogger());
-    const groups = { ideContext: false, uiControl: true };
+    const groups = { ideContext: false, uiControl: true, configuration: false };
     let registered: Parameters<LoopbackMcpServer['register']>[0] | undefined;
     const register = loopback.register.bind(loopback);
     loopback.register = async (factory) => {

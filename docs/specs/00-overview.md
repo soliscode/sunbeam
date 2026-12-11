@@ -450,12 +450,15 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   whether the session folder's `.mcp.json` is passed, default every harness but Claude Agent, #66),
   `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
   for tasks of 3 or more steps; empty = off; #55), `mcpServers` (MCP servers by name, `.mcp.json` shape:
-  stdio `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; passed on new, load and
-  resume; a session folder's `.mcp.json` servers only after the user approves that file's content, asked again
-  when it changes; a server the agent has no transport for, or whose command is not on PATH, is skipped with one
-  warning per harness and server; #66), `mcp.ideContext` (default `true`: the built-in `sunbeam` MCP server with
+  stdio `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; a workspace entry replaces
+  the user entry of the same name as a whole, never merged with it; passed on new, load and resume; a session
+  folder's `.mcp.json` servers only after the user approves that file's content, asked again when it changes; a
+  server the agent has no transport for, or whose command is not on PATH, is skipped with one warning per harness
+  and server; #66), `mcp.ideContext` (default `true`: the built-in `sunbeam` MCP server with
   read-only IDE context tools; #66), `mcp.uiControl` (default `true`: tools on the same server to drive Sunbeam
-from the chat: Prompt Library, sessions, navigation; #158),
+  from the chat: Prompt Library, sessions, navigation; #158), `mcp.configuration` (default `true`: tools on the same
+  server to list and change `mcpServers` in user or workspace settings, and harnesses and their start presets in
+  user settings; #158),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
   `temporarySessions.keep` (default 10, #134), `notifications`,
@@ -470,6 +473,11 @@ from the chat: Prompt Library, sessions, navigation; #158),
   never write a prompt themselves (a proposal opens the Prompt Library editor prefilled; the user saves), ask before
   deleting or resetting a prompt or archiving a working session, never let a session archive itself, start sessions
   only through the prefilled New Session form, and open files and diffs only inside the calling session's roots.
+  Its configuration tools (#158) change settings only after a confirmation that shows everything the change sets
+  (command line or URL, env and header values, preset `_meta`; secrets the user typed earlier masked), refuse
+  secret-looking literals (in MCP servers and harness launches they must be `${env:NAME}` templates; presets are sent
+  as stored, so they take neither secrets nor templates), write harnesses and presets to user settings only (VS Code
+  does not merge the list across scopes), and write nothing when the entry changed while the user was asked.
   Tool groups are read at every MCP request, so turning one off takes effect at the agent's next call.
 
 ## 9. Phase plan
