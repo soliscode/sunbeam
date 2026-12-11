@@ -8,6 +8,8 @@
 //   src/chat/webview/promptIcons.ts      the codepoints, for the tests and the icon ids' type
 //   src/chat/webview/promptIcons.css     @font-face and one ::before class per glyph, for the webviews
 // Codepoints are fixed in ICONS below (Private Use Area): append new icons, never renumber existing ones.
+// svgicons2svgfont stays on 15.x: 16 (and its svg-pathdata and yerror) require Node.js >= 24.14, which would
+// break a strict `npm ci` on Node.js 22 for everyone, although only this script uses it.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';

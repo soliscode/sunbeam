@@ -377,6 +377,11 @@ Branch: `feature/prompt-badge-icons`. Requirements and decisions: #140 and its c
   the committed files identical. `--preview <dir>` also writes each glyph as SVG. Codepoints are Private Use Area
   `U+E000…` and append-only: a new icon gets the next one; never renumber. Font metrics follow the codicon font
   (ascent = em, descent 0), so a badged icon sits where its codicon would.
+- **Node.js 22 (review finding, 2026-12-10):** `svgicons2svgfont` is pinned to `^15.0.1`. Version 16 and the
+  `svg-pathdata` and `yerror` versions it pulls in declare `engines.node >=24.14.0`, so a clean `npm ci` with
+  `engine-strict` failed on Node.js 22 although ordinary builds never run the generator. Version 15 (`>=20.11.1`)
+  produces a byte-identical font. No package in the lockfile now excludes Node.js 22 (checked with
+  `semver.intersects(range, '22.x')`). Check the engines before upgrading the font tools.
 - **Regenerate** after a `@vscode/codicons` upgrade, a badge change or a new icon (add it to `ICONS`, then to
   `contributes.icons`); commit the three outputs.
 - **Delivery:** esbuild's `file` loader copies the `.woff` imported by `promptIcons.css` to
