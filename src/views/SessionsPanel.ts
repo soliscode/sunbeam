@@ -15,7 +15,7 @@ import { type KeyValueStore } from '../model/persistence';
 import { getConfig, getOtherConfig, LEGACY_MODE_OPTION_ID, type ConfigView } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
-import { type SessionLive, type SessionRecord } from '../model/types';
+import { type SessionLive, type SessionRecord, temporaryOf } from '../model/types';
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
 import { inheritedOrigin } from '../model/replaceSession';
@@ -44,6 +44,7 @@ import {
   INTERNAL_CLICK,
   SessionsTreeProvider,
   type SessionsElement,
+  TEMPORARY_GROUP,
 } from './SessionsTreeProvider';
 
 const SESSIONS_VIEW_ID = 'sunbeam.sessions';
@@ -73,6 +74,8 @@ export interface SessionsPanelDeps {
   extensionUri: vscode.Uri;
   /** Integration tests: the New Session form reports what it renders. */
   testMode?: boolean | undefined;
+  /** Temporary sessions (#134): Cancel and Delete on their rows. */
+  temporary?: { cancel(id: string): Promise<void>; delete(id: string): Promise<void> } | undefined;
 }
 
 /** A command argument: a tree element (menus), a session id (internal calls) or nothing (palette, keys). */
@@ -189,7 +192,12 @@ export class SessionsPanel implements vscode.Disposable {
         : targetSession
           ? this.provider.groupKeyOf(targetSession)
           : undefined;
-    let moving = ids.filter((id) => store.getSession(id));
+    // Temporary sessions (#134) keep their own group and order: they are neither moved nor drop targets.
+    if (targetGroup === TEMPORARY_GROUP) return;
+    let moving = ids.filter((id) => {
+      const session = store.getSession(id);
+      return session !== undefined && !session.record.temporary;
+    });
     if (targetGroup !== undefined) {
       if (this.provider.state.groupBy === 'custom') {
         const name = targetGroup.slice('custom:'.length) || undefined;
@@ -496,6 +504,36 @@ export class SessionsPanel implements vscode.Disposable {
       await this.run('Worktree cleanup', () => this.cleanup.offerForSession(session.id));
       await this.run('Delete session', () => sessions.delete(session.id));
     });
+    // Temporary sessions (#134).
+    register('sunbeam.temporary.revealOrigin', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      const originId = session && temporaryOf(session.record)?.originId;
+      if (!originId) return;
+      if (!this.deps.store.getSession(originId)) {
+        void vscode.window.showInformationMessage('The original session was removed.');
+        return;
+      }
+      await this.select(originId);
+      chat.open(originId);
+    });
+    register('sunbeam.temporary.cancel', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      const temporary = this.deps.temporary;
+      if (session && temporary) await this.run('Cancel', () => temporary.cancel(session.id));
+    });
+    register('sunbeam.temporary.delete', async (arg: SessionArg) => {
+      const session = this.session(arg);
+      const temporary = this.deps.temporary;
+      if (!session || !temporary) return;
+      const confirmed = await this.deps
+        .prompter()
+        .confirm(
+          `Delete "${sessionTitle(session)}"?`,
+          'Sunbeam forgets this temporary session and its chat. The card in the original chat stays.',
+          'Delete',
+        );
+      if (confirmed) await this.run('Delete', () => temporary.delete(session.id));
+    });
     register('sunbeam.revealWorkingDirectory', async (arg: SessionArg) => {
       const session = this.session(arg);
       if (session) {
@@ -744,7 +782,7 @@ export class SessionsPanel implements vscode.Disposable {
     const { store, sessions } = this.deps;
     const idle = store
       .topLevel()
-      .filter((s) => !s.record.archived)
+      .filter((s) => !s.record.archived && !s.record.temporary)
       .filter((s) => {
         const state = store.aggregateState(s.id);
         return state !== 'running' && state !== 'requires_action';
@@ -766,7 +804,8 @@ export class SessionsPanel implements vscode.Disposable {
 
   private async closeAll(): Promise<void> {
     const { store, sessions } = this.deps;
-    const open = store.topLevel().filter((s) => s.connected);
+    // Temporary sessions (#134) close by themselves after their turn.
+    const open = store.topLevel().filter((s) => s.connected && !s.record.temporary);
     if (!open.length) {
       void vscode.window.showInformationMessage('No connected sessions.');
       return;
