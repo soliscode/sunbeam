@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  parseUntracked,
   resolveMergeBase,
   scmStatus,
   shownBase,
@@ -180,6 +181,15 @@ suite('merge-base resolution (overview §7)', () => {
     assert.equal(scmStatus(3, 5), 'R', 'staged rename edited again');
     assert.equal(scmStatus(0, 6), 'D', 'deleted after a staged edit');
     assert.equal(scmStatus(2, undefined), 'D', 'staged deletion');
+  });
+
+  test('untracked files from `git ls-files -z --others` (#109)', () => {
+    assert.deepEqual(parseUntracked('', '/r'), [], 'none');
+    assert.deepEqual(
+      parseUntracked('new.txt\0dir/with space "q".txt\0nested-repo/\0', '/r'),
+      ['/r/new.txt', '/r/dir/with space "q".txt', '/r/nested-repo'],
+      'NUL-separated, unquoted, relative to the root; an embedded repository loses its slash',
+    );
   });
 });
 

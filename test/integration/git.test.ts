@@ -143,6 +143,13 @@ suite('Git integration and links (integration, temp repositories)', function () 
 
     // Pushed and clean: the list is empty although the session started at `one`.
     await fs.rm(path.join(onBase, 'new.txt'));
+    // At once, without polling: untracked files come from git, not from the Git extension's state, which
+    // lags while the window has no focus or one of its operations runs (#109).
+    assert.deepEqual(
+      (await api.git.branchChanges(S2))?.map((c) => [path.basename(c.path), c.status]),
+      [['x.txt', 'M']],
+      'a deleted untracked file leaves the list immediately',
+    );
     git(onBase, 'push', '-q', 'origin', 'main');
     await until(
       () => api.git.branchChanges(S2),

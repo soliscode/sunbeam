@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 /** Git operations the resolution needs, for one working directory. */
 export interface MergeBaseOps {
   /** Current branch name, undefined when detached. */
@@ -121,4 +123,15 @@ export function scmStatus(
   if (staged === 'D' || unstaged === 'D') return 'D';
   if (staged === 'A' || staged === 'R' || staged === 'C') return staged;
   return unstaged ?? staged;
+}
+
+/**
+ * Absolute paths from `git ls-files -z --others --exclude-standard` run in `root` (#109): NUL-separated paths
+ * relative to `root`, never quoted. An embedded repository is listed once as `dir/`; the slash is dropped.
+ */
+export function parseUntracked(output: string, root: string): string[] {
+  return output
+    .split('\0')
+    .filter((p) => p !== '')
+    .map((p) => path.join(root, p.replace(/\/$/, '')));
 }

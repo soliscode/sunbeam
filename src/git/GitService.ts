@@ -10,6 +10,7 @@ import {
   scmStatus,
   shownBase,
   statusLetter,
+  parseUntracked,
   type MergeBaseResult,
   type StatusLetter,
 } from './mergeBase';
@@ -553,20 +554,39 @@ export class VscodeGitService implements GitService, vscode.Disposable {
       status: statusLetter(c.status),
       ...(c.renameUri ? { originalPath: c.originalUri.fsPath } : {}),
     }));
-    // Untracked files are in `untrackedChanges` or, with the default `git.untrackedChanges: "mixed"`, in
-    // `workingTreeChanges` with status UNTRACKED (7).
     const seen = new Set(files.map((f) => f.path));
-    const untracked = [
-      ...repo.state.untrackedChanges,
-      ...repo.state.workingTreeChanges.filter((c) => (c.status as number) === 7),
-    ];
-    for (const u of untracked) {
-      if (!seen.has(u.uri.fsPath)) {
-        seen.add(u.uri.fsPath);
-        files.push({ path: u.uri.fsPath, status: 'U' });
+    for (const u of await this.untracked(repo)) {
+      if (!seen.has(u)) {
+        seen.add(u);
+        files.push({ path: u, status: 'U' });
       }
     }
     return files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /**
+   * Untracked files, read from git itself (#109): the Git extension's state lags behind the disk while the
+   * window has no focus, and it drops file changes that arrive during one of its operations. Listed whatever
+   * `git.untrackedChanges` says; `.gitignore` is respected. Falls back to that state when git cannot run.
+   */
+  private async untracked(repo: Repository): Promise<string[]> {
+    const root = repo.rootUri.fsPath;
+    const cli = await this.cli();
+    if (cli) {
+      try {
+        return parseUntracked(
+          await cli.run(root, ['ls-files', '-z', '--others', '--exclude-standard']),
+          root,
+        );
+      } catch (err) {
+        this.logger.debug(`git ls-files in ${root} failed: ${errorMessage(err)}`);
+      }
+    }
+    // With the default `git.untrackedChanges: "mixed"` they are in `workingTreeChanges` with status UNTRACKED (7).
+    return [
+      ...repo.state.untrackedChanges,
+      ...repo.state.workingTreeChanges.filter((c) => (c.status as number) === 7),
+    ].map((c) => c.uri.fsPath);
   }
 
   async workingChanges(nodeId: string): Promise<ChangedFile[] | undefined> {
