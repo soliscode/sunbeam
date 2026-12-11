@@ -372,7 +372,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       description:
         'Adds an MCP server to `sunbeam.mcpServers`, or changes one, after the user confirms (the dialog shows ' +
         'the command line or URL, env and headers). stdio servers need a `command`; http and sse servers a ' +
-        '`url`. When changing a server of the same type, fields you leave out keep their value. Secrets are ' +
+        '`url`. When changing a server, fields you leave out keep their value (url and headers also across http and sse). Secrets are ' +
         'never written: secret-looking env, header or argument values must be `${env:NAME}` templates. ' +
         'Sessions get the server when they start, load or resume.',
       inputSchema: z.object({
@@ -380,7 +380,10 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         type: z
           .enum(['stdio', 'http', 'sse'])
           .optional()
-          .describe('Default: stdio with a command, http with a url.'),
+          .describe(
+            'An existing server keeps its type unless you set this. New servers default to stdio with a ' +
+              'command, http with a url.',
+          ),
         command: z.string().optional(),
         args: z.array(z.string()).optional(),
         env: stringMap.optional().describe('Replaces all current env entries.'),
@@ -406,15 +409,25 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       const shown = current[name];
       const before = isRecord(shown) ? shown : undefined;
       const beforeEntry = before ? parseServer(name, before).entry : undefined;
-      const transport =
-        type ??
-        (url !== undefined ? 'http' : command !== undefined ? 'stdio' : beforeEntry?.transport) ??
-        'stdio';
-      // Fields left out keep their value only when the type stays the same.
+      // An existing server keeps its transport unless `type` changes it (a URL edit must not turn sse into http,
+      // review finding on #158); only a new server's transport is inferred from its fields.
+      if (!type && beforeEntry) {
+        const otherFields =
+          beforeEntry.transport === 'stdio'
+            ? url !== undefined || headers !== undefined
+            : command !== undefined || args !== undefined || env !== undefined;
+        if (otherFields)
+          return toolError(
+            `"${name}" is a ${beforeEntry.transport} server; give "type" to change its transport.`,
+          );
+      }
+      const transport = type ?? beforeEntry?.transport ?? (url !== undefined ? 'http' : 'stdio');
+      // Fields left out keep their value while the server stays stdio, or stays remote (http and sse share url and
+      // headers); switching between stdio and remote starts from the given fields only.
       const keepStdio =
         beforeEntry?.transport === 'stdio' && transport === 'stdio' ? beforeEntry : undefined;
       const keepRemote =
-        beforeEntry && beforeEntry.transport !== 'stdio' && beforeEntry.transport === transport
+        beforeEntry && beforeEntry.transport !== 'stdio' && transport !== 'stdio'
           ? beforeEntry
           : undefined;
       let raw: Raw;

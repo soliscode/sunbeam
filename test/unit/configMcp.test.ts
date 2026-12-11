@@ -493,4 +493,41 @@ suite('built-in MCP (#158): configuration tools', function () {
       /in this workspace, the Workspace settings entry "a" replaces this one as a whole/,
     );
   });
+
+  test('review P1: an existing server keeps its transport unless type changes it', async () => {
+    port.settings.user.mcpServers = {
+      events: { type: 'sse', url: 'https://old.test/sse', headers: { 'X-Team': 'a' } },
+      local: { command: 'srv' },
+    };
+    const r = await client.call('set_mcp_server', { name: 'events', url: 'https://new.test/sse' });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    assert.deepEqual((port.settings.user.mcpServers as Record<string, unknown>)['events'], {
+      type: 'sse',
+      url: 'https://new.test/sse',
+      headers: { 'X-Team': 'a' },
+    });
+    assert.match(port.confirms[0]?.detail ?? '', /^Type: sse$/m);
+
+    // Fields of the other transport without `type` are refused, not guessed.
+    const mixed = await client.call('set_mcp_server', { name: 'local', url: 'https://x.test' });
+    assert.equal(mixed.isError, true);
+    assert.match(text(mixed), /is a stdio server; give "type"/);
+    const cmd = await client.call('set_mcp_server', { name: 'events', command: 'srv' });
+    assert.equal(cmd.isError, true);
+
+    // An explicit type does change it; a new server is still inferred from its fields.
+    const http = await client.call('set_mcp_server', { name: 'events', type: 'http' });
+    assert.equal(parsed(http)['ok'], true, text(http));
+    // http and sse share url and headers: they carry over.
+    assert.deepEqual((port.settings.user.mcpServers as Record<string, unknown>)['events'], {
+      type: 'http',
+      url: 'https://new.test/sse',
+      headers: { 'X-Team': 'a' },
+    });
+    await client.call('set_mcp_server', { name: 'fresh', url: 'https://f.test' });
+    assert.deepEqual((port.settings.user.mcpServers as Record<string, unknown>)['fresh'], {
+      type: 'http',
+      url: 'https://f.test',
+    });
+  });
 });

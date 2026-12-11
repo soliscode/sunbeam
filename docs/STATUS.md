@@ -532,6 +532,12 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
   Dialogs also say when the other scope has the name: a workspace entry replaces the user one, removing it brings
   the user entry back (shown), or the workspace entry overrides (or turns off) a user change here. This changes
   behavior for hand-written settings that relied on the deep merge; they now need the full entry in the workspace.
+- **Transport of an existing server** (review finding P1): a URL without `type` used to select http before the
+  existing transport was considered, so a URL edit turned an sse server into http and dropped its headers. An
+  existing server now keeps its transport unless `type` changes it; fields of the other kind (a `url` for a stdio
+  server, a `command` for a remote one) without `type` are refused instead of guessed. Only a new server's transport
+  is inferred (`url` → http, else stdio). Switching between http and sse keeps `url` and `headers`; switching between
+  stdio and remote starts from the given fields only.
 - **Concurrent changes** (review finding P2): writes from all sessions run one at a time, and each re-reads the
   setting after the confirmation. It writes only when the target entry is still what the user was shown (else a
   tool error asks the agent to read again), and replaces only that entry, so other entries changed meanwhile stay.
