@@ -78,6 +78,8 @@ export interface DelegateSessionsOptions {
   lifetime?: (() => DelegateLifetime) | undefined;
   /** `sunbeam.delegation.turnTimeoutMinutes` in milliseconds; 0 = no timeout (default). */
   turnTimeoutMs?: (() => number) | undefined;
+  /** How long a stopped turn may take to honour `session/cancel` before its process is shut down (default 10 s). */
+  cancelGraceMs?: (() => number) | undefined;
   now?: (() => Date) | undefined;
 }
 
@@ -90,7 +92,14 @@ interface Turn {
   /** The caller was connected when the turn started: its closing later cancels the turn. */
   callerConnected: boolean;
   done: Promise<DelegateTurnResult>;
+  /** Settles the turn at once (its process was shut down): the pending prompt is abandoned. */
+  abort: (reason: Error) => void;
+  aborted: Promise<never>;
+  /** Set while `stop` shuts the process down: the turn reports only after it. */
+  stopping?: Promise<void> | undefined;
 }
+
+const DEFAULT_CANCEL_GRACE_MS = 10_000;
 
 /** Read through a call: the flag changes while a turn awaits, which narrowing does not see. */
 const isCancelled = (turn: Turn) => turn.cancelled;
@@ -233,6 +242,11 @@ export class DelegateSessions {
       timedOut: false,
       callerConnected: this.options.store.getSession(callerId)?.connected === true,
     } as Turn;
+    turn.aborted = new Promise<never>((_, reject) => {
+      turn.abort = reject;
+    });
+    // Nobody may be racing it yet: an unobserved rejection is not an error here.
+    turn.aborted.catch(() => undefined);
     turn.done = this.execute(turn, prompt, first).then(
       (result) => {
         this.turns.delete(turn.delegateId);
@@ -322,23 +336,31 @@ export class DelegateSessions {
       timeoutMs > 0
         ? setTimeout(() => {
             turn.timedOut = true;
-            void this.cancel(id);
+            void this.stop(turn);
           }, timeoutMs)
         : undefined;
     let stopReason: string;
     try {
       // Awaited, so the caller's prompt never overlaps a startup command on the same session.
       if (startup || rerun)
-        await sessions.runStartup(id, {
-          reconnect: !startup,
-          shouldContinue: () => !isCancelled(turn),
-        });
+        await Promise.race([
+          sessions.runStartup(id, {
+            reconnect: !startup,
+            shouldContinue: () => !isCancelled(turn),
+          }),
+          turn.aborted,
+        ]);
       if (isCancelled(turn)) return await this.finish(turn, result({ state: 'cancelled' }));
-      stopReason = (await sessions.prompt(id, prompt)).stopReason ?? 'end_turn';
+      stopReason =
+        (await Promise.race([sessions.prompt(id, prompt), turn.aborted])).stopReason ?? 'end_turn';
     } catch (err) {
+      await turn.stopping;
       return await this.finish(
         turn,
-        result({ state: isCancelled(turn) ? 'cancelled' : 'failed', error: errorMessage(err) }),
+        result({
+          state: isCancelled(turn) ? 'cancelled' : 'failed',
+          error: turn.timedOut ? timeoutError(timeoutMs) : errorMessage(err),
+        }),
       );
     } finally {
       if (timer) clearTimeout(timer);
@@ -360,7 +382,7 @@ export class DelegateSessions {
         result({
           ...common,
           state: 'cancelled',
-          error: `The turn was cancelled after ${Math.round(timeoutMs / 60_000)} minute(s) (sunbeam.delegation.turnTimeoutMinutes).`,
+          error: timeoutError(timeoutMs),
         }),
       );
     if (isCancelled(turn) || stopReason === 'cancelled')
@@ -403,10 +425,42 @@ export class DelegateSessions {
     }
   }
 
+  /**
+   * Cancels a running turn and waits for it to settle. An agent that does not finish within the grace period has
+   * its process shut down and the turn settles as cancelled.
+   */
+  private async stop(turn: Turn): Promise<void> {
+    await this.cancel(turn.delegateId);
+    const graceMs = this.options.cancelGraceMs?.() ?? DEFAULT_CANCEL_GRACE_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settled = await Promise.race([
+      turn.done.then(() => true),
+      new Promise<false>((r) => {
+        timer = setTimeout(() => {
+          r(false);
+        }, graceMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (settled) return;
+    const id = turn.delegateId;
+    this.options.logger.warn(
+      `Delegate ${id} did not stop within ${graceMs} ms of the cancel; shutting down its process`,
+    );
+    turn.stopping = this.options.store.getSession(id)?.connected
+      ? this.options.sessions.close(id).catch((err: unknown) => {
+          this.options.logger.warn(`Delegate ${id} did not end cleanly: ${errorMessage(err)}`);
+        })
+      : undefined;
+    turn.abort(new Error('The agent did not stop after the cancel; its process was shut down.'));
+    await turn.done;
+  }
+
   /** Ends a delegate (`end_delegate`, the user's Close): cancels its turn and stops its process; the record stays. */
   async end(delegateId: string): Promise<void> {
-    await this.cancel(delegateId);
-    await this.turns.get(delegateId)?.done;
+    const turn = this.turns.get(delegateId);
+    if (turn) await this.stop(turn);
+    else await this.cancel(delegateId);
     if (this.options.store.getSession(delegateId)?.connected)
       await this.options.sessions.close(delegateId);
   }
@@ -430,8 +484,7 @@ export class DelegateSessions {
           this.forgetting.add(s.id);
           // The turn settles first: its end (closing the process, recording the state) must not follow the forget.
           if (turn) {
-            await this.cancel(s.id);
-            await turn.done;
+            await this.stop(turn);
           }
           if (store.getSession(s.id)) await sessions.forget(s.id);
         } catch (err) {
@@ -461,6 +514,10 @@ export class DelegateSessions {
 }
 
 /** The cost of one turn: the difference of the agent's cumulative cost reports (the whole cost for the first). */
+function timeoutError(timeoutMs: number): string {
+  return `The turn was cancelled after ${Math.round(timeoutMs / 60_000)} minute(s) (sunbeam.delegation.turnTimeoutMinutes).`;
+}
+
 function turnCost(
   before: Cost | undefined,
   after: Cost | undefined,

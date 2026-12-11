@@ -43,7 +43,13 @@ interface Rig {
 function rig(
   kv: Map<string, unknown>,
   cacheDir: string,
-  o: { lifetime?: DelegateLifetime; timeoutMs?: number; startup?: string[]; rerun?: string[] } = {},
+  o: {
+    lifetime?: DelegateLifetime;
+    timeoutMs?: number;
+    graceMs?: number;
+    startup?: string[];
+    rerun?: string[];
+  } = {},
 ): Rig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
@@ -104,6 +110,7 @@ function rig(
     logger,
     lifetime: () => o.lifetime ?? 'turn',
     turnTimeoutMs: () => o.timeoutMs ?? 0,
+    cancelGraceMs: () => o.graceMs ?? 10_000,
   });
   return { service, store, delegates, connections, launches };
 }
@@ -342,6 +349,34 @@ suite('Delegate sessions (#29, mock agent)', function () {
     );
     assert.deepEqual(sent, ['/setup', 'Again.'], 'startup commands once, before the prompt');
     assert.equal(r.delegates.lastResult(result.delegateId)?.state, 'done');
+  });
+
+  test('an agent that ignores the cancel is shut down after the grace period', async () => {
+    r = rig(kv, path.join(dir, '.cache'), { lifetime: 'caller', graceMs: 200, timeoutMs: 300 });
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    // The turn timeout: cancel, then the process is shut down.
+    const timed = await r.delegates.start(start(caller.id, 'delegate-stuck'));
+    const result = await timed.done;
+    assert.equal(result.state, 'cancelled');
+    assert.match(result.error ?? '', /turnTimeoutMinutes/);
+    assert.equal(r.store.getSession(timed.delegateId)?.connected, false, 'process shut down');
+    await closeRig(r);
+
+    // The caller closing, then the caller deleted: both settle the turn and stop the process.
+    r = rig(kv, path.join(dir, '.cache2'), { graceMs: 200 });
+    const closing = await r.service.startSession('temp-no-marker', dir);
+    const a = await r.delegates.start(start(closing.id, 'delegate-stuck'));
+    await waitFor(() => r!.store.getSession(a.delegateId)?.state === 'running', 5000, 'running');
+    await r.service.close(closing.id);
+    assert.equal((await a.done).state, 'cancelled');
+    await waitFor(() => r!.store.getSession(a.delegateId)?.connected === false, 5000, 'stopped');
+
+    const deleting = await r.service.startSession('temp-no-marker', dir);
+    const b = await r.delegates.start(start(deleting.id, 'delegate-stuck'));
+    await waitFor(() => r!.store.getSession(b.delegateId)?.state === 'running', 5000, 'running');
+    await r.service.forget(deleting.id);
+    assert.equal((await b.done).state, 'cancelled');
+    await waitFor(() => !r!.store.getSession(b.delegateId), 5000, 'the delegate forgotten');
   });
 
   test('a turn timeout cancels the turn and says why', async () => {

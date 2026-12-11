@@ -473,9 +473,13 @@ the `delegation` tool group on the built-in MCP server (`list_agents`, `delegate
     was already disconnected when the turn began, or never seen by the cleanup. `start` now records the caller and
     checks it again after the launch: the new delegate is closed (caller closed) or forgotten (caller gone), and
     `start` rejects before any startup command or prompt.
+  - Ending a delegate (caller closed or deleted, `end`, turn timeout) waited for the agent to honour
+    `session/cancel` without limit (P1). `DelegateSessions` now gives it a grace period (`cancelGraceMs`, 10 s by
+    default, not a setting); then it shuts the process down and the turn settles as cancelled (the timeout keeps
+    its message). The mock agent gained `ignoreCancel` and the `delegate-stuck` scenario.
 - **Tests:** `test/unit/delegateSessions.test.ts` (mock agent: result fields, resume on `continue`, no-resume and
   caller lifetimes, caller close and delete, timeout, reload, cancel during startup, close mid-turn, fresh start,
-  reconnect commands awaited before a follow-up, caller ending during launch;
+  reconnect commands awaited before a follow-up, caller ending during launch, an agent that ignores the cancel;
   panel helpers), a delegate header case in `test/unit/chat.test.ts`, `test/integration/delegateSessions.test.ts`
   (tree nesting, menus, `reveal`, read-only chat, the host refusing a prompt from a delegate chat, caller close
   cancelling a turn). New mock scenarios `delegate-edit` and `delegate-no-resume`.
