@@ -881,7 +881,6 @@ export class SessionService {
       text,
       attachments,
     );
-    store.apply(id, skippedImagesNotice(skippedImages));
     // v1 agents do not echo steered input, and may answer it before the steer response: show it first.
     const localId =
       connection.protocolVersion === 1 ? `local-${this.runId}-${++this.promptSeq}` : undefined;
@@ -919,6 +918,8 @@ export class SessionService {
       await this.submit(id, text, attachments);
       return;
     }
+    // Only now was the input sent; a queued or resubmitted prompt gets the notice when `prompt` sends it.
+    store.apply(id, skippedImagesNotice(skippedImages));
     // v2 reports the steered input as a `user_message`: tag it by its ID.
     if (!localId && outcome.messageId) store.markSteered(id, outcome.messageId);
   }
