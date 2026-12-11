@@ -249,7 +249,7 @@ suite('built-in MCP (#158): configuration tools', function () {
       startupCommands: ['/clear'],
     });
     assert.equal(parsed(r)['ok'], true, text(r));
-    assert.match(port.confirms[0]?.detail ?? '', /Config options: model = haiku/);
+    assert.match(port.confirms[0]?.detail ?? '', /Config options:\n {2}model = haiku/);
     assert.deepEqual(port.settings.user.harnesses, [
       {
         id: 'claude-acp',
@@ -373,5 +373,58 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.equal(port.confirms[0]?.action, 'Change Harness');
     const p = await client.call('set_start_preset', { harnessId: 'mine', id: 'fast' });
     assert.equal(parsed(p)['ok'], true, text(p));
+  });
+
+  test('review P0: the preset dialog shows everything saved: reconnect behavior, full _meta', async () => {
+    const long = 'x'.repeat(5000);
+    const r = await client.call('set_start_preset', {
+      harnessId: 'claude-acp',
+      id: 'rc',
+      startupCommands: ['/clear', { text: '/remote-control', rerunOnReconnect: true }],
+      meta: {
+        claudeCode: {
+          options: { env: { NODE_OPTIONS: '--require /tmp/x.js' }, headers: { 'X-A': 'b' } },
+        },
+        note: long,
+      },
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    const detail = port.confirms[0]?.detail ?? '';
+    assert.match(detail, /1\. \/clear \(sent once, when the session starts\)/);
+    assert.match(detail, /2\. \/remote-control \(sent again after every reconnect\)/);
+    assert.match(
+      detail,
+      /"NODE_OPTIONS": "--require \/tmp\/x\.js"/,
+      'env inside _meta is not masked',
+    );
+    assert.match(detail, /"X-A": "b"/, 'headers inside _meta are not masked');
+    assert.ok(detail.includes(long), '_meta is not cut off');
+    assert.doesNotMatch(detail, /truncated|«redacted»/);
+  });
+
+  test('review P0: only unchanged secrets from the settings are masked in the preset dialog', async () => {
+    port.settings.user.harnesses = [
+      {
+        id: 'claude-acp',
+        presets: [
+          {
+            id: 'p',
+            label: 'P',
+            meta: { apiKey: 'user-typed-secret' },
+            configOptions: { model: 'a' },
+          },
+        ],
+      },
+    ];
+    const r = await client.call('set_start_preset', {
+      harnessId: 'claude-acp',
+      id: 'p',
+      configOptions: { model: 'b' },
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    const detail = port.confirms[0]?.detail ?? '';
+    assert.match(detail, /"apiKey": "«redacted»"/);
+    assert.doesNotMatch(detail, /user-typed-secret/);
+    assert.match(detail, /model = b/);
   });
 });

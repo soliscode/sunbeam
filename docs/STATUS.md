@@ -513,7 +513,12 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
   env overrides, a preset's config options, startup commands and full `_meta`; for a change, also what is there now.
   Values cannot be hidden (review finding P1): new values have passed the secret checks, and a non-secret one can
   still run code (`NODE_OPTIONS`, `LD_PRELOAD`) or change agent options (`_meta`). Only secrets the user typed into
-  the settings are masked (`shownValue`, `shownArgs`), in dialogs and listings. When the workspace sets its own
+  the settings are masked (`shownValue`, `shownArgs`), in dialogs and listings.
+  Preset dialogs (review finding P0) list each startup command with its reconnect behavior (sent once, or again
+  after every reconnect) and show the full proposed `_meta` as JSON, never cut off. They no longer use the protocol
+  log formatter, which masked every `env` and `headers` value inside `_meta` and truncated it. A string there, or
+  in config options and startup commands, is masked only when it is unchanged from the user's settings.
+ When the workspace sets its own
   `sunbeam.harnesses`, harness and preset dialogs say the change does not apply in this workspace. Declining answers
   `{ ok: false, cancelled: true }` and writes nothing; an unchanged value is reported without asking.
 - **Concurrent changes** (review finding P2): writes from all sessions run one at a time, and each re-reads the

@@ -13,8 +13,7 @@
  */
 import { type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import { formatPayload } from '../../acp/trafficFormat';
-import { parseStartPresets } from '../../harness/startOptions';
+import { parseStartPresets, type StartPreset } from '../../harness/startOptions';
 import { parseMcpServers, type McpServerEntry } from '../mcpServers';
 import { json, toolError } from '../toolResults';
 import {
@@ -35,8 +34,6 @@ const REMOVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: fals
 const RESERVED_SERVER = 'sunbeam';
 /** Ids agents may give new harnesses and presets. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-/** Longest `_meta` shown in a confirmation. */
-const MAX_META_CHARS = 2000;
 
 type Raw = Record<string, unknown>;
 
@@ -177,8 +174,52 @@ function presetSecrets(raw: Raw | undefined): string[] {
   ];
 }
 
+/**
+ * Proposed preset JSON for a confirmation, in full. What this call brings in has passed the secret checks and is
+ * shown as is; a string is masked (`shownValue`) only when it is unchanged from the user's settings (`before`, the
+ * same path there), which is the only place a secret can come from.
+ */
+function shownJson(value: unknown, before: unknown, key = ''): unknown {
+  if (typeof value === 'string') return value === before ? shownValue(key, value) : value;
+  if (Array.isArray(value))
+    return value.map((v, i) => shownJson(v, Array.isArray(before) ? before[i] : undefined, key));
+  if (isRecord(value))
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [
+        k,
+        shownJson(v, isRecord(before) ? before[k] : undefined, k),
+      ]),
+    );
+  return value;
+}
+
 /** Problems in `after` that `before` (what the user has in the settings now) did not already have. */
 const introduced = (after: string[], before: string[]) => after.filter((p) => !before.includes(p));
+
+/**
+ * The confirmation lines for a preset: every config option, every startup command with its reconnect behavior, and
+ * the full `_meta` (it goes to the agent with every setup request and can carry agent options). Nothing is cut off.
+ */
+function describePreset(preset: StartPreset, beforeRaw: Raw | undefined): string[] {
+  const [before] = beforeRaw ? parseStartPresets([beforeRaw], 'preset', () => undefined) : [];
+  const oldOption = (id: string) => before?.configOptions.find((o) => o.configId === id)?.value;
+  const options = preset.configOptions.map((o) => {
+    const v =
+      typeof o.value === 'string' ? shownJson(o.value, oldOption(o.configId), o.configId) : o.value;
+    return `  ${o.configId} = ${String(v)}`;
+  });
+  const commands = preset.startupCommands.map((c, i) => {
+    const text = shownJson(c.text, before?.startupCommands[i]?.text) as string;
+    return `  ${i + 1}. ${text} (${c.rerunOnReconnect ? 'sent again after every reconnect' : 'sent once, when the session starts'})`;
+  });
+  return [
+    ...(options.length ? ['Config options:', ...options] : ['Config options: none']),
+    ...(commands.length ? ['Startup commands:', ...commands] : ['Startup commands: none']),
+    preset.meta
+      ? `_meta:\n${JSON.stringify(shownJson(preset.meta, before?.meta), null, 2)}`
+      : '_meta: none',
+  ];
+}
 
 const stringMap = z.record(z.string(), z.string());
 
@@ -731,10 +772,7 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
         `Harness: ${name}`,
         `Label: ${preset.label}`,
         ...(preset.description ? [`Description: ${preset.description}`] : []),
-        `Config options: ${preset.configOptions.map((o) => `${o.configId} = ${shownValue(o.configId, String(o.value))}`).join(', ') || 'none'}`,
-        `Startup commands: ${preset.startupCommands.map((c) => c.text).join(' | ') || 'none'}`,
-        // `_meta` goes to the agent with every setup request and can carry agent options: shown in full.
-        preset.meta ? `_meta:\n${formatPayload(preset.meta, MAX_META_CHARS)}` : '_meta: none',
+        ...describePreset(preset, before),
         ...(builtinPreset ? ['', 'Replaces the built-in preset with this id.'] : []),
         ...shadowNote(),
       ].join('\n');
