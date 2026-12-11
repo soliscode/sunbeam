@@ -426,6 +426,38 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #29 — Cross-harness delegation (PR B of 2: delegation tools) 🚧
+
+Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions are recorded on #29.
+
+- **Tools** (`src/mcp/delegation/delegationTools.ts`, group `delegation` on the built-in `sunbeam` server):
+  `list_agents`, `delegate`, `continue`, `get_delegate_result`, `end_delegate`. A port without VS Code API
+  (`delegationControl.ts`) keeps the rules unit-testable; `VscodeDelegation.ts` implements it on
+  `DelegateSessions`, the harness registry and the worktree code.
+- **Rules:** a session still being created, or a delegate, gets a tool error; a caller sees and drives only its own
+  delegates; unknown agent or preset, `continue` while a turn runs, and `sunbeam.delegation.maxRunning` reached
+  are tool errors. `delegate`, `continue` and `get_delegate_result` wait up to `sunbeam.delegation.waitSeconds`
+  (default 45) and then answer `state: running`, like `propose_prompt` (#158).
+- **Depth 1:** `SessionService` tells the MCP host whether the session it attaches to is a delegate (new and
+  reconnect); a delegate's server has no delegation tools, and the port refuses a delegate caller too.
+- **Settings:** `sunbeam.mcp.delegation` (default on, never in untrusted workspaces, read at every MCP request),
+  `sunbeam.delegation.waitSeconds`, `lifetime` (`turn` | `caller`), `maxRunning` (0: no limit),
+  `turnTimeoutMinutes` (0: none), wired into `DelegateSessions`.
+- **Implementation choices:**
+  - Title: the caller's `title`, else the prompt's first line (60 characters at most), then "·" and the harness name.
+  - `keepsDelegateAlive` in `list_agents` is learned from the harness's sessions in this window (an agent that
+    can neither resume nor load); `null` until one has connected.
+  - The delegate gets the caller's `additionalDirectories` too.
+  - `worktree: true`: a branch `agent/<harness>-<time>` (`-2`, `-3`… when taken) off the caller's branch (its commit
+    when detached), the folder per `sunbeam.worktrees.location`, and the caller's subfolder inside it. The record
+    keeps `createdWorktree`/`createdBranch`, so Clean Up Session Worktrees offers it. A delegate that fails to
+    start keeps its worktree (never deleted without the user) and the tool error says so.
+  - `get_delegate_result` after a window reload answers the persisted turn state (`interrupted`: send it again).
+  - The test API exposes the port as `delegation`.
+- **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; the group on the host, off at the next
+  request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:
+  in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`).
+
 ## #29 — Cross-harness delegation (PR A of 2: delegate sessions) 🚧
 
 Branch: `feature/29-delegate-sessions` off `main`. Decisions are recorded on #29 (2026-12-11, two rounds). PR B adds

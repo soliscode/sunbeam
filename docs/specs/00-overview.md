@@ -382,6 +382,13 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   next turn resumes the session) unless the harness cannot resume. Closing or archiving the caller cancels a running
   turn and ends its delegates; deleting the caller forgets them. A window reload marks a running turn interrupted;
   delegates are never reconnected by a window load, and a caller replaced on reconnect (#152) keeps its delegates.
+  Tools (group `mcp.delegation`): `list_agents` (harnesses with presets and whether their delegates stay alive
+  between turns, plus the caller's delegates), `delegate` (agent, prompt, optional preset, title and `worktree`:
+  a new worktree and `agent/<harness>-<time>` branch off the caller's branch, same subfolder, kept for Clean Up
+  Session Worktrees), `continue`, `get_delegate_result` and `end_delegate`. `delegate`, `continue` and
+  `get_delegate_result` wait up to `delegation.waitSeconds` and then answer `running` (call `get_delegate_result`
+  again). A caller sees only its own delegates; delegates get no delegation tools (depth 1); over
+  `delegation.maxRunning` running turns the call is a tool error.
 - Prompt editor (#97): the composer's Edit button opens its text in a CodeMirror editor tab right of the chat tab
   (webview `sunbeam.promptEditor`, one per session), in Plain text or Markdown (toolbar list, remembered), with
   Markdown buttons and a preview. Send sends it like the composer and closes the tab; Cancel or closing discards it.
@@ -482,7 +489,9 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   read-only IDE context tools; #66), `mcp.uiControl` (default `true`: tools on the same server to drive Sunbeam
   from the chat: Prompt Library, sessions, navigation; #158), `mcp.configuration` (default `true`: tools on the same
   server to list and change `mcpServers` in user or workspace settings, and harnesses and their start presets in
-  user settings; #158),
+  user settings; #158), `mcp.delegation` (default `true`: delegation tools on the same server; delegates never
+  get them; #29), `delegation.waitSeconds` (default 45), `delegation.lifetime` (`turn` (default) | `caller`),
+  `delegation.maxRunning` (default 0: no limit), `delegation.turnTimeoutMinutes` (default 0: none),
   `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
   `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
   `temporarySessions.keep` (default 10, #134), `notifications`,
