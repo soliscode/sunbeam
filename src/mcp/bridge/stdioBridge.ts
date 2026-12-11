@@ -99,9 +99,9 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
   const pending = new Set<Promise<void>>();
 
   const relay = async (line: string): Promise<void> => {
-    let message: Json;
+    let parsed: unknown;
     try {
-      message = JSON.parse(line) as Json;
+      parsed = JSON.parse(line);
     } catch {
       o.write(
         JSON.stringify({
@@ -112,6 +112,18 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
       );
       return;
     }
+    // A message is an object (or a batch array); `null`, numbers and strings are answered, not relayed.
+    if (parsed === null || typeof parsed !== 'object') {
+      o.write(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'Invalid Request' },
+        }),
+      );
+      return;
+    }
+    const message = parsed as Json;
     const id = message['id'];
     const isRequest = id !== undefined && typeof message['method'] === 'string';
     try {
@@ -152,7 +164,12 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
   for await (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
-    const p = relay(line).finally(() => pending.delete(p));
+    // Never let one message end the bridge (an unhandled rejection would exit the process).
+    const p = relay(line)
+      .catch((err: unknown) => {
+        process.stderr.write(`mcpBridge: ${String(err)}\n`);
+      })
+      .finally(() => pending.delete(p));
     pending.add(p);
   }
   await Promise.all(pending);

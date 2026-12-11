@@ -84,8 +84,18 @@ export class LoopbackMcpServer {
       const server = http.createServer((req, res) => {
         void this.handle(req, res, (server.address() as AddressInfo).port);
       });
-      server.on('error', reject);
+      const failed = (err: Error) => {
+        // Not kept: the next setup tries to listen again instead of failing until the window reloads.
+        this.listening = undefined;
+        server.close();
+        reject(err);
+      };
+      server.once('error', failed);
       server.listen(0, '127.0.0.1', () => {
+        server.off('error', failed);
+        server.on('error', (err) => {
+          this.logger.warn(`Sunbeam MCP (HTTP): ${errorMessage(err)}`);
+        });
         this.server = server;
         resolve((server.address() as AddressInfo).port);
       });

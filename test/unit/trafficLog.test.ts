@@ -60,6 +60,11 @@ suite('redaction', () => {
     assert.equal(redactText('TOKEN="" x'), `TOKEN="${R}" x`);
     const json = JSON.stringify({ commandLine: 'GITHUB_TOKEN="ghs-value-1" npm test' });
     assert.doesNotMatch(redactText(json), /ghs-value-1/, 'JSON-escaped quotes (protocol log)');
+    assert.equal(
+      redactText(json),
+      JSON.stringify({ commandLine: `GITHUB_TOKEN="${R}" npm test` }),
+      'only the value: the rest of the line stays',
+    );
   });
 
   test('cut-off private key blocks are redacted', () => {

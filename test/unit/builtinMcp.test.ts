@@ -483,6 +483,58 @@ suite('built-in MCP (#66): loopback HTTP and stdio bridge', () => {
     assert.equal(mcpHeaderValue(' x'), `=?base64?${Buffer.from(' x').toString('base64')}?=`);
   });
 
+  test('bridge: JSON that is not a message is answered, and the bridge keeps relaying', async () => {
+    const reg = await loopback.register(() =>
+      createSunbeamMcpServer({ roots: ['/w'], source: fakeSource('/w'), version: '0' }),
+    );
+    const input = new PassThrough();
+    const lines: string[] = [];
+    const done = runBridge({ url: reg.url, token: reg.token, input, write: (l) => lines.push(l) });
+    input.write('null\n5\n"text"\n{not json\n');
+    input.write(
+      `${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/list',
+        params: acp.withMcpRequestMeta({}, { clientInfo: { name: 't', version: '1' } }),
+      })}\n`,
+    );
+    input.end();
+    await done;
+    const replies = lines.map((l) => JSON.parse(l) as { id: unknown; error?: { code: number } });
+    assert.deepEqual(
+      replies.filter((r) => r.id === null).map((r) => r.error?.code),
+      [-32600, -32600, -32600, -32700],
+    );
+    assert.ok(
+      replies.some((r) => r.id === 7 && !r.error),
+      lines.join('\n'),
+    );
+  });
+
+  test('a listener that failed to start is retried on the next registration', async () => {
+    const factory = () =>
+      createSunbeamMcpServer({ roots: ['/w'], source: fakeSource('/w'), version: '0' });
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- saved only to be put back on the prototype
+    const listen = http.Server.prototype.listen;
+    http.Server.prototype.listen = function (this: http.Server) {
+      process.nextTick(() => this.emit('error', new Error('listen EACCES')));
+      return this;
+    } as typeof listen;
+    try {
+      await assert.rejects(loopback.register(factory), /EACCES/);
+    } finally {
+      http.Server.prototype.listen = listen;
+    }
+    const reg = await loopback.register(factory);
+    assert.match(reg.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp\//);
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    };
+    assert.equal(await post(reg.url, headers), 401, 'listening (no token)');
+  });
+
   test('sseMessages reads the data lines of each event', () => {
     assert.deepEqual(
       sseMessages('event: message\ndata: {"a":1}\n\n: keep-alive\n\ndata: {"b":2}\n\n'),

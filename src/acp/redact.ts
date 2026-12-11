@@ -44,10 +44,11 @@ export function redact(value: unknown, depth = 0): unknown {
 /**
  * `name<sep>value` where the name looks secret. The value is a double- or single-quoted string (backslash escapes
  * allowed; an unterminated one runs to the end of the line, as when output was cut; a JSON-escaped `\"` quote,
- * as in protocol log payloads, too) or an unquoted run.
+ * as in protocol log payloads, too) or an unquoted run. The closing quote is checked before escapes, so a
+ * JSON-escaped `\"` ends the value instead of being read as an escape that runs to the end of the line.
  */
 const SECRET_ASSIGNMENT =
-  /\b([A-Za-z0-9_-]*(?:token|key|secret|password|passwd|authorization|cookie|credential)[A-Za-z0-9_-]*)(\s*[=:]\s*|"\s*:\s*")(?:(\\?["'])(?:\\.|(?!\3)[^\\\n])*\3?|(?:Bearer\s+)?[^\s"',;)\]}]+)/gi;
+  /\b([A-Za-z0-9_-]*(?:token|key|secret|password|passwd|authorization|cookie|credential)[A-Za-z0-9_-]*)(\s*[=:]\s*|"\s*:\s*")(?:(\\?["'])(?:(?!\3)(?:\\.|[^\\\n]))*\3?|(?:Bearer\s+)?[^\s"',;)\]}]+)/gi;
 
 /**
  * Redacts `name=value` / `name: value` / `"name": "value"` secrets in free text such as agent stderr, quoted

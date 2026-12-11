@@ -445,6 +445,8 @@ transports; all four tools; terminal runs scoped to session roots; output redact
     `password: "…"`, escaped quotes inside, values left unterminated by a cut, and JSON-escaped `\"` as in
     protocol log payloads. It keeps the quotes around the marker. This also improves the protocol log, stderr
     and transcripts.
+    The closing quote is checked before escapes, so a JSON-escaped `\"` ends the value; only the value is
+    replaced, not the rest of the log line (own review, P3).
   - **Private keys:** `redactSecrets` also catches private-key bodies whose `BEGIN` or `END` line is missing.
   - **Order:** the recorder keeps raw output (escapes included, 40,000 characters) trimmed only at line starts
     (`\n` or `\r`; an over-long single line is dropped). Each tool call removes escapes, redacts the whole
@@ -464,7 +466,10 @@ transports; all four tools; terminal runs scoped to session roots; output redact
     sentinel for values that are not plain visible ASCII). Any other message is 2025-era traffic and carries the
     version negotiated in `initialize`, as before. `Mcp-Param-*` headers are not derived: no Sunbeam tool declares
     `x-mcp-header`.
+    A line that is valid JSON but no message (`null`, a number, a string) is answered with `-32600`, and a failing
+    relay is caught, so one bad line cannot end the bridge (own review, P3).
 - **Lifecycle and safety:**
+  - A loopback listener that fails to start is not cached: the next setup tries again (own review, P3).
   - Registrations are disposed when the connection disconnects (one agent process per session). The host checks
     the connection again after subscribing: an agent that exits while the loopback listener binds has already
     fired its disconnect, so the route is disposed at once and no server is declared (review finding P2 on #163).
