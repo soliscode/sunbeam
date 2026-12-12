@@ -492,6 +492,30 @@ Branch: `feature/162-permission-tool-cards`. The scope grew from "collapse answe
   surviving a re-render. `chat.test.ts` now expects the answered card in tool style and the pending one in
   widget style. The `chat-tool-groups` mock scenario gained `rawInput` and an agent message after the first run.
 
+## #196 — Unit tests: mocha hangs after a failure (leaked handle) ✅
+
+Branch: `feature/196-mocha-exit`. Follows #172, closed as environmental on 2026-12-12 (a stall of the whole mocha
+process, which no test code can prevent; not reproducible with all 18 cores busy). The user decided the approach on
+the same day (#172): name the leak, fix it, then add `--exit`.
+
+- **Cause:** `close()` of the test MCP client (`test/support/mcpClient.ts`) waited for every request still in flight
+  in the stdio bridge, with no bound. After a tool call that never answered, the teardown timed out before
+  `loopback.dispose()`, and the loopback server and its sockets kept Node alive. Reproduced: the run was killed after
+  120 s.
+- **Fix:** `close()` aborts requests still in flight (the bridge's `fetch` gets an `AbortSignal`), so the call
+  fails at once with "Sunbeam MCP unreachable". The configMcp, delegationMcp and uiControlMcp teardown hooks
+  dispose the loopback server in a `finally`.
+- **Smaller leak:** `AcpConnection.shutdown()` left its 2 s `session/close` timeout armed after the agent answered,
+  which kept the process alive for up to 2 s. The timers are now cleared.
+- **Open-handle report:** `test/support/openHandles.ts` is a mocha root hook (`--require`). After the run it waits up
+  to 1 s for closing handles, then lists the resources opened since load (sockets with their peer, servers with
+  their address, child processes with their command) on stderr. A clean run prints nothing. Mocha's own hook timer
+  is not listed by `process.getActiveResourcesInfo()`, so every `Timeout` reported is a leak.
+- **`--exit`:** `test:unit` runs mocha with `--exit`, so a future leak shows up in the report instead of hanging
+  the gate. The hook is built as its own esbuild entry (`scripts/build.mjs`) and is a Knip entry.
+- **Tests:** a unit test checks that closing the client ends a tool call that never answers. Checked by hand: a
+  stalled quota test with a leaked timer is reported, and the run exits right after the failure.
+
 ## #184 — Lost `globalState` writes (flaky Prompt Library test) ✅
 
 Branch: `feature/184-prompt-library-lost-delete`. Decisions by the user on 2026-12-12; recorded on #184.
