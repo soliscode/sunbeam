@@ -73,3 +73,6 @@ yerror
 IDAT
 IEND
 IHDR
+opencode
+kiro
+kimi

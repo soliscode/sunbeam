@@ -167,6 +167,11 @@ export interface SessionServiceOptions {
   /** Whether a working directory still exists (tests replace it). */
   directoryExists?: ((dir: string) => Promise<boolean>) | undefined;
   /**
+   * Why a harness may not start new sessions (#160: `"enabled": false`), else undefined. Reconnecting is not
+   * affected, so existing sessions of a disabled harness keep working.
+   */
+  startBlocked?: ((harnessId: string) => string | undefined) | undefined;
+  /**
    * Start options of a harness (#28): its defaults merged with preset `presetId`. Read again at every reconnect,
    * so `_meta` and re-run commands follow the current settings.
    */
@@ -368,6 +373,8 @@ export class SessionService {
       delegate?: DelegateInfo | undefined;
     } = {},
   ): Promise<SessionLive> {
+    const blocked = this.options.startBlocked?.(harnessId);
+    if (blocked) throw new Error(blocked);
     const connection = await this.options.connections.connect(harnessId, cwd);
     return this.createSession(connection, harnessId, cwd, additionalDirectories, origin, start);
   }

@@ -637,3 +637,26 @@ suite('SessionService against the mock agent', function () {
     });
   }
 });
+
+suite('SessionService start guard (#160)', () => {
+  test('a disabled harness starts no new session and launches nothing', async () => {
+    const logger = new MemoryLogger();
+    const launched: string[] = [];
+    const service = new SessionService({
+      store: new SessionStore({ logger, debounceMs: 5, worktreeProbe: new FsWorktreeProbe() }),
+      logger,
+      records: new RecordPersistence({ get: () => undefined, update: () => Promise.resolve() }, 1),
+      startBlocked: (id) => (id === 'off' ? 'Off is disabled.' : undefined),
+      connections: {
+        connect: (harnessId) => {
+          launched.push(harnessId);
+          return Promise.reject(new Error('not launched in this test'));
+        },
+      },
+    });
+    await assert.rejects(service.startSession('off', os.tmpdir()), /^Error: Off is disabled\.$/);
+    assert.deepEqual(launched, []);
+    await assert.rejects(service.startSession('on', os.tmpdir()), /not launched in this test/);
+    assert.deepEqual(launched, ['on'], 'other harnesses still launch');
+  });
+});

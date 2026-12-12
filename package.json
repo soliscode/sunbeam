@@ -43,6 +43,12 @@
         "category": "Sunbeam"
       },
       {
+        "command": "sunbeam.manageHarnesses",
+        "title": "Manage Harnesses",
+        "category": "Sunbeam",
+        "icon": "$(server-process)"
+      },
+      {
         "command": "sunbeam.showProtocolLog",
         "title": "Show Protocol Log",
         "category": "Sunbeam"
@@ -875,6 +881,11 @@
           "group": "3_import@2"
         },
         {
+          "command": "sunbeam.manageHarnesses",
+          "when": "view == sunbeam.sessions",
+          "group": "4_harnesses@1"
+        },
+        {
           "command": "sunbeam.prompts.add",
           "when": "view == sunbeam.prompts",
           "group": "navigation@1"
@@ -1337,7 +1348,7 @@
         "sunbeam.harnesses": {
           "type": "array",
           "default": [],
-          "markdownDescription": "Override built-in harnesses (`claude-agent`, `codex`, `antigravity`) or add custom command harnesses. Entries here win over the ACP Registry.",
+          "markdownDescription": "Override built-in harnesses (`claude-agent`, `codex`, `antigravity`), add any ACP Registry agent by its `registryId`, or add custom command harnesses. Entries here win over the ACP Registry. **Sunbeam: Manage Harnesses** edits this list.",
           "items": {
             "type": "object",
             "required": [
@@ -1346,7 +1357,16 @@
             "properties": {
               "id": {
                 "type": "string",
-                "description": "Harness ID. Use a built-in ID to override it, or a new ID for a custom command harness."
+                "description": "Harness ID. Use a built-in ID to override it, or a new ID for a registry or custom command harness."
+              },
+              "registryId": {
+                "type": "string",
+                "markdownDescription": "ID of an [ACP Registry](https://agentclientprotocol.com/registry) agent (e.g. `opencode`) that this harness launches from its registry distribution (`npx`, `uvx` or a downloaded binary), with the registry's name and icon. `command`, `args`, `env` and `cwdPolicy` override that launch. Ignored on a built-in harness."
+              },
+              "enabled": {
+                "type": "boolean",
+                "default": true,
+                "markdownDescription": "`false` leaves the harness out of New Session and every other way to start a session. Its existing sessions still reconnect."
               },
               "displayName": {
                 "type": "string"
@@ -1363,7 +1383,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "markdownDescription": "Arguments. With `command`, all of them. Without it they replace the agent's own arguments: an ACP Registry `npx`/`uvx` launch keeps its package (`--yes <package>`), and a local CLI keeps its ACP subcommand."
               },
               "env": {
                 "type": "object",

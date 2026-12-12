@@ -116,6 +116,7 @@ function parseFormMessage(raw: unknown): FormMessage | undefined {
     case 'browse':
     case 'create':
     case 'cancel':
+    case 'manageHarnesses':
       return { type: m['type'] };
     case 'change':
       return FIELDS.includes(m['field'] as FieldName) && typeof m['value'] === 'string'
@@ -159,6 +160,17 @@ class NewSessionForm implements vscode.Disposable {
       nonce,
     );
     this.disposables.push(
+      // #160: a harness added or disabled in Manage Harnesses shows here at once.
+      deps.registry.onDidChange(() => {
+        this.queue = this.queue
+          .then(async () => {
+            await this.model.setHarnesses(deps.registry.getEnabled());
+            this.sendView();
+          })
+          .catch((err: unknown) => {
+            deps.log.error(`New Session form: ${errorMessage(err)}`);
+          });
+      }),
       panel.webview.onDidReceiveMessage((raw: unknown) => {
         const msg = parseFormMessage(raw);
         if (!msg) return;
@@ -208,6 +220,9 @@ class NewSessionForm implements vscode.Disposable {
       }
       case 'cancel':
         this.panel.dispose();
+        return;
+      case 'manageHarnesses':
+        await vscode.commands.executeCommand('sunbeam.manageHarnesses');
         return;
       case 'create': {
         if (!(await this.model.validate())) {
@@ -336,7 +351,7 @@ export class NewSessionForms implements vscode.Disposable {
     this.current?.sendTest({ type: 'testSet', field, value });
   }
 
-  testClick(action: 'create' | 'cancel' | 'browse'): void {
+  testClick(action: 'create' | 'cancel' | 'browse' | 'manageHarnesses'): void {
     this.current?.sendTest({ type: 'testClick', action });
   }
 
@@ -351,7 +366,7 @@ export class NewSessionForms implements vscode.Disposable {
       if (recent.length < 5 && (await isDirectory(cwd))) recent.push(cwd);
     }
     return {
-      harnesses: registry.getAll(),
+      harnesses: registry.getEnabled(),
       recentHarnesses: Array.isArray(stored)
         ? stored.filter((s): s is string => typeof s === 'string')
         : [],

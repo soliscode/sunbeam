@@ -27,6 +27,7 @@ class HarnessLaunchError extends Error {
 export class HarnessRegistry implements vscode.Disposable {
   private readonly cache: RegistryCache;
   private registry?: RegistryResult;
+  private testRegistry: RegistryResult | undefined;
   private definitions: HarnessDefinition[] = [];
   /**
    * Harness ID → detected local CLI path (#150); re-detected on every registry refresh and when the workspace
@@ -60,6 +61,11 @@ export class HarnessRegistry implements vscode.Disposable {
 
   /** Loads the registry (cache first, network at most daily) and detects local CLIs. Never throws. */
   async refresh(force = false): Promise<RegistryResult> {
+    if (this.testRegistry) {
+      this.registry = this.testRegistry;
+      this.rebuild();
+      return this.testRegistry;
+    }
     const url = vscode.workspace
       .getConfiguration('sunbeam')
       .get<string>('registryUrl', DEFAULT_REGISTRY_URL);
@@ -67,10 +73,17 @@ export class HarnessRegistry implements vscode.Disposable {
       this.cache.get(url, { force }),
       this.detectLocalCommands(),
     ]);
+    // A test registry set while this fetch ran wins.
+    const pinned = this.pinnedRegistry();
+    if (pinned) return pinned;
     if (result.error) this.logger.warn(result.error + (result.doc ? ' (using cached copy)' : ''));
     else
       this.logger.info(
         `ACP Registry loaded${result.fromCache ? ' from cache' : ''} (${result.doc?.agents.length} agents)`,
+      );
+    if (result.doc?.skipped)
+      this.logger.warn(
+        `ACP Registry: ${result.doc.skipped} record(s) without a string id or name were left out`,
       );
     this.registry = result;
     this.rebuild();
@@ -96,6 +109,23 @@ export class HarnessRegistry implements vscode.Disposable {
       this.logger.info(`Using the local CLI for ${id}: ${command}`);
   }
 
+  /**
+   * Tests: uses `doc` as the loaded registry from now on (no network; `refresh` keeps it). Undefined goes back to
+   * the real registry.
+   */
+  useRegistryForTests(doc: RegistryResult['doc'] | undefined): void {
+    this.testRegistry = doc && { doc, fetchedAt: Date.now(), fromCache: false };
+    if (this.testRegistry) {
+      this.registry = this.testRegistry;
+      this.rebuild();
+    } else void this.refresh(true);
+  }
+
+  /** Read through a call: `refresh` checks it again after awaiting the fetch. */
+  private pinnedRegistry(): RegistryResult | undefined {
+    return this.testRegistry;
+  }
+
   get registryStatus(): RegistryResult | undefined {
     return this.registry;
   }
@@ -114,8 +144,35 @@ export class HarnessRegistry implements vscode.Disposable {
     this.emitter.fire();
   }
 
+  /**
+   * The harnesses `settings` would give (#160 review: Manage Harnesses edits the user list, which a workspace list
+   * may replace): same registry, platform and local CLIs, no warnings logged.
+   */
+  definitionsFor(settings: readonly unknown[]): HarnessDefinition[] {
+    return buildHarnessDefinitions(
+      this.registry?.doc,
+      settings,
+      platformKey(process.platform, process.arch),
+      () => undefined,
+      this.localCommands,
+    );
+  }
+
   getAll(): readonly HarnessDefinition[] {
     return this.definitions;
+  }
+
+  /** The harnesses new sessions may use: all but those disabled in the settings (#160). */
+  getEnabled(): readonly HarnessDefinition[] {
+    return this.definitions.filter((d) => !d.disabled);
+  }
+
+  /** Why `id` may not start a new session (#160), else undefined. Unknown ids are left to the launch. */
+  startBlocked(id: string): string | undefined {
+    const def = this.get(id);
+    return def?.disabled
+      ? `${def.displayName} is disabled. Turn it on in Manage Harnesses to start new sessions with it.`
+      : undefined;
   }
 
   get(id: string): HarnessDefinition | undefined {

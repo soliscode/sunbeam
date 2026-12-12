@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { type RegistryDocument } from './types';
+import { type RegistryAgent, type RegistryDocument } from './types';
 
 export const REGISTRY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -29,17 +29,91 @@ export type FetchLike = (
   arrayBuffer(): Promise<ArrayBuffer>;
 }>;
 
-/** Validates the minimal shape we rely on; extra fields are ignored. */
-function parseRegistryDocument(text: string): RegistryDocument {
+type Raw = Record<string, unknown>;
+const isRecord = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
+const optString = (v: unknown) => (typeof v === 'string' ? v : undefined);
+const stringArray = (v: unknown) =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : undefined;
+const stringRecord = (v: unknown) =>
+  isRecord(v) && Object.values(v).every((x) => typeof x === 'string')
+    ? (v as Record<string, string>)
+    : undefined;
+
+/** An `npx`/`uvx` distribution with a package name, else undefined. */
+function packageDistribution(v: unknown) {
+  if (!isRecord(v) || typeof v['package'] !== 'string' || !v['package']) return undefined;
+  return { package: v['package'], args: stringArray(v['args']), env: stringRecord(v['env']) };
+}
+
+/** The `binary` targets with an archive and a command; others are left out. */
+function binaryDistribution(v: unknown) {
+  if (!isRecord(v)) return undefined;
+  const targets = Object.entries(v).flatMap(([platform, t]) =>
+    isRecord(t) && typeof t['archive'] === 'string' && typeof t['cmd'] === 'string'
+      ? [
+          [
+            platform,
+            {
+              archive: t['archive'],
+              cmd: t['cmd'],
+              sha256: optString(t['sha256']),
+              args: stringArray(t['args']),
+              env: stringRecord(t['env']),
+            },
+          ] as const,
+        ]
+      : [],
+  );
+  return targets.length ? Object.fromEntries(targets) : undefined;
+}
+
+/**
+ * One registry record, or undefined when it lacks a string id or name (#160 review: the catalog sorts by name).
+ * Fields we use are checked; a malformed distribution kind is dropped (the agent then reports it has none), and
+ * unknown kinds are kept as they are for the "unsupported distribution" message.
+ */
+function parseAgent(raw: unknown): RegistryAgent | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { id, name } = raw;
+  if (typeof id !== 'string' || !id.trim() || typeof name !== 'string') return undefined;
+  const dist = isRecord(raw['distribution']) ? raw['distribution'] : {};
+  const distribution: NonNullable<RegistryAgent['distribution']> = {};
+  for (const [kind, value] of Object.entries(dist)) {
+    if (kind === 'npx' || kind === 'uvx') {
+      const parsed = packageDistribution(value);
+      if (parsed) distribution[kind] = parsed;
+    } else if (kind === 'binary') {
+      const parsed = binaryDistribution(value);
+      if (parsed) distribution.binary = parsed;
+    } else distribution[kind] = value;
+  }
+  return {
+    id,
+    name,
+    version: optString(raw['version']),
+    description: optString(raw['description']),
+    icon: optString(raw['icon']),
+    distribution,
+  };
+}
+
+/**
+ * Validates the shape we rely on; extra fields are ignored. Records without a string id or name are left out and
+ * counted in `skipped`.
+ */
+export function parseRegistryDocument(text: string): RegistryDocument {
   const raw: unknown = JSON.parse(text);
-  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { agents?: unknown }).agents)) {
+  if (!isRecord(raw) || !Array.isArray(raw['agents'])) {
     throw new Error('Registry JSON has no "agents" array');
   }
-  const agents = (raw as { agents: unknown[] }).agents.filter(
-    (a): a is RegistryDocument['agents'][number] =>
-      !!a && typeof a === 'object' && typeof (a as { id?: unknown }).id === 'string',
-  );
-  return { version: (raw as { version?: string }).version, agents };
+  const agents: RegistryAgent[] = [];
+  let skipped = 0;
+  for (const a of raw['agents']) {
+    const agent = parseAgent(a);
+    if (agent) agents.push(agent);
+    else skipped++;
+  }
+  return { version: optString(raw['version']), agents, ...(skipped ? { skipped } : {}) };
 }
 
 /**

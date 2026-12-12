@@ -6,6 +6,7 @@
     "src/views/newSession/webview/main.ts!",
     "src/chat/webview/promptEditor.ts!",
     "src/chat/webview/promptLibraryEditor.ts!",
+    "src/chat/webview/harnessManager.ts!",
     "src/chat/webview/mermaidChunk.ts!",
     "test/unit/**/*.test.ts",
     "test/integration/index.ts",

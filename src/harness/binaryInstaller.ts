@@ -56,7 +56,12 @@ export async function ensureBinaryInstalled(
   );
   const marker = path.join(dir, '.installed');
   const command = resolveInside(dir, install.cmd);
-  const spec: LaunchSpec = { command, args: install.args, env: install.env, cwdPolicy: 'session' };
+  const spec: LaunchSpec = {
+    command,
+    args: install.args,
+    env: install.env,
+    cwdPolicy: install.cwdPolicy ?? 'session',
+  };
   try {
     await fs.access(marker);
     return spec;

@@ -88,5 +88,18 @@ export function shippedBundles(production) {
       loader: { '.ttf': 'file', '.woff': 'file' },
       assetNames: '[name]',
     },
+    {
+      // Manage Harnesses (#160): a fifth webview (a plain form, no CodeMirror), same sandbox rules; styles land in
+      // dist/harnessManager.css.
+      ...nodeOptions(production),
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      external: [],
+      entryPoints: ['src/chat/webview/harnessManager.ts'],
+      outfile: 'dist/harnessManager.js',
+      loader: { '.ttf': 'file', '.woff': 'file' },
+      assetNames: '[name]',
+    },
   ];
 }

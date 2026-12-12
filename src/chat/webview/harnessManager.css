@@ -1,0 +1,221 @@
+/* Manage Harnesses (#160): two sections of rows; chat.css provides the body, buttons and icon buttons. */
+
+body {
+  overflow-y: auto;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 960px;
+  padding: 12px 16px 24px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+h3 {
+  margin: 10px 0 4px;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--vscode-editorInfo-foreground, var(--vscode-focusBorder));
+  background: var(--vscode-textBlockQuote-background);
+}
+
+.banner[hidden],
+.error-line[hidden],
+.field-input[hidden] {
+  display: none;
+}
+
+.error-line {
+  color: var(--vscode-errorForeground);
+  white-space: pre-wrap;
+}
+
+.harness,
+.agent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 4px;
+}
+
+.harness + .harness,
+.agent + .agent {
+  margin-top: 6px;
+}
+
+.harness.disabled .harness-name,
+.agent.dimmed {
+  opacity: 0.7;
+}
+
+.harness-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.harness-name {
+  font-weight: 600;
+}
+
+.badge {
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 0.9em;
+  color: var(--vscode-badge-foreground);
+  background: var(--vscode-badge-background);
+}
+
+.badge.warn {
+  color: var(--vscode-editorWarning-foreground);
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
+.harness-launch {
+  overflow-wrap: anywhere;
+}
+
+.error-text {
+  color: var(--vscode-errorForeground);
+}
+
+.note {
+  color: var(--vscode-editorWarning-foreground);
+}
+
+/* ---------- the edit form ---------- */
+
+.edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vscode-panel-border, transparent);
+}
+
+.harness-list > .edit-form {
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 4px;
+}
+
+.form-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.form-label {
+  flex: none;
+  width: 150px;
+  padding-top: 4px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.form-control,
+.stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field-input {
+  min-width: 0;
+  padding: 3px 6px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  font: inherit;
+}
+
+textarea.field-input {
+  resize: vertical;
+}
+
+select.field-input {
+  color: var(--vscode-dropdown-foreground);
+  background: var(--vscode-dropdown-background);
+  border-color: var(--vscode-dropdown-border, transparent);
+}
+
+.field-input:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.hint {
+  font-size: 0.9em;
+}
+
+.env-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.env-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.env-name {
+  flex: 0 0 35%;
+}
+
+.env-value {
+  flex: 1;
+}
+
+.form-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.stack[hidden] {
+  display: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 4px;
+}
