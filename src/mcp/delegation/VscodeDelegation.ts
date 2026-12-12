@@ -84,6 +84,7 @@ export class VscodeDelegation implements DelegationPort {
       cwd: r.cwd,
       turnState: delegateOf(r)?.turn?.state,
       connected: s.connected,
+      turnRunning: this.d.delegates.isRunning(s.id),
       ...(r.createdWorktree && r.createdBranch
         ? { worktree: { path: r.createdWorktree, branch: r.createdBranch } }
         : {}),

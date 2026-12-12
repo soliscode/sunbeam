@@ -49,6 +49,7 @@ const summary = (over: Partial<DelegateSummary> & { id: string }): DelegateSumma
   cwd: '/w',
   turnState: 'done',
   connected: false,
+  turnRunning: false,
   ...over,
 });
 
@@ -198,6 +199,25 @@ suite('built-in MCP (#29): delegation tools', function () {
     assert.deepEqual(
       (r['delegates'] as { delegateId: string }[]).map((d) => d.delegateId),
       ['d1', 'd2'],
+    );
+  });
+
+  test('list_agents: running is the turn, connected the process', async () => {
+    port.byCaller.set('s1', [
+      // `caller` lifetime between turns: the process runs, no turn does.
+      summary({ id: 'idle', connected: true, turnRunning: false }),
+      // A follow-up turn while the delegate reconnects: no process yet, the turn runs.
+      summary({ id: 'resuming', connected: false, turnRunning: true }),
+    ]);
+    const r = parse(await client.call('list_agents'));
+    assert.deepEqual(
+      (r['delegates'] as { delegateId: string; running: boolean; connected: boolean }[]).map(
+        (d) => [d.delegateId, d.running, d.connected],
+      ),
+      [
+        ['idle', false, true],
+        ['resuming', true, false],
+      ],
     );
   });
 

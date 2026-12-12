@@ -248,7 +248,14 @@ suite('Delegate sessions (integration, #29)', function () {
       const refused = both.flatMap((r) => (r.status === 'rejected' ? [String(r.reason)] : []));
       assert.equal(started.length, 1, 'one slot');
       assert.match(refused[0] ?? '', /sunbeam\.delegation\.maxRunning/);
+      const running = port.delegates(caller).find((d) => d.id === started[0]!.delegateId);
+      assert.equal(running?.turnRunning, true, 'its turn runs');
       await port.end(started[0]!.delegateId);
+      assert.equal(
+        port.delegates(caller).find((d) => d.id === started[0]!.delegateId)?.turnRunning,
+        false,
+        'ended',
+      );
       assert.equal((await started[0]!.done).state, 'cancelled');
     } finally {
       await config().update('delegation.maxRunning', undefined, vscode.ConfigurationTarget.Global);

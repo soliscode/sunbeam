@@ -485,6 +485,9 @@ Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions a
     roots and share branch names (P2). They are keyed by the repository's common git directory
     (`WorktreeService.commonDir`), so callers in linked worktrees starting delegates in parallel get distinct
     branches.
+  - `list_agents` reported a delegate's connection as `running` (P2): a `caller`-lifetime delegate between turns
+    showed as running, a follow-up turn still reconnecting as idle. `running` now comes from the turn tracker
+    (`DelegateSummary.turnRunning`), and `connected` reports the process separately.
 - **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; a slow or failing launch and the shared
   wait budget; the group on the host, off at the next
   request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:

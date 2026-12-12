@@ -30,6 +30,8 @@ export interface DelegateSummary {
   turnState: DelegateTurnState | undefined;
   /** The agent process runs (between turns only with the `caller` lifetime or a harness that cannot resume). */
   connected: boolean;
+  /** A turn runs in this window (also while the delegate reconnects for it). */
+  turnRunning: boolean;
   /** A worktree created for the delegate (`worktree: true`). */
   worktree?: { path: string; branch: string } | undefined;
 }

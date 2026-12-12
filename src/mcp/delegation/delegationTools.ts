@@ -83,7 +83,10 @@ function delegateSummary(d: DelegateSummary) {
     agentName: d.harness,
     cwd: d.cwd,
     ...(d.turnState ? { lastTurn: d.turnState } : {}),
-    running: d.connected,
+    // A turn, not the process: a `caller`-lifetime delegate is connected while idle, and a follow-up turn runs
+    // while the delegate is still reconnecting.
+    running: d.turnRunning,
+    connected: d.connected,
     ...(d.worktree ? { worktree: d.worktree } : {}),
   };
 }
@@ -162,7 +165,7 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       title: 'List agents',
       description:
         'The agents (harnesses) this session can delegate a task to with `delegate`, with their start presets, ' +
-        "and this session's delegates. `keepsDelegateAlive`: the agent cannot resume a session, so its delegate " +
+        "and this session's delegates (`running`: a turn runs; `connected`: its agent process runs). `keepsDelegateAlive`: the agent cannot resume a session, so its delegate " +
         'keeps running between turns (null: not known yet).',
       inputSchema: z.object({}),
       annotations: READ_ONLY,
