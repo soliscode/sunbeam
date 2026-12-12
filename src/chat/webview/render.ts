@@ -510,26 +510,51 @@ function walkthroughCard(
   );
 }
 
+/**
+ * An answered permission request (#162), compact like a tool call: one line with the title (cut to fit, full title
+ * on hover) and the outcome, collapsed by default and expanding to the request's details; a plain row when there
+ * are none.
+ */
+function answeredPermission(
+  ctx: RenderContext,
+  item: Extract<ChatItem, { kind: 'permission' }>,
+  outcome: string,
+): HTMLElement {
+  const summary = [
+    icon('shield', 'kind'),
+    ' ',
+    h('span', { class: 'request-title', title: item.title }, item.title),
+    ' ',
+    h('span', { class: 'outcome' }, icon('check'), ` ${outcome}`),
+  ];
+  const body: HTMLElement[] = [];
+  if (item.toolTitle && item.toolTitle !== item.title)
+    body.push(h('div', { class: 'muted' }, item.toolTitle));
+  if (item.description) body.push(md(ctx, item.description));
+  if (item.inputSummary) body.push(h('pre', { class: 'input-summary' }, item.inputSummary));
+  return h(
+    'div',
+    { class: 'card request permission answered', 'data-key': item.key },
+    body.length
+      ? collapsible(ctx, `${item.id}/details`, false, summary, body)
+      : h('div', { class: 'permission-row' }, ...summary),
+  );
+}
+
 function permissionCard(
   ctx: RenderContext,
   item: Extract<ChatItem, { kind: 'permission' }>,
 ): HTMLElement {
+  if (item.outcome) return answeredPermission(ctx, item, item.outcome);
   const card = h(
     'div',
-    {
-      class: `card request permission ${item.outcome ? 'answered' : 'pending'}`,
-      'data-key': item.key,
-    },
+    { class: 'card request permission pending', 'data-key': item.key },
     h('div', { class: 'request-title' }, icon('shield'), ' ', item.title),
   );
   if (item.toolTitle && item.toolTitle !== item.title)
     card.append(h('div', { class: 'muted' }, item.toolTitle));
   if (item.description) card.append(md(ctx, item.description));
   if (item.inputSummary) card.append(h('pre', { class: 'input-summary' }, item.inputSummary));
-  if (item.outcome) {
-    card.append(h('div', { class: 'outcome' }, icon('check'), ` ${item.outcome}`));
-    return card;
-  }
   const buttons = h('div', { class: 'buttons' });
   for (const o of item.options) {
     const b = button(

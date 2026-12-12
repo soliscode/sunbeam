@@ -24,7 +24,10 @@
           "title": "npm run build -- --mode production --sourcemap --outdir dist/production/bundle && npm test -- --reporter spec --grep \"a very long pattern that does not fit in the chat window at all\"",
           "kind": "execute",
           "status": "in_progress",
-          "content": []
+          "content": [],
+          "rawInput": {
+            "command": "npm run build -- --mode production --sourcemap --outdir dist/production/bundle && npm test -- --reporter spec --grep \"a very long pattern that does not fit in the chat window at all\""
+          }
         }
       },
       {
@@ -54,6 +57,15 @@
           "sessionUpdate": "tool_call_update",
           "toolCallId": "call-b",
           "status": "completed"
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Built."
+          }
         }
       },
       {

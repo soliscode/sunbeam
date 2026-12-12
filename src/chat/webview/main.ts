@@ -448,7 +448,14 @@ function upsertItems(items: ChatItem[]): void {
       item.id,
       item.kind === 'tool'
         ? { id: item.id, kind: item.kind, status: item.status, title: item.title }
-        : { id: item.id, kind: item.kind },
+        : item.kind === 'permission'
+          ? {
+              id: item.id,
+              kind: item.kind,
+              status: item.outcome ? 'answered' : 'pending',
+              title: item.title,
+            }
+          : { id: item.id, kind: item.kind },
     );
     const el = renderItem(ctx, item);
     const old = elements.get(item.id);
@@ -532,9 +539,10 @@ function toggleGroup(line: HTMLElement): void {
 }
 
 /**
- * Shown or hidden tool calls (#81), over the whole history. Hidden: each run of consecutive tool calls is one
- * line before the run, the tool running now (cut to fit) or, when none runs, "N tool calls, M failures";
- * failed tool calls keep their card. A line expands (#118) to show all of its run's cards, failed ones included.
+ * Shown or hidden tool calls (#81), over the whole history. Hidden: each run of consecutive tool calls and
+ * permission requests (#162) is one line before the run, the tool running now (cut to fit) or, when none runs,
+ * "N tool calls, P permissions, M failures"; failed tool calls and pending permission requests keep their card.
+ * A line expands (#118) to show all of its run's cards, failed ones included.
  */
 function applyToolVisibility(): void {
   const hide = view?.showToolCalls === false;
@@ -1551,7 +1559,9 @@ function scrollToElement(el: HTMLElement): void {
 
 /** Test mode: whether a tool card's summary row is a single line (less than two font sizes tall). */
 function summaryOneLine(el: HTMLElement): boolean | undefined {
-  const summary = el.querySelector<HTMLElement>(':scope > .card > details > summary');
+  const summary = el.querySelector<HTMLElement>(
+    ':scope > .card > details > summary, :scope > .card > .permission-row',
+  );
   if (!summary) return undefined;
   const fontSize = parseFloat(getComputedStyle(summary).fontSize) || 13;
   return summary.getBoundingClientRect().height < fontSize * 2;
@@ -1767,12 +1777,17 @@ function reportRendered(): void {
                     false)
                   : el.dataset['kind'] === 'elicitation'
                     ? el.querySelector<HTMLDetailsElement>('.elicitation-qa')?.open
-                    : undefined,
-              oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
+                    : el.dataset['kind'] === 'permission'
+                      ? el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open
+                      : undefined,
+              oneLine:
+                el.dataset['kind'] === 'tool' || el.dataset['kind'] === 'permission'
+                  ? summaryOneLine(el)
+                  : undefined,
               cardStyle: cardStyle(el),
               findings: renderedFindings(el),
               hidden:
-                el.dataset['kind'] === 'tool'
+                el.dataset['kind'] === 'tool' || el.dataset['kind'] === 'permission'
                   ? el.classList.contains('tool-hidden')
                   : el.dataset['kind'] === 'walkthrough' || el.dataset['kind'] === 'plan'
                     ? el.hidden === true
