@@ -209,7 +209,7 @@ export type ReviewPart =
       location: string;
       /** Whether the location is an existing file inside the session's roots (else plain text). */
       link: boolean;
-      /** Whether "Ask agent to fix" applies: top-level sessions only (subagents take no prompts). */
+      /** Whether the fix button, selection and Fix All apply: top-level sessions only (subagents take no prompts). */
       fixable: boolean;
     };
 
@@ -386,6 +386,13 @@ export interface RenderedItem {
    * Tool calls: folded into their group's line (#81). Walkthroughs and plans: hidden by their setting (#120, #122).
    */
   hidden?: boolean | undefined;
+  /**
+   * Review answers (#164): fix buttons on the cards, selection checkboxes, the selected finding indices and the
+   * Fix All / Fix Selected label (absent without one).
+   */
+  findings?:
+    | { fixButtons: number; checkboxes: number; selected: number[]; batch?: string | undefined }
+    | undefined;
 }
 
 /** Rich Markdown in the transcript (#69, integration tests). */
@@ -632,11 +639,13 @@ export type WebviewMessage =
   | { type: 'openShellChange'; toolCallId: string; index: number }
   /** Link `index` of a tool call's title; the host re-resolves and re-checks the path. */
   | { type: 'openTitlePath'; toolCallId: string; index: number }
-  /** A review finding's location, or "Ask agent to fix" (#82): finding `index` of agent item `itemId`. */
+  /** A review finding's location, or its fix button (#82, #164): finding `index` of agent item `itemId`. */
   | { type: 'openFinding'; itemId: string; index: number }
   /** A changed file of a walkthrough (#73): diff vs merge-base. */
   | { type: 'openTurnFile'; itemId: string; index: number }
   | { type: 'fixFinding'; itemId: string; index: number }
+  /** Fix All (no `indices`) or Fix Selected (#164): findings of agent item `itemId`, in one prompt. */
+  | { type: 'fixFindings'; itemId: string; indices?: number[] }
   /** A temporary session's card (#134): open its chat, or cancel its run. */
   | { type: 'openTemporary'; itemId: string }
   | { type: 'cancelTemporary'; itemId: string }

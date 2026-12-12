@@ -149,9 +149,8 @@ suite('Code review (integration, #82)', function () {
       api.chat.open(codex);
       await waitFor(
         () =>
-          (api.chat.rendered(codex)?.items.find((i) => i.kind === 'agent')?.text ?? '').includes(
-            'Ask agent to fix',
-          ),
+          api.chat.rendered(codex)?.items.find((i) => i.kind === 'agent')?.findings?.fixButtons ===
+          2,
         10_000,
         'cards for the native command',
       );
@@ -213,7 +212,7 @@ suite('Code review (integration, #82)', function () {
     await api.sessions.close(id);
   });
 
-  test('findings render as cards; the link opens the file and Ask agent to fix sends it', async () => {
+  test('findings render as cards; the link opens the file and the fix buttons send them (#164)', async () => {
     const id = await start('mock-review-codex');
     api.chat.open(id);
     await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
@@ -223,7 +222,14 @@ suite('Code review (integration, #82)', function () {
     const text = agent()!.text;
     assert.ok(text.includes('Stop the average loop before the end of the array'), text);
     assert.ok(text.includes('math.ts:3'), text);
-    assert.ok(text.includes('Ask agent to fix'), text);
+    // #164: a fix button per card, a checkbox per card and Fix All after them.
+    assert.deepEqual(agent()!.findings, {
+      fixButtons: 2,
+      checkboxes: 2,
+      selected: [],
+      batch: 'Fix All',
+    });
+    assert.ok(!text.includes('Ask agent to fix'), text);
 
     // missing.ts does not exist: its location is plain text, not a link.
     api.chat.testClick(id, '[data-finding="1"] .finding-location a');
@@ -242,12 +248,39 @@ suite('Code review (integration, #82)', function () {
     // The file opened in the chat's group: show the chat again.
     api.chat.open(id);
     await waitFor(() => api.chat.rendered(id)?.composerEnabled === true, 10_000, 'chat shown');
-    api.chat.testClick(id, '[data-finding="0"] .buttons button');
+    api.chat.testClick(id, '[data-finding="0"] .finding-fix');
     await agentDone(id, 2);
-    assert.equal(
-      userPrompts(id)[1],
+    const fixOne =
       'Fix this review finding:\n\n[P1] Stop the average loop before the end of the array — math.ts:3\n' +
-        'The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.',
+      'The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.';
+    assert.equal(userPrompts(id)[1], fixOne);
+
+    // Fix Selected: only the ticked finding; the selection clears once sent.
+    api.chat.testClick(id, '[data-finding="1"] .finding-select');
+    await waitFor(
+      () => agent()?.findings?.batch === 'Fix Selected (1)',
+      10_000,
+      'Fix Selected label',
+    );
+    assert.deepEqual(agent()!.findings!.selected, [1]);
+    api.chat.testClick(id, '[data-action="fix-findings"]');
+    await agentDone(id, 3);
+    assert.equal(
+      userPrompts(id)[2],
+      'Fix this review finding:\n\n[P3] Name the accumulator — missing.ts:1\n`s` is terse.',
+    );
+    await waitFor(() => agent()?.findings?.batch === 'Fix All', 10_000, 'selection cleared');
+    assert.deepEqual(agent()!.findings!.selected, []);
+
+    // Fix All: every finding in one prompt.
+    api.chat.testClick(id, '[data-action="fix-findings"]');
+    await agentDone(id, 4);
+    assert.equal(
+      userPrompts(id)[3],
+      'Fix these 2 review findings:\n\n' +
+        '1. [P1] Stop the average loop before the end of the array — math.ts:3\n' +
+        '   The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.\n\n' +
+        '2. [P3] Name the accumulator — missing.ts:1\n   `s` is terse.',
     );
     await api.sessions.close(id);
   });
@@ -272,6 +305,12 @@ suite('Code review (integration, #82)', function () {
       10_000,
       'Claude-format finding card',
     );
+    // One finding (#164): its fix button only, no selection and no Fix All.
+    assert.deepEqual(api.chat.rendered(id)?.items.find((i) => i.kind === 'agent')?.findings, {
+      fixButtons: 1,
+      checkboxes: 0,
+      selected: [],
+    });
     await api.sessions.close(id);
   });
 

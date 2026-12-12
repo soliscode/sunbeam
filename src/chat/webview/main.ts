@@ -84,6 +84,7 @@ const imageData = new Map<string, { mimeType: string; data: string }>();
 const ctx: RenderContext = {
   post,
   open: new Map(),
+  selectedFindings: new Map(),
   reveal: (itemId) => {
     scrollToItem(itemId);
   },
@@ -1504,6 +1505,21 @@ function summaryOneLine(el: HTMLElement): boolean | undefined {
   return summary.getBoundingClientRect().height < fontSize * 2;
 }
 
+/** Test mode: an item's finding controls (#164); undefined without finding cards. */
+function renderedFindings(el: HTMLElement): RenderedItem['findings'] {
+  const cards = [...el.querySelectorAll<HTMLElement>('.card.finding')];
+  if (!cards.length) return undefined;
+  const batch = el.querySelector('.fix-findings-label')?.textContent;
+  return {
+    fixButtons: el.querySelectorAll('.finding-fix').length,
+    checkboxes: el.querySelectorAll('.finding-select').length,
+    selected: cards
+      .filter((c) => c.querySelector<HTMLInputElement>('.finding-select')?.checked)
+      .map((c) => Number(c.dataset['finding'])),
+    ...(batch ? { batch } : {}),
+  };
+}
+
 /** Test mode: the computed background and border color of an item's card (#57). */
 function cardStyle(el: HTMLElement): RenderedItem['cardStyle'] {
   const card = el.querySelector<HTMLElement>(':scope > .card');
@@ -1696,6 +1712,7 @@ function reportRendered(): void {
                     : undefined,
               oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
               cardStyle: cardStyle(el),
+              findings: renderedFindings(el),
               hidden:
                 el.dataset['kind'] === 'tool'
                   ? el.classList.contains('tool-hidden')

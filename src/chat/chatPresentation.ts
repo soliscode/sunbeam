@@ -475,6 +475,17 @@ export function reviewFinding(
   index: number,
 ): { finding: ReviewFinding; path?: string | undefined; roots: string[] } | undefined {
   const roots = ctx.store.effectiveRoots(node.id);
+  const finding = reviewFindings(node, itemId)?.[index];
+  if (!finding) return undefined;
+  const abs = findingPath(roots, finding.path);
+  return { finding, ...(abs ? { path: abs } : {}), roots: rootList(roots) };
+}
+
+/**
+ * Every finding of agent item `itemId`, in card order (#164: Fix All / Fix Selected); undefined unless the item
+ * answers a review prompt (or is a finished delegated review) and has findings.
+ */
+export function reviewFindings(node: SessionNode, itemId: string): ReviewFinding[] | undefined {
   let inReview = false;
   for (const t of node.transcript.slice(clearedFrom(node.transcript))) {
     // A review run on a temporary session (#134): its answer is on the card.
@@ -485,12 +496,7 @@ export function reviewFinding(
     const answer =
       t.kind === 'delegation' ? t.reply : t.role === 'agent' && inReview ? t.text : undefined;
     if (answer === undefined) return undefined;
-    const finding = parseReview(answer)?.flatMap((s) => (s.kind === 'finding' ? [s.finding] : []))[
-      index
-    ];
-    if (!finding) return undefined;
-    const abs = findingPath(roots, finding.path);
-    return { finding, ...(abs ? { path: abs } : {}), roots: rootList(roots) };
+    return parseReview(answer)?.flatMap((s) => (s.kind === 'finding' ? [s.finding] : []));
   }
   return undefined;
 }

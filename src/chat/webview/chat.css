@@ -411,6 +411,31 @@ code {
   margin-top: 4px;
 }
 
+/* #164: the fix button ends the title row; the checkbox for Fix Selected starts it. */
+.finding-head > .finding-fix {
+  flex: none;
+  margin-left: auto;
+  align-self: flex-start;
+}
+
+.finding-select {
+  flex: none;
+  margin: 0;
+  align-self: center;
+  accent-color: var(--vscode-checkbox-selectBackground, var(--vscode-focusBorder));
+}
+
+.card.finding.selected {
+  outline: 1px solid var(--vscode-focusBorder);
+  background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-editorWidget-background));
+}
+
+.fix-findings-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* Tool calls blend with the chat: its background, outlined in the theme's panel border (#57). */
 .card.tool {
   background: var(--vscode-editor-background);

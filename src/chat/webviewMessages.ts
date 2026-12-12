@@ -19,6 +19,9 @@ import {
   type RenderedPromptEditor,
 } from './webview/promptEditorProtocol';
 
+/** Fix Selected (#164): more indices than any review has findings is not a real request. */
+const MAX_FINDING_INDICES = 1000;
+
 export function isString(v: unknown): v is string {
   return typeof v === 'string';
 }
@@ -89,6 +92,17 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
       return isString(m['itemId']) && typeof m['index'] === 'number' && Number.isInteger(m['index'])
         ? { type: m['type'], itemId: m['itemId'], index: m['index'] }
         : undefined;
+    case 'fixFindings': {
+      if (!isString(m['itemId'])) return undefined;
+      const indices = m['indices'];
+      if (indices === undefined) return { type: 'fixFindings', itemId: m['itemId'] };
+      return Array.isArray(indices) &&
+        indices.length > 0 &&
+        indices.length <= MAX_FINDING_INDICES &&
+        indices.every((i) => typeof i === 'number' && Number.isInteger(i) && i >= 0)
+        ? { type: 'fixFindings', itemId: m['itemId'], indices: indices as number[] }
+        : undefined;
+    }
     case 'openTemporary':
     case 'cancelTemporary':
       return isString(m['itemId']) ? { type: m['type'], itemId: m['itemId'] } : undefined;

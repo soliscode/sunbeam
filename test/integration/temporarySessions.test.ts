@@ -138,19 +138,39 @@ suite('Temporary sessions (integration, #134)', function () {
     );
     assert.deepEqual(userPrompts(origin), [], 'nothing sent to the original agent');
 
-    // The card in the original chat, with finding cards; Ask agent to fix goes to the original agent.
+    // The card in the original chat, with finding cards; their fix buttons go to the original agent (#164).
     await waitFor(
       () => (delegation(origin)?.text ?? '').includes('Review from mock-temp-codex'),
       10_000,
       'review card',
     );
     assert.ok(delegation(origin)!.text.includes('Stop the average loop'));
-    api.chat.testClick(origin, '[data-kind="delegation"] [data-finding="0"] .buttons button');
+    assert.deepEqual(delegation(origin)!.findings, {
+      fixButtons: 2,
+      checkboxes: 2,
+      selected: [],
+      batch: 'Fix All',
+    });
+    api.chat.testClick(origin, '[data-kind="delegation"] [data-finding="0"] .finding-fix');
     await waitFor(
       () => userPrompts(origin)[0]?.startsWith('Fix this review finding:') === true,
       10_000,
       'fix sent to the original agent',
     );
+    // The temporary session's own chat takes no prompts: its finding cards have no fix actions (#164).
+    api.chat.open(temp.id);
+    await waitFor(
+      () =>
+        api.chat.rendered(temp.id)?.items.some((i) => i.kind === 'agent' && i.findings) === true,
+      10_000,
+      'cards in the temporary chat',
+    );
+    assert.deepEqual(api.chat.rendered(temp.id)!.items.find((i) => i.kind === 'agent')!.findings, {
+      fixButtons: 0,
+      checkboxes: 0,
+      selected: [],
+    });
+    api.chat.open(origin);
 
     // The Temporary group: last, collapsed, the row as specified.
     const provider = api.sessionsPanel.provider;

@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { chatItems, reviewFinding, type ChatContext } from '../../src/chat/chatPresentation';
+import {
+  chatItems,
+  reviewFinding,
+  reviewFindings,
+  type ChatContext,
+} from '../../src/chat/chatPresentation';
 import { isReviewPrompt } from '../../src/chat/reviewCommands';
-import { fixPrompt, parseReview, type ReviewFinding } from '../../src/chat/reviewFindings';
+import {
+  fixFindingsPrompt,
+  fixPrompt,
+  parseReview,
+  type ReviewFinding,
+} from '../../src/chat/reviewFindings';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { SessionStore } from '../../src/model/SessionStore';
 import { expandVariables } from '../../src/prompts/variables';
@@ -114,6 +124,34 @@ suite('Review findings (#82)', () => {
       'Fix this review finding:\n\n[P1] Off by one — math.ts:3',
     );
   });
+
+  test('Fix All / Fix Selected prompt: one finding as the fix prompt, several numbered (#164)', () => {
+    const a: ReviewFinding = {
+      severity: 'P1',
+      level: 'high',
+      title: 'Off by one',
+      body: 'Use <.\n\nNot <=.',
+      path: 'math.ts',
+      line: 3,
+      endLine: 4,
+    };
+    const b: ReviewFinding = {
+      ...a,
+      severity: 'Nit',
+      level: 'low',
+      title: 'Rename s',
+      body: '',
+      line: 2,
+      endLine: undefined,
+    };
+    assert.equal(fixFindingsPrompt([a]), fixPrompt(a));
+    assert.equal(
+      fixFindingsPrompt([a, b]),
+      'Fix these 2 review findings:\n\n' +
+        '1. [P1] Off by one — math.ts:3-4\n   Use <.\n   Not <=.\n\n' +
+        '2. [Nit] Rename s — math.ts:2',
+    );
+  });
 });
 
 suite('Review findings in the chat (#82)', () => {
@@ -168,6 +206,8 @@ suite('Review findings in the chat (#82)', () => {
     assert.deepEqual(reviewFinding(ctx, store.get('s')!, review.id, 0)?.path, existing);
     assert.equal(reviewFinding(ctx, store.get('s')!, plain.id, 0), undefined, 'not a review turn');
     assert.equal(reviewFinding(ctx, store.get('s')!, review.id, 1), undefined, 'no such finding');
+    assert.equal(reviewFindings(store.get('s')!, review.id)?.length, 1);
+    assert.equal(reviewFindings(store.get('s')!, plain.id), undefined, 'not a review turn');
   });
 
   test('openFinding / fixFinding / review messages are checked', () => {
@@ -179,5 +219,22 @@ suite('Review findings in the chat (#82)', () => {
     assert.equal(parseWebviewMessage({ type: 'openFinding', itemId: 'i1', index: 0.5 }), undefined);
     assert.equal(parseWebviewMessage({ type: 'openFinding', index: 0 }), undefined);
     assert.deepEqual(parseWebviewMessage({ type: 'review' }), { type: 'review' });
+    // #164: Fix All (no indices) and Fix Selected (non-negative integer indices).
+    assert.deepEqual(parseWebviewMessage({ type: 'fixFindings', itemId: 'i1' }), {
+      type: 'fixFindings',
+      itemId: 'i1',
+    });
+    assert.deepEqual(parseWebviewMessage({ type: 'fixFindings', itemId: 'i1', indices: [2, 0] }), {
+      type: 'fixFindings',
+      itemId: 'i1',
+      indices: [2, 0],
+    });
+    for (const indices of [[], [-1], [0.5], ['0'], 3, Array(1001).fill(0)])
+      assert.equal(
+        parseWebviewMessage({ type: 'fixFindings', itemId: 'i1', indices }),
+        undefined,
+        JSON.stringify(indices).slice(0, 20),
+      );
+    assert.equal(parseWebviewMessage({ type: 'fixFindings', indices: [0] }), undefined);
   });
 });

@@ -16,6 +16,8 @@ export interface RenderContext {
   post(message: WebviewMessage): void;
   /** Open/closed state of collapsible sections, by `<itemId>/<section>`; survives re-rendering. */
   open: Map<string, boolean>;
+  /** Selected finding indices of a review for Fix Selected (#164), by item id; survives re-rendering. */
+  selectedFindings: Map<string, Set<number>>;
   /** Scrolls to a chat item and highlights it (a walkthrough's command reveals its tool card, #73). */
   reveal(itemId: string): void;
   /** Image data by `ImageView.key` (#59), as received from the host. */
@@ -746,8 +748,21 @@ function elicitationCard(
   return card;
 }
 
-/** Markdown, or a finding card with its severity, location link and "Ask agent to fix" (#82). */
-function reviewPart(ctx: RenderContext, itemId: string, part: ReviewPart): HTMLElement {
+const FIX_ONE = 'Ask agent to fix this finding';
+const FIX_ALL = 'Ask agent to fix every finding of this review in one prompt';
+const FIX_SELECTED = 'Ask agent to fix the selected findings in one prompt';
+
+/**
+ * Markdown, or a finding card (#82) with its severity, location link and fix button after the title (#164); with
+ * `select`, a checkbox before the severity for Fix Selected.
+ */
+function reviewPart(
+  ctx: RenderContext,
+  itemId: string,
+  part: ReviewPart,
+  select?: (index: number, on: boolean, card: HTMLElement) => void,
+  selected = false,
+): HTMLElement {
   if (part.kind === 'text') return md(ctx, part.text);
   const location = part.link
     ? link(
@@ -758,36 +773,98 @@ function reviewPart(ctx: RenderContext, itemId: string, part: ReviewPart): HTMLE
         'Open the file at this line',
       )
     : h('span', { class: 'muted' }, part.location);
+  const head = h(
+    'div',
+    { class: 'finding-head' },
+    h('span', { class: `severity level-${part.level}` }, part.severity),
+    h('div', { class: 'finding-title' }, md(ctx, part.title)),
+  );
   const card = h(
     'div',
     { class: `card finding level-${part.level}`, 'data-finding': String(part.index) },
-    h(
-      'div',
-      { class: 'finding-head' },
-      h('span', { class: `severity level-${part.level}` }, part.severity),
-      h('div', { class: 'finding-title' }, md(ctx, part.title)),
-    ),
+    head,
     h('div', { class: 'finding-location' }, icon('file'), ' ', location),
   );
   if (part.body) card.append(h('div', { class: 'finding-body' }, md(ctx, part.body)));
-  if (part.fixable)
-    card.append(
-      h(
-        'div',
-        { class: 'buttons' },
-        button(
-          'Ask agent to fix',
-          () => {
-            ctx.post({ type: 'fixFinding', itemId, index: part.index });
-          },
-          {
-            class: 'button secondary',
-            title: 'Send this finding to the agent and ask it to fix it',
-          },
-        ),
-      ),
-    );
+  if (!part.fixable) return card;
+  const fix = h(
+    'button',
+    { class: 'icon-button finding-fix', title: FIX_ONE, 'aria-label': FIX_ONE },
+    icon('lightbulb-sparkle'),
+  );
+  fix.addEventListener('click', () => {
+    ctx.post({ type: 'fixFinding', itemId, index: part.index });
+  });
+  head.append(fix);
+  if (select) {
+    const box = h('input', {
+      type: 'checkbox',
+      class: 'finding-select',
+      'aria-label': 'Select this finding for Fix Selected',
+    });
+    box.checked = selected;
+    card.classList.toggle('selected', selected);
+    box.addEventListener('change', () => {
+      select(part.index, box.checked, card);
+    });
+    head.prepend(box);
+  }
   return card;
+}
+
+/**
+ * A review answer's parts (#82). From two fixable findings (#164) each card gets a checkbox and a Fix All / Fix
+ * Selected button follows the parts; the selection lives in `ctx.selectedFindings`, so re-renders keep it.
+ */
+function reviewParts(ctx: RenderContext, itemId: string, parts: ReviewPart[]): HTMLElement[] {
+  const fixable = new Set(
+    parts.flatMap((p) => (p.kind === 'finding' && p.fixable ? [p.index] : [])),
+  );
+  if (fixable.size < 2) return parts.map((p) => reviewPart(ctx, itemId, p));
+  const selected = new Set(
+    [...(ctx.selectedFindings.get(itemId) ?? [])].filter((i) => fixable.has(i)),
+  );
+  const label = h('span', { class: 'fix-findings-label' });
+  const footer = button(
+    h('span', { class: 'fix-findings-content' }, icon('lightbulb-sparkle'), label),
+    () => {
+      ctx.post({
+        type: 'fixFindings',
+        itemId,
+        ...(selected.size ? { indices: [...selected].sort((a, b) => a - b) } : {}),
+      });
+      // Sent: the selection is done with.
+      selected.clear();
+      for (const card of cards) {
+        card.classList.remove('selected');
+        const box = card.querySelector<HTMLInputElement>('.finding-select');
+        if (box) box.checked = false;
+      }
+      update();
+    },
+    { class: 'button secondary fix-findings' },
+  );
+  footer.dataset['action'] = 'fix-findings';
+  const update = () => {
+    if (selected.size) ctx.selectedFindings.set(itemId, new Set(selected));
+    else ctx.selectedFindings.delete(itemId);
+    label.textContent = selected.size ? `Fix Selected (${selected.size})` : 'Fix All';
+    footer.title = selected.size ? FIX_SELECTED : FIX_ALL;
+  };
+  const select = (index: number, on: boolean, card: HTMLElement) => {
+    if (on) selected.add(index);
+    else selected.delete(index);
+    card.classList.toggle('selected', on);
+    update();
+  };
+  const cards: HTMLElement[] = [];
+  const elements = parts.map((p) => {
+    const el = reviewPart(ctx, itemId, p, select, p.kind === 'finding' && selected.has(p.index));
+    if (p.kind === 'finding' && p.fixable) cards.push(el);
+    return el;
+  });
+  update();
+  return [...elements, h('div', { class: 'buttons fix-findings-row' }, footer)];
 }
 
 const DELEGATION_ICONS: Record<DelegationState, string> = {
@@ -801,7 +878,7 @@ const DELEGATION_ICONS: Record<DelegationState, string> = {
 
 /**
  * A prompt run on a temporary session (#134): its state, Open and Cancel, and for a finished review the answer
- * with its finding cards ("Ask agent to fix" goes to this chat's agent).
+ * with its finding cards (their fix buttons go to this chat's agent).
  */
 function delegationCard(
   ctx: RenderContext,
@@ -844,7 +921,7 @@ function delegationCard(
     );
   const card = h('div', { class: `card delegation state-${item.state}` }, head);
   if (item.detail) card.append(h('div', { class: 'muted delegation-detail' }, item.detail));
-  if (item.review) card.append(...item.review.map((p) => reviewPart(ctx, item.id, p)));
+  if (item.review) card.append(...reviewParts(ctx, item.id, item.review));
   else if (item.text) card.append(md(ctx, item.text));
   return card;
 }
@@ -886,9 +963,7 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
       el = h(
         'div',
         { class: 'message agent' },
-        ...(item.review
-          ? item.review.map((p) => reviewPart(ctx, item.id, p))
-          : [md(ctx, item.text)]),
+        ...(item.review ? reviewParts(ctx, item.id, item.review) : [md(ctx, item.text)]),
         imageRow(ctx, item.images),
       );
       break;

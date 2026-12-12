@@ -162,10 +162,32 @@ export function parseReview(text: string): ReviewSegment[] | undefined {
   return found ? segments : undefined;
 }
 
-/** The prompt for "Ask agent to fix". */
+function findingHeadline(f: ReviewFinding): string {
+  return `[${f.severity}] ${f.title} — ${f.path}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`;
+}
+
+/** The prompt for a finding card's fix button. */
 export function fixPrompt(f: ReviewFinding): string {
-  const where = `${f.path}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`;
-  return [`Fix this review finding:`, '', `[${f.severity}] ${f.title} — ${where}`, f.body]
+  return [`Fix this review finding:`, '', findingHeadline(f), f.body]
     .filter((l, i) => i < 3 || l.trim())
     .join('\n');
+}
+
+/**
+ * The prompt for Fix All / Fix Selected (#164): one finding as `fixPrompt`, several as a numbered list with each
+ * body indented under its headline.
+ */
+export function fixFindingsPrompt(findings: readonly ReviewFinding[]): string {
+  const [only] = findings;
+  if (findings.length === 1 && only) return fixPrompt(only);
+  const entries = findings.map((f, i) => {
+    const lead = `${i + 1}. `;
+    const pad = ' '.repeat(lead.length);
+    const body = f.body
+      .split('\n')
+      .filter((l) => l.trim())
+      .map((l) => pad + l);
+    return [lead + findingHeadline(f), ...body].join('\n');
+  });
+  return [`Fix these ${findings.length} review findings:`, '', entries.join('\n\n')].join('\n');
 }
