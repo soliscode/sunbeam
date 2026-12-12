@@ -67,6 +67,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Registry harnesses and Manage Harnesses (overview D3, §6.5, §8 Settings; AGENTS.md; #160)
+
+- `sunbeam.harnesses` entries take `registryId` (launch any ACP Registry agent) and `enabled: false`. New §6.5:
+  the Manage Harnesses tab, a new allowed webview (user decision, recorded in AGENTS.md). D3 is unchanged: the
+  built-ins stay Claude Agent, Codex and Antigravity; the registry browser pins four agents as Popular.
+
 ### 2026-12-11 — Finding fix buttons, selection, Fix All / Fix Selected (overview §6.3; chat spec §4, §4a; #164)
 
 - "Ask agent to fix" under each finding card became a `lightbulb-sparkle` icon button at the end of the title row.
@@ -430,6 +436,50 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #160 — Registry harnesses and Manage Harnesses ✅
+
+Branch: `feature/160-registry-harnesses`. Requirements and decisions: #160, its UI comment and the decisions comment
+of 2026-12-11 (built-ins stay 3 with a Popular list: OpenCode, goose, GitHub Copilot, Gemini CLI; explicit
+`registryId`; legacy and unavailable agents at the bottom, greyed; form fields plus JSON for presets and MCP
+servers; `enabled: false`; user settings only; env values masked).
+
+- **Resolution (`src/harness/resolve.ts`):** an entry with `registryId` resolves through `resolveRegistryLaunch`
+  like a built-in (npx, then this platform's binary, then uvx) and takes the registry's name, version, description
+  and icon URL (chat tabs use it). `command` replaces the launch; `args` replace and `env` merges, as for a
+  built-in. A missing agent, no registry, or no distribution for this platform is a `launchError`, never an
+  exception. `registryId` on a built-in is warned about and ignored; a non-string one too (the entry stays custom).
+  New `HarnessDefinition.builtin` and `disabled`.
+- **Disabled harnesses:** `HarnessRegistry.getEnabled()` feeds New Session, Run With…, Import Sessions, the MCP
+  `start_session` form and delegation's `list_agents`; `SessionService.startSession` refuses a disabled harness
+  (`startBlocked`), so every start path is covered. Reconnect, Show Harnesses, the Sessions filter and the Prompt
+  Library's override tabs still list them.
+- **Manage Harnesses (`src/views/HarnessManager.ts`, webview `src/chat/webview/harnessManager.ts`):** see overview
+  §6.5. The pure parts (catalog order, legacy detection, list edits, form ↔ entry, validation) are in
+  `src/harness/harnessCatalog.ts`. The panel re-renders on every registry or settings change but keeps an open form
+  (typing is never lost). Presets are checked with `parseStartPresets`; its warnings block Save. Entry points: the
+  command `sunbeam.manageHarnesses`, the AI Sessions `…` menu (`4_harnesses`) and a gear next to New Session's
+  Harness selector. An open New Session form now follows the harness list (`NewSessionFormModel.setHarnesses`).
+- **MCP config tools:** `HarnessView.builtin` now means "one of the three" (was "not custom"), so `remove_harness`
+  removes a registry harness instead of calling it a reset.
+- **Verified (2026-12-11):** the live registry lists 47 agents; `kimi` ("Archived by Moonshot AI") and `opencode-v2`
+  ("OpenCode (legacy ID)") are the legacy ones; on darwin-aarch64 every agent has a distribution. `WebviewPanel.iconPath`
+  takes no `ThemeIcon` in the 1.106 typings, so the tab has the default icon.
+- **Small decisions (Claude):**
+  - Legacy = the name says "legacy" or the description starts with "Archived"; legacy agents can still be added.
+  - An added agent's harness id is the registry id, else the next free `-2`, `-3` …
+  - Enable removes `enabled` and drops an entry left with only its id; Save drops an entry the form emptied.
+  - Removing an added harness: its sessions stay listed and fail to reconnect ("Unknown harness") until it is
+    added again; the confirmation says so.
+  - The panel refreshes the registry when it opens (the daily cache applies); the refresh button forces a fetch.
+  - `HarnessRegistry.useRegistryForTests` pins a registry for the integration tests (no network).
+- **Not verified by eye:** the panel's look in Light+, Dark+ and high contrast in the Extension Development Host.
+- **Tests:** unit `harness.test.ts` (registry entries with overrides, a missing agent, no registry, no build for the
+  platform, `enabled` on every kind and its warnings), `harnessCatalog.test.ts` (catalog order and states, ids,
+  enable/remove, form round trip, emptied fields, validation) and `sessionService.test.ts` (the start guard);
+  integration `harnessManager.test.ts` (browser groups and states, Add → user setting → open New Session form,
+  Disable/Enable and the start guard, the edit form with masked env and a validation error, a custom harness,
+  Remove with a declined and an accepted confirmation, the New Session gear).
 
 ## #175 — Modified Files: Source Control letters stay after a commit ✅
 

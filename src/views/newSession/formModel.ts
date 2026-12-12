@@ -116,7 +116,7 @@ export class NewSessionFormModel {
   private formError: string | undefined;
 
   constructor(
-    private readonly context: FormContext,
+    private context: FormContext,
     private readonly lookups: FormLookups,
     private readonly prefill?: FormPrefill,
   ) {}
@@ -148,6 +148,17 @@ export class NewSessionFormModel {
     if (this.prefill?.prompt) this.prompt = this.prefill.prompt;
     await this.folderChanged();
     this.deriveTitle();
+  }
+
+  /**
+   * The configured harnesses changed while the form is open (#160: added or disabled in Manage Harnesses). The
+   * chosen one stays when it is still offered, else the first one is chosen.
+   */
+  async setHarnesses(harnesses: readonly FormHarness[]): Promise<void> {
+    this.context = { ...this.context, harnesses };
+    if (this.harnessDef()) return;
+    const first = harnessItems(harnesses, this.context.recentHarnesses)[0]?.value;
+    await this.change('harness', typeof first === 'string' ? first : '');
   }
 
   private harnessDef(): FormHarness | undefined {

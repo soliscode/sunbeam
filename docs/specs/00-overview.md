@@ -25,7 +25,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 | --- | ---------- |
 | D1 | The extension **launches agents itself** as an ACP client (agents are subprocesses over stdio) and provides a chat view per session. It cannot observe sessions started elsewhere (e.g. in a terminal) except by resuming them over ACP. |
 | D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `sunbeam.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
-| D3 | Initial harnesses: **Claude Agent, Codex, Antigravity** (Google Antigravity replaced Gemini CLI on 2026-12-08, by user decision). Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. Launch precedence for a built-in: a `sunbeam.harnesses` `command`, then its local CLI when installed (Antigravity: `agy acp`, found on PATH or in `~/.local/bin`, used when `agy acp --help` exits 0; #150), then the ACP Registry distribution. |
+| D3 | Initial harnesses: **Claude Agent, Codex, Antigravity** (Google Antigravity replaced Gemini CLI on 2026-12-08, by user decision). Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. Launch precedence for a built-in: a `sunbeam.harnesses` `command`, then its local CLI when installed (Antigravity: `agy acp`, found on PATH or in `~/.local/bin`, used when `agy acp --help` exits 0; #150), then the ACP Registry distribution. Any other ACP Registry agent is added by configuration, a `sunbeam.harnesses` entry with its `registryId`, usually from **Manage Harnesses**; the built-ins stay these three, and the registry browser pins OpenCode, goose, GitHub Copilot and Gemini CLI as Popular (user decision, #160). |
 | D4 | Panels are **native VS Code TreeViews**, not webviews. Double-click is detected by click timing. |
 | D5 | Sessions Panel lives in the **primary side bar**; Session Info Panel in the **secondary side bar** (to the right). |
 | D6 | Chat view = **one editor-area webview tab per session** showing a **rendered transcript**. |
@@ -436,6 +436,25 @@ Plan entries (Session Info Panel): `pending` → `circle-large-outline`, `in_pro
 "Seen" tracking: a session becomes "seen" when its chat tab is visible after the turn ended;
 store the timestamp of the last viewed turn per session (persisted with the session record).
 
+### 6.5 Manage Harnesses (editor tab; WebviewPanel `sunbeam.harnessManager`, #160)
+
+Opened by **Manage Harnesses** (Command Palette, the AI Sessions `…` menu, and a gear next to the Harness selector in
+New Session). One tab, two sections; every change is validated by the extension and written to `sunbeam.harnesses`
+in user settings (never workspace settings). When the workspace sets its own list, a banner says changes apply in
+other workspaces.
+
+- **Configured Harnesses:** every harness with its source (Built-in, ACP Registry or Custom, plus "local CLI" or
+  "overridden"), version and launch line (env values never shown), or its launch error. Actions: **Edit** (form:
+  name, command, arguments one per line, environment with values masked until revealed, working folder, agent
+  instructions as global/own text/none, presets and MCP servers as validated JSON; emptied fields fall back to the
+  default), **Disable**/**Enable**, **Reset** (a built-in's entry) or **Remove** (an added harness), both after a
+  modal confirmation, and **Add Custom Harness…** (id and command required). A link opens `settings.json`.
+- **ACP Registry:** search, refresh, and the registry's agents: **Popular** (OpenCode, goose, GitHub Copilot,
+  Gemini CLI), then the others by name, then legacy agents and those without a distribution for this platform,
+  greyed with the reason. **Add** writes `{ id, registryId }` (the agent id, or the next free `-2`, `-3` …); an agent
+  that is configured already shows "Added as …" or "Built-in: …". Add is disabled where the agent cannot run.
+- An open New Session form follows the harness list at once (an added harness appears, a disabled one goes).
+
 ## 7. Git & link behavior
 
 All Git access goes through the built-in Git extension API (`vscode.extensions.getExtension('vscode.git').exports.getAPI(1)`).
@@ -477,29 +496,29 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   no longer reconnect it, and the chat banner offers Reconnect, Start new session here and Archive; a successful
   reconnect clears it. Error messages and the protocol log include the reason from the error's `data`
   (`details` / `message`, redacted).
-- **Settings** (namespace `sunbeam`): `harnesses` (array of harness overrides/custom commands, each with
-  optional `startOptions` and `presets` for session start options, #28; `env` merges over a built-in's default env,
-  e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53; `agentInstructions` overrides the global one, `""`
-  turns it off; `mcpServers` adds to or overrides the global servers, `null` removes one; `readMcpJson` decides
-  whether the session folder's `.mcp.json` is passed, default every harness but Claude Agent, #66),
-  `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
-  for tasks of 3 or more steps; empty = off; #55), `mcpServers` (MCP servers by name, `.mcp.json` shape:
-  stdio `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; a workspace entry replaces
-  the user entry of the same name as a whole, never merged with it; passed on new, load and resume; a session
-  folder's `.mcp.json` servers only after the user approves that file's content, asked again when it changes; a
-  server the agent has no transport for, or whose command is not on PATH, is skipped with one warning per harness
-  and server; #66), `mcp.ideContext` (default `true`: the built-in `sunbeam` MCP server with
-  read-only IDE context tools; #66), `mcp.uiControl` (default `true`: tools on the same server to drive Sunbeam
-  from the chat: Prompt Library, sessions, navigation; #158), `mcp.configuration` (default `true`: tools on the same
-  server to list and change `mcpServers` in user or workspace settings, and harnesses and their start presets in
-  user settings; #158), `mcp.delegation` (default `true`: delegation tools on the same server; delegates never
-  get them; #29), `delegation.waitSeconds` (default 45), `delegation.lifetime` (`turn` (default) | `caller`),
-  `delegation.maxRunning` (default 0: no limit), `delegation.turnTimeoutMinutes` (default 0: none),
-  `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`, `reconnectConcurrency` (default 3),
-  `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1 MiB),
-  `temporarySessions.keep` (default 10, #134), `notifications`,
-  `notifyOnTurnEnd` (default `false`), `doubleClickMs` (default 400),
-  `worktrees.location` (default `${repoParent}/${repoName}.worktrees`),
+- **Settings** (namespace `sunbeam`): `harnesses` (array of harness overrides, registry agents and custom commands;
+  `registryId` launches that ACP Registry agent with its name and icon, `command`/`args`/`env`/`cwdPolicy` overriding
+  the launch as for a built-in; `enabled: false` leaves a harness out of New Session, Run With…, Import Sessions and
+  delegation while its sessions still reconnect, #160; each with optional `startOptions` and `presets` for session start
+  options, #28; `env` merges over a built-in's default env, e.g. Claude Agent's `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, #53;
+  `agentInstructions` overrides the global one, `""` turns it off; `mcpServers` adds to or overrides the global servers,
+  `null` removes one; `readMcpJson` decides whether the session folder's `.mcp.json` is passed, default every harness
+  but Claude Agent, #66), `agentInstructions` (text appended to every session's system prompt, default: keep a checklist
+  for tasks of 3 or more steps; empty = off; #55), `mcpServers` (MCP servers by name, `.mcp.json` shape: stdio
+  `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; a workspace entry replaces the user entry
+  of the same name as a whole, never merged with it; passed on new, load and resume; a session folder's `.mcp.json`
+  servers only after the user approves that file's content, asked again when it changes; a server the agent has no
+  transport for, or whose command is not on PATH, is skipped with one warning per harness and server; #66),
+  `mcp.ideContext` (default `true`: the built-in `sunbeam` MCP server with read-only IDE context tools; #66),
+  `mcp.uiControl` (default `true`: tools on the same server to drive Sunbeam from the chat: Prompt Library, sessions,
+  navigation; #158), `mcp.configuration` (default `true`: tools on the same server to list and change `mcpServers` in
+  user or workspace settings, and harnesses and their start presets in user settings; #158), `mcp.delegation` (default
+  `true`: delegation tools on the same server; delegates never get them; #29), `delegation.waitSeconds` (default 45),
+  `delegation.lifetime` (`turn` (default) | `caller`), `delegation.maxRunning` (default 0: no limit),
+  `delegation.turnTimeoutMinutes` (default 0: none), `registryUrl`, `experimental.protocolV2`, `reconnectOnStartup`,
+  `reconnectConcurrency` (default 3), `transcript.cacheItems` (default 500), `transcript.maxTerminalOutput` (default 1
+  MiB), `temporarySessions.keep` (default 10, #134), `notifications`, `notifyOnTurnEnd` (default `false`),
+  `doubleClickMs` (default 400), `worktrees.location` (default `${repoParent}/${repoName}.worktrees`),
   `modifiedFiles.defaultView` (`agent | branch`), `log.level` (`off|info|trace`).
 - **Security:** never auto-approve permissions; workspace trust required to launch agents; restrict
   `fs/*` requests to the session's effective roots (cwd + additionalDirectories); redact env/secret-

@@ -58,7 +58,7 @@ export type HostMessage =
   /** Test mode only: set a field like a user would (fires `change`). */
   | { type: 'testSet'; field: FieldName; value: string }
   /** Test mode only: press a button. */
-  | { type: 'testClick'; action: 'create' | 'cancel' | 'browse' };
+  | { type: 'testClick'; action: 'create' | 'cancel' | 'browse' | 'manageHarnesses' };
 
 // ---------------- webview → host ----------------
 
@@ -66,6 +66,8 @@ export type FormMessage =
   | { type: 'ready' }
   | { type: 'change'; field: FieldName; value: string }
   | { type: 'browse' }
+  /** #160: open Manage Harnesses. */
+  | { type: 'manageHarnesses' }
   | { type: 'create' }
   | { type: 'cancel' }
   /** Test mode only: what is on screen after a view. */

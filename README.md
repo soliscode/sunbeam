@@ -66,6 +66,21 @@ login methods.
 `npx` harnesses need Node.js on your `PATH`. Run **Sunbeam: Show Harnesses** to see what each
 harness resolves to.
 
+### Manage Harnesses
+
+**Sunbeam: Manage Harnesses** (also in the AI Sessions `…` menu, and the gear next to the Harness selector in
+**New Session**) opens a tab with two sections:
+
+- **Configured Harnesses:** each harness with its source, version and launch. Edit its name, command, arguments,
+  environment (values hidden until you reveal them), working folder, agent instructions, presets and MCP servers
+  (JSON); disable it (it leaves New Session; its sessions still reconnect); reset a built-in or remove an added
+  one; or add a custom command harness.
+- **ACP Registry:** every agent in the registry, with Popular ones first. **Add** puts it in your harnesses and in
+  New Session at once. Legacy agents and agents without a build for your computer are listed last.
+
+Changes go to `sunbeam.harnesses` in your user settings. An added registry agent is an entry like
+`{ "id": "opencode", "registryId": "opencode" }`.
+
 ### Custom and local-model harnesses
 
 Add any ACP agent, or override a built-in one, with `sunbeam.harnesses`:

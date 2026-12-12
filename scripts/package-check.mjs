@@ -21,6 +21,8 @@ const BUDGETS = {
   'dist/promptEditor.js': 1 * 1024 * 1024,
   // Prompt Library editor (#131): CodeMirror without the Markdown preview.
   'dist/promptLibrary.js': 512 * 1024,
+  // Manage Harnesses (#160): a form without CodeMirror.
+  'dist/harnessManager.js': 128 * 1024,
 };
 
 /** Files allowed in the VSIX (paths relative to the extension root). */
@@ -37,6 +39,7 @@ const ALLOWLIST = [
   /^dist\/newSession\.css$/,
   /^dist\/promptEditor\.css$/,
   /^dist\/promptLibrary\.css$/,
+  /^dist\/harnessManager\.css$/,
   /^dist\/codicon\.ttf$/,
   // Badged prompt icons (#140): webviews and contributes.icons share this one copy.
   /^dist\/sunbeam-icons\.woff$/,

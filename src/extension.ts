@@ -44,6 +44,7 @@ import { PromptLibrary, USER_LIBRARY_KEY } from './prompts/PromptLibrary';
 import { composerPrompts } from './prompts/presentation';
 import { transformPrompts } from './prompts/libraryModel';
 import { PromptLibraryEditors } from './views/PromptLibraryEditors';
+import { HarnessManager } from './views/HarnessManager';
 import { PromptLibraryPanel } from './views/PromptLibraryPanel';
 import { type ConnectionIssue } from './model/types';
 import { DEFAULT_TEMPORARY_KEEP, TemporarySessions } from './model/TemporarySessions';
@@ -84,6 +85,8 @@ export interface SunbeamApi {
   /** The Prompt Library editor tabs and view (#131). */
   promptLibraryEditors: PromptLibraryEditors;
   promptLibraryPanel: PromptLibraryPanel;
+  /** Manage Harnesses (#160). */
+  harnessManager: HarnessManager;
   /** Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts (#61). */
   ideActions: IdeActions;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
@@ -435,6 +438,14 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     workspaceState: context.workspaceState,
   });
   context.subscriptions.push(promptLibraryEditors, promptLibraryPanel);
+  const harnessManager = new HarnessManager({
+    registry,
+    prompter: () => prompter,
+    extensionUri: context.extensionUri,
+    log,
+    testMode: context.extensionMode === vscode.ExtensionMode.Test,
+  });
+  context.subscriptions.push(harnessManager);
   const worktrees = new WorktreeService(gitService, log);
   late.delegation = new VscodeDelegation({
     store,
@@ -531,6 +542,9 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
         matchOnDetail: true,
       });
     }),
+    vscode.commands.registerCommand('sunbeam.manageHarnesses', () => {
+      harnessManager.open();
+    }),
     vscode.commands.registerCommand('sunbeam.showProtocolLog', (sessionId?: unknown) =>
       manager?.showProtocolLog(typeof sessionId === 'string' ? sessionId : undefined),
     ),
@@ -582,6 +596,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     promptRunner,
     promptLibraryEditors,
     promptLibraryPanel,
+    harnessManager,
     ideActions,
     setPrompter: (p) => {
       prompter = p;

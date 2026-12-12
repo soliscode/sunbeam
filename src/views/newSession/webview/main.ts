@@ -67,6 +67,21 @@ const browse = h(
   ' Browse…',
 );
 
+// #160: next to the Harness selector.
+const manageHarnesses = h(
+  'button',
+  {
+    type: 'button',
+    class: 'icon-button',
+    title: 'Manage Harnesses: add agents from the ACP Registry, edit or disable harnesses',
+    'aria-label': 'Manage Harnesses',
+  },
+  icon('gear'),
+);
+manageHarnesses.addEventListener('click', () => {
+  post({ type: 'manageHarnesses' });
+});
+
 let view: FormView | undefined;
 const fields = new Map<FieldName, FieldUi>();
 
@@ -108,7 +123,9 @@ function fieldRow(field: FieldName): FieldUi {
         emit(field, select.value);
       });
       control = select;
-      input.append(select);
+      input.append(
+        field === 'harness' ? h('div', { class: 'with-button' }, select, manageHarnesses) : select,
+      );
       break;
     }
     case 'isolation':
@@ -263,6 +280,7 @@ function render(v: FormView): void {
   create.disabled = v.busy;
   create.textContent = v.busy ? 'Creating…' : 'Create';
   browse.disabled = v.busy;
+  manageHarnesses.disabled = v.busy;
   reportRendered();
 }
 
@@ -312,7 +330,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     case 'testClick':
       if (!view?.testMode) return;
       if (msg.action === 'create') form.requestSubmit();
-      else (msg.action === 'cancel' ? cancel : browse).click();
+      else ({ cancel, browse, manageHarnesses })[msg.action].click();
       return;
   }
 });

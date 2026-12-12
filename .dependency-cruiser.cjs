@@ -114,6 +114,7 @@ module.exports = {
           '^src/views/newSession/webview/main\\.ts$',
           '^src/chat/webview/promptEditor\\.ts$',
           '^src/chat/webview/promptLibraryEditor\\.ts$',
+          '^src/chat/webview/harnessManager\\.ts$',
         ],
       },
       to: {},

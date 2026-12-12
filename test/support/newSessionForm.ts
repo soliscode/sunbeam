@@ -41,7 +41,7 @@ export class FormDriver {
     return this.until((r) => r.fields[field].value === value, `${field} = ${value}`);
   }
 
-  click(action: 'create' | 'cancel' | 'browse'): void {
+  click(action: 'create' | 'cancel' | 'browse' | 'manageHarnesses'): void {
     this.forms.testClick(action);
   }
 

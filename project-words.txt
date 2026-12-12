@@ -75,3 +75,4 @@ IEND
 IHDR
 opencode
 kiro
+kimi

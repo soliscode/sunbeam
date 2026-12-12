@@ -43,6 +43,12 @@
         "category": "Sunbeam"
       },
       {
+        "command": "sunbeam.manageHarnesses",
+        "title": "Manage Harnesses",
+        "category": "Sunbeam",
+        "icon": "$(server-process)"
+      },
+      {
         "command": "sunbeam.showProtocolLog",
         "title": "Show Protocol Log",
         "category": "Sunbeam"
@@ -873,6 +879,11 @@
           "command": "sunbeam.reconnectAll",
           "when": "view == sunbeam.sessions",
           "group": "3_import@2"
+        },
+        {
+          "command": "sunbeam.manageHarnesses",
+          "when": "view == sunbeam.sessions",
+          "group": "4_harnesses@1"
         },
         {
           "command": "sunbeam.prompts.add",

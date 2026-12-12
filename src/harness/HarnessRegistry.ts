@@ -27,6 +27,7 @@ class HarnessLaunchError extends Error {
 export class HarnessRegistry implements vscode.Disposable {
   private readonly cache: RegistryCache;
   private registry?: RegistryResult;
+  private testRegistry: RegistryResult | undefined;
   private definitions: HarnessDefinition[] = [];
   /**
    * Harness ID → detected local CLI path (#150); re-detected on every registry refresh and when the workspace
@@ -60,6 +61,11 @@ export class HarnessRegistry implements vscode.Disposable {
 
   /** Loads the registry (cache first, network at most daily) and detects local CLIs. Never throws. */
   async refresh(force = false): Promise<RegistryResult> {
+    if (this.testRegistry) {
+      this.registry = this.testRegistry;
+      this.rebuild();
+      return this.testRegistry;
+    }
     const url = vscode.workspace
       .getConfiguration('sunbeam')
       .get<string>('registryUrl', DEFAULT_REGISTRY_URL);
@@ -67,6 +73,9 @@ export class HarnessRegistry implements vscode.Disposable {
       this.cache.get(url, { force }),
       this.detectLocalCommands(),
     ]);
+    // A test registry set while this fetch ran wins.
+    const pinned = this.pinnedRegistry();
+    if (pinned) return pinned;
     if (result.error) this.logger.warn(result.error + (result.doc ? ' (using cached copy)' : ''));
     else
       this.logger.info(
@@ -94,6 +103,23 @@ export class HarnessRegistry implements vscode.Disposable {
     this.localCommands = found;
     for (const [id, command] of Object.entries(found))
       this.logger.info(`Using the local CLI for ${id}: ${command}`);
+  }
+
+  /**
+   * Tests: uses `doc` as the loaded registry from now on (no network; `refresh` keeps it). Undefined goes back to
+   * the real registry.
+   */
+  useRegistryForTests(doc: RegistryResult['doc'] | undefined): void {
+    this.testRegistry = doc && { doc, fetchedAt: Date.now(), fromCache: false };
+    if (this.testRegistry) {
+      this.registry = this.testRegistry;
+      this.rebuild();
+    } else void this.refresh(true);
+  }
+
+  /** Read through a call: `refresh` checks it again after awaiting the fetch. */
+  private pinnedRegistry(): RegistryResult | undefined {
+    return this.testRegistry;
   }
 
   get registryStatus(): RegistryResult | undefined {

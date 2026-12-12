@@ -11,6 +11,7 @@
 !dist/newSession.css
 !dist/promptEditor.css
 !dist/promptLibrary.css
+!dist/harnessManager.css
 !dist/codicon.ttf
 # Badged prompt icons (#140): the webviews' @font-face and contributes.icons both use this one copy.
 !dist/sunbeam-icons.woff
