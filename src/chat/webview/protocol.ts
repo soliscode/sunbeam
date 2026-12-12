@@ -200,6 +200,8 @@ export type ReviewPart =
       kind: 'finding';
       /** Index among the item's findings; the host resolves it again for links and fixes. */
       index: number;
+      /** The finding's content fingerprint (#164), sent back with fix requests so a changed finding is refused. */
+      key: string;
       /** Badge text: `P1`, `Important`, `Nit`. */
       severity: string;
       level: 'high' | 'medium' | 'low';
@@ -209,7 +211,7 @@ export type ReviewPart =
       location: string;
       /** Whether the location is an existing file inside the session's roots (else plain text). */
       link: boolean;
-      /** Whether "Ask agent to fix" applies: top-level sessions only (subagents take no prompts). */
+      /** Whether the fix button, selection and Fix All apply: top-level sessions only (subagents take no prompts). */
       fixable: boolean;
     };
 
@@ -386,6 +388,21 @@ export interface RenderedItem {
    * Tool calls: folded into their group's line (#81). Walkthroughs and plans: hidden by their setting (#120, #122).
    */
   hidden?: boolean | undefined;
+  /**
+   * Review answers (#164): fix buttons on the cards, selection checkboxes, the selected finding indices, the
+   * Fix All / Fix Selected label (absent without one), whether it waits for the host (absent when not) and how many
+   * host answers (`findingsSent`) the item got (absent before the first).
+   */
+  findings?:
+    | {
+        fixButtons: number;
+        checkboxes: number;
+        selected: number[];
+        batch?: string | undefined;
+        pending?: true | undefined;
+        answers?: number | undefined;
+      }
+    | undefined;
 }
 
 /** Rich Markdown in the transcript (#69, integration tests). */
@@ -538,6 +555,8 @@ export interface RenderedScroll {
 
 export type HostMessage =
   | { type: 'snapshot'; view: ChatView; items: ChatItem[] }
+  /** The answer to `fixFindings` (#164): whether the findings went to the session (else the request was refused). */
+  | { type: 'findingsSent'; itemId: string; sent: boolean }
   /** `order`: all item ids in order (only when it changed); `items`: new or changed items. */
   | { type: 'update'; view: ChatView; items: ChatItem[]; order?: string[] | undefined }
   | { type: 'attachments'; attachments: AttachmentView[] }
@@ -567,7 +586,8 @@ export type HostMessage =
   | { type: 'promptNotUsed' }
   | { type: 'gone'; reason: string }
   /** Test mode only: click the first element matching `selector`, or type into the composer. */
-  | { type: 'testClick'; seq: number; selector: string }
+  /** `detail`: a click of a multi-click gesture (2 = the second click of a double click); else `element.click()`. */
+  | { type: 'testClick'; seq: number; selector: string; detail?: number | undefined }
   | { type: 'testInput'; seq: number; text: string }
   /** Test mode only: scroll the transcript like a user would. */
   | { type: 'testScroll'; seq: number; to: 'top' | 'bottom' }
@@ -632,11 +652,17 @@ export type WebviewMessage =
   | { type: 'openShellChange'; toolCallId: string; index: number }
   /** Link `index` of a tool call's title; the host re-resolves and re-checks the path. */
   | { type: 'openTitlePath'; toolCallId: string; index: number }
-  /** A review finding's location, or "Ask agent to fix" (#82): finding `index` of agent item `itemId`. */
+  /** A review finding's location, or its fix button (#82, #164): finding `index` of agent item `itemId`. */
   | { type: 'openFinding'; itemId: string; index: number }
   /** A changed file of a walkthrough (#73): diff vs merge-base. */
   | { type: 'openTurnFile'; itemId: string; index: number }
-  | { type: 'fixFinding'; itemId: string; index: number }
+  /** `key`: the finding's rendered fingerprint (#164); the host refuses the request when it no longer matches. */
+  | { type: 'fixFinding'; itemId: string; index: number; key: string }
+  /**
+   * Fix All (no `indices`) or Fix Selected (#164): findings of agent item `itemId`, in one prompt. `keys`: the
+   * rendered fingerprints, one per index (Fix All: one per finding, in card order); any mismatch refuses it.
+   */
+  | { type: 'fixFindings'; itemId: string; indices?: number[]; keys: string[] }
   /** A temporary session's card (#134): open its chat, or cancel its run. */
   | { type: 'openTemporary'; itemId: string }
   | { type: 'cancelTemporary'; itemId: string }
@@ -716,5 +742,7 @@ export type WebviewMessage =
       images?: RenderedImages | undefined;
       /** Buttons without a hover tooltip (#108); should be empty. */
       untitledButtons: string[];
+      /** Item ids the webview keeps review state for (#164): fix controls, selection, pending fixes, answers. */
+      findingState: string[];
       markdown?: RenderedMarkdown | undefined;
     };

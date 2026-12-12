@@ -25,7 +25,7 @@ graph, diff and multi-diff editors, Explorer, Source Control) instead of copying
   messages between subagents. It has a prompt box with slash commands and `@` file attachments, and
   permission and question cards. Subagent tabs are read-only. **Review** asks the agent to review the
   uncommitted changes, the branch against its base, one commit or a file, and shows the findings as cards with
-  file links and **Ask agent to fix**.
+  file links and a fix button on each; tick several and **Fix Selected**, or **Fix All** in one prompt.
 - **Prompt Library**: type `//` at the start of the prompt box to pick a saved prompt; Enter sends it, Tab puts it
   in the box. Prompts can differ per agent (Claude, Codex, Antigravity …) and use variables such as `{{branch}}`,
   `{{commit}}` and `{{file}}`. Sunbeam ships review prompts (used by the Review actions) that you can edit. Manage

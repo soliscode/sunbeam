@@ -26,11 +26,17 @@ import {
   delegationOf,
   nodeTitle,
   reviewFinding,
+  reviewFindings,
   walkthroughFile,
   titleLink,
   type ChatContext,
 } from './chatPresentation';
-import { fixPrompt } from './reviewFindings';
+import {
+  findingFingerprint,
+  fixFindingsPrompt,
+  fixPrompt,
+  requestedFindings,
+} from './reviewFindings';
 import { FileExistenceCache, isFileInRoots } from './fileExistence';
 import { type PromptTarget } from './promptEditor';
 import { isString, parseWebviewMessage } from './webviewMessages';
@@ -182,6 +188,7 @@ const USER_DRIVEN_ONLY: ReadonlySet<WebviewMessage['type']> = new Set<WebviewMes
   'editPrompt',
   'review',
   'fixFinding',
+  'fixFindings',
   'applySetting',
   'cycleMode',
   'changeSetting',
@@ -228,6 +235,8 @@ export interface RenderedChat {
   images?: RenderedImages | undefined;
   /** Buttons without a hover tooltip (#108); should be empty. */
   untitledButtons: string[];
+  /** Item ids the webview keeps review state for (#164); only items in the chat. */
+  findingState: string[];
   /** Highlighting, math, Mermaid and CSP violations (#69). */
   markdown?: RenderedMarkdown | undefined;
 }
@@ -333,7 +342,7 @@ class ChatPanel implements vscode.Disposable {
   /** Test mode: a click or input, delivered once the webview has the element (re-sent after reloads). */
   sendTest(
     message:
-      | { type: 'testClick'; selector: string }
+      | { type: 'testClick'; selector: string; detail?: number | undefined }
       | { type: 'testInput'; text: string }
       | { type: 'testScroll'; to: 'top' | 'bottom' }
       | {
@@ -678,7 +687,22 @@ class ChatPanel implements vscode.Disposable {
         const node = this.node();
         const found =
           node?.kind === 'session' && reviewFinding(this.ctx, node, msg.itemId, msg.index);
-        if (found) await deps.sessions.submit(this.sessionId, fixPrompt(found.finding));
+        // Only the finding the user saw: the answer may have changed under the card (#164).
+        if (found && findingFingerprint(found.finding) === msg.key)
+          await deps.sessions.submit(this.sessionId, fixPrompt(found.finding));
+        return;
+      }
+      case 'fixFindings': {
+        const node = this.node();
+        const all =
+          node?.kind === 'session' && node.connected ? reviewFindings(node, msg.itemId) : undefined;
+        // Card order, each once; a stale or forged index, or a finding that changed since it was rendered (the
+        // answer still streaming), refuses the whole request.
+        const findings = all && requestedFindings(all, msg.indices, msg.keys);
+        // Answered before the prompt runs (submit lasts the whole turn): the webview keeps its selection
+        // unless the findings were handed to the session.
+        this.post({ type: 'findingsSent', itemId: msg.itemId, sent: findings !== undefined });
+        if (findings) await deps.sessions.submit(this.sessionId, fixFindingsPrompt(findings));
         return;
       }
       case 'applySetting':
@@ -1236,8 +1260,10 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
   }
 
   /** Test mode: click an element in the node's webview, or type into its composer. */
-  testClick(sessionId: string, selector: string): void {
-    this.panels.get(sessionId)?.sendTest({ type: 'testClick', selector });
+  testClick(sessionId: string, selector: string, detail?: number): void {
+    this.panels
+      .get(sessionId)
+      ?.sendTest({ type: 'testClick', selector, ...(detail === undefined ? {} : { detail }) });
   }
 
   /** Test mode: a raw message as if the node's webview had sent it. */

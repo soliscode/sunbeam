@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { chatItems, reviewFinding, type ChatContext } from '../../src/chat/chatPresentation';
+import {
+  chatItems,
+  reviewFinding,
+  reviewFindings,
+  type ChatContext,
+} from '../../src/chat/chatPresentation';
 import { isReviewPrompt } from '../../src/chat/reviewCommands';
-import { fixPrompt, parseReview, type ReviewFinding } from '../../src/chat/reviewFindings';
+import {
+  findingFingerprint,
+  fixFindingsPrompt,
+  fixPrompt,
+  parseReview,
+  requestedFindings,
+  type ReviewFinding,
+} from '../../src/chat/reviewFindings';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { SessionStore } from '../../src/model/SessionStore';
 import { expandVariables } from '../../src/prompts/variables';
@@ -114,6 +126,71 @@ suite('Review findings (#82)', () => {
       'Fix this review finding:\n\n[P1] Off by one — math.ts:3',
     );
   });
+
+  test('Fix All / Fix Selected prompt: one finding as the fix prompt, several numbered (#164)', () => {
+    const a: ReviewFinding = {
+      severity: 'P1',
+      level: 'high',
+      title: 'Off by one',
+      body: 'Use <.\n\nNot <=.',
+      path: 'math.ts',
+      line: 3,
+      endLine: 4,
+    };
+    const b: ReviewFinding = {
+      ...a,
+      severity: 'Nit',
+      level: 'low',
+      title: 'Rename s',
+      body: '',
+      line: 2,
+      endLine: undefined,
+    };
+    assert.equal(fixFindingsPrompt([a]), fixPrompt(a));
+    assert.equal(
+      fixFindingsPrompt([a, b]),
+      'Fix these 2 review findings:\n\n' +
+        '1. [P1] Off by one — math.ts:3-4\n   Use <.\n   Not <=.\n\n' +
+        '2. [Nit] Rename s — math.ts:2',
+    );
+  });
+
+  test('a fix request names findings by index and the fingerprint the webview rendered (#164)', () => {
+    const a: ReviewFinding = {
+      severity: 'P1',
+      level: 'high',
+      title: 'Off by one',
+      body: 'Use <.',
+      path: 'math.ts',
+      line: 3,
+    };
+    const b: ReviewFinding = { ...a, severity: 'P3', title: 'Rename s', line: 2 };
+    const [ka, kb] = [findingFingerprint(a), findingFingerprint(b)];
+    assert.match(ka, /^[\w-]{16}$/);
+    assert.notEqual(ka, kb);
+    // The body is part of it: a body still streaming is a changed finding.
+    assert.notEqual(findingFingerprint({ ...a, body: 'Use <. Not <=.' }), ka);
+    assert.equal(findingFingerprint({ ...a }), ka, 'content only');
+
+    // Fix All: every finding, with every fingerprint in card order.
+    assert.deepEqual(requestedFindings([a, b], undefined, [ka, kb]), [a, b]);
+    assert.equal(requestedFindings([a, b], undefined, [ka]), undefined, 'a finding came in since');
+    assert.equal(requestedFindings([a, b], undefined, [kb, ka]), undefined, 'findings moved');
+    assert.equal(requestedFindings([], undefined, []), undefined);
+    // Fix Selected: card order, each once.
+    assert.deepEqual(requestedFindings([a, b], [1, 0, 1], [kb, ka, kb]), [a, b]);
+    assert.deepEqual(requestedFindings([a, b], [1], [kb]), [b]);
+    // A valid index whose finding changed (or another finding's fingerprint) refuses the whole request.
+    assert.equal(requestedFindings([a, b], [0], [kb]), undefined);
+    assert.equal(requestedFindings([a, b], [0, 1], [ka, ka]), undefined);
+    assert.equal(requestedFindings([a, b], [0, 2], [ka, kb]), undefined, 'unknown index');
+    assert.equal(
+      requestedFindings([a, b], [1, 1], [kb, ka]),
+      undefined,
+      'one index, two fingerprints',
+    );
+    assert.equal(requestedFindings([a, b], [0], []), undefined);
+  });
 });
 
 suite('Review findings in the chat (#82)', () => {
@@ -156,6 +233,14 @@ suite('Review findings in the chat (#82)', () => {
       {
         kind: 'finding',
         index: 0,
+        key: findingFingerprint({
+          severity: 'P1',
+          level: 'high',
+          title: 'Off by one',
+          body: 'Use <.',
+          path: 'math.ts',
+          line: 3,
+        }),
         severity: 'P1',
         level: 'high',
         title: 'Off by one',
@@ -168,16 +253,57 @@ suite('Review findings in the chat (#82)', () => {
     assert.deepEqual(reviewFinding(ctx, store.get('s')!, review.id, 0)?.path, existing);
     assert.equal(reviewFinding(ctx, store.get('s')!, plain.id, 0), undefined, 'not a review turn');
     assert.equal(reviewFinding(ctx, store.get('s')!, review.id, 1), undefined, 'no such finding');
+    assert.equal(reviewFindings(store.get('s')!, review.id)?.length, 1);
+    assert.equal(reviewFindings(store.get('s')!, plain.id), undefined, 'not a review turn');
   });
 
   test('openFinding / fixFinding / review messages are checked', () => {
-    assert.deepEqual(parseWebviewMessage({ type: 'fixFinding', itemId: 'i1', index: 0 }), {
-      type: 'fixFinding',
+    assert.deepEqual(
+      parseWebviewMessage({ type: 'fixFinding', itemId: 'i1', index: 0, key: 'k' }),
+      {
+        type: 'fixFinding',
+        itemId: 'i1',
+        index: 0,
+        key: 'k',
+      },
+    );
+    // #164: the rendered fingerprint is required, and short.
+    assert.equal(parseWebviewMessage({ type: 'fixFinding', itemId: 'i1', index: 0 }), undefined);
+    assert.equal(
+      parseWebviewMessage({ type: 'fixFinding', itemId: 'i1', index: 0, key: 'k'.repeat(65) }),
+      undefined,
+    );
+    assert.deepEqual(parseWebviewMessage({ type: 'openFinding', itemId: 'i1', index: 0 }), {
+      type: 'openFinding',
       itemId: 'i1',
       index: 0,
     });
     assert.equal(parseWebviewMessage({ type: 'openFinding', itemId: 'i1', index: 0.5 }), undefined);
     assert.equal(parseWebviewMessage({ type: 'openFinding', index: 0 }), undefined);
     assert.deepEqual(parseWebviewMessage({ type: 'review' }), { type: 'review' });
+    // #164: Fix All (no indices, a fingerprint per finding) and Fix Selected (a fingerprint per index).
+    assert.deepEqual(parseWebviewMessage({ type: 'fixFindings', itemId: 'i1', keys: ['a', 'b'] }), {
+      type: 'fixFindings',
+      itemId: 'i1',
+      keys: ['a', 'b'],
+    });
+    assert.deepEqual(
+      parseWebviewMessage({ type: 'fixFindings', itemId: 'i1', indices: [2, 0], keys: ['c', 'a'] }),
+      { type: 'fixFindings', itemId: 'i1', indices: [2, 0], keys: ['c', 'a'] },
+    );
+    for (const indices of [[], [-1], [0.5], ['0'], 3, [0, 1, 2]])
+      assert.equal(
+        parseWebviewMessage({ type: 'fixFindings', itemId: 'i1', indices, keys: ['a', 'b'] }),
+        undefined,
+        JSON.stringify(indices),
+      );
+    const badKeys = [undefined, [], [''], [1], ['k'.repeat(65)], Array(1001).fill('a')];
+    for (const [n, keys] of badKeys.entries())
+      assert.equal(
+        parseWebviewMessage({ type: 'fixFindings', itemId: 'i1', keys }),
+        undefined,
+        `bad keys #${n}`,
+      );
+    assert.equal(parseWebviewMessage({ type: 'fixFindings', keys: ['a'] }), undefined);
   });
 });

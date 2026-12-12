@@ -7,6 +7,8 @@
  * Everything else stays Markdown around the findings.
  */
 
+import { createHash } from 'node:crypto';
+
 type SeverityLevel = 'high' | 'medium' | 'low';
 
 export interface ReviewFinding {
@@ -162,10 +164,71 @@ export function parseReview(text: string): ReviewSegment[] | undefined {
   return found ? segments : undefined;
 }
 
-/** The prompt for "Ask agent to fix". */
+function findingHeadline(f: ReviewFinding): string {
+  return `[${f.severity}] ${f.title} — ${f.path}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`;
+}
+
+/** The prompt for a finding card's fix button. */
 export function fixPrompt(f: ReviewFinding): string {
-  const where = `${f.path}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`;
-  return [`Fix this review finding:`, '', `[${f.severity}] ${f.title} — ${where}`, f.body]
+  return [`Fix this review finding:`, '', findingHeadline(f), f.body]
     .filter((l, i) => i < 3 || l.trim())
     .join('\n');
+}
+
+/**
+ * The prompt for Fix All / Fix Selected (#164): one finding as `fixPrompt`, several as a numbered list with each
+ * body indented under its headline.
+ */
+export function fixFindingsPrompt(findings: readonly ReviewFinding[]): string {
+  const [only] = findings;
+  if (findings.length === 1 && only) return fixPrompt(only);
+  const entries = findings.map((f, i) => {
+    const lead = `${i + 1}. `;
+    const pad = ' '.repeat(lead.length);
+    const body = f.body
+      .split('\n')
+      .filter((l) => l.trim())
+      .map((l) => pad + l);
+    return [lead + findingHeadline(f), ...body].join('\n');
+  });
+  return [`Fix these ${findings.length} review findings:`, '', entries.join('\n\n')].join('\n');
+}
+
+/**
+ * A finding's content as a short hash (#164): sent with its card, and back with a fix request, so the host can tell
+ * that the finding it resolves now is the one the user saw (the answer may still be streaming).
+ */
+export function findingFingerprint(f: ReviewFinding): string {
+  return createHash('sha256')
+    .update(JSON.stringify([f.severity, f.title, f.body, f.path, f.line, f.endLine ?? null]))
+    .digest('base64url')
+    .slice(0, 16);
+}
+
+/**
+ * The findings a Fix All (`indices` undefined: every finding) or Fix Selected request names, in card order and
+ * each once; undefined, refusing the whole request, unless every requested finding exists and still has the
+ * fingerprint the webview rendered (`keys`, one per index, or one per finding for Fix All).
+ */
+export function requestedFindings(
+  all: readonly ReviewFinding[],
+  indices: readonly number[] | undefined,
+  keys: readonly string[],
+): ReviewFinding[] | undefined {
+  const wanted = indices ?? all.map((_, i) => i);
+  if (!wanted.length || keys.length !== wanted.length) return undefined;
+  const byIndex = new Map<number, string>();
+  for (const [n, index] of wanted.entries()) {
+    const key = keys[n];
+    const earlier = byIndex.get(index);
+    if (key === undefined || (earlier !== undefined && earlier !== key)) return undefined;
+    byIndex.set(index, key);
+  }
+  const chosen: ReviewFinding[] = [];
+  for (const [index, key] of [...byIndex].sort((a, b) => a[0] - b[0])) {
+    const f = all[index];
+    if (!f || findingFingerprint(f) !== key) return undefined;
+    chosen.push(f);
+  }
+  return chosen;
 }

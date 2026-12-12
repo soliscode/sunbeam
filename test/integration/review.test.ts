@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { findingFingerprint, parseReview } from '../../src/chat/reviewFindings';
 import { type SunbeamApi } from '../../src/extension';
 import { FINDING_FORMAT_INTRO } from '../../src/prompts/variables';
 import { waitFor } from '../support/fakes';
@@ -149,9 +150,8 @@ suite('Code review (integration, #82)', function () {
       api.chat.open(codex);
       await waitFor(
         () =>
-          (api.chat.rendered(codex)?.items.find((i) => i.kind === 'agent')?.text ?? '').includes(
-            'Ask agent to fix',
-          ),
+          api.chat.rendered(codex)?.items.find((i) => i.kind === 'agent')?.findings?.fixButtons ===
+          2,
         10_000,
         'cards for the native command',
       );
@@ -213,7 +213,7 @@ suite('Code review (integration, #82)', function () {
     await api.sessions.close(id);
   });
 
-  test('findings render as cards; the link opens the file and Ask agent to fix sends it', async () => {
+  test('findings render as cards; the link opens the file and the fix buttons send them (#164)', async () => {
     const id = await start('mock-review-codex');
     api.chat.open(id);
     await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
@@ -223,7 +223,14 @@ suite('Code review (integration, #82)', function () {
     const text = agent()!.text;
     assert.ok(text.includes('Stop the average loop before the end of the array'), text);
     assert.ok(text.includes('math.ts:3'), text);
-    assert.ok(text.includes('Ask agent to fix'), text);
+    // #164: a fix button per card, a checkbox per card and Fix All after them.
+    assert.deepEqual(agent()!.findings, {
+      fixButtons: 2,
+      checkboxes: 2,
+      selected: [],
+      batch: 'Fix All',
+    });
+    assert.ok(!text.includes('Ask agent to fix'), text);
 
     // missing.ts does not exist: its location is plain text, not a link.
     api.chat.testClick(id, '[data-finding="1"] .finding-location a');
@@ -242,13 +249,122 @@ suite('Code review (integration, #82)', function () {
     // The file opened in the chat's group: show the chat again.
     api.chat.open(id);
     await waitFor(() => api.chat.rendered(id)?.composerEnabled === true, 10_000, 'chat shown');
-    api.chat.testClick(id, '[data-finding="0"] .buttons button');
+    api.chat.testClick(id, '[data-finding="0"] .finding-fix');
     await agentDone(id, 2);
-    assert.equal(
-      userPrompts(id)[1],
+    const fixOne =
       'Fix this review finding:\n\n[P1] Stop the average loop before the end of the array — math.ts:3\n' +
-        'The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.',
+      'The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.';
+    assert.equal(userPrompts(id)[1], fixOne);
+
+    // Fix Selected: only the ticked finding; the selection clears once sent.
+    api.chat.testClick(id, '[data-finding="1"] .finding-select');
+    await waitFor(
+      () => agent()?.findings?.batch === 'Fix Selected (1)',
+      10_000,
+      'Fix Selected label',
     );
+    assert.deepEqual(agent()!.findings!.selected, [1]);
+    // A double click whose first click the host answers before the second arrives: by then the button reads
+    // Fix All and is enabled again, so only the gesture check keeps the second click from sending every finding.
+    api.chat.testClick(id, '[data-action="fix-findings"]', 1);
+    await waitFor(() => agent()?.findings?.answers === 1, 10_000, 'host answered the first click');
+    assert.equal(agent()!.findings!.batch, 'Fix All', 'selection cleared');
+    assert.deepEqual(agent()!.findings!.selected, []);
+    assert.equal(agent()!.findings!.pending, undefined, 'enabled again');
+    api.chat.testClick(id, '[data-action="fix-findings"]', 2);
+    // A later click in the same webview: anything the second click posted reaches the host before its report.
+    api.chat.testClick(id, '[data-finding="0"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix Selected (1)', 10_000, 'later click');
+    await agentDone(id, 3);
+    assert.equal(
+      userPrompts(id)[2],
+      'Fix this review finding:\n\n[P3] Name the accumulator — missing.ts:1\n`s` is terse.',
+    );
+    assert.equal(userPrompts(id).length, 3, 'the second click sent nothing');
+    assert.deepEqual(api.store.getSession(id)!.queuedPrompts, []);
+    assert.equal(agent()!.findings!.answers, 1);
+    api.chat.testClick(id, '[data-finding="0"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix All', 10_000, 'tick removed');
+
+    // Fix All: every finding in one prompt.
+    api.chat.testClick(id, '[data-action="fix-findings"]');
+    await agentDone(id, 4);
+    assert.equal(
+      userPrompts(id)[3],
+      'Fix these 2 review findings:\n\n' +
+        '1. [P1] Stop the average loop before the end of the array — math.ts:3\n' +
+        '   The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.\n\n' +
+        '2. [P3] Name the accumulator — missing.ts:1\n   `s` is terse.',
+    );
+    await waitFor(() => agent()?.findings?.answers === 2, 10_000, 'host answered Fix All');
+
+    // The host checks each index against the fingerprint the webview rendered. A changed finding (the answer
+    // still streaming) is the case of a valid index sent with another finding's fingerprint: refused, like an
+    // unknown index. Each refusal answers the webview.
+    const itemId = agent()!.id;
+    // The review answer is the first agent message (this module's chat ids are not the extension's).
+    const answer = api.store
+      .getSession(id)!
+      .transcript.find((t) => t.kind === 'message' && t.role === 'agent');
+    assert.ok(answer?.kind === 'message');
+    const [first, second] = parseReview(answer.text)!.flatMap((s) =>
+      s.kind === 'finding' ? [findingFingerprint(s.finding)] : [],
+    );
+    await api.chat.testReceive(id, {
+      type: 'fixFindings',
+      itemId,
+      indices: [0, 5],
+      keys: [first, second],
+    });
+    await waitFor(() => agent()?.findings?.answers === 3, 10_000, 'host refused the index');
+    await api.chat.testReceive(id, { type: 'fixFindings', itemId, indices: [0], keys: [second] });
+    await waitFor(() => agent()?.findings?.answers === 4, 10_000, 'host refused the change');
+    await api.chat.testReceive(id, { type: 'fixFindings', itemId, keys: [first] });
+    await waitFor(() => agent()?.findings?.answers === 5, 10_000, 'Fix All of a grown review');
+    await api.chat.testReceive(id, { type: 'fixFinding', itemId, index: 0, key: second });
+    assert.equal(
+      userPrompts(id).length,
+      4,
+      'nothing sent for an unknown index or a changed finding',
+    );
+
+    // A refused request (the session is closed) keeps the selection, and the button works again.
+    api.chat.testClick(id, '[data-finding="0"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix Selected (1)', 10_000, 'ticked');
+    await api.sessions.close(id);
+    api.chat.testClick(id, '[data-action="fix-findings"]');
+    await waitFor(() => agent()?.findings?.answers === 6, 10_000, 'host refused');
+    assert.deepEqual(agent()!.findings, {
+      fixButtons: 2,
+      checkboxes: 2,
+      selected: [0],
+      batch: 'Fix Selected (1)',
+      answers: 6,
+    });
+    assert.equal(userPrompts(id).length, 4, 'nothing sent');
+  });
+
+  test('review state is dropped when the review leaves the chat (#164)', async () => {
+    const id = await start('mock-review-codex');
+    api.chat.open(id);
+    await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
+    await agentDone(id, 1);
+    const agent = () => api.chat.rendered(id)?.items.find((i) => i.kind === 'agent');
+    await waitFor(() => agent()?.findings?.fixButtons === 2, 10_000, 'finding cards');
+    const reviewId = agent()!.id;
+    api.chat.testClick(id, '[data-finding="1"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix Selected (1)', 10_000, 'ticked');
+    assert.deepEqual(api.chat.rendered(id)!.findingState, [reviewId]);
+
+    // `/clear` starts the view after it: the review item leaves, and so does its state.
+    await api.sessions.submit(id, '/clear');
+    await agentDone(id, 2);
+    await waitFor(
+      () => !api.chat.rendered(id)!.items.some((i) => i.id === reviewId),
+      10_000,
+      'review removed',
+    );
+    assert.deepEqual(api.chat.rendered(id)!.findingState, []);
     await api.sessions.close(id);
   });
 
@@ -272,6 +388,12 @@ suite('Code review (integration, #82)', function () {
       10_000,
       'Claude-format finding card',
     );
+    // One finding (#164): its fix button only, no selection and no Fix All.
+    assert.deepEqual(api.chat.rendered(id)?.items.find((i) => i.kind === 'agent')?.findings, {
+      fixButtons: 1,
+      checkboxes: 0,
+      selected: [],
+    });
     await api.sessions.close(id);
   });
 

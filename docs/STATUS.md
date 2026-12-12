@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Finding fix buttons, selection, Fix All / Fix Selected (overview §6.3; chat spec §4, §4a; #164)
+
+- "Ask agent to fix" under each finding card became a `lightbulb-sparkle` icon button at the end of the title row.
+  From two fixable findings each card gets a checkbox and a Fix All / Fix Selected (N) button follows the cards.
+
 ### 2026-12-11 — Delegate sessions (overview §5, §6.1, §6.3; #29)
 
 - New record field `delegate` (`callerId`, last `turn`). Delegates show in a Delegates node under their caller with
@@ -425,6 +430,58 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #164 — Review cards: fix buttons, finding selection, Fix All / Fix Selected ✅
+
+Branch: `feature/164-finding-fix-buttons`. Decisions (user, 2026-12-11) recorded in #164: same layout on delegated
+reviews and same-session review answers; a checkbox in the title row, cleared once Fix Selected is sent; with one
+finding only its own fix button (no checkbox, no footer); icon-only title button, footer "Fix All" /
+"Fix Selected (N)"; plain-text reviews get neither.
+
+- **Webview** (`render.ts`): `reviewParts` renders an item's review; with ≥ 2 fixable findings it adds the
+  checkboxes and the footer. The selection is kept per item in `RenderContext.selectedFindings`, so in-place
+  re-renders (e.g. a file-existence check turning a location into a link) keep it; a new webview (the chat tab was
+  hidden, or a reload) starts empty. It is keyed by finding content (severity, title, location, occurrence among
+  identical ones), not index, so a re-parse while the answer streams cannot move a tick to another finding; keys
+  that no longer match a finding are dropped.
+- **Host answer** (own review on PR #174): the host answers every `fixFindings` with `findingsSent` (`sent`
+  true/false), before the prompt runs (`submit` lasts the whole turn). Until then the footer and checkboxes are
+  disabled (`ctx.fixPending`). The selection clears only when `sent`; a refusal (unknown index, not a review,
+  disconnected session) keeps it. A submit that fails after `sent` (the agent drops mid-call) still clears it: the
+  error shows as usual.
+- **Fingerprints** (review finding P2 on PR #174): indices alone could name another finding when the answer
+  changed between the render and the click (still streaming). `ReviewPart.key` is a fingerprint of the finding's
+  content (`findingFingerprint`: severity, title, body, path, lines; 16 base64url characters of SHA-256). `fixFinding`
+  sends it, `fixFindings` sends one per index (Fix All: one per finding, in card order), and the host
+  (`requestedFindings`) refuses the request unless every one still matches; for Fix All, a finding added since
+  refuses it too. A refusal keeps the selection (the card re-renders with the new content), so the user clicks
+  again. The webview's selection keys stay separate: they leave out the body, so a tick survives a growing body.
+- **State of removed items** (review finding P2 on PR #174): `findingControls` held closures over a review's cards,
+  so reviews removed by `/clear` or transcript trimming stayed in memory for the life of the webview.
+  `applyOrder` (also run by a snapshot, after it replaced the elements) now drops every item-keyed piece of review
+  state (`findingControls`, `selectedFindings`, `fixPending`, the test-mode answer counts) for ids no longer in the
+  chat. Test mode reports the ids still holding such state (`findingState`). `ctx.open` (booleans by
+  `<itemId>/<section>`, no DOM) is not pruned, as before.
+- **One send per gesture** (review finding P1 on PR #174): the host can answer the first click of a double click
+  before the second arrives; the button is then enabled and reads Fix All again. The footer and the per-card fix
+  button ignore clicks with `event.detail > 1`. Test mode: `testClick` takes an optional click `detail`, and every
+  test click reports the rendered state (a ticked checkbox changes nothing an update or resize would report).
+- **Message** `fixFindings` (`itemId`, optional `indices`: none = all). Validation: 1–1000 non-negative integers.
+  The host (`ChatPanels`) resolves the item's findings again (`reviewFindings`), dedupes and sorts the indices into
+  card order, refuses the whole request on an unknown index or a disconnected session, and submits
+  `fixFindingsPrompt` (queued while a turn runs). `fixFindings` is user-driven only: refused for temporary and
+  delegate chats like `fixFinding`.
+- **Prompt:** one finding → the existing "Fix this review finding:" prompt; several → "Fix these N review findings:"
+  with a numbered list, each body indented under its headline.
+- **Tests:** unit `review.test.ts` (prompt, `reviewFindings`, fingerprints and `requestedFindings`, message
+  validation); integration `review.test.ts`
+  (fix button, Fix Selected with one ticked card and the selection clearing, a double click whose first click is
+  answered before the second sending once, Fix All, an unknown index, a valid index with another finding's
+  fingerprint, a Fix All missing a finding and a stale single fix refused, a refusal on a closed session keeping
+  the selection, review state dropped after `/clear`, one-finding review without checkbox or footer, native command
+  cards) and `temporarySessions.test.ts` (delegated card controls and fix to the
+  original agent; the temporary chat's own cards have no fix actions). Test mode reports each item's `findings`
+  controls, whether they wait for the host and how many host answers the item got.
 
 ## #29 — Cross-harness delegation (PR B of 2: delegation tools) 🚧
 

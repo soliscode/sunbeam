@@ -19,8 +19,16 @@ import {
   type RenderedPromptEditor,
 } from './webview/promptEditorProtocol';
 
+/** Fix Selected (#164): more indices than any review has findings is not a real request. */
+const MAX_FINDING_INDICES = 1000;
+
 export function isString(v: unknown): v is string {
   return typeof v === 'string';
+}
+
+/** A finding fingerprint as the host renders it (#164): short, so a forged one cannot be large. */
+function isFingerprint(v: unknown): v is string {
+  return isString(v) && v.length > 0 && v.length <= 64;
 }
 
 /** Checks a webview message's shape (the webview is untrusted input). */
@@ -83,12 +91,35 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         Number.isInteger(m['index'])
         ? { type: m['type'], toolCallId: m['toolCallId'], index: m['index'] }
         : undefined;
-    case 'openFinding':
     case 'fixFinding':
+      return isString(m['itemId']) &&
+        typeof m['index'] === 'number' &&
+        Number.isInteger(m['index']) &&
+        isFingerprint(m['key'])
+        ? { type: 'fixFinding', itemId: m['itemId'], index: m['index'], key: m['key'] }
+        : undefined;
+    case 'openFinding':
     case 'openTurnFile':
       return isString(m['itemId']) && typeof m['index'] === 'number' && Number.isInteger(m['index'])
         ? { type: m['type'], itemId: m['itemId'], index: m['index'] }
         : undefined;
+    case 'fixFindings': {
+      const { itemId, indices, keys } = m;
+      if (
+        !isString(itemId) ||
+        !Array.isArray(keys) ||
+        keys.length === 0 ||
+        keys.length > MAX_FINDING_INDICES ||
+        !keys.every(isFingerprint)
+      )
+        return undefined;
+      if (indices === undefined) return { type: 'fixFindings', itemId, keys };
+      return Array.isArray(indices) &&
+        indices.length === keys.length &&
+        indices.every((i) => typeof i === 'number' && Number.isInteger(i) && i >= 0)
+        ? { type: 'fixFindings', itemId, indices: indices as number[], keys }
+        : undefined;
+    }
     case 'openTemporary':
     case 'cancelTemporary':
       return isString(m['itemId']) ? { type: m['type'], itemId: m['itemId'] } : undefined;
@@ -189,6 +220,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             untitledButtons: Array.isArray(m['untitledButtons'])
               ? m['untitledButtons'].map(String)
               : [],
+            findingState: Array.isArray(m['findingState']) ? m['findingState'].map(String) : [],
             // Test mode only, recorded as is (like `items`).
             markdown:
               typeof m['markdown'] === 'object' && m['markdown'] !== null

@@ -84,6 +84,9 @@ const imageData = new Map<string, { mimeType: string; data: string }>();
 const ctx: RenderContext = {
   post,
   open: new Map(),
+  selectedFindings: new Map(),
+  fixPending: new Set(),
+  findingControls: new Map(),
   reveal: (itemId) => {
     scrollToItem(itemId);
   },
@@ -458,6 +461,16 @@ function upsertItems(items: ChatItem[]): void {
   }
 }
 
+/**
+ * Drops what the webview keeps by item id for items no longer in the chat (`/clear`, a trimmed transcript, a
+ * snapshot without them): the review state of #164, whose fix controls hold the item's detached cards.
+ */
+function forgetRemovedItems(keep: ReadonlySet<string>): void {
+  for (const map of [ctx.findingControls, ctx.selectedFindings, findingAnswers])
+    for (const id of map.keys()) if (!keep.has(id)) map.delete(id);
+  for (const id of ctx.fixPending) if (!keep.has(id)) ctx.fixPending.delete(id);
+}
+
 function applyOrder(ids: string[]): void {
   const keep = new Set(ids);
   for (const [id, el] of elements) {
@@ -468,6 +481,8 @@ function applyOrder(ids: string[]): void {
       rows.delete(id);
     }
   }
+  // Also after a snapshot, which replaced the elements before calling this.
+  forgetRemovedItems(keep);
   // Append in order; elements already in place are moved only when out of order.
   let previous: Element | null = null;
   for (const id of ids) {
@@ -1504,6 +1519,27 @@ function summaryOneLine(el: HTMLElement): boolean | undefined {
   return summary.getBoundingClientRect().height < fontSize * 2;
 }
 
+/** Test mode: the host's `findingsSent` answers by item id (#164). */
+const findingAnswers = new Map<string, number>();
+
+/** Test mode: an item's finding controls (#164); undefined without finding cards. */
+function renderedFindings(el: HTMLElement): RenderedItem['findings'] {
+  const cards = [...el.querySelectorAll<HTMLElement>('.card.finding')];
+  if (!cards.length) return undefined;
+  const batch = el.querySelector('.fix-findings-label')?.textContent;
+  const answers = findingAnswers.get(el.dataset['id'] ?? '');
+  return {
+    fixButtons: el.querySelectorAll('.finding-fix').length,
+    checkboxes: el.querySelectorAll('.finding-select').length,
+    selected: cards
+      .filter((c) => c.querySelector<HTMLInputElement>('.finding-select')?.checked)
+      .map((c) => Number(c.dataset['finding'])),
+    ...(batch ? { batch } : {}),
+    ...(el.querySelector<HTMLButtonElement>('.fix-findings')?.disabled ? { pending: true } : {}),
+    ...(answers ? { answers } : {}),
+  };
+}
+
 /** Test mode: the computed background and border color of an item's card (#57). */
 function cardStyle(el: HTMLElement): RenderedItem['cardStyle'] {
   const card = el.querySelector<HTMLElement>(':scope > .card');
@@ -1696,6 +1732,7 @@ function reportRendered(): void {
                     : undefined,
               oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
               cardStyle: cardStyle(el),
+              findings: renderedFindings(el),
               hidden:
                 el.dataset['kind'] === 'tool'
                   ? el.classList.contains('tool-hidden')
@@ -1736,6 +1773,14 @@ function reportRendered(): void {
       stored: imageData.size,
     },
     untitledButtons: untitledButtons(document),
+    findingState: [
+      ...new Set([
+        ...ctx.findingControls.keys(),
+        ...ctx.selectedFindings.keys(),
+        ...ctx.fixPending,
+        ...findingAnswers.keys(),
+      ]),
+    ],
     markdown: renderedMarkdown(),
     scroll: {
       pinned: pin.pinned,
@@ -1798,8 +1843,14 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       if (!view?.testMode) return;
       const target = document.querySelector(msg.selector);
       if (!(target instanceof HTMLElement)) return; // not rendered yet: the host re-sends it
-      target.click();
+      if (msg.detail === undefined) target.click();
+      else
+        target.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, detail: msg.detail }),
+        );
       post({ type: 'testAck', seq: msg.seq });
+      // A click may change only state (a ticked checkbox, #164) that no update or resize reports.
+      requestAnimationFrame(reportRendered);
       return;
     }
     case 'testInput':
@@ -1923,6 +1974,16 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'setInput':
       setInput(msg.text, msg.onlyIfEmpty);
+      return;
+    case 'findingsSent':
+      if (view?.testMode) findingAnswers.set(msg.itemId, (findingAnswers.get(msg.itemId) ?? 0) + 1);
+      ctx.fixPending.delete(msg.itemId);
+      {
+        const controls = ctx.findingControls.get(msg.itemId);
+        if (controls) controls.sent(msg.sent);
+        else if (msg.sent) ctx.selectedFindings.delete(msg.itemId);
+      }
+      reportRendered();
       return;
     case 'promptNotUsed':
       // Only while the input still asks for a prompt: anything typed meanwhile is left alone.
