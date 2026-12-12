@@ -56,6 +56,17 @@ export interface SessionChange {
   keys: ChangeKey[];
 }
 
+/**
+ * A change the account quota of a harness depends on (#183 review): a top-level session's quota snapshot was set,
+ * its connection went up or down, or it was removed. Immediate and in order, unlike the batched session changes,
+ * so no snapshot or disconnect is lost between two flushes.
+ */
+export interface QuotaSourceChange {
+  sessionId: string;
+  harnessId: string;
+  kind: 'quota' | 'connection' | 'removed';
+}
+
 export interface ToolCallChange {
   sessionId: string;
   toolCall: ToolCall;
@@ -115,6 +126,7 @@ export class SessionStore {
   private readonly treeEmitter = new Emitter<void>();
   private readonly recordEmitter = new Emitter<SessionRecord>();
   private readonly toolCallEmitter = new Emitter<ToolCallChange>();
+  private readonly quotaSourceEmitter = new Emitter<QuotaSourceChange>();
   /** Debounced, per-session change keys. */
   readonly onDidChangeSession = this.sessionEmitter.event;
   /** Debounced: something in the session tree changed. */
@@ -123,6 +135,8 @@ export class SessionStore {
   readonly onDidChangeRecord = this.recordEmitter.event;
   /** Immediate: a live tool call was created or updated (not during history replay); for timing-sensitive work (#112). */
   readonly onDidUpdateToolCall = this.toolCallEmitter.event;
+  /** Immediate: see `QuotaSourceChange` (#183). */
+  readonly onDidChangeQuotaSource = this.quotaSourceEmitter.event;
 
   private readonly debounceMs: number;
   private readonly maxTranscript: number;
@@ -251,6 +265,13 @@ export class SessionStore {
       }
     }
     for (const n of this.subtree(id)) {
+      const removed = this.nodes.get(n);
+      if (removed?.kind === 'session')
+        this.quotaSourceEmitter.fire({
+          sessionId: n,
+          harnessId: removed.record.harnessId,
+          kind: 'removed',
+        });
       this.nodes.delete(n);
       this.trackers.delete(n);
       this.pendingKeys.delete(n);
@@ -445,6 +466,11 @@ export class SessionStore {
     const root = this.getSession(rootId);
     if (!root || (root.quota === undefined && snapshot === undefined)) return;
     root.quota = snapshot;
+    this.quotaSourceEmitter.fire({
+      sessionId: rootId,
+      harnessId: root.record.harnessId,
+      kind: 'quota',
+    });
     for (const id of this.subtree(rootId)) this.changed(id, 'quota');
   }
 
@@ -458,6 +484,11 @@ export class SessionStore {
       // Never send queued prompts to a reconnected agent unasked: hand them back to the composer.
       this.restoreQueue(rootId);
     }
+    this.quotaSourceEmitter.fire({
+      sessionId: rootId,
+      harnessId: root.record.harnessId,
+      kind: 'connection',
+    });
     for (const id of this.subtree(rootId)) {
       this.recompute(id);
       this.changed(id, 'connection', 'state');
@@ -1283,6 +1314,7 @@ export class SessionStore {
     this.treeEmitter.dispose();
     this.recordEmitter.dispose();
     this.toolCallEmitter.dispose();
+    this.quotaSourceEmitter.dispose();
   }
 }
 

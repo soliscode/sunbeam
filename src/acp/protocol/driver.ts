@@ -176,8 +176,8 @@ export function toQuotaSnapshot(
 ): QuotaSnapshot {
   const pools = (raw as { pools?: unknown } | null | undefined)?.pools;
   if (!Array.isArray(pools)) {
-    logger.warn('Quota snapshot without a pools list; treating it as empty');
-    return { pools: [], receivedAt: now };
+    logger.warn('Quota snapshot without a pools list; ignoring it');
+    return { pools: [], receivedAt: now, malformed: true };
   }
   const out: QuotaPoolInfo[] = [];
   for (const p of pools as unknown[]) {
@@ -215,6 +215,10 @@ export function toQuotaSnapshot(
       state: str(pool['state']),
       meters,
     });
+  }
+  if (pools.length > 0 && out.length === 0) {
+    logger.warn('Quota snapshot without a valid pool; ignoring it');
+    return { pools: [], receivedAt: now, malformed: true };
   }
   return { pools: out, receivedAt: now };
 }

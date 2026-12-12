@@ -151,12 +151,12 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
     });
   }
 
-  /** Asks every connected harness for a fresh snapshot (the panel's Refresh). */
+  /**
+   * Asks every connected, quota-capable harness for a fresh snapshot (the panel's Refresh), also one that has not
+   * reported quota yet or whose entry was cleared (#183 review).
+   */
   async refreshAll(): Promise<void> {
-    const ids = this.deps.tracker
-      .entries()
-      .map((e) => this.deps.tracker.connectedSession(e.harnessId))
-      .filter((id): id is string => id !== undefined);
+    const ids = this.deps.tracker.refreshTargets();
     const results = await Promise.all(
       ids.map((id) =>
         this.deps.refresh(id).catch((err: unknown) => {
@@ -165,9 +165,9 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
         }),
       ),
     );
-    if (ids.length === 0 && this.deps.tracker.entries().length > 0)
+    if (ids.length === 0)
       void vscode.window.showInformationMessage(
-        'No session of these agents is connected, so the quota cannot be refreshed now.',
+        'No connected session of an agent that reports quota, so there is nothing to refresh now.',
       );
     else if (results.some((ok) => !ok))
       void vscode.window.showWarningMessage(

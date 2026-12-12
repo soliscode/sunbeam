@@ -88,8 +88,15 @@ suite('Account quota (#51, #183)', () => {
       ],
     });
     assert.equal(logger.lines.filter((l) => l.includes('without a')).length, 3);
-    assert.deepEqual(toQuotaSnapshot(undefined, logger, NOW), { pools: [], receivedAt: NOW });
-    assert.deepEqual(toQuotaSnapshot({ pools: 'x' }, logger, NOW).pools, []);
+    // #183 review: no pools list, or no valid pool, is malformed; an explicit empty list is not.
+    assert.deepEqual(toQuotaSnapshot(undefined, logger, NOW), {
+      pools: [],
+      receivedAt: NOW,
+      malformed: true,
+    });
+    assert.equal(toQuotaSnapshot({ pools: 'x' }, logger, NOW).malformed, true);
+    assert.equal(toQuotaSnapshot({ pools: [{ label: 'no id' }] }, logger, NOW).malformed, true);
+    assert.deepEqual(toQuotaSnapshot({ pools: [] }, logger, NOW), { pools: [], receivedAt: NOW });
   });
 
   test('meterSeverity: reported status wins, unknown status is neutral, else derived from usedPercent', () => {
@@ -267,7 +274,7 @@ suite('Account quota (#51, #183)', () => {
     );
   });
 
-  test('#183 QuotaTracker: newest snapshot per harness, kept after disconnect, empty ones ignored, disabled dropped', () => {
+  test('#183 QuotaTracker: newest snapshot per harness, kept after disconnect, empty ones ignored, disabled dropped', async () => {
     const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 0 });
     const enabled = new Set(['claude', 'codex']);
     const tracker = new QuotaTracker(store, (id) => enabled.has(id));
@@ -297,6 +304,7 @@ suite('Account quota (#51, #183)', () => {
       'one entry per harness, the newest snapshot',
     );
     assert.equal(tracker.connectedSession('claude'), 'a', 'only sessions that advertise quota');
+    await Promise.resolve();
     assert.ok(changes > 0);
 
     store.setConnected('a', false);
@@ -335,6 +343,73 @@ suite('Account quota (#51, #183)', () => {
     tracker.harnessesChanged();
     assert.deepEqual(tracker.entries(), [], 'a disabled harness is dropped');
     tracker.dispose();
+  });
+
+  test('#183 review: QuotaTracker sees every change in order, within one store batch too', async () => {
+    // A long debounce: nothing is flushed during the test, as when all of it happens within one batch.
+    const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 60_000 });
+    const enabled = new Set(['claude', 'codex']);
+    const tracker = new QuotaTracker(store, (id) => enabled.has(id));
+    let changes = 0;
+    tracker.onDidChange(() => changes++);
+    const quotaCapable = (id: string, harness: string) => {
+      const s = store.addSession(record(id, harness), { connected: true });
+      s.capabilities = { close: true, delete: false, quota: true };
+      return s;
+    };
+    const plan = (used: number, at: number): QuotaSnapshot => ({
+      receivedAt: at,
+      pools: [{ poolId: 'plan', meters: [{ meterId: '5h', usedPercent: used }] }],
+    });
+    const used = () => tracker.entries()[0]?.snapshot.pools[0]?.meters[0]?.usedPercent;
+
+    // The first snapshot, then the disconnect that clears it, in one batch: the snapshot is kept, greyed out.
+    quotaCapable('a', 'claude');
+    store.setQuota('a', plan(10, NOW));
+    store.setConnected('a', false);
+    store.setQuota('a', undefined);
+    assert.deepEqual(
+      tracker.entries().map((e) => [e.harnessId, e.connected]),
+      [['claude', false]],
+    );
+    await Promise.resolve();
+    assert.equal(changes, 1, 'listeners hear once per task');
+
+    // A populated snapshot, then an empty one from the same connection, in one batch: cleared.
+    store.setConnected('a', true);
+    store.setQuota('a', plan(20, NOW + 1));
+    store.setQuota('a', { pools: [], receivedAt: NOW + 2 });
+    assert.deepEqual(tracker.entries(), []);
+
+    // Malformed data after a valid report changes nothing.
+    store.setQuota('a', plan(30, NOW + 3));
+    store.setQuota('a', { pools: [], receivedAt: NOW + 4, malformed: true });
+    assert.equal(used(), 30, 'a malformed snapshot keeps what was shown');
+
+    // Removing the last connected session (delete, forget) greys the harness out and is heard.
+    await Promise.resolve();
+    changes = 0;
+    store.removeSession('a');
+    assert.deepEqual(
+      tracker.entries().map((e) => [e.harnessId, e.connected]),
+      [['claude', false]],
+    );
+    await Promise.resolve();
+    assert.equal(changes, 1, 'the removal is published');
+
+    // Refresh reaches every connected, quota-capable, enabled harness, with or without a snapshot.
+    quotaCapable('b', 'codex');
+    quotaCapable('c', 'codex');
+    store.addSession(record('d', 'claude'), { connected: true });
+    assert.deepEqual(
+      tracker.refreshTargets(),
+      ['b'],
+      'one per harness; d does not advertise quota',
+    );
+    enabled.delete('codex');
+    assert.deepEqual(tracker.refreshTargets(), [], 'not for a disabled harness');
+    tracker.dispose();
+    store.dispose();
   });
 
   test('#183 the Account Limits row is gone from the session fields', () => {

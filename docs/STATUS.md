@@ -502,6 +502,16 @@ Branch: `feature/183-quota-panel`. Requested by the user; requirements and decis
     creation).
   - Tests: unit (empty snapshots, stale meters, used amounts, escaping) and integration (`quota-reset` scenario:
     reset display and one refresh).
+- **Second review:**
+  - The tracker is fed by the store's new immediate `onDidChangeQuotaSource` (quota set, connection up or down,
+    top-level session removed), in order, instead of the batched session changes, which keep only the latest value:
+    a first snapshot followed by a disconnect, a populated snapshot followed by an empty one, or a deleted or
+    forgotten session (its pending changes are dropped) were lost between two flushes. The tracker coalesces its own
+    `onDidChange` to one per task.
+  - Refresh Quota asks one connected, quota-capable session of every enabled harness, also one without a shown
+    snapshot (a failed first fetch, a cleared entry).
+  - `toQuotaSnapshot` marks a snapshot without a `pools` list, or without a valid pool, as `malformed`; the tracker
+    ignores it, so only an explicit `pools: []` clears what is shown.
 - **Not checked by hand yet:** the view's look in light, dark and high-contrast themes (F5).
 
 ## #180 — Chat: Reset session button ✅
