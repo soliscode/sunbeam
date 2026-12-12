@@ -1568,6 +1568,21 @@ function summaryOneLine(el: HTMLElement): boolean | undefined {
   return summary.getBoundingClientRect().height < fontSize * 2;
 }
 
+/** Test mode: how an answered permission's one-line summary fits (#162); undefined for other items. */
+function permissionFit(el: HTMLElement): RenderedItem['permissionFit'] {
+  const card = el.querySelector<HTMLElement>(':scope > .card.permission.answered');
+  const title = card?.querySelector<HTMLElement>('.request-title');
+  const outcome = card?.querySelector<HTMLElement>('.outcome');
+  if (!card || !title || !outcome) return undefined;
+  return {
+    titleWidth: title.getBoundingClientRect().width,
+    outcomeInside:
+      outcome.getBoundingClientRect().right <= card.getBoundingClientRect().right + 0.5,
+    outcomeTruncated: outcome.scrollWidth > outcome.clientWidth,
+    outcomeTooltip: outcome.title,
+  };
+}
+
 /** Test mode: the host's `findingsSent` answers by item id (#164). */
 const findingAnswers = new Map<string, number>();
 
@@ -1786,6 +1801,7 @@ function reportRendered(): void {
                   ? summaryOneLine(el)
                   : undefined,
               cardStyle: cardStyle(el),
+              permissionFit: el.dataset['kind'] === 'permission' ? permissionFit(el) : undefined,
               findings: renderedFindings(el),
               hidden:
                 el.dataset['kind'] === 'tool' || el.dataset['kind'] === 'permission'

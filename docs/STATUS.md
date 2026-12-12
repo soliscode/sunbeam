@@ -484,6 +484,9 @@ Branch: `feature/162-permission-tool-cards`. The scope grew from "collapse answe
   running or pending, the group line shows the title of the pending permission with a shield icon instead of the
   spinner (rare, because the agent usually reports the tool call first). Test mode reports `expanded`, `oneLine`
   and `hidden` for permission items.
+- Review fix: the outcome is the agent's option label and can be long. On one line it is cut with an ellipsis,
+  takes at most half the line and shows in full on hover (and wraps when the card is open). The title keeps a
+  3em minimum, so a long label can no longer squeeze it to nothing or push the outcome past the card's edge.
 - **Tests:** unit tests in `toolGroups.test.ts`. The integration suite `chatToolCalls.test.ts` covers the
   pending card staying visible, the count, folding, the compact card, its style, expand/collapse and the open state
   surviving a re-render. `chat.test.ts` now expects the answered card in tool style and the pending one in

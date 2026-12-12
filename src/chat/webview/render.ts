@@ -525,7 +525,8 @@ function answeredPermission(
     ' ',
     h('span', { class: 'request-title', title: item.title }, item.title),
     ' ',
-    h('span', { class: 'outcome' }, icon('check'), ` ${outcome}`),
+    // The option label is the agent's and can be long: cut to fit on one line, in full on hover (#162).
+    h('span', { class: 'outcome', title: outcome }, icon('check'), ` ${outcome}`),
   ];
   const body: HTMLElement[] = [];
   if (item.toolTitle && item.toolTitle !== item.title)

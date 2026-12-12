@@ -382,6 +382,18 @@ export interface RenderedItem {
   expanded?: boolean | undefined;
   /** Tool calls: whether the summary row takes a single line. */
   oneLine?: boolean | undefined;
+  /**
+   * Answered permission requests (#162): how the one-line summary fits. `titleWidth` in px; `outcomeInside`: the
+   * outcome ends within the card; `outcomeTruncated`: it is cut with an ellipsis; `outcomeTooltip`: its hover text.
+   */
+  permissionFit?:
+    | {
+        titleWidth: number;
+        outcomeInside: boolean;
+        outcomeTruncated: boolean;
+        outcomeTooltip: string;
+      }
+    | undefined;
   /** Items drawn as a card: its computed background and border color (#57). */
   cardStyle?: { background: string; borderColor: string } | undefined;
   /**

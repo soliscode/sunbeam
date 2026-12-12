@@ -41,7 +41,7 @@
           "options": [
             {
               "optionId": "allow",
-              "name": "Allow",
+              "name": "Allow this build command, and every later build or test command with the same flags in this workspace, for the rest of the session without asking again, including when the agent changes the output directory or the reporter or the grep pattern",
               "kind": "allow_once"
             },
             {

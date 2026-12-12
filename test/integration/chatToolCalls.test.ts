@@ -204,6 +204,17 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     assert.equal(permission()?.expanded, false, 'collapsed by default');
     assert.equal(permission()?.oneLine, true, 'one line, the long title cut to fit');
     assert.match(permission()?.text ?? '', /Allow/, 'the outcome');
+    // The agent's long option label is cut to fit and stays in the card; the title keeps room (#162 review).
+    const fit = permission()?.permissionFit;
+    assert.ok(fit, 'fit reported');
+    assert.ok(fit.titleWidth >= 20, `the title keeps room: ${fit.titleWidth}px`);
+    assert.equal(fit.outcomeInside, true, 'the outcome ends inside the card');
+    assert.equal(fit.outcomeTruncated, true, 'the long outcome is cut to fit');
+    assert.match(
+      fit.outcomeTooltip,
+      /^Allow this build command,.*grep pattern$/,
+      'in full on hover',
+    );
     const style = permission()?.cardStyle;
     const theme = rendered()?.theme;
     assert.ok(style && theme);
