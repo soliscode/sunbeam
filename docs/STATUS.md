@@ -475,7 +475,7 @@ Branch: `feature/quota-green-icons`. Reported and decided by the user on 2026-12
   integration test loads a local SVG logo through the cache into the webview (it failed with `broken` before the fix).
 - Normal bars are green (`charts.green`); the track is a neutral 15% tint of the text color for every state.
 - Seen while debugging, not changed: the icon cache keeps a new copy of the bundled fallback icon each time the
-  extension is reinstalled (keyed by path and mtime; 33 copies of 500 bytes on the user's machine).
+  extension is reinstalled (keyed by path and mtime; 33 copies of 500 bytes on the user's machine) → #192.
 
 ## #186 — Compact Quota meters ✅
 
