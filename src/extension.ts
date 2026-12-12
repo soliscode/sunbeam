@@ -487,6 +487,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     quota,
     registry.onDidChange(() => {
       quotaTracker.harnessesChanged();
+      quota.harnessesChanged();
     }),
   );
   const worktrees = new WorktreeService(gitService, log);

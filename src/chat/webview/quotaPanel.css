@@ -135,6 +135,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .harness-icon img.dar
   color: var(--vscode-errorForeground);
 }
 
+.meter.stale .meter-percent {
+  color: var(--vscode-descriptionForeground);
+}
+
 .meter-reset {
   font-size: 0.9em;
   color: var(--vscode-descriptionForeground);

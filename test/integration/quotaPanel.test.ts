@@ -38,10 +38,14 @@ suite('Quota panel and status bar (integration, #183)', function () {
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     await config().update(
       'harnesses',
-      [harness('mock-quota', 'quota')],
+      [harness('mock-quota', 'quota'), harness('mock-quota-reset', 'quota-reset')],
       vscode.ConfigurationTarget.Global,
     );
-    await waitFor(() => !!api.registry.get('mock-quota'), 5000, 'harness');
+    await waitFor(
+      () => !!api.registry.get('mock-quota') && !!api.registry.get('mock-quota-reset'),
+      5000,
+      'harnesses',
+    );
   });
 
   suiteTeardown(async () => {
@@ -103,9 +107,46 @@ suite('Quota panel and status bar (integration, #183)', function () {
 
     await config().update(
       'harnesses',
-      [harness('mock-quota', 'quota', { enabled: false })],
+      [
+        harness('mock-quota', 'quota', { enabled: false }),
+        harness('mock-quota-reset', 'quota-reset'),
+      ],
       vscode.ConfigurationTarget.Global,
     );
     await waitFor(() => rendered()?.harnesses.length === 0, 10_000, 'disabled harness removed');
+  });
+
+  test('#183 review: a window past its reset shows as reset, neutral, and is asked about once', async () => {
+    let asked = 0;
+    const refreshQuota = api.sessions.refreshQuota.bind(api.sessions);
+    api.sessions.refreshQuota = (id: string) => {
+      asked++;
+      return refreshQuota(id);
+    };
+    try {
+      await vscode.commands.executeCommand('sunbeam.quota.focus');
+      const id = (await api.sessions.startSession('mock-quota-reset', workspace)).id;
+      const mine = () => rendered()?.harnesses.find((h) => h.harnessId === 'mock-quota-reset');
+      await waitFor(() => mine() !== undefined, 10_000, 'harness in the panel');
+      assert.deepEqual(
+        mine()!.pools[0]!.meters.map((m) => [m.label, m.percent, m.reset, m.bar]),
+        [
+          ['5-hour limit', 'reset', 'waiting for new data', null],
+          ['7 days', '90% left', mine()!.pools[0]!.meters[1]!.reset, 10],
+        ],
+      );
+      await waitFor(
+        () => statusTexts().includes('$(sparkle) 5h reset'),
+        10_000,
+        'status bar shows the reset',
+      );
+      // The setup fetch, then one refresh for the passed reset; the agent keeps reporting it, so no more.
+      await waitFor(() => asked >= 2, 10_000, 'asked after the reset');
+      await new Promise((r) => setTimeout(r, 500));
+      assert.equal(asked, 2, 'the setup fetch and one refresh, not one on every update');
+      await api.sessions.close(id);
+    } finally {
+      api.sessions.refreshQuota = refreshQuota;
+    }
   });
 });

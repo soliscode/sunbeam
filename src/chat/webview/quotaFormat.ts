@@ -54,6 +54,16 @@ export function formatCountdown(resetsAt: string | undefined, now: number): stri
   return `${minutes}m`;
 }
 
+/**
+ * Whether a meter's reset time has passed (#183 review): its usage is from the window that ended, so it is shown as
+ * reset (waiting for new data) and judged neutral, not as what is left.
+ */
+export function resetPassed(resetsAt: string | undefined, now: number): boolean {
+  if (!resetsAt) return false;
+  const at = Date.parse(resetsAt);
+  return !Number.isNaN(at) && at <= now;
+}
+
 /** An ISO 8601 window as a short tag: `PT5H` → `5h`, `P7D` → `7d`, `P1M` → `1mo`; undefined for others. */
 export function windowTag(window: string | undefined): string | undefined {
   if (!window) return undefined;

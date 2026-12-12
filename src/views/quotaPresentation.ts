@@ -6,6 +6,7 @@ import {
   formatCountdown,
   meterTags,
   remainingPercent,
+  resetPassed,
   usedPercentOf,
 } from '../chat/webview/quotaFormat';
 import {
@@ -17,6 +18,7 @@ import {
 import { type HarnessQuota } from '../model/QuotaTracker';
 import { type QuotaMeterInfo, type QuotaPoolInfo } from '../model/types';
 import { formatCost } from './sessionPresentation';
+import { escapeIcons } from './sessionSearch';
 
 /** Share of a limit (in percent) from which a meter without a reported status counts as a warning. */
 const QUOTA_WARNING_PERCENT = 80;
@@ -83,9 +85,11 @@ function poolStateText(pool: QuotaPoolInfo): string | undefined {
 }
 
 /** The amount shown for a meter without a percent: what is left, else what was used. */
-function meterAmount(meter: QuotaMeterInfo, locale?: string): string | undefined {
-  if (meter.remaining !== undefined) return formatQuotaAmount(meter.remaining, meter.unit, locale);
-  if (meter.used !== undefined) return `${formatQuotaAmount(meter.used, meter.unit, locale)} used`;
+function meterAmount(meter: QuotaMeterInfo, locale?: string): QuotaMeterView['amount'] {
+  if (meter.remaining !== undefined)
+    return { value: formatQuotaAmount(meter.remaining, meter.unit, locale), kind: 'left' };
+  if (meter.used !== undefined)
+    return { value: formatQuotaAmount(meter.used, meter.unit, locale), kind: 'used' };
   return undefined;
 }
 
@@ -189,20 +193,29 @@ export function quotaStatusEntries(
   for (const pool of quotaPools(entry, locale))
     for (const meter of pool.meters) {
       const tag = tags.get(meter.key) ?? meter.label;
-      const value =
-        meter.usedPercent !== undefined
+      // Past its reset time the usage is from the window that ended (#183 review).
+      const stale = resetPassed(meter.resetsAt, now);
+      const amount = meter.amount
+        ? `${meter.amount.value}${meter.amount.kind === 'used' ? ' used' : ''}`
+        : '—';
+      const value = stale
+        ? 'reset'
+        : meter.usedPercent !== undefined
           ? `${remainingPercent(meter.usedPercent)}%`
-          : (meter.amount ?? '—');
+          : amount;
       const reset = formatCountdown(meter.resetsAt, now);
       out.push({
         id: `${entry.harnessId}/${meter.key}`,
-        text: `$(${harness.codicon}) ${tag} ${value}`,
+        // Agent-supplied text must not render as icons.
+        text: `$(${harness.codicon}) ${escapeIcons(`${tag} ${value}`)}`,
         tooltip: [
           harness.name,
           meter.tooltip,
-          ...(reset ? [reset === 'now' ? 'Resets now' : `Resets in ${reset}`] : []),
-        ].join('\n'),
-        severity: meter.severity,
+          stale ? 'Reset; waiting for new data' : reset ? `Resets in ${reset}` : undefined,
+        ]
+          .filter((line): line is string => line !== undefined)
+          .join('\n'),
+        severity: stale ? 0 : meter.severity,
       });
     }
   return out;

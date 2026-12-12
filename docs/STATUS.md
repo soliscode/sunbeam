@@ -489,6 +489,19 @@ Branch: `feature/183-quota-panel`. Requested by the user; requirements and decis
   Limits row). Integration `quotaPanel.test.ts`: the view against the `quota` mock scenario (pools, meters, percent
   left, calculated spend-cap percent, countdown), status bar texts and tooltip, the update after a turn, greyed out
   after close, removed when disabled.
+- **Own review:**
+  - An empty snapshot after a non-empty one from the same connection (Claude after an account change, or once its
+    windows reset) removes the harness's entry; only a connection's first empty snapshot is ignored.
+  - A meter past its reset time shows "reset · waiting for new data" (no bar, neutral color) in the view and
+    "reset" in the status bar. A connected harness is asked once per passed reset time for a fresh snapshot, so an
+    agent that keeps reporting the ended window is not asked on every update.
+  - Amounts say whether they are left or used ("3 used", not "3 used left").
+  - Icons are asked for only once the harness is known, and again after the registry changes.
+  - Agent-supplied labels are escaped in status bar texts (no `$(…)` icons).
+  - When the set of status bar items changes, all are created again in display order (a priority is fixed at
+    creation).
+  - Tests: unit (empty snapshots, stale meters, used amounts, escaping) and integration (`quota-reset` scenario:
+    reset display and one refresh).
 - **Not checked by hand yet:** the view's look in light, dark and high-contrast themes (F5).
 
 ## #180 — Chat: Reset session button ✅

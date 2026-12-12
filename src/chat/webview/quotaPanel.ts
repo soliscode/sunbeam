@@ -6,7 +6,7 @@
 import '@vscode/codicons/dist/codicon.css';
 import './quotaPanel.css';
 import { h, icon } from './dom';
-import { formatCountdown, remainingPercent } from './quotaFormat';
+import { formatCountdown, remainingPercent, resetPassed } from './quotaFormat';
 import {
   type QuotaHarnessView,
   type QuotaHostMessage,
@@ -53,22 +53,32 @@ interface MeterText {
   percent: string;
   reset: string;
   bar: number | null;
+  /** Past its reset time: shown as reset, judged neutral (#183 review). */
+  stale: boolean;
 }
 
 function meterText(meter: QuotaMeterView, now: number): MeterText {
+  if (resetPassed(meter.resetsAt, now))
+    return { percent: 'reset', reset: 'waiting for new data', bar: null, stale: true };
   const countdown = formatCountdown(meter.resetsAt, now);
-  const reset = countdown ? (countdown === 'now' ? 'resets now' : `resets in ${countdown}`) : '';
+  const reset = countdown ? `resets in ${countdown}` : '';
   if (meter.usedPercent === undefined)
-    return { percent: meter.amount ? `${meter.amount} left` : '—', reset, bar: null };
+    return {
+      percent: meter.amount ? `${meter.amount.value} ${meter.amount.kind}` : '—',
+      reset,
+      bar: null,
+      stale: false,
+    };
   return {
     percent: `${remainingPercent(meter.usedPercent)}% left`,
     reset,
     bar: Math.max(0, Math.min(100, meter.usedPercent)),
+    stale: false,
   };
 }
 
 function renderMeter(meter: QuotaMeterView, text: MeterText): HTMLElement {
-  const severity = SEVERITY_CLASS[meter.severity];
+  const severity = text.stale ? 'stale' : SEVERITY_CLASS[meter.severity];
   const fill = h('div', { class: 'fill' });
   // Through the CSSOM: the CSP blocks inline `style` attributes.
   if (text.bar !== null) fill.style.width = `${text.bar}%`;
@@ -146,7 +156,12 @@ function render(): void {
               pool.note ? h('div', { class: 'pool-note' }, pool.note) : null,
               ...pool.meters.map((meter) => {
                 const text = meterText(meter, now);
-                poolOut.meters.push({ label: meter.label, ...text });
+                poolOut.meters.push({
+                  label: meter.label,
+                  percent: text.percent,
+                  reset: text.reset,
+                  bar: text.bar,
+                });
                 return renderMeter(meter, text);
               }),
             );

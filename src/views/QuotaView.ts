@@ -16,6 +16,7 @@ import { type ThemedIconFiles } from '../harness/harnessIcons';
 import { type HarnessDefinition } from '../harness/types';
 import { type QuotaTracker } from '../model/QuotaTracker';
 import { errorMessage, type Logger } from '../util/logger';
+import { resetPassed } from '../chat/webview/quotaFormat';
 import {
   harnessCodicon,
   quotaHarnessView,
@@ -86,7 +87,18 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
   private ready = false;
   private lastRendered: RenderedQuota | undefined;
   private readonly items = new Map<string, vscode.StatusBarItem>();
-  private readonly icons = new Map<string, ThemedIconFiles | undefined>();
+  /** The status bar items' ids in display order, as created (their priorities follow it). */
+  private itemOrder = '';
+  private readonly icons = new Map<string, ThemedIconFiles>();
+  /** Harnesses whose icon was asked for (only once a definition was found, #183 review). */
+  private readonly iconRequested = new Set<string>();
+  /** Bumped when the harnesses change, so a load that started before does not store an old icon. */
+  private iconGeneration = 0;
+  /**
+   * Per harness, the passed reset times it was already asked about (#183 review): once each, so an agent that keeps
+   * reporting an ended window is not asked again on every update.
+   */
+  private readonly refreshedAfterReset = new Map<string, string>();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly timer: ReturnType<typeof setInterval>;
 
@@ -105,6 +117,7 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
     );
     this.timer = setInterval(() => {
       this.updateStatusBar();
+      this.refreshAfterReset();
     }, TICK_MS);
     this.update();
   }
@@ -165,6 +178,37 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
   private update(): void {
     this.updateStatusBar();
     this.postState();
+    this.refreshAfterReset();
+  }
+
+  /** The registry changed: names and icons are read again (an icon may have changed or become known). */
+  harnessesChanged(): void {
+    this.iconGeneration++;
+    this.icons.clear();
+    this.iconRequested.clear();
+    this.update();
+  }
+
+  /**
+   * A window of a connected harness reset (#183 review): its usage is out of date, so ask the agent once per
+   * snapshot for a fresh one. Disconnected harnesses keep showing the meter as reset.
+   */
+  private refreshAfterReset(now = Date.now()): void {
+    for (const entry of this.deps.tracker.entries()) {
+      if (!entry.connected) continue;
+      const passed = entry.snapshot.pools
+        .flatMap((p) => p.meters.map((m) => m.resetsAt))
+        .filter((at): at is string => resetPassed(at, now))
+        .sort()
+        .join(',');
+      if (!passed || this.refreshedAfterReset.get(entry.harnessId) === passed) continue;
+      const sessionId = this.deps.tracker.connectedSession(entry.harnessId);
+      if (!sessionId) continue;
+      this.refreshedAfterReset.set(entry.harnessId, passed);
+      void this.deps.refresh(sessionId).catch((err: unknown) => {
+        this.deps.log.warn(`Refreshing the quota after a reset failed: ${errorMessage(err)}`);
+      });
+    }
   }
 
   private harnessInfo(harnessId: string): { name: string; codicon: string } {
@@ -172,17 +216,22 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
     return { name: def?.displayName ?? harnessId, codicon: harnessCodicon(def?.icon) };
   }
 
-  /** The harness icon as webview URIs; loaded once per harness, then the state is posted again. */
+  /**
+   * The harness icon as webview URIs; loaded once per harness (again after the harnesses change), then the state is
+   * posted again. Not asked for while the harness is unknown (the registry may not be loaded yet).
+   */
   private image(harnessId: string, webview: vscode.Webview): QuotaHarnessView['image'] {
-    if (!this.icons.has(harnessId)) {
-      this.icons.set(harnessId, undefined);
+    if (!this.iconRequested.has(harnessId)) {
       const def = this.deps.harness(harnessId);
-      if (def)
+      if (def) {
+        this.iconRequested.add(harnessId);
+        const generation = this.iconGeneration;
         void this.deps.icon(def).then((files) => {
-          if (!files) return;
+          if (!files || generation !== this.iconGeneration) return;
           this.icons.set(harnessId, files);
           this.postState();
         });
+      }
     }
     const files = this.icons.get(harnessId);
     if (!files) return undefined;
@@ -215,13 +264,14 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
 
   private updateStatusBar(): void {
     const entries = this.statusEntries();
-    const keep = new Set(entries.map((e) => e.id));
-    for (const [id, item] of this.items)
-      if (!keep.has(id)) {
-        item.dispose();
-        this.items.delete(id);
-      }
-    // Created in display order, with falling priorities, so they keep it.
+    // A priority is fixed when an item is created: when the items change, all are created again in display order
+    // with falling priorities, so they never interleave (#183 review).
+    const order = JSON.stringify(entries.map((e) => e.id));
+    if (order !== this.itemOrder) {
+      for (const item of this.items.values()) item.dispose();
+      this.items.clear();
+      this.itemOrder = order;
+    }
     entries.forEach((entry, index) => {
       let item = this.items.get(entry.id);
       if (!item) {

@@ -13,11 +13,15 @@ export interface HarnessQuota {
 /**
  * Account quota per harness (#183). Sessions of one harness share one account, so the newest snapshot of any of its
  * sessions stands for the harness. A snapshot outlives the connection that sent it (shown greyed out once no
- * session of the harness is connected); a harness that is disabled or removed is dropped. Snapshots without pools
- * (an agent that has not read its usage yet) are ignored, so they never hide a good one.
+ * session of the harness is connected); a harness that is disabled or removed is dropped. A snapshot without pools
+ * is ignored while it is the first of its session's connection (the agent has not read its usage yet), so it never
+ * hides a good one; after a non-empty one from the same session it means the limits are gone (an account change,
+ * windows that reset) and the harness's entry is removed (#183 review).
  */
 export class QuotaTracker implements Disposable {
   private readonly latest = new Map<string, QuotaSnapshot>();
+  /** Sessions that sent a non-empty snapshot on their current connection. */
+  private readonly reporting = new Set<string>();
   private readonly emitter = new Emitter<void>();
   readonly onDidChange: Event<void> = this.emitter.event;
   private readonly disposables: Disposable[] = [];
@@ -32,6 +36,7 @@ export class QuotaTracker implements Disposable {
       store.onDidChangeSession((c) => {
         const node = store.getSession(c.sessionId);
         if (!node) return;
+        if (c.keys.includes('connection') && !node.connected) this.reporting.delete(c.sessionId);
         if (c.keys.includes('quota') && this.take(c.sessionId)) this.emitter.fire(undefined);
         else if (c.keys.includes('connection') && this.latest.has(node.record.harnessId))
           this.emitter.fire(undefined);
@@ -39,12 +44,22 @@ export class QuotaTracker implements Disposable {
     );
   }
 
-  /** Records the session's snapshot when it is newer than the harness's; true when it was. */
+  /** Records the session's snapshot when it is newer than the harness's; true when the entries changed. */
   private take(sessionId: string): boolean {
     const node = this.store.getSession(sessionId);
     const snapshot = node?.quota;
-    if (!node || !snapshot?.pools.length) return false;
+    if (!node) return false;
+    // A new connection starts without a snapshot (`SessionService.listen`).
+    if (!snapshot) {
+      this.reporting.delete(sessionId);
+      return false;
+    }
     const harnessId = node.record.harnessId;
+    if (!snapshot.pools.length) {
+      if (!this.reporting.delete(sessionId)) return false;
+      return this.latest.delete(harnessId);
+    }
+    this.reporting.add(sessionId);
     const known = this.latest.get(harnessId);
     if (known && known.receivedAt > snapshot.receivedAt) return false;
     if (known === snapshot) return false;

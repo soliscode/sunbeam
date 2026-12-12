@@ -352,6 +352,9 @@ action.
   reset. Click reveals the view. Warning / error backgrounds by severity.
 - **Lifecycle:** nothing until a session of the harness has reported quota; when no session of it is connected, the
   view keeps the last snapshot greyed out and its status bar items go away; a disabled or removed harness is dropped.
+  An empty snapshot after a non-empty one from the same connection (account change, windows reset) removes the
+  harness's entry. A meter past its reset time shows as reset (neutral, no bar) until new data arrives; a connected
+  harness is asked once for it.
 
 ### 6.3 Chat view (editor tab per session; WebviewPanel)
 

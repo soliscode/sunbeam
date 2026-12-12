@@ -215,7 +215,7 @@ suite('Account quota (#51, #183)', () => {
         [
           'Credits',
           [
-            ['balance', undefined, '120 credits'],
+            ['balance', undefined, { value: '120 credits', kind: 'left' }],
             ['Monthly spend limit', 90, undefined],
           ],
         ],
@@ -237,6 +237,33 @@ suite('Account quota (#51, #183)', () => {
       quotaStatusEntries({ ...entry, connected: false }, harness, NOW),
       [],
       'no status bar items while disconnected',
+    );
+    // #183 review: past its reset time a meter shows as reset and is judged neutral.
+    const later = Date.parse('2026-12-08T16:00:00Z');
+    const stale = quotaStatusEntries(entry, harness, later, 'en-US')[0]!;
+    assert.equal(stale.text, '$(hubot) 5h reset');
+    assert.equal(stale.severity, 0);
+    assert.match(stale.tooltip, /Reset; waiting for new data/);
+  });
+
+  test('#183 review: used-only amounts, and agent labels never render as icons', () => {
+    const entry = {
+      harnessId: 'x',
+      connected: true,
+      snapshot: snapshot([
+        {
+          poolId: 'p',
+          label: 'Plan',
+          meters: [{ meterId: 'm', label: 'Spend $(alert) cap', used: 3, unit: 'USD' }],
+        },
+      ]),
+    };
+    const harness = { name: 'X', codicon: 'hubot' };
+    const view = quotaHarnessView(entry, harness, 'en-US');
+    assert.deepEqual(view.pools[0]?.meters[0]?.amount, { value: '$3.00', kind: 'used' });
+    assert.deepEqual(
+      quotaStatusEntries(entry, harness, NOW, 'en-US').map((e) => e.text),
+      ['$(hubot) Spend \\$(alert) cap $3.00 used'],
     );
   });
 
@@ -279,6 +306,29 @@ suite('Account quota (#51, #183)', () => {
       tracker.entries().map((e) => [e.harnessId, e.connected]),
       [['claude', false]],
       'kept, greyed out, after the disconnect',
+    );
+
+    // #183 review: an empty snapshot after a non-empty one from the same connection means the limits are gone
+    // (account change, windows reset); the first one of a new connection does not.
+    store.setConnected('a', true);
+    store.setQuota('a', plan(30, NOW + 5));
+    store.flush();
+    assert.equal(tracker.entries()[0]?.snapshot.pools[0]?.meters[0]?.usedPercent, 30);
+    store.setQuota('a', { pools: [], receivedAt: NOW + 6 });
+    store.flush();
+    assert.deepEqual(tracker.entries(), [], 'emptied by the session that reported it');
+    store.setQuota('b', plan(40, NOW + 7));
+    store.flush();
+    store.setConnected('b', false);
+    store.setQuota('b', undefined);
+    store.flush();
+    store.setConnected('b', true);
+    store.setQuota('b', { pools: [], receivedAt: NOW + 8 });
+    store.flush();
+    assert.equal(
+      tracker.entries()[0]?.snapshot.pools[0]?.meters[0]?.usedPercent,
+      40,
+      "a new connection's first empty snapshot is ignored",
     );
 
     enabled.delete('claude');
