@@ -462,6 +462,30 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #184 — Lost `globalState` writes (flaky Prompt Library test) ✅
+
+Branch: `feature/184-prompt-library-lost-delete`. Decisions by the user on 2026-12-12; recorded on #184.
+
+- **Cause (a VS Code bug, checked in 1.150's `ExtensionMemento`/`MainThreadStorage`):** `globalState.update` changes
+  the extension host's copy and flushes it on a 0 ms timer. The main process sends every write back with the
+  extension's whole state, and the copy is replaced by it. When the echo of an earlier write lands between a newer
+  `update()` and its flush, the flush sends the old state: the newer write is lost. In the flaky run, the MCP UI-control
+  suite's delete of "From agent" was lost, and the prompt showed up in the Prompt Library suite's `//` list. A repro
+  that saves one prompt while deleting another lost the delete in 27 of 60 iterations.
+- **Fix:** `src/util/consistentMemento.ts` wraps `context.globalState`, and every module writes through it (auth
+  methods, `.mcp.json` approvals, Prompt Library, recent harnesses). Writes run one at a time. `get` returns a
+  pending write's value. After each write the stored value is checked; a lost write is logged and written again (3
+  attempts, then the write fails). `setKeysForSync` still goes to `context.globalState`.
+- Review fix: the recent-harness write in `SessionsPanel` is not awaited, so a write that fails all 3 attempts is
+  now caught and logged instead of becoming an unhandled rejection.
+- **Isolation:** the Prompt Library suite starts with `PromptLibrary.clearUserLibrary()`.
+- **Tests:** unit tests model VS Code's flush and echo: without the wrapper they lose a write, with it they keep all
+  writes. An integration test overlaps saves and deletes 40 times; it failed without the fix.
+- **Verification (user decision):** the MCP UI-control and Prompt Library suites passed 10 runs in a row together,
+  plus one `check:full`. This replaces the issue's "10 full integration runs".
+- Known limit: a Settings Sync change to the Prompt Library that arrives while a local write of it is being checked
+  is overwritten by the local write. This is the same as before, where the later write won.
+
 ## #192 — Icon cache: no copies per reinstall, pruning ✅
 
 Branch: `feature/icon-cache-dedupe`. Decisions by the user on 2026-12-12; recorded on #192.
