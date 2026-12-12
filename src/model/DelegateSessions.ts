@@ -39,6 +39,11 @@ export interface DelegateStart {
   origin?: SessionOrigin | undefined;
   title: string;
   prompt: string;
+  /**
+   * Whether the caller was connected when the request came in. Preparation before `start` (a worktree) can take a
+   * while; a caller that ended meanwhile must not get a delegate. Default: its state when `start` is called.
+   */
+  callerConnected?: boolean | undefined;
 }
 
 /** The outcome of one delegate turn, as the caller gets it. */
@@ -157,6 +162,19 @@ export class DelegateSessions {
     return [...this.turns.values()].filter((t) => t.callerId === callerId).length;
   }
 
+  /**
+   * The id a delegate has now: a delegate started fresh on reconnect (#152) has a new id, and a caller may still
+   * hold the old one.
+   */
+  currentId(delegateId: string): string {
+    let id = delegateId;
+    for (const seen = new Set<string>(); this.replaced.has(id) && !seen.has(id);) {
+      seen.add(id);
+      id = this.replaced.get(id) ?? id;
+    }
+    return id;
+  }
+
   /** The running turn's result promise, if one runs. */
   running(delegateId: string): Promise<DelegateTurnResult> | undefined {
     return this.turns.get(delegateId)?.done;
@@ -180,7 +198,9 @@ export class DelegateSessions {
     const delegate: DelegateInfo = { callerId: request.callerId };
     // Seen now: a caller deleted while the delegate launches still takes it along (`checkCallers`).
     this.seenCallers.add(caller.id);
-    const callerConnected = caller.connected;
+    const callerConnected = request.callerConnected ?? caller.connected;
+    if (callerConnected && !caller.connected)
+      throw new Error('The caller session was closed; the delegate was not started.');
     const session = await sessions.startSession(
       request.harnessId,
       request.cwd,

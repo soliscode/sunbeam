@@ -15,13 +15,7 @@ import { type KeyValueStore } from '../model/persistence';
 import { getConfig, getOtherConfig, LEGACY_MODE_OPTION_ID, type ConfigView } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
-import {
-  delegateOf,
-  type SessionLive,
-  type SessionRecord,
-  temporaryOf,
-  userDriven,
-} from '../model/types';
+import { delegateOf, type SessionLive, temporaryOf, userDriven } from '../model/types';
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
 import { inheritedOrigin } from '../model/replaceSession';
@@ -793,22 +787,7 @@ export class SessionsPanel implements vscode.Disposable {
         'Remove Worktree',
       );
     if (!remove) return;
-    const at = new Date().toISOString();
-    const record: SessionRecord = {
-      id: 'not-started',
-      harnessId: '',
-      cwd: origin.createdWorktree,
-      additionalDirectories: [],
-      archived: false,
-      createdAt: at,
-      lastSeenAt: at,
-      ...origin,
-    };
-    await this.run('Removing the worktree', async () => {
-      await this.deps.worktrees.remove(record, { force: false });
-      // We created the branch moments ago from the source tip, so it is merged into its base.
-      await this.deps.worktrees.deleteBranchIfMerged(record);
-    });
+    await this.run('Removing the worktree', () => this.deps.worktrees.rollBackNew(origin));
   }
 
   /** Archive: confirm when running, close the connection, hide; then offer to remove a clean worktree. */

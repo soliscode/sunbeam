@@ -123,6 +123,22 @@ export class WorktreeService {
     }
   }
 
+  /**
+   * The repository's common git directory (resolved), shared by its main and linked worktrees, which share branch
+   * names; undefined when git cannot tell.
+   */
+  async commonDir(dir: string): Promise<string | undefined> {
+    try {
+      const cli = await this.cli();
+      const common = (
+        await cli.run(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+      ).trim();
+      return common ? await realpath(common) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Whether a local branch `name` exists in the repository of `dir`. */
   async branchExists(dir: string, name: string): Promise<boolean> {
     return (await this.cli()).succeeds(dir, ['rev-parse', '--verify', '-q', `refs/heads/${name}`]);
@@ -251,6 +267,34 @@ export class WorktreeService {
       }
     }
     return result;
+  }
+
+  /**
+   * Rolls back a worktree created moments ago for a session that never started (no record owns it): removes it
+   * (never forced: uncommitted changes refuse) and its branch, which is still at the source tip and so merged.
+   * Callers confirm with the user first.
+   */
+  async rollBackNew(origin: {
+    createdWorktree?: string | undefined;
+    createdBranch?: string | undefined;
+    worktreeRepo?: string | undefined;
+    baseRef?: string | undefined;
+    startCommit?: string | undefined;
+  }): Promise<void> {
+    if (!origin.createdWorktree) return;
+    const at = new Date().toISOString();
+    const record: SessionRecord = {
+      id: 'not-started',
+      harnessId: '',
+      cwd: origin.createdWorktree,
+      additionalDirectories: [],
+      archived: false,
+      createdAt: at,
+      lastSeenAt: at,
+      ...origin,
+    };
+    await this.remove(record, { force: false });
+    await this.deleteBranchIfMerged(record);
   }
 
   /**

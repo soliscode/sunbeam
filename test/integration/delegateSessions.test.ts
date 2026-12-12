@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
@@ -35,6 +36,12 @@ suite('Delegate sessions (integration, #29)', function () {
         harness('mock-delegate-codex', 'delegate-edit'),
         harness('mock-delegate-slow', 'temp-slow'),
         harness('mock-delegate-live', 'delegate-no-resume'),
+        // An agent that cannot launch.
+        {
+          id: 'mock-delegate-broken',
+          displayName: 'Broken',
+          command: '/nonexistent/sunbeam-agent',
+        },
       ],
       vscode.ConfigurationTarget.Global,
     );
@@ -46,8 +53,17 @@ suite('Delegate sessions (integration, #29)', function () {
 
   suiteTeardown(async () => {
     for (const s of api.store.topLevel()) if (s.connected) await api.sessions.close(s.id);
+    // Every session this suite started (callers in subfolders, delegates in worktrees too): later suites list
+    // the worktrees Sunbeam created.
+    const ours = (cwd: string) => cwd === dir || cwd.startsWith(`${dir}${path.sep}`);
+    // Callers first: forgetting one forgets its delegates in the background, so those are only waited for.
     for (const s of api.store.topLevel())
-      if (s.record.cwd === dir && !s.record.delegate) await api.sessions.forget(s.id);
+      if (ours(s.record.cwd) && !delegateOf(s.record)) await api.sessions.forget(s.id);
+    await waitFor(
+      () => !api.store.topLevel().some((s) => ours(s.record.cwd)),
+      10_000,
+      "the suite's delegates forgotten with their callers",
+    );
     await config().update('harnesses', undefined, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -140,5 +156,254 @@ suite('Delegate sessions (integration, #29)', function () {
     assert.equal(delegateOf(api.store.getSession(delegateId)!.record)?.turn?.state, 'cancelled');
     await api.sessions.forget(caller);
     await waitFor(() => !api.store.getSession(delegateId), 10_000, 'delegate removed');
+  });
+  test("the delegation tools' port: in the caller's folder, or in a new worktree off its branch", async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo');
+    await fs.mkdir(path.join(repo, 'sub'), { recursive: true });
+    git(repo, 'init', '-q', '-b', 'feature');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'sub', 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    const caller = (await api.sessions.startSession('mock-delegate-caller', path.join(repo, 'sub')))
+      .id;
+    const port = api.delegation;
+    assert.ok(port.agents().some((a) => a.id === 'mock-delegate-codex'));
+    assert.equal(port.isDelegate(caller), false);
+
+    const here = await port.start(caller, {
+      harnessId: 'mock-delegate-codex',
+      prompt: 'Write delegated.txt.',
+      title: 'In place · Mock Delegate',
+      worktree: false,
+    });
+    assert.equal((await here.done).state, 'done');
+    assert.equal(api.store.getSession(here.delegateId)?.record.cwd, path.join(repo, 'sub'));
+    assert.equal(port.isDelegate(here.delegateId), true);
+    // Resume is known now: the mock delegate's agent can load sessions.
+    assert.equal(
+      port.agents().find((a) => a.id === 'mock-delegate-codex')?.keepsDelegateAlive,
+      false,
+    );
+
+    const isolated = await port.start(caller, {
+      harnessId: 'mock-delegate-codex',
+      prompt: 'Write delegated.txt.',
+      title: 'Isolated · Mock Delegate',
+      worktree: true,
+    });
+    assert.equal((await isolated.done).state, 'done');
+    const [first, second] = port.delegates(caller);
+    assert.equal(first?.id, here.delegateId);
+    assert.equal(second?.id, isolated.delegateId);
+    assert.ok(second.worktree, 'the worktree is recorded for cleanup');
+    const record = api.store.getSession(isolated.delegateId)!.record;
+    assert.equal(record.cwd, path.join(second.worktree.path, 'sub'), "the caller's subfolder");
+    assert.equal(record.baseRef, 'feature');
+    assert.match(second.worktree.branch, /^agent\/mock-delegate-codex-/);
+    assert.equal(
+      git(second.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD'),
+      second.worktree.branch,
+    );
+    await fs.access(path.join(second.worktree.path, 'sub', 'delegated.txt'));
+
+    await port.end(isolated.delegateId);
+    assert.equal(api.store.getSession(isolated.delegateId)?.connected, false);
+    await api.sessions.close(caller);
+  });
+
+  test('the port under parallel calls: one slot per maxRunning, distinct worktree branches, untracked folders', async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo2');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    // Not committed: the worktree has no such folder.
+    const untracked = path.join(repo, 'scratch');
+    await fs.mkdir(untracked);
+    const caller = (await api.sessions.startSession('mock-delegate-caller', untracked)).id;
+    const port = api.delegation;
+    const request = (harnessId: string, worktree: boolean) => ({
+      harnessId,
+      prompt: 'Write delegated.txt.',
+      title: 'Parallel · Mock',
+      worktree,
+    });
+
+    await config().update('delegation.maxRunning', 1, vscode.ConfigurationTarget.Global);
+    try {
+      const both = await Promise.allSettled([
+        port.start(caller, request('mock-delegate-slow', false)),
+        port.start(caller, request('mock-delegate-slow', false)),
+      ]);
+      const started = both.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      const refused = both.flatMap((r) => (r.status === 'rejected' ? [String(r.reason)] : []));
+      assert.equal(started.length, 1, 'one slot');
+      assert.match(refused[0] ?? '', /sunbeam\.delegation\.maxRunning/);
+      const running = port.delegates(caller).find((d) => d.id === started[0]!.delegateId);
+      assert.equal(running?.turnRunning, true, 'its turn runs');
+      await port.end(started[0]!.delegateId);
+      assert.equal(
+        port.delegates(caller).find((d) => d.id === started[0]!.delegateId)?.turnRunning,
+        false,
+        'ended',
+      );
+      assert.equal((await started[0]!.done).state, 'cancelled');
+    } finally {
+      await config().update('delegation.maxRunning', undefined, vscode.ConfigurationTarget.Global);
+    }
+
+    // Same harness, same minute: two worktrees, two branches.
+    const [a, b] = await Promise.all([
+      port.start(caller, request('mock-delegate-codex', true)),
+      port.start(caller, request('mock-delegate-codex', true)),
+    ]);
+    assert.equal((await a.done).state, 'done');
+    assert.equal((await b.done).state, 'done');
+    const trees = port.delegates(caller).flatMap((d) => (d.worktree ? [d.worktree] : []));
+    assert.equal(trees.length, 2);
+    assert.notEqual(trees[0]?.branch, trees[1]?.branch);
+    for (const t of trees)
+      assert.equal(
+        api.store.topLevel().find((s) => s.record.createdWorktree === t.path)?.record.cwd,
+        t.path,
+        "the caller's untracked folder is not in the worktree: its root",
+      );
+    await api.sessions.close(caller);
+  });
+
+  test('a worktree delegate that fails to launch: the user is asked to remove the worktree', async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo3');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    const caller = (await api.sessions.startSession('mock-delegate-caller', repo)).id;
+    const broken = {
+      harnessId: 'mock-delegate-broken',
+      prompt: 'Anything.',
+      title: 'Broken',
+      worktree: true,
+    };
+    const worktrees = () =>
+      git(repo, 'worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((l) => l.startsWith('worktree '))
+        .slice(1);
+    const branches = () => git(repo, 'branch', '--format=%(refname:short)').split('\n');
+    try {
+      prompter.reset();
+      prompter.confirmAnswer = false;
+      await assert.rejects(api.delegation.start(caller, broken), /The user kept the worktree/);
+      assert.equal(prompter.confirms.length, 1);
+      assert.match(prompter.confirms[0]?.message ?? '', /did not start/);
+      assert.equal(worktrees().length, 1, 'kept');
+
+      prompter.reset();
+      prompter.confirmAnswer = true;
+      await assert.rejects(api.delegation.start(caller, broken), /was removed/);
+      assert.equal(worktrees().length, 1, 'only the first, kept one is left');
+      assert.equal(
+        branches().filter((b) => b.startsWith('agent/')).length,
+        1,
+        "the removed worktree's branch is gone too",
+      );
+    } finally {
+      prompter.reset();
+      await api.sessions.close(caller);
+    }
+  });
+
+  test("a caller closed while its delegate's worktree is created gets no delegate", async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo4');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    const caller = (await api.sessions.startSession('mock-delegate-caller', repo)).id;
+    // The user closes the caller while git creates the worktree.
+    const create = api.worktrees.create.bind(api.worktrees);
+    api.worktrees.create = async (options) => {
+      await api.sessions.close(caller);
+      return create(options);
+    };
+    prompter.reset();
+    prompter.confirmAnswer = true;
+    try {
+      await assert.rejects(
+        api.delegation.start(caller, {
+          harnessId: 'mock-delegate-codex',
+          prompt: 'Write delegated.txt.',
+          title: 'Late',
+          worktree: true,
+        }),
+        /caller session was closed; the delegate was not started.*was removed/s,
+      );
+    } finally {
+      api.worktrees.create = create;
+      prompter.reset();
+    }
+    assert.deepEqual(api.delegation.delegates(caller), [], 'no delegate');
+    assert.equal(
+      git(repo, 'worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((l) => l.startsWith('worktree ')).length,
+      1,
+      'the worktree was removed after the user agreed',
+    );
+  });
+
+  test('callers in linked worktrees of one repository get distinct branches in parallel', async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo5');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    // A second checkout of the same repository: its own root, the same branch names.
+    const linked = path.join(dir, 'repo5-linked');
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', linked);
+    const inMain = (await api.sessions.startSession('mock-delegate-caller', repo)).id;
+    const inLinked = (await api.sessions.startSession('mock-delegate-caller', linked)).id;
+    const request = {
+      harnessId: 'mock-delegate-codex',
+      prompt: 'Write delegated.txt.',
+      title: 'Linked',
+      worktree: true,
+    };
+    const [a, b] = await Promise.all([
+      api.delegation.start(inMain, request),
+      api.delegation.start(inLinked, request),
+    ]);
+    assert.equal((await a.done).state, 'done');
+    assert.equal((await b.done).state, 'done');
+    const branchA = api.delegation.delegates(inMain)[0]?.worktree?.branch;
+    const branchB = api.delegation.delegates(inLinked)[0]?.worktree?.branch;
+    assert.ok(branchA && branchB);
+    assert.notEqual(branchA, branchB);
+    await api.sessions.close(inMain);
+    await api.sessions.close(inLinked);
   });
 });

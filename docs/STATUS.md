@@ -426,6 +426,75 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #29 — Cross-harness delegation (PR B of 2: delegation tools) 🚧
+
+Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions are recorded on #29.
+
+- **Tools** (`src/mcp/delegation/delegationTools.ts`, group `delegation` on the built-in `sunbeam` server):
+  `list_agents`, `delegate`, `continue`, `get_delegate_result`, `end_delegate`. A port without VS Code API
+  (`delegationControl.ts`) keeps the rules unit-testable; `VscodeDelegation.ts` implements it on
+  `DelegateSessions`, the harness registry and the worktree code.
+- **Rules:** a session still being created, or a delegate, gets a tool error; a caller sees and drives only its own
+  delegates; unknown agent or preset, `continue` while a turn runs, and `sunbeam.delegation.maxRunning` reached
+  are tool errors. `delegate`, `continue` and `get_delegate_result` wait up to `sunbeam.delegation.waitSeconds`
+  (default 45) and then answer `state: running`, like `propose_prompt` (#158).
+- **Depth 1:** `SessionService` tells the MCP host whether the session it attaches to is a delegate (new and
+  reconnect); a delegate's server has no delegation tools, and the port refuses a delegate caller too.
+- **Settings:** `sunbeam.mcp.delegation` (default on, never in untrusted workspaces, read at every MCP request),
+  `sunbeam.delegation.waitSeconds`, `lifetime` (`turn` | `caller`), `maxRunning` (0: no limit),
+  `turnTimeoutMinutes` (0: none), wired into `DelegateSessions`.
+- **Implementation choices:**
+  - Title: the caller's `title`, else the prompt's first line (60 characters at most), then "·" and the harness name.
+  - `keepsDelegateAlive` in `list_agents` is learned from the harness's sessions in this window (an agent that
+    can neither resume nor load); `null` until one has connected.
+  - The delegate gets the caller's `additionalDirectories` too.
+  - `worktree: true`: a branch `agent/<harness>-<time>` (`-2`, `-3`… when taken) off the caller's branch (its commit
+    when detached), the folder per `sunbeam.worktrees.location`, and the caller's subfolder inside it. The record
+    keeps `createdWorktree`/`createdBranch`, so Clean Up Session Worktrees offers it. For a delegate that fails to
+    start, see the review fixes below.
+  - `get_delegate_result` after a window reload answers the persisted turn state (`interrupted`: send it again).
+  - The test API exposes the port as `delegation`.
+- **Review fixes:**
+  - Parallel `delegate` calls could all pass `sunbeam.delegation.maxRunning` (P2): a new delegate's turn is
+    registered only after its launch. `VscodeDelegation.start` checks the cap and reserves a slot before anything
+    is awaited (`runningFor` counts delegates still launching).
+  - Two worktree delegates of one harness in the same minute picked the same branch (P2): branch names are
+    reserved before `branchExists` is awaited, so a parallel call takes the next suffix.
+  - A delegate started fresh on reconnect (#152) has a new id (P3): `DelegateSessions.currentId` follows it, the
+    tools accept the old id, and a `running` answer gives the new one.
+  - The caller's subfolder in a worktree used the recorded cwd against git's physical root (P3): the cwd is
+    resolved first (a workspace opened through a symlink), and a folder the worktree lacks (untracked) falls back
+    to the worktree's root.
+  - The integration suite's teardown forgets callers and waits for their delegates instead of forgetting both (P3).
+  - A worktree delegate that failed to launch left a worktree no record owned, which Clean Up Session Worktrees
+    cannot list (P1). Like a failed New Session, the user is now asked whether to remove it (`Remove Worktree`:
+    the worktree, never forced, and its branch, still at the source tip); the tool error says what happened. A
+    delegate that started and was then closed (its caller closed meanwhile) keeps its record, so cleanup offers it.
+    The rollback moved to `WorktreeService.rollBackNew`, shared with the New Session form.
+  - A caller closed or archived while its delegate's worktree was created could still get the delegate (P1):
+    `DelegateSessions.start` took the caller's state only after the worktree existed. `VscodeDelegation` takes it
+    when the request comes in and passes it as `DelegateStart.callerConnected`; `start` refuses a caller that
+    ended since, before launching, and the worktree goes through the same confirmed rollback.
+  - `delegate` started its wait only once the launch (worktree, agent setup) was done, so a slow launch could use up
+    the calling agent's MCP timeout before it had an id (P1). The wait budget now covers the whole call. A delegate
+    still starting then is answered as `running` with `starting: true` and a `launch-N` id from a per-session
+    `LaunchTracker` (`src/mcp/delegation/launches.ts`, like prompt proposals). `get_delegate_result` waits on it
+    and then gives the delegate's own id; `continue` and `end_delegate` refuse it while starting and accept it
+    after; a launch that failed meanwhile is reported by `get_delegate_result`.
+  - Branch reservations were keyed by the checkout root, but linked worktrees of one repository have their own
+    roots and share branch names (P2). They are keyed by the repository's common git directory
+    (`WorktreeService.commonDir`), so callers in linked worktrees starting delegates in parallel get distinct
+    branches.
+  - `list_agents` reported a delegate's connection as `running` (P2): a `caller`-lifetime delegate between turns
+    showed as running, a follow-up turn still reconnecting as idle. `running` now comes from the turn tracker
+    (`DelegateSummary.turnRunning`), and `connected` reports the process separately.
+- **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; a slow or failing launch and the shared
+  wait budget; the group on the host, off at the next
+  request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:
+  in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`; parallel calls: the cap, distinct
+  branches, an untracked folder; a failed launch with the worktree kept, then removed; the caller closed during
+  worktree creation; callers in linked worktrees of one repository).
+
 ## #29 — Cross-harness delegation (PR A of 2: delegate sessions) 🚧
 
 Branch: `feature/29-delegate-sessions` off `main`. Decisions are recorded on #29 (2026-12-11, two rounds). PR B adds

@@ -1646,6 +1646,43 @@
           "default": true,
           "markdownDescription": "Give every session tools on Sunbeam's built-in MCP server (`sunbeam`) to change Sunbeam's configuration from the chat: list, add, change and remove MCP servers (`#sunbeam.mcpServers#`, user or workspace settings), harnesses and their start presets (`#sunbeam.harnesses#`, user settings). Every change asks you first and shows what it sets: the command line or URL, env and header values, and preset options. Secret-looking values are refused: MCP servers and harness launches take them only as `${env:NAME}`, and presets (sent to the agent as stored) not at all. Never in untrusted workspaces."
         },
+        "sunbeam.mcp.delegation": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Give every session tools on Sunbeam's built-in MCP server (`sunbeam`) to delegate a task to another configured agent: `list_agents`, `delegate`, `continue`, `get_delegate_result` and `end_delegate`. A delegate is a session of its own, shown under the session that started it; you watch it, answer its permission requests and can cancel it, and only the calling session sends it prompts. It works in the caller's folder, or in a new worktree and branch when the caller asks for one. Delegates get no delegation tools themselves. Never in untrusted workspaces."
+        },
+        "sunbeam.delegation.waitSeconds": {
+          "type": "number",
+          "default": 45,
+          "minimum": 1,
+          "maximum": 600,
+          "markdownDescription": "How long `delegate`, `continue` and `get_delegate_result` wait for a delegate's turn before answering that it is still running (the caller then asks again). Keep it below the calling agent's MCP tool timeout (often 60 s)."
+        },
+        "sunbeam.delegation.lifetime": {
+          "type": "string",
+          "enum": [
+            "turn",
+            "caller"
+          ],
+          "enumDescriptions": [
+            "The delegate's agent process ends after each turn; the next turn resumes the session. An agent that cannot resume keeps running.",
+            "The delegate's agent process keeps running between turns until its caller is closed, archived or deleted, or it is ended."
+          ],
+          "default": "turn",
+          "markdownDescription": "When a delegate's agent process ends."
+        },
+        "sunbeam.delegation.maxRunning": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "The most delegate turns one session may have running at a time; over it, `delegate` and `continue` fail. 0: no limit."
+        },
+        "sunbeam.delegation.turnTimeoutMinutes": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "Cancels a delegate turn after this many minutes (an agent that ignores the cancel is stopped). 0: no timeout."
+        },
         "sunbeam.registryUrl": {
           "type": "string",
           "default": "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",

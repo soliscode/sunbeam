@@ -186,13 +186,14 @@ export interface SessionServiceOptions {
   /**
    * The built-in Sunbeam MCP server for a setup (#66): its `mcpServers` entry bound to the session's roots, or
    * undefined when off. Read at every setup; the registration ends with the connection. `caller` names the
-   * session once known (#158: a new session's id arrives with the `session/new` answer).
+   * session once known (#158: a new session's id arrives with the `session/new` answer); a `delegate` (#29) gets
+   * no delegation tools.
    */
   builtinMcp?:
     | ((
         connection: AcpConnection,
         roots: SessionRoots,
-        caller: () => string | undefined,
+        session: { caller: () => string | undefined; delegate: boolean },
       ) => Promise<McpServerSpec | undefined>)
     | undefined;
 }
@@ -395,6 +396,7 @@ export class SessionService {
       connection,
       undefined,
       () => created.id,
+      start.delegate !== undefined,
     );
     // Updates can follow the `session/new` response before the session is attached (e.g. Claude Agent's
     // slash commands, ~2 ms later, while the base ref is read): keep them and apply them on attach (#56).
@@ -473,6 +475,7 @@ export class SessionService {
     connection: AcpConnection,
     sessionId?: string,
     caller: () => string | undefined = () => sessionId,
+    delegate = false,
   ): Promise<McpServerSpec[]> {
     const subject = sessionId ? `Session ${sessionId}` : `New ${harnessId} session`;
     let resolved: ResolvedMcpServers = { servers: [], skipped: [] };
@@ -484,7 +487,7 @@ export class SessionService {
     const filtered = filterBySupport(resolved.servers, connection.capabilities.mcp);
     const sent = filtered.sent;
     const skipped = filtered.skipped;
-    const builtin = await this.options.builtinMcp?.(connection, roots, caller);
+    const builtin = await this.options.builtinMcp?.(connection, roots, { caller, delegate });
     if (builtin) {
       // Names must be unique in `mcpServers`: the built-in server takes its name.
       const clash = sent.findIndex((s) => s.name === builtin.name);
@@ -871,7 +874,14 @@ export class SessionService {
     // ACP: send the same system prompt again on load/resume (Claude Agent keeps the one recorded with the
     // conversation until the next compaction).
     const instructions = this.agentInstructionsFor(harnessId, connection, id);
-    const mcpServers = await this.mcpServersFor(harnessId, roots, connection, id);
+    const mcpServers = await this.mcpServersFor(
+      harnessId,
+      roots,
+      connection,
+      id,
+      () => id,
+      delegateOf(node.record) !== undefined,
+    );
     const extras = { meta, systemPrompt: instructions.systemPrompt, mcpServers };
     // v1 resume never replays; v2 resume replays from the start; load always replays.
     let replay = method === 'load' || connection.protocolVersion === 2;
