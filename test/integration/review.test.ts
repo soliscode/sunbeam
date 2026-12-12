@@ -255,7 +255,8 @@ suite('Code review (integration, #82)', function () {
       'The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.';
     assert.equal(userPrompts(id)[1], fixOne);
 
-    // Fix Selected: only the ticked finding; the selection clears once sent.
+    // Fix Selected: only the ticked finding; the selection clears once sent. A double click sends it once: the
+    // button waits for the host's answer, so the second click cannot become Fix All.
     api.chat.testClick(id, '[data-finding="1"] .finding-select');
     await waitFor(
       () => agent()?.findings?.batch === 'Fix Selected (1)',
@@ -264,13 +265,18 @@ suite('Code review (integration, #82)', function () {
     );
     assert.deepEqual(agent()!.findings!.selected, [1]);
     api.chat.testClick(id, '[data-action="fix-findings"]');
+    api.chat.testClick(id, '[data-action="fix-findings"]');
     await agentDone(id, 3);
     assert.equal(
       userPrompts(id)[2],
       'Fix this review finding:\n\n[P3] Name the accumulator — missing.ts:1\n`s` is terse.',
     );
-    await waitFor(() => agent()?.findings?.batch === 'Fix All', 10_000, 'selection cleared');
+    await waitFor(() => agent()?.findings?.answers === 1, 10_000, 'host answered');
+    assert.equal(agent()!.findings!.batch, 'Fix All', 'selection cleared');
     assert.deepEqual(agent()!.findings!.selected, []);
+    assert.equal(agent()!.findings!.pending, undefined);
+    assert.equal(userPrompts(id).length, 3, 'no second prompt from the double click');
+    assert.deepEqual(api.store.getSession(id)!.queuedPrompts, []);
 
     // Fix All: every finding in one prompt.
     api.chat.testClick(id, '[data-action="fix-findings"]');
@@ -282,7 +288,27 @@ suite('Code review (integration, #82)', function () {
         '   The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.\n\n' +
         '2. [P3] Name the accumulator — missing.ts:1\n   `s` is terse.',
     );
+    await waitFor(() => agent()?.findings?.answers === 2, 10_000, 'host answered Fix All');
+
+    // An unknown index refuses the whole request.
+    await api.chat.testReceive(id, { type: 'fixFindings', itemId: agent()!.id, indices: [0, 5] });
+    await waitFor(() => agent()?.findings?.answers === 3, 10_000, 'host refused the index');
+    assert.equal(userPrompts(id).length, 4, 'nothing sent for an unknown index');
+
+    // A refused request (the session is closed) keeps the selection, and the button works again.
+    api.chat.testClick(id, '[data-finding="0"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix Selected (1)', 10_000, 'ticked');
     await api.sessions.close(id);
+    api.chat.testClick(id, '[data-action="fix-findings"]');
+    await waitFor(() => agent()?.findings?.answers === 4, 10_000, 'host refused');
+    assert.deepEqual(agent()!.findings, {
+      fixButtons: 2,
+      checkboxes: 2,
+      selected: [0],
+      batch: 'Fix Selected (1)',
+      answers: 4,
+    });
+    assert.equal(userPrompts(id).length, 4, 'nothing sent');
   });
 
   test('without review commands: the branch prompt, and Claude-format findings', async () => {

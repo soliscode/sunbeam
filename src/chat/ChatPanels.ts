@@ -685,13 +685,17 @@ class ChatPanel implements vscode.Disposable {
       }
       case 'fixFindings': {
         const node = this.node();
-        const all = node?.kind === 'session' ? reviewFindings(node, msg.itemId) : undefined;
-        if (!all) return;
+        const all =
+          node?.kind === 'session' && node.connected ? reviewFindings(node, msg.itemId) : undefined;
         // Card order, each once; a stale or forged index refuses the whole request.
         const indices = msg.indices ? [...new Set(msg.indices)].sort((a, b) => a - b) : undefined;
-        const chosen = indices ? indices.map((i) => all[i]) : all;
-        if (chosen.length && chosen.every((f) => f !== undefined))
-          await deps.sessions.submit(this.sessionId, fixFindingsPrompt(chosen));
+        const chosen = all && (indices ? indices.map((i) => all[i]) : all);
+        const findings =
+          chosen?.length && chosen.every((f) => f !== undefined) ? chosen : undefined;
+        // Answered before the prompt runs (submit lasts the whole turn): the webview keeps its selection
+        // unless the findings were handed to the session.
+        this.post({ type: 'findingsSent', itemId: msg.itemId, sent: findings !== undefined });
+        if (findings) await deps.sessions.submit(this.sessionId, fixFindingsPrompt(findings));
         return;
       }
       case 'applySetting':

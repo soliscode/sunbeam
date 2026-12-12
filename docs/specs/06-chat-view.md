@@ -269,11 +269,13 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     review finding:" with the finding. From two findings, each card also starts its title row with a checkbox (a
     ticked card is highlighted) and a button with the same icon follows the cards: **Fix All** with nothing ticked,
     **Fix Selected (N)** otherwise. It submits the chosen findings in one prompt (one finding: the single-finding
-    prompt; several: "Fix these N review findings:" and a numbered list) and clears the selection. The selection is
-    kept while the transcript re-renders, not across a reload. Subagent, temporary and delegate chats show no fix
-    actions. Fenced code is never parsed; answers without a recognized finding stay plain Markdown. The host resolves
-    clicks from the item id and finding indices (each once, in card order; an unknown index refuses the request) and
-    re-checks the path.
+    prompt; several: "Fix these N review findings:" and a numbered list). Until the host answers, the button and
+    checkboxes are disabled (a double click sends once); the selection clears when the findings were sent and stays
+    when the host refused (stale index, disconnected session). The selection follows each finding's content, so it
+    is kept while the transcript re-renders (also while the answer streams), not across a reload. Subagent,
+    temporary and delegate chats show no fix actions. Fenced code is never parsed; answers without a recognized
+    finding stay plain Markdown. The host resolves clicks from the item id and finding indices (each once, in card
+    order; an unknown index refuses the request) and re-checks the path.
 - Prompt Library (#131, §4a): `//` as the first non-space characters of the input, or the **Prompt library** button
   (codicon `book`, after the slash button), opens the library in the completion popup: names on the left, the
   description (or the start of the body) and its source on the right, matched like slash commands. Enter sends the

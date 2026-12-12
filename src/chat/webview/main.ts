@@ -85,6 +85,8 @@ const ctx: RenderContext = {
   post,
   open: new Map(),
   selectedFindings: new Map(),
+  fixPending: new Set(),
+  findingControls: new Map(),
   reveal: (itemId) => {
     scrollToItem(itemId);
   },
@@ -1505,11 +1507,15 @@ function summaryOneLine(el: HTMLElement): boolean | undefined {
   return summary.getBoundingClientRect().height < fontSize * 2;
 }
 
+/** Test mode: the host's `findingsSent` answers by item id (#164). */
+const findingAnswers = new Map<string, number>();
+
 /** Test mode: an item's finding controls (#164); undefined without finding cards. */
 function renderedFindings(el: HTMLElement): RenderedItem['findings'] {
   const cards = [...el.querySelectorAll<HTMLElement>('.card.finding')];
   if (!cards.length) return undefined;
   const batch = el.querySelector('.fix-findings-label')?.textContent;
+  const answers = findingAnswers.get(el.dataset['id'] ?? '');
   return {
     fixButtons: el.querySelectorAll('.finding-fix').length,
     checkboxes: el.querySelectorAll('.finding-select').length,
@@ -1517,6 +1523,8 @@ function renderedFindings(el: HTMLElement): RenderedItem['findings'] {
       .filter((c) => c.querySelector<HTMLInputElement>('.finding-select')?.checked)
       .map((c) => Number(c.dataset['finding'])),
     ...(batch ? { batch } : {}),
+    ...(el.querySelector<HTMLButtonElement>('.fix-findings')?.disabled ? { pending: true } : {}),
+    ...(answers ? { answers } : {}),
   };
 }
 
@@ -1940,6 +1948,16 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       return;
     case 'setInput':
       setInput(msg.text, msg.onlyIfEmpty);
+      return;
+    case 'findingsSent':
+      if (view?.testMode) findingAnswers.set(msg.itemId, (findingAnswers.get(msg.itemId) ?? 0) + 1);
+      ctx.fixPending.delete(msg.itemId);
+      {
+        const controls = ctx.findingControls.get(msg.itemId);
+        if (controls) controls.sent(msg.sent);
+        else if (msg.sent) ctx.selectedFindings.delete(msg.itemId);
+      }
+      reportRendered();
       return;
     case 'promptNotUsed':
       // Only while the input still asks for a prompt: anything typed meanwhile is left alone.

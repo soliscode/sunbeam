@@ -387,11 +387,19 @@ export interface RenderedItem {
    */
   hidden?: boolean | undefined;
   /**
-   * Review answers (#164): fix buttons on the cards, selection checkboxes, the selected finding indices and the
-   * Fix All / Fix Selected label (absent without one).
+   * Review answers (#164): fix buttons on the cards, selection checkboxes, the selected finding indices, the
+   * Fix All / Fix Selected label (absent without one), whether it waits for the host (absent when not) and how many
+   * host answers (`findingsSent`) the item got (absent before the first).
    */
   findings?:
-    | { fixButtons: number; checkboxes: number; selected: number[]; batch?: string | undefined }
+    | {
+        fixButtons: number;
+        checkboxes: number;
+        selected: number[];
+        batch?: string | undefined;
+        pending?: true | undefined;
+        answers?: number | undefined;
+      }
     | undefined;
 }
 
@@ -545,6 +553,8 @@ export interface RenderedScroll {
 
 export type HostMessage =
   | { type: 'snapshot'; view: ChatView; items: ChatItem[] }
+  /** The answer to `fixFindings` (#164): whether the findings went to the session (else the request was refused). */
+  | { type: 'findingsSent'; itemId: string; sent: boolean }
   /** `order`: all item ids in order (only when it changed); `items`: new or changed items. */
   | { type: 'update'; view: ChatView; items: ChatItem[]; order?: string[] | undefined }
   | { type: 'attachments'; attachments: AttachmentView[] }
