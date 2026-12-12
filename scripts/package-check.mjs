@@ -23,6 +23,8 @@ const BUDGETS = {
   'dist/promptLibrary.js': 512 * 1024,
   // Manage Harnesses (#160): a form without CodeMirror.
   'dist/harnessManager.js': 128 * 1024,
+  // Quota panel (#183): a small side bar view.
+  'dist/quotaPanel.js': 64 * 1024,
 };
 
 /** Files allowed in the VSIX (paths relative to the extension root). */
@@ -40,6 +42,7 @@ const ALLOWLIST = [
   /^dist\/promptEditor\.css$/,
   /^dist\/promptLibrary\.css$/,
   /^dist\/harnessManager\.css$/,
+  /^dist\/quotaPanel\.css$/,
   /^dist\/codicon\.ttf$/,
   // Badged prompt icons (#140): webviews and contributes.icons share this one copy.
   /^dist\/sunbeam-icons\.woff$/,

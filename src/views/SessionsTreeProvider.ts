@@ -16,7 +16,6 @@ import {
   type InheritedFields,
   harnessName,
   otherSettings,
-  quotaRows,
   sessionContextValue,
   sessionDescription,
   sessionTitle,
@@ -64,9 +63,7 @@ export type SessionsElement =
   | { type: 'field'; sessionId: string; field: FieldKind }
   | { type: 'otherOption'; sessionId: string; optionId: string }
   /** The Agent Instructions row under Other Settings (#55). */
-  | { type: 'agentInstructions'; sessionId: string }
-  /** One quota meter (or meter-less pool) under Account Limits (#51); `key` from `QuotaRow.key`. */
-  | { type: 'quota'; sessionId: string; key: string };
+  | { type: 'agentInstructions'; sessionId: string };
 
 /** Keys whose change can reorder, add, hide or restyle top-level rows. */
 const ROOT_KEYS: ReadonlySet<ChangeKey> = new Set([
@@ -297,10 +294,6 @@ export class SessionsTreeProvider
     return this.element(`i:${sessionId}`, () => ({ type: 'agentInstructions', sessionId }));
   }
 
-  private quotaElement(sessionId: string, key: string): SessionsElement {
-    return this.element(`q:${sessionId}:${key}`, () => ({ type: 'quota', sessionId, key }));
-  }
-
   /** Top-level sessions after the archived toggle and the filter, in the manual order (#98). */
   visibleSessions(): SessionLive[] {
     const all = this.store
@@ -400,36 +393,26 @@ export class SessionsTreeProvider
             ...(agentInstructionsRow(node) ? [this.agentInstructionsElement(node.id)] : []),
           ];
         }
-        const quota = this.quotaOf(node);
-        if (element.field === 'limits' && quota) {
-          return quotaRows(quota, this.locale).map((r) => this.quotaElement(node.id, r.key));
-        }
         return [];
       }
       case 'otherOption':
       case 'agentInstructions':
-      case 'quota':
         return [];
     }
   }
 
-  /** What a subagent inherits: effective working directories, the root's quota (#103). */
+  /** What a subagent inherits: effective working directories (#103). */
   private inherited(node: SessionNode): InheritedFields | undefined {
     if (node.kind === 'session') return undefined;
     const roots = this.store.effectiveRoots(node.id);
     return {
       cwd: roots?.cwd ?? '',
       additionalDirectories: roots?.additionalDirectories ?? [],
-      quota: this.store.rootOf(node.id)?.quota,
     };
   }
 
   private fields(node: SessionNode) {
     return fieldRows(node, this.locale, this.inherited(node));
-  }
-
-  private quotaOf(node: SessionNode) {
-    return node.kind === 'session' ? node.quota : this.store.rootOf(node.id)?.quota;
   }
 
   getParent(element: SessionsElement): SessionsElement | undefined {
@@ -448,7 +431,6 @@ export class SessionsTreeProvider
     if (element.type === 'config' || element.type === 'subagents' || element.type === 'delegates')
       return this.nodeElement(element.sessionId);
     if (element.type === 'field') return this.configElement(element.sessionId);
-    if (element.type === 'quota') return this.fieldElement(element.sessionId, 'limits');
     return this.fieldElement(element.sessionId, 'other');
   }
 
@@ -474,8 +456,6 @@ export class SessionsTreeProvider
         return this.optionItem(node, element.optionId);
       case 'agentInstructions':
         return this.agentInstructionsItem(node);
-      case 'quota':
-        return this.quotaItem(node, element.key);
     }
   }
 
@@ -625,7 +605,7 @@ export class SessionsTreeProvider
     if (!row) return new vscode.TreeItem('(not available)');
     const item = new vscode.TreeItem(
       row.label,
-      field === 'other' || field === 'limits'
+      field === 'other'
         ? vscode.TreeItemCollapsibleState.Collapsed
         : vscode.TreeItemCollapsibleState.None,
     );
@@ -683,22 +663,6 @@ export class SessionsTreeProvider
       title: 'Open Setting',
       arguments: ['sunbeam.agentInstructions'],
     };
-    return item;
-  }
-
-  private quotaItem(session: SessionNode, key: string): vscode.TreeItem {
-    const quota = this.quotaOf(session);
-    const row = quota && quotaRows(quota, this.locale).find((r) => r.key === key);
-    if (!row) return new vscode.TreeItem('(no longer reported)');
-    const item = new vscode.TreeItem(row.label, vscode.TreeItemCollapsibleState.None);
-    item.id = `quota:${session.id}:${key}`;
-    item.description = row.description;
-    item.tooltip = row.tooltip;
-    item.iconPath = new vscode.ThemeIcon(
-      row.icon,
-      row.color ? new vscode.ThemeColor(row.color) : undefined,
-    );
-    item.contextValue = 'sunbeam.field.quotaMeter';
     return item;
   }
 

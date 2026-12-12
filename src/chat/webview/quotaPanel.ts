@@ -1,0 +1,170 @@
+/**
+ * Quota panel (#183): per harness, its pools and their meters, each with a bar of what is used, the percent left
+ * and the time until it resets. A harness without a connected session is shown greyed out. Runs in the browser
+ * sandbox; the host sends the whole state, the countdowns tick here.
+ */
+import '@vscode/codicons/dist/codicon.css';
+import './quotaPanel.css';
+import { h, icon } from './dom';
+import { formatCountdown, remainingPercent } from './quotaFormat';
+import {
+  type QuotaHarnessView,
+  type QuotaHostMessage,
+  type QuotaMeterView,
+  type QuotaPanelState,
+  type QuotaWebviewMessage,
+  type RenderedQuota,
+} from './quotaProtocol';
+
+interface VsCodeApi {
+  postMessage(message: QuotaWebviewMessage): void;
+}
+
+declare function acquireVsCodeApi(): VsCodeApi;
+const vscode = acquireVsCodeApi();
+const post = (message: QuotaWebviewMessage) => {
+  vscode.postMessage(message);
+};
+
+const EMPTY =
+  'No quota reported yet. It appears once a session of an agent that reports its account limits (Claude Agent, ' +
+  'Codex) is connected.';
+/** How often the countdowns are redrawn. */
+const TICK_MS = 30_000;
+
+let state: QuotaPanelState | undefined;
+let testMode = false;
+const root = h('main', { class: 'quota' });
+document.body.append(root);
+
+const SEVERITY_CLASS = ['', 'warning', 'exceeded'] as const;
+
+function harnessIcon(harness: QuotaHarnessView): HTMLElement {
+  if (!harness.image) return icon(harness.codicon, 'harness-icon');
+  return h(
+    'span',
+    { class: 'harness-icon', 'aria-hidden': 'true' },
+    h('img', { class: 'light', src: harness.image.light, alt: '' }),
+    h('img', { class: 'dark', src: harness.image.dark, alt: '' }),
+  );
+}
+
+interface MeterText {
+  percent: string;
+  reset: string;
+  bar: number | null;
+}
+
+function meterText(meter: QuotaMeterView, now: number): MeterText {
+  const countdown = formatCountdown(meter.resetsAt, now);
+  const reset = countdown ? (countdown === 'now' ? 'resets now' : `resets in ${countdown}`) : '';
+  if (meter.usedPercent === undefined)
+    return { percent: meter.amount ? `${meter.amount} left` : '—', reset, bar: null };
+  return {
+    percent: `${remainingPercent(meter.usedPercent)}% left`,
+    reset,
+    bar: Math.max(0, Math.min(100, meter.usedPercent)),
+  };
+}
+
+function renderMeter(meter: QuotaMeterView, text: MeterText): HTMLElement {
+  const severity = SEVERITY_CLASS[meter.severity];
+  const fill = h('div', { class: 'fill' });
+  // Through the CSSOM: the CSP blocks inline `style` attributes.
+  if (text.bar !== null) fill.style.width = `${text.bar}%`;
+  return h(
+    'div',
+    { class: `meter ${severity}`.trim(), title: meter.tooltip, 'data-key': meter.key },
+    h(
+      'div',
+      { class: 'meter-head' },
+      h('span', { class: 'meter-label' }, meter.label),
+      h('span', { class: 'meter-percent' }, text.percent),
+    ),
+    text.bar === null
+      ? null
+      : h(
+          'div',
+          {
+            class: 'bar',
+            role: 'progressbar',
+            'aria-valuemin': '0',
+            'aria-valuemax': '100',
+            'aria-valuenow': String(Math.round(text.bar)),
+            'aria-label': `${meter.label}: ${text.percent}`,
+          },
+          fill,
+        ),
+    text.reset ? h('div', { class: 'meter-reset' }, text.reset) : null,
+  );
+}
+
+function render(): void {
+  const now = Date.now();
+  const rendered: RenderedQuota = { harnesses: [], empty: '' };
+  const harnesses = state?.harnesses ?? [];
+  if (!harnesses.length) {
+    rendered.empty = EMPTY;
+    root.replaceChildren(h('p', { class: 'empty' }, EMPTY));
+  } else {
+    root.replaceChildren(
+      ...harnesses.map((harness) => {
+        const out: RenderedQuota['harnesses'][number] = {
+          harnessId: harness.harnessId,
+          name: harness.name,
+          connected: harness.connected,
+          pools: [],
+        };
+        rendered.harnesses.push(out);
+        const updated = new Date(harness.updatedAt).toLocaleTimeString();
+        return h(
+          'section',
+          {
+            class: `harness${harness.connected ? '' : ' disconnected'}`,
+            'data-harness': harness.harnessId,
+            title: harness.connected
+              ? `${harness.name} · updated ${updated}`
+              : `${harness.name} is not connected · last updated ${updated}`,
+          },
+          h(
+            'h2',
+            {},
+            harnessIcon(harness),
+            h('span', { class: 'harness-name' }, harness.name),
+            harness.connected ? null : h('span', { class: 'muted' }, 'not connected'),
+          ),
+          ...harness.pools.map((pool) => {
+            const poolOut: RenderedQuota['harnesses'][number]['pools'][number] = {
+              label: pool.label,
+              meters: [],
+            };
+            out.pools.push(poolOut);
+            return h(
+              'div',
+              { class: `pool ${SEVERITY_CLASS[pool.severity]}`.trim() },
+              h('h3', {}, pool.label),
+              pool.note ? h('div', { class: 'pool-note' }, pool.note) : null,
+              ...pool.meters.map((meter) => {
+                const text = meterText(meter, now);
+                poolOut.meters.push({ label: meter.label, ...text });
+                return renderMeter(meter, text);
+              }),
+            );
+          }),
+        );
+      }),
+    );
+  }
+  if (testMode) post({ type: 'rendered', ...rendered });
+}
+
+window.addEventListener('message', (event: MessageEvent<QuotaHostMessage>) => {
+  const msg = event.data;
+  state = msg.state;
+  testMode = msg.testMode;
+  render();
+});
+
+setInterval(render, TICK_MS);
+render();
+post({ type: 'ready' });

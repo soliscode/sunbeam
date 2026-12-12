@@ -3,14 +3,21 @@ import { toQuotaSnapshot } from '../../src/acp/protocol/driver';
 import { SessionStore } from '../../src/model/SessionStore';
 import { type QuotaSnapshot, type SessionRecord } from '../../src/model/types';
 import {
-  fieldRows,
-  formatMeter,
+  formatCountdown,
+  meterTags,
+  remainingPercent,
+  usedPercentOf,
+  windowTag,
+} from '../../src/chat/webview/quotaFormat';
+import { QuotaTracker } from '../../src/model/QuotaTracker';
+import {
   formatQuotaWindow,
-  formatResetIn,
+  harnessCodicon,
   meterSeverity,
-  quotaRows,
-  quotaSummary,
-} from '../../src/views/sessionPresentation';
+  quotaHarnessView,
+  quotaStatusEntries,
+} from '../../src/views/quotaPresentation';
+import { fieldRows } from '../../src/views/sessionPresentation';
 import { MemoryLogger } from '../support/fakes';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
@@ -19,10 +26,10 @@ function snapshot(pools: QuotaSnapshot['pools']): QuotaSnapshot {
   return { pools, receivedAt: NOW };
 }
 
-function record(id: string): SessionRecord {
+function record(id: string, harnessId = 'mock'): SessionRecord {
   return {
     id,
-    harnessId: 'mock',
+    harnessId,
     cwd: `/work/${id}`,
     additionalDirectories: [],
     archived: false,
@@ -31,7 +38,7 @@ function record(id: string): SessionRecord {
   };
 }
 
-suite('Account quota (#51)', () => {
+suite('Account quota (#51, #183)', () => {
   test('toQuotaSnapshot: drops entries without ids, reads wrong types as unreported, never throws', () => {
     const logger = new MemoryLogger();
     const q = toQuotaSnapshot(
@@ -95,6 +102,8 @@ suite('Account quota (#51)', () => {
     assert.equal(meterSeverity(ok, { meterId: 'm', usedPercent: 80 }), 1);
     assert.equal(meterSeverity(ok, { meterId: 'm', usedPercent: 100 }), 2);
     assert.equal(meterSeverity(ok, { meterId: 'm' }), 0);
+    // #183: a percent worked out from the limit counts too.
+    assert.equal(meterSeverity(ok, { meterId: 'm', used: 45, limit: 50 }), 1);
     // Pool state: exhausted, unavailable and unknown values (treated as unavailable) are severe.
     for (const state of ['exhausted', 'unavailable', '_paused'])
       assert.equal(
@@ -104,138 +113,187 @@ suite('Account quota (#51)', () => {
     assert.equal(meterSeverity({ poolId: 'p', meters: [] }), 0, 'unknown state: not judged');
   });
 
-  test('formatting: windows, reset times and reported values only (never 0 for unreported)', () => {
-    assert.equal(formatQuotaWindow('PT5H'), '5 hours');
-    assert.equal(formatQuotaWindow('P7D'), '7 days');
-    assert.equal(formatQuotaWindow('P1M'), '1 month');
-    assert.equal(formatQuotaWindow('PT30M'), '30 minutes');
-    assert.equal(formatQuotaWindow('P1DT2H'), 'P1DT2H', 'compound durations as sent');
-    assert.equal(formatQuotaWindow('weird'), 'weird');
-
-    assert.equal(formatResetIn('2026-12-08T12:42:00Z', NOW), 'in 42m');
-    assert.equal(formatResetIn('2026-12-08T17:00:00Z', NOW), 'in 5h');
-    assert.equal(formatResetIn('2026-12-15T12:00:00Z', NOW), 'in 7d');
-    assert.equal(formatResetIn('2026-12-08T11:00:00Z', NOW), 'passed');
-    assert.equal(formatResetIn('not a date', NOW), undefined);
-
-    assert.equal(formatMeter({ meterId: 'm' }, 'en-US', NOW), '—');
-    assert.equal(formatMeter({ meterId: 'm', usedPercent: 41.6 }, 'en-US', NOW), '42%');
-    assert.equal(
-      formatMeter(
-        {
-          meterId: 'm',
-          usedPercent: 25,
-          used: 12.5,
-          limit: 50,
-          unit: 'USD',
-          resetsAt: '2026-12-08T14:00:00Z',
-        },
-        'en-US',
-        NOW,
-      ),
-      '25% · $12.50 / $50.00 · resets in 2h',
-    );
-    assert.equal(
-      formatMeter({ meterId: 'm', remaining: 1200, unit: 'credits' }, 'en-US', NOW),
-      '1,200 credits left',
-    );
-    assert.equal(formatMeter({ meterId: 'm', used: 3 }, 'en-US', NOW), '3 used');
-    assert.equal(
-      formatMeter(
-        { meterId: 'm', usedPercent: 100, resetsAt: '2026-12-08T11:00:00Z' },
-        'en-US',
-        NOW,
-      ),
-      '100% · reset time passed',
-    );
+  test('#183 usedPercentOf: reported, else from the limit; never invented without one', () => {
+    assert.equal(usedPercentOf({ meterId: 'm', usedPercent: 42, used: 1, limit: 2 }), 42);
+    assert.equal(usedPercentOf({ meterId: 'm', used: 12.5, limit: 50 }), 25);
+    assert.equal(usedPercentOf({ meterId: 'm', remaining: 30, limit: 40 }), 25);
+    assert.equal(usedPercentOf({ meterId: 'm', remaining: 120 }), undefined, 'a balance');
+    assert.equal(usedPercentOf({ meterId: 'm', used: 3, limit: 0 }), undefined);
+    assert.equal(usedPercentOf({ meterId: 'm' }), undefined);
+    assert.equal(remainingPercent(37.4), 62);
+    assert.equal(remainingPercent(0), 100);
+    assert.equal(remainingPercent(120), 0, 'over the limit');
   });
 
-  test('quotaRows and the summary: one row per meter, pool label only with several pools, worst first', () => {
-    const single = snapshot([
+  test('#183 formatCountdown and windowTag: compact days, hours, minutes', () => {
+    const at = (ms: number) => new Date(NOW + ms).toISOString();
+    const M = 60_000;
+    assert.equal(formatCountdown(at(2 * 1440 * M + 4 * 60 * M + 5 * M), NOW), '2d 4h');
+    assert.equal(formatCountdown(at(3 * 1440 * M), NOW), '3d');
+    assert.equal(formatCountdown(at(3 * 60 * M + 12 * M + 30_000), NOW), '3h 12m');
+    assert.equal(formatCountdown(at(5 * 60 * M), NOW), '5h');
+    assert.equal(formatCountdown(at(45 * M), NOW), '45m');
+    assert.equal(formatCountdown(at(20_000), NOW), '<1m');
+    assert.equal(formatCountdown(at(-1), NOW), 'now');
+    assert.equal(formatCountdown('nope', NOW), undefined);
+    assert.equal(formatCountdown(undefined, NOW), undefined);
+    assert.equal(windowTag('PT5H'), '5h');
+    assert.equal(windowTag('P7D'), '7d');
+    assert.equal(windowTag('P1M'), '1mo');
+    assert.equal(windowTag('P1DT2H'), undefined);
+    assert.equal(formatQuotaWindow('PT5H'), '5 hours');
+    assert.equal(formatQuotaWindow('P1DT2H'), 'P1DT2H');
+    assert.equal(harnessCodicon('sparkle'), 'sparkle');
+    assert.equal(harnessCodicon('https://x/icon.svg'), 'hubot');
+    assert.equal(harnessCodicon(undefined), 'hubot');
+  });
+
+  test('#183 meterTags: window tags, pool prefix after the first pool, labels when they would repeat', () => {
+    const tags = meterTags([
       {
         poolId: 'plan',
         label: 'Plan usage',
-        state: 'available',
         meters: [
-          { meterId: '5h', label: '5-hour limit', usedPercent: 42 },
-          { meterId: 'weekly', window: 'P7D', usedPercent: 85 },
+          { meterId: 'five_hour', label: '5-hour limit', window: 'PT5H' },
+          { meterId: 'seven_day', label: 'Weekly limit', window: 'P7D' },
+          { meterId: 'seven_day_oi', label: 'Weekly (overage)', window: 'P7D' },
         ],
       },
+      { poolId: 'seven_day_opus', label: 'Opus weekly', meters: [{ meterId: 'w', window: 'P7D' }] },
+      { poolId: 'credits', label: 'Credits', meters: [{ meterId: 'balance' }] },
     ]);
-    const rows = quotaRows(single, 'en-US', NOW);
-    assert.deepEqual(
-      rows.map((r) => [r.key, r.label, r.description, r.severity, r.icon]),
-      [
-        ['plan/5h', '5-hour limit', '42%', 0, 'dashboard'],
-        ['plan/weekly', '7 days', '85%', 1, 'warning'],
-      ],
-    );
-    assert.equal(quotaSummary(rows), '7 days 85%', 'the most constrained meter');
-
-    const multi = snapshot([
-      {
-        poolId: 'plan',
-        label: 'Plan usage',
-        state: 'available',
-        meters: [{ meterId: '5h', usedPercent: 99, status: 'ok' }],
-      },
-      {
-        poolId: 'extra',
-        label: 'Extra usage',
-        state: '_paused',
-        description: 'Turned off',
-        meters: [],
-      },
-      { poolId: 'credits', meters: [{ meterId: 'bal', remaining: 5, unit: 'credits' }] },
-    ]);
-    const multiRows = quotaRows(multi, 'en-US', NOW);
-    assert.deepEqual(
-      multiRows.map((r) => [r.key, r.label, r.description, r.severity]),
-      [
-        ['plan/5h', 'Plan usage · 5h', '99%', 0],
-        ['extra', 'Extra usage', 'unavailable (_paused)', 2],
-        ['credits/bal', 'credits · bal', '5 credits left', 0],
-      ],
-    );
-    assert.equal(
-      quotaSummary(multiRows),
-      'Extra usage unavailable (_paused)',
-      'severity before percent',
-    );
-    assert.match(multiRows[1]?.tooltip ?? '', /Turned off/);
-    assert.equal(quotaSummary([]), '—');
+    assert.deepEqual(Object.fromEntries(tags), {
+      'plan/five_hour': '5h',
+      'plan/seven_day': 'Weekly limit',
+      'plan/seven_day_oi': 'Weekly (overage)',
+      'seven_day_opus/w': 'Opus 7d',
+      'credits/balance': 'Credits balance',
+    });
   });
 
-  test('SessionStore.setQuota: on the root, full replacement, fires quota; Account Limits row after Context', async () => {
+  test('#183 panel view and status bar entries: remaining %, calculated %, amounts, greyed when disconnected', () => {
+    const entry = {
+      harnessId: 'codex',
+      connected: true,
+      snapshot: snapshot([
+        {
+          poolId: 'codex',
+          meters: [
+            {
+              meterId: 'primary',
+              usedPercent: 38,
+              window: 'PT5H',
+              resetsAt: '2026-12-08T15:12:00Z',
+            },
+          ],
+        },
+        {
+          poolId: 'credits',
+          label: 'Credits',
+          state: 'available',
+          meters: [
+            { meterId: 'balance', remaining: 120, unit: 'credits' },
+            {
+              meterId: 'spend_cap',
+              label: 'Monthly spend limit',
+              window: 'P1M',
+              used: 45,
+              limit: 50,
+              unit: 'USD',
+            },
+          ],
+        },
+      ]),
+    };
+    const harness = { name: 'Codex', codicon: 'hubot' };
+    const view = quotaHarnessView(entry, harness, 'en-US');
+    assert.equal(view.connected, true);
+    assert.deepEqual(
+      view.pools.map((p) => [p.label, p.meters.map((m) => [m.label, m.usedPercent, m.amount])]),
+      [
+        ['codex', [['5 hours', 38, undefined]]],
+        [
+          'Credits',
+          [
+            ['balance', undefined, '120 credits'],
+            ['Monthly spend limit', 90, undefined],
+          ],
+        ],
+      ],
+    );
+    assert.match(view.pools[1]?.meters[1]?.tooltip ?? '', /Left: 10% \(from the limit\)/);
+    const status = quotaStatusEntries(entry, harness, NOW, 'en-US');
+    assert.deepEqual(
+      status.map((e) => [e.id, e.text, e.severity]),
+      [
+        ['codex/codex/primary', '$(hubot) 5h 62%', 0],
+        ['codex/credits/balance', '$(hubot) Credits balance 120 credits', 0],
+        ['codex/credits/spend_cap', '$(hubot) Credits 1mo 10%', 1],
+      ],
+    );
+    assert.match(status[0]?.tooltip ?? '', /^Codex\n/);
+    assert.match(status[0]?.tooltip ?? '', /Resets in 3h 12m/);
+    assert.deepEqual(
+      quotaStatusEntries({ ...entry, connected: false }, harness, NOW),
+      [],
+      'no status bar items while disconnected',
+    );
+  });
+
+  test('#183 QuotaTracker: newest snapshot per harness, kept after disconnect, empty ones ignored, disabled dropped', () => {
+    const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 0 });
+    const enabled = new Set(['claude', 'codex']);
+    const tracker = new QuotaTracker(store, (id) => enabled.has(id));
+    let changes = 0;
+    tracker.onDidChange(() => changes++);
+    const a = store.addSession(record('a', 'claude'), { connected: true });
+    store.addSession(record('b', 'claude'), { connected: true });
+    store.addSession(record('c', 'codex'), { connected: true });
+    a.capabilities = { close: true, delete: false, quota: true };
+    const plan = (used: number, at: number): QuotaSnapshot => ({
+      receivedAt: at,
+      pools: [{ poolId: 'plan', meters: [{ meterId: '5h', usedPercent: used }] }],
+    });
+
+    store.setQuota('a', { pools: [], receivedAt: NOW });
+    store.flush();
+    assert.deepEqual(tracker.entries(), [], 'an empty snapshot shows nothing');
+    store.setQuota('a', plan(10, NOW));
+    store.setQuota('b', plan(20, NOW + 1));
+    store.setQuota('a', plan(5, NOW - 1));
+    store.flush();
+    assert.deepEqual(
+      tracker
+        .entries()
+        .map((e) => [e.harnessId, e.snapshot.pools[0]?.meters[0]?.usedPercent, e.connected]),
+      [['claude', 20, true]],
+      'one entry per harness, the newest snapshot',
+    );
+    assert.equal(tracker.connectedSession('claude'), 'a', 'only sessions that advertise quota');
+    assert.ok(changes > 0);
+
+    store.setConnected('a', false);
+    store.setQuota('a', undefined);
+    store.flush();
+    assert.deepEqual(
+      tracker.entries().map((e) => [e.harnessId, e.connected]),
+      [['claude', false]],
+      'kept, greyed out, after the disconnect',
+    );
+
+    enabled.delete('claude');
+    tracker.harnessesChanged();
+    assert.deepEqual(tracker.entries(), [], 'a disabled harness is dropped');
+    tracker.dispose();
+  });
+
+  test('#183 the Account Limits row is gone from the session fields', () => {
     const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 0 });
     const root = store.addSession(record('root'), { connected: true });
-    const keys: string[] = [];
-    store.onDidChangeSession((c) => keys.push(...c.keys));
-
-    assert.ok(!fieldRows(root, 'en-US').some((r) => r.field === 'limits'), 'hidden until reported');
-    store.setQuota('root', snapshot([]));
-    assert.ok(
-      !fieldRows(root, 'en-US').some((r) => r.field === 'limits'),
-      'hidden for an empty snapshot',
-    );
-
     store.setQuota(
       'root',
-      snapshot([
-        { poolId: 'plan', meters: [{ meterId: '5h', label: '5-hour limit', usedPercent: 42 }] },
-      ]),
+      snapshot([{ poolId: 'plan', meters: [{ meterId: '5h', usedPercent: 42 }] }]),
     );
-    store.flush();
-    await store.settled();
-    assert.ok(keys.includes('quota'));
-    const row = fieldRows(root, 'en-US').find((r) => r.field === 'limits');
-    assert.ok(row);
-    assert.equal(row.label, 'Account Limits');
-    assert.equal(row.description, '5-hour limit 42%');
-    assert.equal(row.contextValue, 'sunbeam.field.limits');
-
-    store.setQuota('root', undefined);
-    assert.equal(store.getSession('root')?.quota, undefined);
-    store.setQuota('missing', snapshot([]));
+    assert.ok(!fieldRows(root, 'en-US').some((r) => r.name === 'Account Limits'));
   });
 });

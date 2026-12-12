@@ -26,7 +26,7 @@ instead of re-implementing them. Reuse built-in VS Code functionality wherever i
 | D1 | The extension **launches agents itself** as an ACP client (agents are subprocesses over stdio) and provides a chat view per session. It cannot observe sessions started elsewhere (e.g. in a terminal) except by resuming them over ACP. |
 | D2 | **ACP v1** is the shipping baseline. **ACP v2** is used behind the setting `sunbeam.experimental.protocolV2` (default `false`) when the agent negotiates it. All protocol handling goes through an adapter so both versions map to one internal model. |
 | D3 | Initial harnesses: **Claude Agent, Codex, Antigravity** (Google Antigravity replaced Gemini CLI on 2026-12-08, by user decision). Harness definitions are data, not code, so that the next wave (**Harbor, MLX, Ollama** — i.e. local-model backends reached through an ACP agent such as goose, or a thin adapter) can be added by configuration. A "Custom command" harness exists from day one. Launch precedence for a built-in: a `sunbeam.harnesses` `command`, then its local CLI when installed (Antigravity: `agy acp`, found on PATH or in `~/.local/bin`, used when `agy acp --help` exits 0; #150), then the ACP Registry distribution. Any other ACP Registry agent is added by configuration, a `sunbeam.harnesses` entry with its `registryId`, usually from **Manage Harnesses**; the built-ins stay these three, and the registry browser pins OpenCode, goose, GitHub Copilot and Gemini CLI as Popular (user decision, #160). |
-| D4 | Panels are **native VS Code TreeViews**, not webviews. Double-click is detected by click timing. |
+| D4 | Panels are **native VS Code TreeViews**, not webviews (exception: the Quota view, user decision #183). Double-click is detected by click timing. |
 | D5 | Sessions Panel lives in the **primary side bar**; Session Info Panel in the **secondary side bar** (to the right). |
 | D6 | Chat view = **one editor-area webview tab per session** showing a **rendered transcript**. |
 | D7 | Modified-file diffs compare against the **merge-base** of the session branch and a **base branch recorded at session start**. Working directly on the base branch, they compare against its upstream (unpushed + uncommitted changes, #107). |
@@ -252,7 +252,7 @@ subagents.
 **Subagents** (#103): one row per direct child, built like a session row: status icon (§6.4), title (short id without
 one), description `worktree · <role>` (plain words), tooltip with parent, id, working directory, state, stop reason,
 error and role. Each subagent row has its own Config (the fields it reports: Model, Mode, Context, Other settings; the
-Working directory inherited per §3.5 when not reported; Account Limits from the root session) and, when it has
+Working directory inherited per §3.5 when not reported) and, when it has
 children, its own Subagents node, to any depth. Rows without data are hidden. A subagent's Config rows are
 **read-only** (§3.5: no `set_config_option` for a child). Click on a subagent row: open or reveal its read-only chat
 tab and point the Session Info Panel at it (drill-in, §6.2); double click also focuses the chat. Context menu: Open
@@ -274,8 +274,8 @@ Context row: Claude Agent sends `usage_update` only for the parent session.
   agent / Off, the text in the tooltip, click opens the setting; #55). No Session ID row (Copy Session ID is in the
   context menu).
 - #98: the first four show an icon and their value instead of their name: codicons `folder` + path, `hubot` +
-  `Model (Effort)` (the same robot for every agent, #99), `play` + mode, `pie-chart` + context. Account Limits
-  (`dashboard`) and Other Settings (`settings-gear`) keep their name: every row has a codicon so all sessions'
+  `Model (Effort)` (the same robot for every agent, #99), `play` + mode, `pie-chart` + context. Other Settings
+  (`settings-gear`) keeps its name: every row has a codicon so all sessions'
   rows line up (#100). No `resourceUri` on Working Directory (it would turn the folder into the file icon
   theme's). The name stays in the
   tooltip and the accessibility label.
@@ -286,9 +286,6 @@ Context row: Claude Agent sends `usage_update` only for the parent session.
   The effort has no row of its own (#98): the Model row's context menu has Change Effort….
 - `Context` row: `53k / 200k (27%)` + cost `$0.045` if reported; tooltip shows raw numbers.
   Unknown cost shows `—`, never `$0`.
-- `Account Limits` row (#51; ACP `quota/status`, unstable): only when the agent advertises `quota` and reports at
-  least one pool. Shows the most constrained meter; one child per meter (or meter-less pool) with the reported
-  values only. Inline action: Refresh Account Limits.
 - `Model config` and `Speed` options (no row of their own for now) and `other`-category options are shown
   under an `Other settings` child node.
 
@@ -334,6 +331,27 @@ Shows the selected session — or, after drill-in, a subagent. Subagents themsel
 subagent's cwd/branch/plans/files), with every ancestor on the drill stack. View `description` shows a breadcrumb
 (`parent › child`). A view title **Back** action (`arrow-left`, only when context key `sunbeam.info.drilled` is true)
 pops one level. Selecting a session in the Sessions Panel resets the drill stack.
+
+### 6.2a Quota (webview view `sunbeam.quota` below Session Info; status bar; #183)
+
+Account quota the agents report through ACP (`quota/status`, `quota/status_update`; unstable, #51). It is per agent
+account, so per harness: the newest snapshot of any of the harness's sessions stands for it (snapshots without pools
+are ignored). Fetched after setup, after **every turn**, on each push, and by the view's **Refresh Quota** title
+action.
+
+- **View** (user decision, #183: an allowed webview; in the Session Info container, below Session Info, movable like
+  any view): per harness (its icon image, else its codicon, and name) its pools, and under each pool its meters:
+  a bar of what is used, the **percent left**, and the time until the reset (`2d 4h`, `3h 12m`, `45m`; ticks while
+  shown). A pool that cannot be used shows its state and description. Warning and exceeded colors follow the
+  meter's `status` (or ≥ 80% / ≥ 100% used without one) and the pool's `state`.
+- **Percent:** the agent's `usedPercent`; else `used / limit` or `1 − remaining / limit` when `limit > 0`; else
+  (a balance) the amount left with its unit, without a bar. Never invented.
+- **Status bar:** one item per meter of every **connected** harness: the harness's codicon (status bar items cannot
+  show images), a short tag (the window: `5h`, `7d`; the pool's first word for every pool after the first: `Opus 7d`;
+  the meter label when tags would repeat) and the percent left (or the amount). Hover: harness, pool, meter, values,
+  reset. Click reveals the view. Warning / error backgrounds by severity.
+- **Lifecycle:** nothing until a session of the harness has reported quota; when no session of it is connected, the
+  view keeps the last snapshot greyed out and its status bar items go away; a disabled or removed harness is dropped.
 
 ### 6.3 Chat view (editor tab per session; WebviewPanel)
 

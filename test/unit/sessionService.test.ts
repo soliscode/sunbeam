@@ -587,7 +587,16 @@ suite('SessionService against the mock agent', function () {
       );
       assert.equal(first.pools[1]?.meters[0]?.status, '_soft', 'unknown status kept as sent');
 
+      // #183: the end of each turn asks for a fresh snapshot.
+      let asked = 0;
+      const connection = r.connections[0];
+      const quotaStatus = connection.quotaStatus.bind(connection);
+      connection.quotaStatus = () => {
+        asked++;
+        return quotaStatus();
+      };
       await r.service.prompt(session.id, 'spend it all');
+      await waitFor(() => asked === 1, 5000, 'quota/status after the turn');
       await waitFor(
         () => r?.store.getSession(session.id)?.quota?.pools[0]?.state === 'exhausted',
         5000,

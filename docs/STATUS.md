@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-12 — Quota view and status bar (overview D4, §6.1, new §6.2a; AGENTS.md; #183)
+
+- New §6.2a: a Quota webview view below Session Info and one status bar item per meter; D4 and the AGENTS.md webview
+  list name it as an exception. The Account Limits row (§6.1, #51) is removed.
+
 ### 2026-12-11 — Reset session button (chat spec §2, overview §6.3; #180)
 
 - A composer button right of Dictate replaces the session for any agent, with the `/clear` logic of #178.
@@ -445,6 +450,46 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #183 — Quota view and status bar ✅
+
+Branch: `feature/183-quota-panel`. Requested by the user; requirements and decisions are recorded on #183.
+
+- **Real agents (checked 2026-12-12):** `@agentclientprotocol/claude-agent-acp` 0.117.1 and
+  `@agentclientprotocol/codex-acp` 2.14.1 advertise `quota: {}` (v1 and v2) and answer `quota/status`; both push
+  `quota/status_update`. Claude: pool `plan` (5-hour, weekly, weekly incl. overage), `seven_day_<model>` per model,
+  `extra_usage` (monthly cap); percents and reset times. Codex: its rate-limit pools (primary / secondary windows) and
+  `credits` (`balance` with only `remaining`, `spend_cap` with used / limit). Gemini CLI 0.73.0: none. Antigravity and
+  GitHub Copilot CLI not checked.
+- **Behavior (user decisions):** see overview §6.2a. Grouping harness → pools → meters; percent left everywhere
+  (bar shows what is used); compact countdowns; one status bar item per meter for connected harnesses only, with the
+  harness's codicon (status bar items cannot show images; the view shows the icon image); refresh after every turn
+  and from the view's title action; greyed out after a disconnect; dropped when the harness is disabled; the percent
+  is calculated from the limit when not reported and never invented; the Account Limits row is removed; the view
+  sits in the existing Session Info container, which keeps its name.
+- **Implementation:**
+  - `model/QuotaTracker.ts`: the newest non-empty snapshot per harness (from any of its sessions; kept after the
+    connection ends, while `SessionLive.quota` is still cleared), `connected` from the harness's connected sessions
+    that advertise `quota`; `harnessesChanged()` drops disabled or removed harnesses (registry `onDidChange`).
+  - `SessionService.noteTurn`: on a new `lastTurnEndedAt` (change events are batched, so a short turn may never
+    show as running) a connected session with `quota` gets `quota/status`.
+  - `chat/webview/quotaFormat.ts` (pure, shared by the webview and the host): `usedPercentOf` (the percent rule),
+    `remainingPercent`, `formatCountdown`, `windowTag`, `meterTags`.
+  - `views/quotaPresentation.ts`: the view model and the status bar entries (severity, tooltips, amounts; the #51
+    helpers moved here). `views/QuotaView.ts`: the `WebviewViewProvider` (`sunbeam.quota`; icon images from the
+    harness icon cache through `localResourceRoots`, `img-src` in the CSP), the status bar items
+    (`statusBarItem.warningBackground` / `errorBackground`) and `sunbeam.quota.refresh` (replaces
+    `sunbeam.refreshQuota`). Webview `chat/webview/quotaPanel.ts` + `.css`, bundle `dist/quotaPanel.js` (budget
+    64 KiB). The bar's width is set through the CSSOM (the CSP blocks inline `style` attributes).
+- **Small choices:** status bar items sit on the right, in the view's order. The countdown in the view redraws every
+  30 s, the status bar tooltips every minute. "Refresh Quota" with no connected session of any listed harness says
+  so. A snapshot without pools (Claude before its first usage read) never replaces a good one.
+- **Tests:** unit `quota.test.ts` (parser and severity from #51; percent rule, countdowns, tags, view and status
+  entries, tracker), `sessionService.test.ts` (`quota/status` after a turn), `sessionsPanel.test.ts` (no Account
+  Limits row). Integration `quotaPanel.test.ts`: the view against the `quota` mock scenario (pools, meters, percent
+  left, calculated spend-cap percent, countdown), status bar texts and tooltip, the update after a turn, greyed out
+  after close, removed when disabled.
+- **Not checked by hand yet:** the view's look in light, dark and high-contrast themes (F5).
 
 ## #180 — Chat: Reset session button ✅
 
@@ -2599,7 +2644,8 @@ credit balances, spend caps) from the unstable ACP quota API.
   method table has neither; the stable v1 client does not validate the `initialize` response, so `quota` survives.
 - Real agents: none advertise `quota` yet. `claude-agent-acp` 0.115.1 only adds a `_meta.quota` token tally to
   prompt responses and reports `quota_exhausted` failures; `codex-acp` 2.13.0 has nothing. Antigravity (binary)
-  was not checked.
+  was not checked. **Update (#183, 2026-12-12):** Claude Agent 0.117.1 and Codex ACP 2.14.1 now advertise it; the
+  Account Limits row below was replaced by the Quota view and status bar items (#183).
 
 **What was built:**
 

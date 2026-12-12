@@ -101,5 +101,18 @@ export function shippedBundles(production) {
       loader: { '.ttf': 'file', '.woff': 'file' },
       assetNames: '[name]',
     },
+    {
+      // Quota panel (#183): a sixth webview (a side bar view), same sandbox rules; styles land in
+      // dist/quotaPanel.css.
+      ...nodeOptions(production),
+      platform: 'browser',
+      format: 'iife',
+      target: 'es2022',
+      external: [],
+      entryPoints: ['src/chat/webview/quotaPanel.ts'],
+      outfile: 'dist/quotaPanel.js',
+      loader: { '.ttf': 'file', '.woff': 'file' },
+      assetNames: '[name]',
+    },
   ];
 }

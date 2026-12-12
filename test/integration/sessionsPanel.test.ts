@@ -83,18 +83,10 @@ suite('Sessions panel (integration)', () => {
     };
     await config().update(
       'harnesses',
-      [
-        harness('mock-panel', 'panel-v1'),
-        harness('mock-child', 'panel-child'),
-        harness('mock-quota', 'quota'),
-      ],
+      [harness('mock-panel', 'panel-v1'), harness('mock-child', 'panel-child')],
       vscode.ConfigurationTarget.Global,
     );
-    await waitFor(
-      () => !!api.registry.get('mock-child') && !!api.registry.get('mock-quota'),
-      5000,
-      'panel harnesses',
-    );
+    await waitFor(() => !!api.registry.get('mock-child'), 5000, 'panel harnesses');
   });
 
   suiteTeardown(async () => {
@@ -115,7 +107,7 @@ suite('Sessions panel (integration)', () => {
       'sunbeam.closeSession',
       'sunbeam.deleteSession',
       'sunbeam.showArchived',
-      'sunbeam.refreshQuota',
+      'sunbeam.quota.refresh',
       'revealInExplorer',
       'vscode.openFolder',
     ]) {
@@ -182,56 +174,6 @@ suite('Sessions panel (integration)', () => {
     );
     assert.match(fields[4].tooltip as string, /Agent Instructions: Not supported by agent/);
     assert.equal(fields[4].accessibilityInformation, undefined, 'named rows need no extra label');
-  });
-
-  test('Account Limits row: summary, one child per meter, quota/status_update, refresh (#51)', async () => {
-    const id = await startViaNewSession('mock-quota');
-    const limitsItem = () => fieldItems(id).find((f) => f.label === 'Account Limits');
-    await waitFor(
-      () => {
-        api.store.flush();
-        return !!limitsItem();
-      },
-      5000,
-      'Account Limits row',
-    );
-    assert.equal(limitsItem()?.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
-    assert.deepEqual(limitsItem()?.iconPath, new vscode.ThemeIcon('dashboard'), '#100');
-    assert.equal(
-      limitsItem()?.description,
-      'Extra usage · Spend cap unavailable (_paused) · $12.50 / $50.00',
-      'the pool that cannot be used (unknown state) is the most constrained',
-    );
-    const limitsElement = provider()
-      .getChildren(provider().configElement(id))
-      .find((e) => e.type === 'field' && e.field === 'limits');
-    assert.ok(limitsElement);
-    const meters = () =>
-      provider()
-        .getChildren(limitsElement)
-        .map((e) => provider().getTreeItem(e));
-    assert.deepEqual(
-      meters().map((m) => [m.label, iconId(m)]),
-      [
-        ['Plan usage · 5-hour limit', 'dashboard'],
-        ['Plan usage · 7 days', 'warning'],
-        ['Extra usage · Spend cap', 'error'],
-      ],
-    );
-    assert.equal(provider().getParent(provider().getChildren(limitsElement)[0]!), limitsElement);
-
-    await api.sessions.prompt(id, 'spend it all');
-    await waitFor(
-      () => {
-        api.store.flush();
-        return meters().length === 1;
-      },
-      5000,
-      'quota/status_update replaces the snapshot',
-    );
-    assert.equal(limitsItem()?.description, '5-hour limit exhausted · 100%');
-    await vscode.commands.executeCommand('sunbeam.refreshQuota', limitsElement);
-    assert.equal(api.store.getSession(id)?.quota?.pools.length, 1);
   });
 
   test('changing Model via the QuickPick sends session/set_config_option and the row updates', async () => {
