@@ -724,6 +724,8 @@ const resetButton = iconButton(
   "Reset session: a new session takes this one's place",
   () => {
     hideSuggestions();
+    // The draft is taken now: until the host disables the composer, nothing typed or edited could follow it.
+    lockComposer();
     post({ type: 'resetSession', draft: input.value });
   },
 );
@@ -788,11 +790,33 @@ composer.append(
   reason,
 );
 
-/** Prompts waiting for the turn to end: oldest first, each can be edited (back into the input) or removed. */
-function renderQueue(items: QueuedPromptView[]): void {
+/** Reset (#180): input, toolbar and queue are frozen at once; the next composer update sets them again. */
+function lockComposer(): void {
+  input.disabled = true;
+  for (const button of [
+    attachButton,
+    slashButton,
+    promptButton,
+    historyButton,
+    editButton,
+    dictateButton,
+    resetButton,
+    reviewButton,
+    steerButton,
+  ])
+    button.disabled = true;
+  if (!stopMode()) sendButton.disabled = true;
+  renderQueue(view?.composer.queued ?? [], false);
+}
+
+/**
+ * Prompts waiting for the turn to end: oldest first, each can be edited (back into the input) or removed. Not
+ * while the composer is disabled (a new session taking this one's place moves the queue to it, #180).
+ */
+function renderQueue(items: QueuedPromptView[], enabled: boolean): void {
   queue.hidden = items.length === 0;
-  // Rebuilt only when the queue changes (#120): its buttons keep their tooltips across updates.
-  renderKeyed(queue, JSON.stringify(items), () =>
+  // Rebuilt only when the queue or `enabled` changes (#120): its buttons keep their tooltips across updates.
+  renderKeyed(queue, JSON.stringify({ items, enabled }), () =>
     items.map((q) => {
       const edit = iconButton('edit', 'Edit (moves it back into the input)', () => {
         post({ type: 'editQueued', id: q.id });
@@ -800,6 +824,8 @@ function renderQueue(items: QueuedPromptView[]): void {
       const remove = iconButton('close', 'Remove from the queue', () => {
         post({ type: 'removeQueued', id: q.id });
       });
+      edit.disabled = !enabled;
+      remove.disabled = !enabled;
       const firstLine = q.text.trim().split('\n')[0] ?? '';
       const n = q.attachments.length;
       return h(
@@ -1484,7 +1510,7 @@ function renderComposer(v: ChatView): void {
     : c.running
       ? RUNNING_PLACEHOLDER
       : IDLE_PLACEHOLDER;
-  renderQueue(c.queued);
+  renderQueue(c.queued, c.enabled);
   history.setEntries(c.history);
   // Commands and current values can change while completing, and may arrive after `/` was typed.
   // The history list follows new prompts too (#62).

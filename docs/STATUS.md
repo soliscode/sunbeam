@@ -469,12 +469,20 @@ session with the `/clear` logic of #178.
   nothing typed meanwhile is lost with the tab, and the Reset button cannot be clicked twice. The draft's
   attachments are read once the new session is up (IDE actions may add some meanwhile). The service's busy check
   reads the same flag.
-- **Tests:** unit `chat.test.ts` (message parsing), `sessionService.test.ts` (the composer disabled, with its
-  reason, while a replacement runs). Integration `chatReset.test.ts`: idle reset (title, harness,
-  folder and model kept; old one closed; no prompt; draft in the new tab; old tab replaced) and busy reset (turn
-  cancelled, checked by its stop request since the agent's cancel answer may not beat the close; queued prompt
-  sent by the new session, pasted image in the new composer); `chatComposer.test.ts`
-  checks the button's place, icon and tooltip.
+- **Second review:** the hand-off is atomic. Once the new session is up, `SessionService.handOff(old, new)` moves
+  the old queue over and redirects everything submitted or steered to the old session (a prompt editor still open
+  on it) to the new one until the replacement ends; the moved prompts wait (`held`, counts as busy) until
+  `releaseHandOff`, after the `/clear` replacement's startup, at once for a reset. A reset sends no startup commands
+  (preset or harness) and no prompt; `/clear` still runs them, then its trailing text. A `/clear` redirected to the
+  replacement is dropped. The webview freezes the input, toolbar and queue on the Reset click, before the host's
+  `replacing` arrives; the queue's Edit and Remove are disabled (and ignored by the host) while `replacing`; after
+  the reset the tab gets an update so a refused reset leaves nothing frozen (a disposed panel posts nothing).
+- **Tests:** unit `chat.test.ts` (message parsing), `sessionService.test.ts` (the composer disabled, with its reason,
+  while a replacement runs; `handOff` moves the queue and later input in order, held until released). Integration
+  `chatReset.test.ts`: idle reset (title, harness, folder and model kept; old one closed; no prompt; draft in the new
+  tab; old tab replaced) and busy reset (turn cancelled, checked by its stop request since the agent's cancel answer may
+  not beat the close; queued prompt sent by the new session, pasted image in the new composer), and a preset's startup
+  command not sent again; `chatComposer.test.ts` checks the button's place, icon and tooltip.
 
 ## #178 — `/clear` in Claude Agent starts a new session ✅
 

@@ -26,8 +26,16 @@ suite('Chat: Reset session button (integration, #180)', function () {
     return { id, displayName: id, command: launch.command, args: launch.args, env: launch.env };
   };
 
-  async function open(harnessId: string): Promise<string> {
-    const id = (await api.sessions.startSession(harnessId, workspace)).id;
+  async function open(harnessId: string, presetId?: string): Promise<string> {
+    const id = (
+      await api.sessions.startSession(
+        harnessId,
+        workspace,
+        [],
+        undefined,
+        presetId ? { presetId } : {},
+      )
+    ).id;
     api.chat.open(id);
     await waitFor(() => rendered(id)?.composerEnabled === true, 10_000, 'composer ready');
     return id;
@@ -62,7 +70,19 @@ suite('Chat: Reset session button (integration, #180)', function () {
     api.setInteractionBroker(undefined);
     await config().update(
       'harnesses',
-      [harness('mock-reset', 'chat-settings'), harness('mock-reset-busy', 'images-busy')],
+      [
+        {
+          ...harness('mock-reset', 'chat-settings'),
+          presets: [
+            {
+              id: 'warm',
+              label: 'Warm',
+              startupCommands: [{ text: 'warm up', rerunOnReconnect: false }],
+            },
+          ],
+        },
+        harness('mock-reset-busy', 'images-busy'),
+      ],
       vscode.ConfigurationTarget.Global,
     );
     await waitFor(
@@ -103,6 +123,16 @@ suite('Chat: Reset session button (integration, #180)', function () {
     await new Promise((r) => setTimeout(r, 300));
     assert.deepEqual(userTexts(newId), [], 'no prompt sent');
     assert.deepEqual(userTexts(oldId), [], 'nothing sent to the old session either');
+  });
+
+  test('startup commands of the preset are not sent again', async () => {
+    const oldId = await open('mock-reset', 'warm');
+    await api.sessions.runStartup(oldId);
+    await waitFor(() => userTexts(oldId).includes('warm up'), 10_000, 'startup command sent');
+    const newId = await reset(oldId);
+    assert.equal(api.store.getSession(newId)?.record.startPresetId, 'warm', 'preset kept');
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual(userTexts(newId), [], 'no startup command, no prompt');
   });
 
   test('busy: the turn is stopped; queued prompts and attached images move to the new session', async () => {

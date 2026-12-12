@@ -263,6 +263,10 @@ export class SessionService {
   /** #152: a reconnect started a new session in place of one that never ran a prompt (chat tabs follow it). */
   readonly onDidReplaceSession = this.replaceEmitter.event;
   private readonly stopEmitter = new Emitter<string>();
+  /** #180: old session → the session taking its place, from the hand-off until the replacement ends. */
+  private readonly handOffs = new Map<string, string>();
+  /** #180: replacements whose queue waits for their startup (first prompt) before it drains. */
+  private readonly held = new Set<string>();
   /** The user (or Sunbeam) asked a top-level session's turn to stop: Cancel or Close (#29 records it as cancelled). */
   readonly onDidRequestStop = this.stopEmitter.event;
 
@@ -286,7 +290,22 @@ export class SessionService {
 
   /** Busy: a turn is running or waits for the user; a prompt sent now is queued instead. */
   private isBusy(node: SessionLive): boolean {
-    return node.replacing === true || turnActive(node);
+    return node.replacing === true || this.held.has(node.record.id) || turnActive(node);
+  }
+
+  /** #180: the session that now takes input sent to `id` (itself, unless a replacement took it over). */
+  private target(id: string): string {
+    const seen = new Set<string>();
+    let current = id;
+    for (
+      let next = this.handOffs.get(current);
+      next && !seen.has(next);
+      next = this.handOffs.get(current)
+    ) {
+      seen.add(current);
+      current = next;
+    }
+    return current;
   }
 
   /**
@@ -294,10 +313,11 @@ export class SessionService {
    * agent's type-ahead). Prompts already queued go first, so the order is kept. A settings command typed
    * during a turn (`/model sonnet`) is applied at once as a config change instead, and the turn goes on (#56).
    */
-  async submit(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
+  async submit(sentTo: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
+    const id = this.target(sentTo);
     const node = this.requireTopLevel(id, 'Prompting');
     // #178: a second `/clear` while the first one's replacement starts would replace the new session again.
-    if (node.replacing && newConversationCommand(text)) {
+    if ((node.replacing || sentTo !== id) && newConversationCommand(text)) {
       this.options.logger.info(
         `Session ${id}: ${text.trim()} ignored; a new session is already starting`,
       );
@@ -1244,9 +1264,30 @@ export class SessionService {
     try {
       await replace();
     } finally {
+      this.handOffs.delete(id);
       store.setReplacing(id, false);
       this.drainQueue(id);
     }
+  }
+
+  /**
+   * #180: from now on `newId` takes the input sent to `oldId` (typed, queued, steered, or from a prompt editor still
+   * open on it): the old queue moves over now (see `takeQueuedPrompts`), and later submissions follow until the
+   * replacement ends. The moved prompts wait (`newId` counts as busy) until `releaseHandOff`, so the replacement's
+   * startup (its first prompt) goes first. Call it inside `whileReplacing(oldId, …)`.
+   */
+  handOff(oldId: string, newId: string): void {
+    this.requireTopLevel(newId, 'Replacing');
+    const moved = this.takeQueuedPrompts(oldId);
+    this.held.add(newId);
+    this.handOffs.set(oldId, newId);
+    this.enqueuePrompts(newId, moved);
+  }
+
+  /** #180: the replacement's startup is over: the prompts handed to it drain now. */
+  releaseHandOff(newId: string): void {
+    if (!this.held.delete(newId)) return;
+    this.drainQueue(newId);
   }
 
   /**
@@ -1312,7 +1353,8 @@ export class SessionService {
    * steer, or the agent finds no turn to steer (`promptRequired`). A settings command is applied at once, as by
    * `submit`. When steering fails, the prompt is queued instead, with a notice.
    */
-  async steer(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
+  async steer(sentTo: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
+    const id = this.target(sentTo);
     const node = this.requireTopLevel(id, 'Steering');
     // #178: the agent refuses a steered `/clear` too: it waits for the turn's end and then replaces the session.
     if (

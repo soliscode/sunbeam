@@ -302,6 +302,8 @@ class ChatPanel implements vscode.Disposable {
   private readonly testMessages = new Map<number, HostMessage>();
   private testSeq = 0;
   private readonly disposables: { dispose(): void }[] = [];
+  /** Closed, or replaced by a tab for another session (#178): nothing is posted any more. */
+  private disposed = false;
 
   constructor(
     readonly sessionId: string,
@@ -393,7 +395,7 @@ class ChatPanel implements vscode.Disposable {
   }
 
   scheduleUpdate(): void {
-    if (!this.ready || this.timer) return;
+    if (!this.ready || this.timer || this.disposed) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.sendUpdate();
@@ -646,6 +648,8 @@ class ChatPanel implements vscode.Disposable {
       deps.log.warn(`Chat ${this.sessionId}: ${msg.type} ignored, the session is read-only`);
       return;
     }
+    // #180: the queue moves to the session taking this one's place; it can't be edited meanwhile.
+    if ((msg.type === 'editQueued' || msg.type === 'removeQueued') && session?.replacing) return;
     switch (msg.type) {
       case 'ready':
         this.ready = true;
@@ -666,11 +670,16 @@ class ChatPanel implements vscode.Disposable {
         if (deps.store.getSession(this.sessionId) && deps.review) await deps.review(this.sessionId);
         return;
       case 'resetSession':
-        if (deps.store.getSession(this.sessionId) && deps.resetSession)
-          await deps.resetSession(this.sessionId, {
-            text: msg.draft,
-            attachments: () => [...this.attachments.values()].map((a) => a.attachment),
-          });
+        try {
+          if (deps.store.getSession(this.sessionId) && deps.resetSession)
+            await deps.resetSession(this.sessionId, {
+              text: msg.draft,
+              attachments: () => [...this.attachments.values()].map((a) => a.attachment),
+            });
+        } finally {
+          // The webview froze its composer on the click: no reset (or a failed one) must leave it frozen.
+          this.scheduleUpdate();
+        }
         return;
       case 'usePrompt': {
         if (!deps.store.getSession(this.sessionId) || !deps.usePrompt) return;
@@ -1009,6 +1018,7 @@ class ChatPanel implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     for (const d of this.disposables) d.dispose();
     this.disposables.length = 0;

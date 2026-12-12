@@ -226,11 +226,12 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 - Reset session (#180): a button (codicon `refresh`, "Reset session: a new session takes this one's place") right of
   the mic in the composer's button row, for any agent. It replaces the session as `/clear` does for agents that
   refuse it (#178, overview §6.3): same harness, folder, preset, title, group and settings; the old one is closed and
-  archived; the tab, list place and selection follow the new one. No confirmation and no prompt is sent. A running
-  turn is stopped once the new session is up (a failed launch changes nothing); queued prompts move to the new
-  session, and the composer's draft (text and attachments) goes to the new session's composer. Disabled with the
-  composer, and while the new session starts (reason "Starting a new session in place of this one…"); temporary and
-  delegate sessions have no composer.
+  archived; the tab, list place and selection follow the new one. No confirmation; no prompt and no startup
+  command is sent. A running turn is stopped once the new session is up (a failed launch changes nothing); queued
+  prompts, and anything submitted to the old session while it closes, move to the new session, and the composer's
+  draft (text and attachments) goes to the new session's composer. Disabled with the composer, and while the new
+  session starts (reason "Starting a new session in place of this one…"; the queue cannot be edited meanwhile);
+  temporary and delegate sessions have no composer.
 - IDE actions (#61): entry points elsewhere in VS Code that attach context to a session's composer and draft a
   prompt there; nothing is sent (`src/chat/ideActions.ts`, formatting in `ideContext.ts`). The draft is set only
   when the composer is empty, so text being written is kept; the chips are added either way.

@@ -344,6 +344,39 @@ suite('SessionService against the mock agent', function () {
     assert.equal(r.store.getSession(session.id)?.queuedPrompts.length, 0);
   });
 
+  test('#180: handOff moves the queue and later input to the replacement, held until released', async () => {
+    r = rig(dir, 'clear-refused');
+    const old = await r.service.startSession('mock', dir);
+    const fresh = await r.service.startSession('mock', dir);
+    let finish!: () => void;
+    const replacing = r.service.whileReplacing(old.id, () => {
+      r!.store.enqueuePrompt(old.id, 'queued before', []);
+      r!.service.handOff(old.id, fresh.id);
+      return new Promise<void>((res) => {
+        finish = res;
+      });
+    });
+    // As a prompt editor still open on the old session would, while it closes.
+    await r.service.submit(old.id, 'sent while closing');
+    await r.service.steer(old.id, 'steered while closing');
+    await r.service.submit(old.id, '/clear');
+    r.store.flush();
+    const queued = (id: string) => r!.store.getSession(id)!.queuedPrompts.map((q) => q.text);
+    assert.deepEqual(queued(old.id), [], 'nothing left on the old session');
+    assert.deepEqual(
+      queued(fresh.id),
+      ['queued before', 'sent while closing', 'steered while closing'],
+      'all on the replacement, in order; the /clear dropped',
+    );
+    assert.equal(r.store.getSession(fresh.id)!.transcript.length, 0, 'held: nothing sent yet');
+    finish();
+    await replacing;
+    // The old session no longer redirects once the replacement ended; the new one is still held.
+    assert.equal(r.store.getSession(fresh.id)!.queuedPrompts.length, 3);
+    r.service.releaseHandOff(fresh.id);
+    await waitFor(() => queued(fresh.id).length === 0, 5000, 'drained after the release');
+  });
+
   test('#178: a steered /clear during a turn is queued, not steered', async () => {
     const calls: string[] = [];
     r = rig(dir, 'clear-refused', false, undefined, {
