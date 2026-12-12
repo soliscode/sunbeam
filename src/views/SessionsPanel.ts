@@ -745,13 +745,18 @@ export class SessionsPanel implements vscode.Disposable {
       return undefined;
     }
     const recent = this.deps.globalState.get(RECENT_HARNESSES_KEY);
-    void this.deps.globalState.update(
-      RECENT_HARNESSES_KEY,
-      pushRecent(
-        Array.isArray(recent) ? recent.filter((r): r is string => typeof r === 'string') : [],
-        plan.harnessId,
-      ),
-    );
+    // Not awaited: the session starts either way. A write that cannot be stored (#184) is only logged.
+    void this.deps.globalState
+      .update(
+        RECENT_HARNESSES_KEY,
+        pushRecent(
+          Array.isArray(recent) ? recent.filter((r): r is string => typeof r === 'string') : [],
+          plan.harnessId,
+        ),
+      )
+      .then(undefined, (err: unknown) => {
+        log.warn(`Remembering the recent harness failed: ${errorMessage(err)}`);
+      });
     if (replaced) {
       await this.run('Replacing the session', () =>
         sessions.replaceSession(replaced.id, sessionId, !!inherited?.createdWorktree),

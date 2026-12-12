@@ -476,6 +476,8 @@ Branch: `feature/184-prompt-library-lost-delete`. Decisions by the user on 2026-
   methods, `.mcp.json` approvals, Prompt Library, recent harnesses). Writes run one at a time. `get` returns a
   pending write's value. After each write the stored value is checked; a lost write is logged and written again (3
   attempts, then the write fails). `setKeysForSync` still goes to `context.globalState`.
+- Review fix: the recent-harness write in `SessionsPanel` is not awaited, so a write that fails all 3 attempts is
+  now caught and logged instead of becoming an unhandled rejection.
 - **Isolation:** the Prompt Library suite starts with `PromptLibrary.clearUserLibrary()`.
 - **Tests:** unit tests model VS Code's flush and echo: without the wrapper they lose a write, with it they keep all
   writes. An integration test overlaps saves and deletes 40 times; it failed without the fix.
