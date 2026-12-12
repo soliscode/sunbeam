@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { waitFor } from '../support/fakes';
@@ -147,6 +150,38 @@ suite('Quota panel and status bar (integration, #183)', function () {
       await api.sessions.close(id);
     } finally {
       api.sessions.refreshQuota = refreshQuota;
+    }
+  });
+
+  test('the harness icon image is shown beside its name', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-quota-icon-'));
+    const svg = path.join(dir, 'logo.svg');
+    await fs.writeFile(
+      svg,
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="currentColor"/></svg>',
+    );
+    const before = config().get<unknown[]>('harnesses') ?? [];
+    await config().update(
+      'harnesses',
+      [...before, harness('mock-quota-icon', 'quota', { icon: svg })],
+      vscode.ConfigurationTarget.Global,
+    );
+    try {
+      await waitFor(() => !!api.registry.get('mock-quota-icon'), 5000, 'icon harness');
+      await vscode.commands.executeCommand('sunbeam.quota.focus');
+      const id = (await api.sessions.startSession('mock-quota-icon', workspace)).id;
+      const mine = () => rendered()?.harnesses.find((h) => h.harnessId === 'mock-quota-icon');
+      await waitFor(() => mine() !== undefined, 10_000, 'harness in the panel');
+      await waitFor(
+        () => mine()?.icon === 'loaded' || mine()?.icon === 'broken',
+        10_000,
+        `icon settled (now ${mine()?.icon})`,
+      );
+      assert.equal(mine()?.icon, 'loaded', 'the logo, not the codicon or a broken image');
+      await api.sessions.close(id);
+    } finally {
+      await config().update('harnesses', before, vscode.ConfigurationTarget.Global);
+      await fs.rm(dir, { recursive: true, force: true });
     }
   });
 });

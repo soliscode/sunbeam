@@ -344,8 +344,9 @@ action.
   a bar of what is used, the **percent left**, and the time until the reset (`2d 4h`, `3h 12m`, `45m`; ticks while
   shown). Each meter takes two lines around its bar (user decision, #186): the pool name (repeated on every meter of
   the pool) left and the percent left right above the bar; the meter label left and the reset right below it. A pool
-  that cannot be used shows its state and description. Warning and exceeded colors follow the
-  meter's `status` (or ≥ 80% / ≥ 100% used without one) and the pool's `state`.
+  that cannot be used shows its state and description. Bars are green when normal (user decision,
+  #191), yellow for warning and red for exceeded, on a neutral track; the state follows the meter's `status` (or
+  ≥ 80% / ≥ 100% used without one) and the pool's `state`.
 - **Percent:** the agent's `usedPercent`; else `used / limit` or `1 − remaining / limit` when `limit > 0`. Never
   invented: a meter without one (a balance, or an amount used without a limit) is not shown in the view or the
   status bar, nor is a pool left without meters by that (user decision, #186).

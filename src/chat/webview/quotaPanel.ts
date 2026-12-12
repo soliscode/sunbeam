@@ -39,13 +39,32 @@ document.body.append(root);
 
 const SEVERITY_CLASS = ['', 'warning', 'exceeded'] as const;
 
+/** Load state of each harness image by URL, for the test report. */
+const imageState = new Map<string, 'loaded' | 'broken'>();
+
+function harnessImage(src: string, variant: 'light' | 'dark'): HTMLImageElement {
+  const img = h('img', { class: variant, src, alt: '' });
+  const settle = (s: 'loaded' | 'broken') => {
+    if (imageState.get(src) === s) return;
+    imageState.set(src, s);
+    if (testMode) render();
+  };
+  img.addEventListener('load', () => {
+    settle('loaded');
+  });
+  img.addEventListener('error', () => {
+    settle('broken');
+  });
+  return img;
+}
+
 function harnessIcon(harness: QuotaHarnessView): HTMLElement {
   if (!harness.image) return icon(harness.codicon, 'harness-icon');
   return h(
     'span',
     { class: 'harness-icon', 'aria-hidden': 'true' },
-    h('img', { class: 'light', src: harness.image.light, alt: '' }),
-    h('img', { class: 'dark', src: harness.image.dark, alt: '' }),
+    harnessImage(harness.image.light, 'light'),
+    harnessImage(harness.image.dark, 'dark'),
   );
 }
 
@@ -125,6 +144,7 @@ function render(): void {
           harnessId: harness.harnessId,
           name: harness.name,
           connected: harness.connected,
+          icon: harness.image ? (imageState.get(harness.image.light) ?? 'loading') : 'codicon',
           pools: [],
         };
         rendered.harnesses.push(out);

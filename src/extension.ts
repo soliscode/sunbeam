@@ -319,12 +319,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   let focusInfo: (id: string) => void = () => undefined;
   // #180: the composer's Reset button needs the Sessions panel too.
   let resetSession: (id: string) => Promise<string | undefined> = () => Promise.resolve(undefined);
-  const icons = new HarnessIconCache(
-    vscode.Uri.joinPath(context.globalStorageUri, 'icons').fsPath,
-    (message) => {
-      log.warn(message);
-    },
-  );
+  // A file URI: `globalStorageUri` may use the `vscode-userdata` scheme, and a webview root of another scheme than the
+  // icons' `file:` URIs never matches them, so the Quota panel's harness logos would not load (#191).
+  const iconDir = vscode.Uri.file(vscode.Uri.joinPath(context.globalStorageUri, 'icons').fsPath);
+  const icons = new HarnessIconCache(iconDir.fsPath, (message) => {
+    log.warn(message);
+  });
   const chat = new ChatPanelManager({
     store,
     sessions,
@@ -476,7 +476,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     tracker: quotaTracker,
     harness: (id) => registry.get(id),
     icon: (def) => icons.forHarness(def),
-    iconDir: vscode.Uri.joinPath(context.globalStorageUri, 'icons'),
+    iconDir,
     refresh: (id) => sessionService.refreshQuota(id),
     extensionUri: context.extensionUri,
     log,
