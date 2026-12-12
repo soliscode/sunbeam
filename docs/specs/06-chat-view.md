@@ -223,6 +223,13 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   - The composer's mic is disabled with the composer (e.g. disconnected): with the input disabled the dictation
     would have nowhere to type.
   - The composer's draft and cursor survive hiding the chat tab (webview state).
+- Reset session (#180): a button (codicon `refresh`, "Reset session: a new session takes this one's place") right of
+  the mic in the composer's button row, for any agent. It replaces the session as `/clear` does for agents that
+  refuse it (#178, overview §6.3): same harness, folder, preset, title, group and settings; the old one is closed and
+  archived; the tab, list place and selection follow the new one. No confirmation and no prompt is sent. A running
+  turn is stopped once the new session is up (a failed launch changes nothing); queued prompts move to the new
+  session, and the composer's draft (text and attachments) goes to the new session's composer. Disabled with the
+  composer; temporary and delegate sessions have no composer.
 - IDE actions (#61): entry points elsewhere in VS Code that attach context to a session's composer and draft a
   prompt there; nothing is sent (`src/chat/ideActions.ts`, formatting in `ideContext.ts`). The draft is set only
   when the composer is empty, so text being written is kept; the chips are added either way.
@@ -246,8 +253,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     else the only such session; else a QuickPick of them. With none, a notice `No connected session works in
     <folder>.` offers **New Session…**, which opens the New Session form on that workspace folder.
   - Embedded text is cut at 100,000 characters.
-- Code review (#82, #131): a **Review** button (badged icon `sunbeam-prompt-code-review`, "Review changes…") after the
-  mic opens a QuickPick: **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`),
+- Code review (#82, #131): a **Review** button (badged icon `sunbeam-prompt-code-review`, "Review changes…") after
+  Reset session opens a QuickPick: **Review Uncommitted Changes**, **Review Branch Changes vs Base** (description `vs <base>`),
   **Review Commit…** and **Review File…**. The same four are commands (`sunbeam.review.uncommitted`, `.branch`,
   `.commit`, `.file`; palette and Session Info; Review File also in the Explorer and editor tab context menus, with the
   clicked file) that act on the chat in use, else the selected session. The button is disabled with the composer; the

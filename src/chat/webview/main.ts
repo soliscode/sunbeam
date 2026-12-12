@@ -718,6 +718,16 @@ const dictateButton = iconButton('mic', DICTATE_TITLE, () => {
   reportRendered();
 });
 dictateButton.dataset['action'] = 'dictate';
+/** Reset (#180): a new session takes this one's place (as `/clear` for agents that refuse it); the draft moves along. */
+const resetButton = iconButton(
+  'refresh',
+  "Reset session: a new session takes this one's place",
+  () => {
+    hideSuggestions();
+    post({ type: 'resetSession', draft: input.value });
+  },
+);
+resetButton.dataset['action'] = 'reset-session';
 /** Code review (#82): the host asks which review to run (uncommitted, branch vs base, a commit). */
 // Badged (#140): it runs a Prompt Library prompt.
 const reviewButton = iconButton('sunbeam-prompt-code-review', 'Review changes…', () => {
@@ -769,6 +779,7 @@ composer.append(
       historyButton,
       editButton,
       dictateButton,
+      resetButton,
       reviewButton,
     ),
     h('div', { class: 'end' }, steerButton, sendButton),
@@ -1464,6 +1475,7 @@ function renderComposer(v: ChatView): void {
   editButton.disabled = !c.enabled;
   // The OS dictation types into the focused input (#128): with the input disabled it would have nowhere to go.
   dictateButton.disabled = !c.enabled;
+  resetButton.disabled = !c.enabled;
   reviewButton.disabled = !c.enabled;
   // While a turn runs, Enter queues the prompt; it is sent when the turn ends.
   renderSendButton();

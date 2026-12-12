@@ -407,7 +407,8 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
 - Agents that refuse `/clear` (Claude Agent ACP 0.117+ refuses `/clear`, `/reset` and `/new`: the ACP session could
   not follow the new conversation) never get it: a new session with the same harness, folder, preset, title and
   settings replaces the old one, as "New session from this one" does, and the text after the command is its first
-  prompt (#178). Another agent's refusal offers **Start New Session** instead of an error.
+  prompt (#178). Another agent's refusal offers **Start New Session** instead of an error. The composer's **Reset
+  session** button does the same for any agent, at once (chat spec §2, #180).
 - Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.
 - Theming via VS Code CSS variables; Content-Security-Policy with nonce; restore across reload with
   `WebviewPanelSerializer`.

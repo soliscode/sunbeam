@@ -72,6 +72,7 @@ suite('Chat composer button row (integration, #91)', function () {
           'mic',
           "Dictate: starts your system's dictation (macOS Dictation, Windows voice typing), which types here",
         ],
+        ['reset-session', 'refresh', "Reset session: a new session takes this one's place"],
         ['review', 'sunbeam-prompt-code-review', 'Review changes…'],
       ],
     );

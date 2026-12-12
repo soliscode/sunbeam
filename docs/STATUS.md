@@ -67,6 +67,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Reset session button (chat spec §2, overview §6.3; #180)
+
+- A composer button right of Dictate replaces the session for any agent, with the `/clear` logic of #178.
+
 ### 2026-12-11 — `/clear` for agents that refuse it (overview §6.3; #178)
 
 - A `/clear`, `/reset` or `/new` that the agent refuses (Claude Agent ACP 0.117+) is not sent: a new session takes
@@ -441,6 +445,29 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #180 — Chat: Reset session button ✅
+
+Branch: `feature/180-reset-session-button`. Requested by the user: a button below the composer that resets the
+session with the `/clear` logic of #178.
+
+- **Behavior (user decisions, #180):** a **Reset session** button (codicon `refresh`, as the refresh actions) right
+  of Dictate. For all agents it replaces the session at once, no confirmation: same harness, folder, additional
+  directories, preset, title, group and settings; old one closed and archived; tab, list place and selection follow.
+  No prompt is sent. A running turn is stopped and the session reset; queued prompts move to the new session; the
+  composer's draft (text and attachments) goes to the new session's composer.
+- **Implementation:** webview message `resetSession` (with the draft text; `parseWebviewMessage` validates it,
+  user-driven sessions only) → `ChatPanelDeps.resetSession` → `SessionsPanel.resetSession`, which runs the #178
+  `replaceInPlace` under `SessionService.whileReplacing` with `stopTurn`. The draft is put into the new session's
+  composer with `setInput` / `attach` (the old tab already shows the new session).
+- **Small choices:** the running turn is cancelled only after the new session started, so a failed launch leaves
+  the old session untouched (turn and queue). Queued prompts are taken before the cancel, which would otherwise hand
+  them back to the old composer. Disabled while disconnected (with the composer); not shown for temporary and
+  delegate sessions (no composer). Tooltip: "Reset session: a new session takes this one's place".
+- **Tests:** unit `chat.test.ts` (message parsing). Integration `chatReset.test.ts`: idle reset (title, harness,
+  folder and model kept; old one closed; no prompt; draft in the new tab; old tab replaced) and busy reset (turn
+  cancelled, queued prompt sent by the new session, pasted image in the new composer); `chatComposer.test.ts`
+  checks the button's place, icon and tooltip.
 
 ## #178 — `/clear` in Claude Agent starts a new session ✅
 
