@@ -47,7 +47,7 @@ export class VscodeDelegation implements DelegationPort {
   constructor(private readonly d: Deps) {}
 
   agents(): AgentChoice[] {
-    return this.d.registry.getAll().map((h) => ({
+    return this.d.registry.getEnabled().map((h) => ({
       id: h.id,
       name: h.displayName,
       presets: (h.startPresets ?? []).map((p) => ({ id: p.id, label: p.label })),

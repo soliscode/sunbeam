@@ -86,6 +86,13 @@ export interface HarnessDefinition {
   mcpServers?: unknown;
   /** Whether sessions get the workspace `.mcp.json` servers (#66); undefined: all harnesses but Claude Agent. */
   readMcpJson?: boolean | undefined;
+  /** One of `BUILTIN_HARNESSES` (overview D3): its settings entry can be reset, not removed (#160). */
+  builtin?: boolean | undefined;
+  /**
+   * `"enabled": false` in its settings entry (#160): left out of New Session and every other way to start a
+   * session; its existing sessions still reconnect.
+   */
+  disabled?: boolean | undefined;
 }
 
 /** One entry of the `sunbeam.harnesses` setting. */
@@ -109,6 +116,10 @@ export interface HarnessSetting {
   mcpServers?: unknown;
   /** Raw: a boolean, else ignored with a warning (#66). */
   readMcpJson?: unknown;
+  /** Raw: the ACP Registry agent this entry launches (#160); a string, else ignored with a warning. */
+  registryId?: unknown;
+  /** Raw: `false` disables the harness (#160); a boolean, else ignored with a warning. */
+  enabled?: unknown;
 }
 
 // ---- ACP Registry JSON (v1) — shape verified against the live registry on 2026-12-08 ----

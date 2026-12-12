@@ -33,7 +33,7 @@ export async function importSessions(deps: ImportSessionsDeps): Promise<ImportRe
     void vscode.window.showInformationMessage('Open a folder to import its agent sessions.');
     return undefined;
   }
-  const harness = await prompter.pick(harnessItems(deps.registry.getAll(), []), {
+  const harness = await prompter.pick(harnessItems(deps.registry.getEnabled(), []), {
     title: `${TITLE} — Harness`,
     placeholder: 'Which agent’s sessions?',
   });

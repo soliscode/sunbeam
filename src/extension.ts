@@ -206,6 +206,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     logger: log,
     cacheItems: () => settings().get<number>('transcript.cacheItems', 500),
     reconnectConcurrency: () => settings().get<number>('reconnectConcurrency', 3),
+    startBlocked: (harnessId) => registry.startBlocked(harnessId),
     startOptions: (harnessId, presetId) =>
       resolveStartOptions(registry.get(harnessId) ?? {}, presetId),
     agentInstructions: (harnessId) =>
@@ -387,7 +388,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     runner: promptRunner,
     prompter: () => prompter,
     harnesses: () =>
-      registry.getAll().map((h) => ({
+      registry.getEnabled().map((h) => ({
         id: h.id,
         name: h.displayName,
         presets: (h.startPresets ?? []).map((p) => ({
@@ -516,7 +517,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       const items = registry.getAll().map((h) => ({
         label: `$(${h.icon && !h.icon.includes('/') ? h.icon : 'hubot'}) ${h.displayName}`,
         // The registry version does not describe a local CLI (#150).
-        description: `${h.id} · ${h.source}${h.registry?.version && h.source !== 'local' ? ` · v${h.registry.version}` : ''}`,
+        description: `${h.id} · ${h.source}${h.registry?.version && h.source !== 'local' ? ` · v${h.registry.version}` : ''}${h.disabled ? ' · disabled' : ''}`,
         detail: registry.describe(h),
       }));
       await vscode.window.showQuickPick(items, {

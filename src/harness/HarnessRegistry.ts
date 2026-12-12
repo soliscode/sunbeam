@@ -118,6 +118,19 @@ export class HarnessRegistry implements vscode.Disposable {
     return this.definitions;
   }
 
+  /** The harnesses new sessions may use: all but those disabled in the settings (#160). */
+  getEnabled(): readonly HarnessDefinition[] {
+    return this.definitions.filter((d) => !d.disabled);
+  }
+
+  /** Why `id` may not start a new session (#160), else undefined. Unknown ids are left to the launch. */
+  startBlocked(id: string): string | undefined {
+    const def = this.get(id);
+    return def?.disabled
+      ? `${def.displayName} is disabled. Turn it on in Manage Harnesses to start new sessions with it.`
+      : undefined;
+  }
+
   get(id: string): HarnessDefinition | undefined {
     return this.definitions.find((d) => d.id === id);
   }

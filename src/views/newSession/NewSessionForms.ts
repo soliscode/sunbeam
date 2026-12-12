@@ -351,7 +351,7 @@ export class NewSessionForms implements vscode.Disposable {
       if (recent.length < 5 && (await isDirectory(cwd))) recent.push(cwd);
     }
     return {
-      harnesses: registry.getAll(),
+      harnesses: registry.getEnabled(),
       recentHarnesses: Array.isArray(stored)
         ? stored.filter((s): s is string => typeof s === 'string')
         : [],

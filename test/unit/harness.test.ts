@@ -213,6 +213,171 @@ suite('harness resolution', () => {
     assert.match(defs[1]!.launchError!, /Registry is not available/);
   });
 
+  test('a registryId entry launches that ACP Registry agent, with overrides (#160)', () => {
+    const registry: RegistryDocument = {
+      agents: [
+        ...REGISTRY.agents,
+        {
+          id: 'opencode',
+          name: 'OpenCode',
+          version: '1.2.3',
+          description: 'Open source coding agent',
+          icon: 'https://example.invalid/opencode.svg',
+          distribution: {
+            binary: {
+              'darwin-aarch64': {
+                archive: 'https://example.invalid/oc.zip',
+                cmd: './opencode',
+                args: ['acp'],
+              },
+            },
+          },
+        },
+        {
+          id: 'gemini',
+          name: 'Gemini CLI',
+          distribution: { npx: { package: '@google/gemini-cli@1', args: ['--acp'] } },
+        },
+      ],
+    };
+    const warnings: string[] = [];
+    const defs = buildHarnessDefinitions(
+      registry,
+      [
+        { id: 'opencode', registryId: 'opencode' },
+        {
+          id: 'gem',
+          registryId: ' gemini ',
+          displayName: 'Gemini',
+          args: ['--acp', '--yolo'],
+          env: { GEMINI_API_KEY: '${env:GEMINI_API_KEY}' },
+          presets: [{ id: 'p', label: 'P', configOptions: {} }],
+        },
+        { id: 'gone', registryId: 'no-such-agent' },
+        {
+          id: 'own',
+          registryId: 'gemini',
+          command: '/usr/local/bin/gemini',
+          args: ['--experimental-acp'],
+        },
+        { id: 'plain' },
+        { id: 'odd', registryId: 42, command: 'odd-acp' },
+      ],
+      'darwin-aarch64',
+      (m) => warnings.push(m),
+    );
+    const byId = new Map(defs.map((d) => [d.id, d]));
+    const oc = byId.get('opencode')!;
+    assert.equal(oc.source, 'registry');
+    assert.equal(oc.displayName, 'OpenCode', 'the registry name');
+    assert.equal(oc.builtin, undefined);
+    assert.equal(oc.install?.cmd, './opencode', 'a registry binary, installed on first use');
+    assert.deepEqual(oc.install.args, ['acp']);
+    assert.equal(
+      oc.registry?.iconUrl,
+      'https://example.invalid/opencode.svg',
+      'the chat tab uses it',
+    );
+    assert.equal(oc.registry.version, '1.2.3');
+    assert.equal(oc.registry.distributionKind, 'binary');
+
+    const gem = byId.get('gem')!;
+    assert.equal(gem.displayName, 'Gemini', 'the settings name wins');
+    assert.equal(gem.source, 'settings', 'a partial override, as for a built-in');
+    assert.deepEqual(gem.launch?.args, ['--acp', '--yolo'], 'args replace the registry args');
+    assert.deepEqual(gem.launch.env, { GEMINI_API_KEY: '${env:GEMINI_API_KEY}' });
+    assert.equal(gem.registry?.agentId, 'gemini', 'the id is trimmed');
+    assert.deepEqual(
+      gem.startPresets?.map((p) => p.id),
+      ['p'],
+    );
+
+    const gone = byId.get('gone')!;
+    assert.equal(gone.launch, undefined);
+    assert.match(gone.launchError!, /"no-such-agent" is not listed in the ACP Registry/);
+
+    const own = byId.get('own')!;
+    assert.deepEqual(
+      [own.launch?.command, ...(own.launch?.args ?? [])],
+      ['/usr/local/bin/gemini', '--experimental-acp'],
+    );
+    assert.equal(own.source, 'settings');
+
+    assert.match(
+      byId.get('plain')!.launchError!,
+      /no command/,
+      'no registryId: a custom harness, as before',
+    );
+    assert.equal(byId.get('odd')!.source, 'custom');
+    assert.deepEqual(warnings, [
+      'sunbeam.harnesses["odd"].registryId: expected an ACP Registry agent id; ignored.',
+    ]);
+
+    const offline = buildHarnessDefinitions(
+      undefined,
+      [{ id: 'opencode', registryId: 'opencode' }],
+      undefined,
+    );
+    assert.match(offline.at(-1)!.launchError!, /Registry is not available/);
+  });
+
+  test('a registry agent without a build for this platform has a launch error, not an exception (#160)', () => {
+    const registry: RegistryDocument = {
+      agents: [
+        {
+          id: 'kiro',
+          name: 'Kiro',
+          distribution: {
+            binary: { 'linux-x86_64': { archive: 'https://example.invalid/k.zip', cmd: './kiro' } },
+          },
+        },
+      ],
+    };
+    const [def] = buildHarnessDefinitions(
+      registry,
+      [{ id: 'kiro', registryId: 'kiro' }],
+      'windows-x86_64',
+    ).slice(-1);
+    assert.equal(def!.launch, undefined);
+    assert.equal(def!.install, undefined);
+    assert.equal(
+      def!.launchError,
+      'No Kiro binary is published for this platform (windows-x86_64).',
+    );
+  });
+
+  test('"enabled": false disables built-in, registry and custom harnesses; other values are warned about (#160)', () => {
+    const warnings: string[] = [];
+    const defs = buildHarnessDefinitions(
+      REGISTRY,
+      [
+        { id: 'codex', enabled: false },
+        { id: 'claude-agent', enabled: true },
+        { id: 'mine', command: 'mine-acp', enabled: false },
+        { id: 'cx', registryId: 'codex-acp', enabled: false },
+        { id: 'antigravity', enabled: 'no', registryId: 'x' },
+      ],
+      'darwin-aarch64',
+      (m) => warnings.push(m),
+    );
+    const byId = new Map(defs.map((d) => [d.id, d]));
+    assert.equal(byId.get('codex')!.disabled, true);
+    assert.equal(
+      byId.get('codex')!.launch?.command,
+      'npx',
+      'still launchable: its sessions reconnect',
+    );
+    assert.equal(byId.get('codex')!.builtin, true);
+    assert.equal(byId.get('claude-agent')!.disabled, undefined);
+    assert.equal(byId.get('mine')!.disabled, true);
+    assert.equal(byId.get('cx')!.disabled, true);
+    assert.equal(byId.get('antigravity')!.disabled, undefined);
+    assert.deepEqual(warnings, [
+      'sunbeam.harnesses["antigravity"].registryId: ignored on a built-in harness.',
+      'sunbeam.harnesses["antigravity"].enabled: expected true or false; ignored.',
+    ]);
+  });
+
   test('settings env overrides the built-in default env (#53)', () => {
     const defs = buildHarnessDefinitions(
       REGISTRY,

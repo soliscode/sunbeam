@@ -11,7 +11,7 @@ export type SettingsScope = 'user' | 'workspace';
 export interface HarnessView {
   id: string;
   name: string;
-  /** Built-in harnesses (ACP Registry or local CLI) can be configured but not removed. */
+  /** Built-in harnesses (overview D3) can be configured but not removed; registry harnesses (#160) can. */
   builtin: boolean;
   /** How it launches now, or why it cannot. */
   command?: string | undefined;

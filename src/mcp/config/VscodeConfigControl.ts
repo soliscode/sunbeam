@@ -48,7 +48,7 @@ export class VscodeConfigControl implements ConfigControlPort {
     return this.d.registry.getAll().map((h) => ({
       id: h.id,
       name: h.displayName,
-      builtin: h.source !== 'custom',
+      builtin: h.builtin === true,
       command: h.launch?.command,
       args: h.launch?.args ?? [],
       envNames: Object.keys(h.launch?.env ?? {}),

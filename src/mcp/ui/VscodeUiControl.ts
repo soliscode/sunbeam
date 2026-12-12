@@ -31,7 +31,7 @@ import {
 export interface VscodeUiControlDeps {
   store: SessionStore;
   sessions: Pick<SessionService, 'rename' | 'setArchived' | 'setGroup'>;
-  registry: Pick<HarnessRegistry, 'getAll' | 'get'>;
+  registry: Pick<HarnessRegistry, 'getEnabled' | 'get'>;
   library: PromptLibrary;
   editors: Pick<PromptLibraryEditors, 'propose'>;
   links: Pick<LinkService, 'openLocation' | 'openFileDiff' | 'openAllChanges' | 'openBranchGraph'>;
@@ -136,7 +136,7 @@ export class VscodeUiControl implements UiControlPort {
   }
 
   harnesses(): HarnessChoice[] {
-    return this.d.registry.getAll().map((h) => ({
+    return this.d.registry.getEnabled().map((h) => ({
       id: h.id,
       name: h.displayName,
       presets: (h.startPresets ?? []).map((p) => ({ id: p.id, label: p.label })),

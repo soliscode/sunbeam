@@ -145,6 +145,53 @@ function mcpSetting(
   return { mcpServers: s.mcpServers ?? def.mcpServers, readMcpJson };
 }
 
+/** A settings entry's `enabled` (#160): `false` disables the harness; anything but a boolean is warned about. */
+function disabledSetting(
+  s: HarnessSetting,
+  warn: (message: string) => void,
+): Pick<HarnessDefinition, 'disabled'> {
+  if (s.enabled === false) return { disabled: true };
+  if (s.enabled !== undefined && s.enabled !== true)
+    warn(`sunbeam.harnesses["${s.id}"].enabled: expected true or false; ignored.`);
+  return {};
+}
+
+/** A settings entry's `registryId` (#160), trimmed; anything but a non-empty string is warned about. */
+function registryIdSetting(s: HarnessSetting, warn: (message: string) => void): string | undefined {
+  if (typeof s.registryId === 'string' && s.registryId.trim()) return s.registryId.trim();
+  if (s.registryId !== undefined)
+    warn(`sunbeam.harnesses["${s.id}"].registryId: expected an ACP Registry agent id; ignored.`);
+  return undefined;
+}
+
+/** What the harness takes from its registry entry: the launch (or why there is none) and the registry info. */
+function fromRegistry(
+  agent: RegistryAgent,
+  platform: string | undefined,
+  env: Readonly<Record<string, string>> | undefined,
+): Pick<HarnessDefinition, 'launch' | 'install' | 'launchError' | 'registry'> {
+  const r = resolveRegistryLaunch(agent, platform);
+  return {
+    launch: r.launch && { ...r.launch, env: mergeEnv(r.launch.env, env) },
+    install: r.install && { ...r.install, env: mergeEnv(r.install.env, env) },
+    launchError: r.error,
+    registry: {
+      agentId: agent.id,
+      version: agent.version,
+      description: agent.description,
+      iconUrl: agent.icon,
+      distributionKind: r.kind,
+    },
+  };
+}
+
+/** Why a harness has no registry launch: the agent is missing, or there is no registry at all. */
+function notInRegistry(name: string, registry: RegistryDocument | undefined): string {
+  return registry
+    ? `${name} is not listed in the ACP Registry.`
+    : 'The ACP Registry is not available yet (offline and no cached copy).';
+}
+
 /** Merges env maps left to right; undefined when the result is empty. */
 function mergeEnv(
   ...envs: (Readonly<Record<string, string>> | undefined)[]
@@ -250,28 +297,11 @@ export function buildHarnessDefinitions(
       displayName: b.displayName,
       icon: b.icon,
       source: 'registry',
+      builtin: true,
       startPresets: [...(b.presets ?? [])],
     };
-    if (agent) {
-      const r = resolveRegistryLaunch(agent, platform);
-      def = {
-        ...def,
-        launch: r.launch && { ...r.launch, env: mergeEnv(r.launch.env, b.env) },
-        install: r.install && { ...r.install, env: mergeEnv(r.install.env, b.env) },
-        launchError: r.error,
-        registry: {
-          agentId: agent.id,
-          version: agent.version,
-          description: agent.description,
-          iconUrl: agent.icon,
-          distributionKind: r.kind,
-        },
-      };
-    } else {
-      def.launchError = registry
-        ? `${b.displayName} is not listed in the ACP Registry.`
-        : 'The ACP Registry is not available yet (offline and no cached copy).';
-    }
+    if (agent) def = { ...def, ...fromRegistry(agent, platform, b.env) };
+    else def.launchError = notInRegistry(b.displayName, registry);
     const localCommand = b.localCli && localCommands[b.id];
     if (b.localCli) def.launchVariant = 'registry';
     if (b.localCli && localCommand) {
@@ -299,13 +329,38 @@ export function buildHarnessDefinitions(
     }
     const s = settingsById.get(b.id);
     if (s) {
-      def = applySetting(def, s, warn, b.env);
+      // A built-in already names its registry agent; `registryId` is checked but not used (#160).
+      if (registryIdSetting(s, warn))
+        warn(`sunbeam.harnesses["${b.id}"].registryId: ignored on a built-in harness.`);
+      def = { ...applySetting(def, s, warn, b.env), ...disabledSetting(s, warn) };
       settingsById.delete(b.id);
     }
     result.push(def);
   }
 
   for (const s of settingsById.values()) {
+    const registryId = registryIdSetting(s, warn);
+    if (registryId) {
+      // A registry harness (#160): launched like a built-in from the agent's registry distribution; the entry's
+      // `command`, `args`, `env` and `cwdPolicy` override that launch as for a built-in.
+      const agent = findRegistryAgent(registry, [registryId]);
+      let def: HarnessDefinition = {
+        id: s.id.trim(),
+        displayName: agent?.name ?? registryId,
+        icon: 'hubot',
+        source: 'registry',
+        startPresets: [],
+      };
+      if (agent) def = { ...def, ...fromRegistry(agent, platform, undefined) };
+      else
+        def = {
+          ...def,
+          registry: { agentId: registryId },
+          launchError: notInRegistry(`ACP Registry agent "${registryId}"`, registry),
+        };
+      result.push({ ...applySetting(def, s, warn), ...disabledSetting(s, warn) });
+      continue;
+    }
     const def: HarnessDefinition = {
       id: s.id.trim(),
       displayName: s.displayName ?? s.id,
@@ -327,7 +382,7 @@ export function buildHarnessDefinitions(
     } else {
       def.launchError = `Custom harness "${s.id}" has no command configured.`;
     }
-    result.push(def);
+    result.push({ ...def, ...disabledSetting(s, warn) });
   }
   return result;
 }
