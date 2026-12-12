@@ -214,8 +214,9 @@ suite('Chat view (integration)', function () {
     // #108: every button has a hover tooltip: header, composer, transcript and the pending card.
     assert.deepEqual(rendered()?.untitledButtons, [], 'buttons without a tooltip');
     const pending = items().find((i) => i.kind === 'permission');
+    assert.ok(pending?.cardStyle, 'the pending permission is drawn as a card');
     assert.notEqual(
-      pending?.cardStyle?.background,
+      pending.cardStyle.background,
       rendered()?.theme.background,
       'a pending permission keeps the widget background',
     );
@@ -227,7 +228,7 @@ suite('Chat view (integration)', function () {
     assert.equal(card?.oneLine, true, 'answered: one line like a tool call (#162)');
   });
 
-  test('tool-call cards use the chat background and the theme panel border; other cards do not (#57)', async () => {
+  test('tool-call and answered permission cards use the chat background and the theme panel border (#57, #162)', async () => {
     api.chat.open(sessionId);
     await waitFor(() => items().some((i) => i.kind === 'tool'), 10_000, 'tool cards');
     const theme = rendered()!.theme;

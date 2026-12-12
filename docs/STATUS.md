@@ -481,8 +481,9 @@ Branch: `feature/162-permission-tool-cards`. The scope grew from "collapse answe
   fold whatever the outcome, and pending ones keep their card, like failed tool calls. The line counts them
   separately, and parts that are zero are left out.
 - Own decisions: a pending permission stays visible inside its run and does not split it. When no tool call is
-  running or pending, the group line shows the title of the pending permission (rare, because the agent usually
-  reports the tool call first). Test mode reports `expanded`, `oneLine` and `hidden` for permission items.
+  running or pending, the group line shows the title of the pending permission with a shield icon instead of the
+  spinner (rare, because the agent usually reports the tool call first). Test mode reports `expanded`, `oneLine`
+  and `hidden` for permission items.
 - **Tests:** unit tests in `toolGroups.test.ts`. The integration suite `chatToolCalls.test.ts` covers the
   pending card staying visible, the count, folding, the compact card, its style, expand/collapse and the open state
   surviving a re-render. `chat.test.ts` now expects the answered card in tool style and the pending one in

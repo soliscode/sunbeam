@@ -19,6 +19,8 @@ export interface ToolGroup {
   ids: string[];
   /** The title of the tool running now (else of a permission request waiting for an answer); absent when none. */
   running?: string | undefined;
+  /** `running` names a permission request waiting for the user, not a tool call under way (#162). */
+  waiting: boolean;
   /** The run's tool calls. */
   total: number;
   /** The run's permission requests (#162). */
@@ -59,6 +61,7 @@ function group(run: ToolRow[]): ToolGroup {
   return {
     ids: run.map((r) => r.id),
     running: tool ? tool.title || 'Tool call' : asking ? asking.title || 'Permission' : undefined,
+    waiting: !tool && !!asking,
     total: tools.length,
     permissions: permissions.length,
     failed: tools.filter((r) => r.status === 'failed').length,

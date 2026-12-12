@@ -103,9 +103,14 @@ suite('hidden tool calls (#81)', () => {
       'the tool waiting for permission wins',
     );
     assert.equal(
-      toolGroups([t('a', 'completed'), perm('p', 'pending', 'Allow edit?')])[0]?.running,
-      'Allow edit?',
+      toolGroups([t('a', 'pending', 'Edit x'), perm('p', 'pending')])[0]?.waiting,
+      false,
+      'a tool call is under way',
     );
+    const [asking] = toolGroups([t('a', 'completed'), perm('p', 'pending', 'Allow edit?')]);
+    assert.ok(asking);
+    assert.equal(asking.running, 'Allow edit?');
+    assert.equal(asking.waiting, true, 'waiting for the user: no spinner');
     assert.equal(toolGroups([perm('p', 'answered')])[0]?.running, undefined);
   });
 

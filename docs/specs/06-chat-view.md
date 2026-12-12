@@ -62,10 +62,11 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     permission requests (#162; any other item ends a run, except walkthroughs and plan cards hidden by their
     toggle, #122) is one line before the run instead of its cards. While a tool call runs, the line shows its
     title, cut to fit with an ellipsis, and the next one replaces it; a permission request waiting for an answer
-    with no tool call under way shows its title instead. When none runs, the line shows the counts: "5 tool calls,
-    2 permissions, 1 failure" ("1 tool call", "1 permission", "2 failures"; parts that are zero are left out).
-    Failed tool calls and pending permission requests keep their card; answered permission requests (any outcome)
-    fold like tool calls. The setting applies at once to the whole history of every open chat.
+    with no tool call under way shows its title instead, with a shield icon and no spinner. When none runs, the
+    line shows the counts: "5 tool calls, 2 permissions, 1 failure" ("1 tool call", "1 permission", "2 failures";
+    parts that are zero are left out). Failed tool calls and pending permission requests keep their card; answered
+    permission requests (any outcome) fold like tool calls. The setting applies at once to the whole history of
+    every open chat.
   - Expandable tool call groups (#118): each group line is a toggle with a chevron (▸ collapsed, ▾ expanded),
     focusable, Enter (keydown) and Space (keyup) toggle it once as on a native button, `aria-expanded` set.
     Expanded, the run's cards show under it in order, each compact (collapsed) and individually openable; a failed

@@ -585,7 +585,8 @@ function applyToolVisibility(): void {
     // Kept under each of the run's tool calls, so it survives the run starting at another one (trimmed history).
     if (stored !== undefined) for (const id of g.ids) ctx.open.set(groupKey(id), stored);
     const text = g.running ?? groupSummary(g);
-    const state = g.running ? 'running' : 'done';
+    // Waiting for the user's answer to a permission request (#162) is not work in progress: no spinner.
+    const state = g.waiting ? 'waiting' : g.running ? 'running' : 'done';
     // Rebuilt only when its text or state changes, so the spinner keeps turning; a toggle swaps only the chevron.
     if (line.dataset['text'] !== text || line.dataset['state'] !== state) {
       line.dataset['text'] = text;
@@ -593,7 +594,7 @@ function applyToolVisibility(): void {
       line.dataset['builds'] = String(Number(line.dataset['builds'] ?? 0) + 1);
       line.replaceChildren(
         icon('chevron-right', 'chevron'),
-        icon(g.running ? 'loading~spin' : 'tools'),
+        icon(state === 'waiting' ? 'shield' : state === 'running' ? 'loading~spin' : 'tools'),
         h('span', { class: 'tool-group-text' }, text),
       );
       line.removeAttribute('aria-expanded'); // set below, with the chevron of the new content
