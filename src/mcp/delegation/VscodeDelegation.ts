@@ -120,7 +120,8 @@ export class VscodeDelegation implements DelegationPort {
       );
     this.starting.set(callerId, (this.starting.get(callerId) ?? 0) + 1);
     try {
-      return await this.launch(callerId, caller.record, request);
+      // Taken now: closing the caller while the worktree is created must stop the launch.
+      return await this.launch(callerId, caller.record, request, caller.connected);
     } finally {
       const left = (this.starting.get(callerId) ?? 1) - 1;
       if (left > 0) this.starting.set(callerId, left);
@@ -132,6 +133,7 @@ export class VscodeDelegation implements DelegationPort {
     callerId: string,
     record: SessionLive['record'],
     request: DelegateRequest,
+    callerConnected: boolean,
   ): Promise<{ delegateId: string; done: Promise<DelegateTurnResult> }> {
     const { cwd: callerCwd, additionalDirectories } = record;
     const place = request.worktree
@@ -147,6 +149,7 @@ export class VscodeDelegation implements DelegationPort {
         origin: place.origin,
         title: request.title ?? request.prompt,
         prompt: request.prompt,
+        callerConnected,
       });
     } catch (err) {
       const { origin } = place;

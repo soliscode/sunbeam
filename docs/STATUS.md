@@ -471,10 +471,15 @@ Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions a
     the worktree, never forced, and its branch, still at the source tip); the tool error says what happened. A
     delegate that started and was then closed (its caller closed meanwhile) keeps its record, so cleanup offers it.
     The rollback moved to `WorktreeService.rollBackNew`, shared with the New Session form.
+  - A caller closed or archived while its delegate's worktree was created could still get the delegate (P1):
+    `DelegateSessions.start` took the caller's state only after the worktree existed. `VscodeDelegation` takes it
+    when the request comes in and passes it as `DelegateStart.callerConnected`; `start` refuses a caller that
+    ended since, before launching, and the worktree goes through the same confirmed rollback.
 - **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; the group on the host, off at the next
   request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:
   in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`; parallel calls: the cap, distinct
-  branches, an untracked folder; a failed launch with the worktree kept, then removed).
+  branches, an untracked folder; a failed launch with the worktree kept, then removed; the caller closed during
+  worktree creation).
 
 ## #29 — Cross-harness delegation (PR A of 2: delegate sessions) 🚧
 

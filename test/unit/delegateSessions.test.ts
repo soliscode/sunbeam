@@ -319,6 +319,19 @@ suite('Delegate sessions (#29, mock agent)', function () {
     assert.deepEqual(delegatesOf(r.store, deleted.id), []);
   });
 
+  test('a caller that was connected at the request but closed before start gets no delegate', async () => {
+    r = rig(kv, path.join(dir, '.cache'));
+    const caller = await r.service.startSession('temp-no-marker', dir);
+    await r.service.close(caller.id);
+    const before = r.store.topLevel().length;
+    await assert.rejects(
+      r.delegates.start({ ...start(caller.id), callerConnected: true }),
+      /caller session was closed; the delegate was not started/,
+    );
+    assert.equal(r.store.topLevel().length, before, 'no session was started');
+    assert.deepEqual(r.launches, ['temp-no-marker'], 'no agent was launched');
+  });
+
   test('Cancel during a startup command cancels the turn: no further command, no prompt', async () => {
     r = rig(kv, path.join(dir, '.cache'), { startup: ['/one', '/two'] });
     const caller = await r.service.startSession('temp-no-marker', dir);

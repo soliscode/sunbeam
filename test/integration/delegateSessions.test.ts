@@ -319,4 +319,48 @@ suite('Delegate sessions (integration, #29)', function () {
       await api.sessions.close(caller);
     }
   });
+
+  test("a caller closed while its delegate's worktree is created gets no delegate", async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo4');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    const caller = (await api.sessions.startSession('mock-delegate-caller', repo)).id;
+    // The user closes the caller while git creates the worktree.
+    const create = api.worktrees.create.bind(api.worktrees);
+    api.worktrees.create = async (options) => {
+      await api.sessions.close(caller);
+      return create(options);
+    };
+    prompter.reset();
+    prompter.confirmAnswer = true;
+    try {
+      await assert.rejects(
+        api.delegation.start(caller, {
+          harnessId: 'mock-delegate-codex',
+          prompt: 'Write delegated.txt.',
+          title: 'Late',
+          worktree: true,
+        }),
+        /caller session was closed; the delegate was not started.*was removed/s,
+      );
+    } finally {
+      api.worktrees.create = create;
+      prompter.reset();
+    }
+    assert.deepEqual(api.delegation.delegates(caller), [], 'no delegate');
+    assert.equal(
+      git(repo, 'worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((l) => l.startsWith('worktree ')).length,
+      1,
+      'the worktree was removed after the user agreed',
+    );
+  });
 });
