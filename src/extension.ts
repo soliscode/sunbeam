@@ -57,6 +57,7 @@ import { type ConnectionIssue } from './model/types';
 import { DEFAULT_TEMPORARY_KEEP, TemporarySessions } from './model/TemporarySessions';
 import { DelegateSessions } from './model/DelegateSessions';
 import { TemporaryRuns } from './chat/temporaryRuns';
+import { ConsistentMemento } from './util/consistentMemento';
 
 /** Returned from `activate` so integration tests can drive the extension without UI. */
 export interface SunbeamApi {
@@ -123,6 +124,10 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   context.subscriptions.push(log);
   const version = (context.extension.packageJSON as { version?: string }).version ?? '0.0.0';
   log.info(`Sunbeam ${version} activated (${vscode.env.appName} ${vscode.version})`);
+  // #184: VS Code can lose overlapping globalState writes; every module writes through this wrapper.
+  const globalState = new ConsistentMemento(context.globalState, (key, attempt) => {
+    log.warn(`globalState "${key}" was overwritten by an older value; writing again (${attempt}).`);
+  });
 
   const registry = new HarnessRegistry(context.globalStorageUri.fsPath, log);
   context.subscriptions.push(registry);
@@ -173,12 +178,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     logger: log,
     files: new VscodeFileAccess(),
     broker,
-    authHandler: createAuthHandler(context.globalState, (message) => {
+    authHandler: createAuthHandler(globalState, (message) => {
       log.info(message);
     }),
     clientInfo: { name: 'sunbeam', title: 'Sunbeam', version },
   });
-  const mcpSettings = new McpServerSettings(registry, log, context.globalState);
+  const mcpSettings = new McpServerSettings(registry, log, globalState);
   // Built-in Sunbeam MCP server (#66): IDE context tools; never in untrusted workspaces.
   const ideContext = new VscodeIdeContext();
   const loopback = new LoopbackMcpServer(log);
@@ -316,7 +321,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
 
   // Prompt Library (#131): the user library syncs with Settings Sync.
   context.globalState.setKeysForSync([USER_LIBRARY_KEY]);
-  const promptLibrary = new PromptLibrary({ globalState: context.globalState, log });
+  const promptLibrary = new PromptLibrary({ globalState, log });
   context.subscriptions.push(promptLibrary);
   const selection = new SelectionService();
   const links = new DefaultLinkService(store, gitService, log);
@@ -535,7 +540,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     log,
     worktrees,
     workspaceState: context.workspaceState,
-    globalState: context.globalState,
+    globalState,
     extensionUri: context.extensionUri,
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
     temporary: { cancel: (id) => temps.cancel(id), delete: (id) => temps.delete(id) },
@@ -628,7 +633,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       );
     }),
     vscode.commands.registerCommand('sunbeam.forgetAuthMethods', () =>
-      forgetAuthMethods(context.globalState, (id) => registry.get(id)?.displayName),
+      forgetAuthMethods(globalState, (id) => registry.get(id)?.displayName),
     ),
     vscode.commands.registerCommand('sunbeam.refreshRegistry', async () => {
       const result = await registry.refresh(true);
