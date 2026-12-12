@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { type InfoElement } from '../../src/views/InfoTreeProvider';
+import { type ChangedFile, type GitService } from '../../src/git/GitService';
+import { SessionStore } from '../../src/model/SessionStore';
+import { infoFileUri, InfoFileDecorations } from '../../src/views/FileDecorations';
+import { type InfoElement, InfoTreeProvider } from '../../src/views/InfoTreeProvider';
+import { SelectionService } from '../../src/views/SelectionService';
 import { INTERNAL_CLICK, type SessionsElement } from '../../src/views/SessionsTreeProvider';
-import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
+import { MemoryLogger, MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
 import { codiconOf } from '../support/treeIcons';
 import { ensureRepo, ensureWorktree } from '../support/gitRepo';
 import { mockLaunch } from '../support/mockAgent';
@@ -468,5 +474,88 @@ suite('Session Info panel (integration)', () => {
       branch?.children.map((r) => [r.label, r.description, r.contextValue]),
       [['main', 'base: main', 'sunbeam.info.branch']],
     );
+  });
+});
+
+suite('Modified Files letters (integration, #175)', () => {
+  /** A promise resolved from outside: one git read the test finishes when it wants. */
+  interface Pending {
+    resolve(changes: ChangedFile[]): void;
+  }
+
+  test('only the newest read sets the letters, and a removed session loses them', async () => {
+    const cwd = await fs.realpath(os.tmpdir());
+    const file = path.join(cwd, 'sunbeam-175.txt');
+    const id = `letters-${Date.now()}`;
+    const at = new Date().toISOString();
+    const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });
+    store.addSession(
+      {
+        id,
+        harnessId: 'mock',
+        cwd,
+        additionalDirectories: [],
+        archived: false,
+        createdAt: at,
+        lastSeenAt: at,
+      },
+      { connected: false },
+    );
+    store.recordFileWrite(id, file);
+    store.flush();
+    const selection = new SelectionService();
+    selection.set(id);
+    // Git reads finish in the order the test chooses.
+    const reads: Pending[] = [];
+    const git = {
+      branchInfo: () => Promise.resolve(undefined),
+      workingChanges: () =>
+        new Promise<ChangedFile[]>((resolve) => {
+          reads.push({ resolve });
+        }),
+    };
+    const decorations = new InfoFileDecorations();
+    const provider = new InfoTreeProvider(
+      store,
+      selection,
+      // A stub with only the methods the agent view reads; the provider's type is the whole service.
+      git as unknown as GitService,
+      decorations,
+      () => false,
+    );
+    const letter = () => decorations.provideFileDecoration(infoFileUri(id, file))?.badge;
+    const section: InfoElement = { type: 'section', nodeId: id, section: 'files' };
+    try {
+      // Two overlapping reads: the older one (before a commit) finishes last. Each awaits a folder check before
+      // git, so the newer one starts once the older one waits on git: `reads` is then in call order.
+      const older = provider.getChildren(section);
+      await waitFor(() => reads.length === 1, 5_000, 'older read waits on git');
+      const newer = provider.getChildren(section);
+      await waitFor(() => reads.length === 2, 5_000, 'newer read waits on git');
+      reads[1]!.resolve([]);
+      await newer;
+      assert.equal(letter(), undefined, 'the newest read: clean');
+      reads[0]!.resolve([{ path: file, status: 'M' }]);
+      await older;
+      assert.equal(letter(), undefined, 'the older read finishing last sets nothing');
+
+      // A read sets the letter; removing the session drops it, and a read still running sets nothing.
+      const current = provider.getChildren(section);
+      await waitFor(() => reads.length === 3, 5_000, 'third read started');
+      reads[2]!.resolve([{ path: file, status: 'M' }]);
+      await current;
+      assert.equal(letter(), 'M');
+      const late = provider.getChildren(section);
+      await waitFor(() => reads.length === 4, 5_000, 'fourth read started');
+      store.removeSession(id);
+      store.flush();
+      await waitFor(() => letter() === undefined, 5_000, 'letters of the removed session dropped');
+      reads[3]!.resolve([{ path: file, status: 'M' }]);
+      await late;
+      assert.equal(letter(), undefined, 'a read finishing after the removal sets nothing');
+    } finally {
+      provider.dispose();
+      decorations.dispose();
+    }
   });
 });
