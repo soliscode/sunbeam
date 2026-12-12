@@ -67,6 +67,12 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-12 — Answered permissions behave like tool calls (chat spec §2, §5; #162)
+
+- §2: answered permission cards have the tool-call card style; hidden tool calls fold answered permission requests
+  into the run, count them ("5 tool calls, 2 permissions, 1 failure", zero parts left out) and keep pending ones.
+- §5: answered permission cards are compact one-line cards that expand to their details.
+
 ### 2026-12-12 — Green Quota bars (overview §6.2a; #191)
 
 - §6.2a: a normal meter's bar is green (`charts.green`), on a neutral track for every state.
@@ -461,6 +467,30 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #162 — Answered permissions behave like tool calls ✅
+
+Branch: `feature/162-permission-tool-cards`. The scope grew from "collapse answered permission cards" to
+"treat them like tool cards". Decisions by the user on 2026-12-12 are recorded on #162.
+
+- **Shown tool calls:** an answered permission (any outcome, including cancelled or "Not answered") is a compact card
+  in the tool-card style, collapsed by default. It takes one line: shield, title cut with an ellipsis (full title on
+  hover) and outcome. It expands to the tool title, description and input summary (`collapsible`, key
+  `<id>/details`). When there are no details it is a plain row without a chevron.
+- **Hidden tool calls:** in `toolGroups.ts`, permission requests join the run and no longer split it. Answered ones
+  fold whatever the outcome, and pending ones keep their card, like failed tool calls. The line counts them
+  separately, and parts that are zero are left out.
+- Own decisions: a pending permission stays visible inside its run and does not split it. When no tool call is
+  running or pending, the group line shows the title of the pending permission with a shield icon instead of the
+  spinner (rare, because the agent usually reports the tool call first). Test mode reports `expanded`, `oneLine`
+  and `hidden` for permission items.
+- Review fix: the outcome is the agent's option label and can be long. On one line it is cut with an ellipsis,
+  takes at most half the line and shows in full on hover (and wraps when the card is open). The title keeps a
+  3em minimum, so a long label can no longer squeeze it to nothing or push the outcome past the card's edge.
+- **Tests:** unit tests in `toolGroups.test.ts`. The integration suite `chatToolCalls.test.ts` covers the
+  pending card staying visible, the count, folding, the compact card, its style, expand/collapse and the open state
+  surviving a re-render. `chat.test.ts` now expects the answered card in tool style and the pending one in
+  widget style. The `chat-tool-groups` mock scenario gained `rawInput` and an agent message after the first run.
 
 ## #196 — Unit tests: mocha hangs after a failure (leaked handle) ✅
 

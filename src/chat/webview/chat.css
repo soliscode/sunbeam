@@ -436,8 +436,10 @@ code {
   gap: 4px;
 }
 
-/* Tool calls blend with the chat: its background, outlined in the theme's panel border (#57). */
-.card.tool {
+/* Tool calls blend with the chat: its background, outlined in the theme's panel border (#57). Answered
+   permission requests look the same (#162). */
+.card.tool,
+.card.permission.answered {
   background: var(--vscode-editor-background);
   border-color: var(
     --vscode-panel-border,
@@ -703,6 +705,57 @@ code {
 
 .url {
   word-break: break-all;
+}
+
+/* An answered permission request (#162): one line like a collapsed tool call, the title and the outcome cut off
+   with an ellipsis (both in full on hover; an open card wraps them). The outcome (the agent's option label) takes at
+   most half the line and the title keeps some room, so a long label cannot squeeze it out. A plain row (no details)
+   indents like a summary. */
+.permission.answered > .collapsible:not([open]) > summary,
+.permission-row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.permission-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 1em;
+}
+
+.permission.answered .request-title {
+  margin-bottom: 0;
+}
+
+.permission.answered > .collapsible:not([open]) > summary .request-title,
+.permission-row .request-title {
+  flex: 0 1 auto;
+  min-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.permission.answered > .collapsible:not([open]) > summary .outcome,
+.permission-row .outcome {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.permission.answered > .collapsible > summary::before,
+.permission.answered > .collapsible > summary > .codicon,
+.permission-row > .codicon {
+  flex-shrink: 0;
+}
+
+.permission.answered .outcome {
+  margin: 0 0 0 auto;
+  padding-left: 8px;
 }
 
 .elicitation-qa > summary .request-title {

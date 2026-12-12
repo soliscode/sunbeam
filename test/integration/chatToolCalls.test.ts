@@ -18,6 +18,7 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
   const items = () => rendered()?.items ?? [];
   const tool = (title: string) => items().find((i) => i.kind === 'tool' && i.text.includes(title));
   const groups = () => rendered()?.toolGroups ?? [];
+  const permission = () => items().find((i) => i.kind === 'permission');
 
   async function click(selector: string): Promise<void> {
     await waitFor(() => rendered() !== undefined, 10_000, 'chat rendered');
@@ -64,6 +65,7 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     await waitFor(() => items().some((i) => i.kind === 'permission'), 10_000, 'permission card');
     assert.equal(tool('Read alpha.txt')?.hidden, false);
     assert.equal(tool('--mode production')?.hidden, false);
+    assert.equal(permission()?.hidden, false);
     assert.deepEqual(groups(), []);
     assert.deepEqual(rendered()?.toolToggle, {
       pressed: true,
@@ -92,6 +94,8 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     assert.equal(line.truncated, true, 'cut to fit');
     assert.equal(line.before, tool('Read alpha.txt')?.id, 'placed before the run');
     assert.equal(line.expanded, false, 'collapsed at first');
+    assert.equal(permission()?.hidden, false, 'a pending permission keeps its card (#162)');
+    assert.match(permission()?.text ?? '', /Allow.*Reject/, 'with its buttons');
   });
 
   test('a running line expands too (#118): its cards show, compact', async () => {
@@ -118,13 +122,16 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     await waitFor(() => groups().every((g) => !g.running), 5000, 'nothing running');
     assert.deepEqual(
       groups().map((g) => g.text),
-      ['2 tool calls', '4 tool calls, 1 failure', '1 tool call'],
+      ['2 tool calls, 1 permission', '4 tool calls, 1 failure', '1 tool call'],
+      'the answered permission joins its run (#162)',
     );
     assert.equal(tool('Grep gamma')?.hidden, false, 'the failed card stays');
     for (const title of ['Read beta.txt', 'Read delta.txt', 'Read epsilon.txt', 'Read zeta.txt'])
       assert.equal(tool(title)?.hidden, true, title);
     assert.equal(groups()[0]?.expanded, true, 'the first run stays expanded after it finished');
     assert.equal(tool('--mode production')?.hidden, false);
+    assert.equal(permission()?.hidden, false, 'shown in its expanded run (#162)');
+    assert.equal(permission()?.expanded, false, 'answered: compact (#162)');
   });
 
   test('lines expand and collapse one by one; a failed card moves inside its run (#118)', async () => {
@@ -169,6 +176,7 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
     // The first run (with the build command) was opened earlier: close it again.
     await click(`.tool-group[data-group="${tool('Read alpha.txt')?.id ?? ''}"]`);
     await waitFor(() => groups()[0]?.expanded === false, 5000, 'first collapsed');
+    assert.equal(permission()?.hidden, true, 'the answered permission folds with its run (#162)');
     const build = tool('--mode production');
     assert.ok(build);
     assert.equal(build.hidden, true);
@@ -189,5 +197,42 @@ suite('Chat view, hidden tool calls (integration, #81)', function () {
         .every((i) => i.hidden === false),
     );
     assert.equal(rendered()?.toolToggle?.pressed, true);
+  });
+
+  test('an answered permission is a compact card like a tool call; it opens to its details (#162)', async () => {
+    assert.equal(permission()?.hidden, false);
+    assert.equal(permission()?.expanded, false, 'collapsed by default');
+    assert.equal(permission()?.oneLine, true, 'one line, the long title cut to fit');
+    assert.match(permission()?.text ?? '', /Allow/, 'the outcome');
+    // The agent's long option label is cut to fit and stays in the card; the title keeps room (#162 review).
+    const fit = permission()?.permissionFit;
+    assert.ok(fit, 'fit reported');
+    assert.ok(fit.titleWidth >= 20, `the title keeps room: ${fit.titleWidth}px`);
+    assert.equal(fit.outcomeInside, true, 'the outcome ends inside the card');
+    assert.equal(fit.outcomeTruncated, true, 'the long outcome is cut to fit');
+    assert.match(
+      fit.outcomeTooltip,
+      /^Allow this build command,.*grep pattern$/,
+      'in full on hover',
+    );
+    const style = permission()?.cardStyle;
+    const theme = rendered()?.theme;
+    assert.ok(style && theme);
+    assert.deepEqual(
+      style,
+      { background: theme.background, borderColor: theme.panelBorder },
+      'drawn like a tool card',
+    );
+    await click('[data-kind="permission"] summary');
+    await waitFor(() => permission()?.expanded === true, 5000, 'permission expanded');
+    // The open state survives a re-render: hide and show the tool calls again.
+    await config().update('chat.showToolCalls', false, vscode.ConfigurationTarget.Global);
+    await waitFor(() => groups().length === 3, 5000, 'group lines');
+    await config().update('chat.showToolCalls', true, vscode.ConfigurationTarget.Global);
+    await waitFor(() => groups().length === 0, 5000, 'cards shown again');
+    assert.equal(permission()?.hidden, false);
+    assert.equal(permission()?.expanded, true, 'still expanded');
+    await click('[data-kind="permission"] summary');
+    await waitFor(() => permission()?.expanded === false, 5000, 'permission collapsed');
   });
 });

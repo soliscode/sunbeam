@@ -213,14 +213,22 @@ suite('Chat view (integration)', function () {
     assert.equal(api.store.get(sessionId)?.state, 'requires_action');
     // #108: every button has a hover tooltip: header, composer, transcript and the pending card.
     assert.deepEqual(rendered()?.untitledButtons, [], 'buttons without a tooltip');
+    const pending = items().find((i) => i.kind === 'permission');
+    assert.ok(pending?.cardStyle, 'the pending permission is drawn as a card');
+    assert.notEqual(
+      pending.cardStyle.background,
+      rendered()?.theme.background,
+      'a pending permission keeps the widget background',
+    );
     await click('[data-kind="permission"] [data-option="allow-always"]');
     await waitFor(() => text().includes('permission:allow-always'), 10_000, 'agent got the answer');
     const card = items().find((i) => i.kind === 'permission');
     assert.match(card?.text ?? '', /Always allow/, 'the card shows the chosen option');
     assert.doesNotMatch(card?.text ?? '', /Reject/, 'buttons are gone');
+    assert.equal(card?.oneLine, true, 'answered: one line like a tool call (#162)');
   });
 
-  test('tool-call cards use the chat background and the theme panel border; other cards do not (#57)', async () => {
+  test('tool-call and answered permission cards use the chat background and the theme panel border (#57, #162)', async () => {
     api.chat.open(sessionId);
     await waitFor(() => items().some((i) => i.kind === 'tool'), 10_000, 'tool cards');
     const theme = rendered()!.theme;
@@ -236,12 +244,13 @@ suite('Chat view (integration)', function () {
         `tool card ${tool.id}`,
       );
     }
+    // An answered permission looks like a tool call (#162); the pending one kept the widget background
+    // (checked before it was answered).
     const permission = items().find((i) => i.kind === 'permission');
-    assert.ok(permission?.cardStyle, 'the permission card is drawn as a card');
-    assert.notEqual(
-      permission.cardStyle.background,
-      theme.background,
-      'other cards keep the widget background',
+    assert.deepEqual(
+      permission?.cardStyle,
+      { background: theme.background, borderColor: theme.panelBorder },
+      'answered permission card',
     );
   });
 

@@ -448,7 +448,14 @@ function upsertItems(items: ChatItem[]): void {
       item.id,
       item.kind === 'tool'
         ? { id: item.id, kind: item.kind, status: item.status, title: item.title }
-        : { id: item.id, kind: item.kind },
+        : item.kind === 'permission'
+          ? {
+              id: item.id,
+              kind: item.kind,
+              status: item.outcome ? 'answered' : 'pending',
+              title: item.title,
+            }
+          : { id: item.id, kind: item.kind },
     );
     const el = renderItem(ctx, item);
     const old = elements.get(item.id);
@@ -532,9 +539,10 @@ function toggleGroup(line: HTMLElement): void {
 }
 
 /**
- * Shown or hidden tool calls (#81), over the whole history. Hidden: each run of consecutive tool calls is one
- * line before the run, the tool running now (cut to fit) or, when none runs, "N tool calls, M failures";
- * failed tool calls keep their card. A line expands (#118) to show all of its run's cards, failed ones included.
+ * Shown or hidden tool calls (#81), over the whole history. Hidden: each run of consecutive tool calls and
+ * permission requests (#162) is one line before the run, the tool running now (cut to fit) or, when none runs,
+ * "N tool calls, P permissions, M failures"; failed tool calls and pending permission requests keep their card.
+ * A line expands (#118) to show all of its run's cards, failed ones included.
  */
 function applyToolVisibility(): void {
   const hide = view?.showToolCalls === false;
@@ -577,7 +585,8 @@ function applyToolVisibility(): void {
     // Kept under each of the run's tool calls, so it survives the run starting at another one (trimmed history).
     if (stored !== undefined) for (const id of g.ids) ctx.open.set(groupKey(id), stored);
     const text = g.running ?? groupSummary(g);
-    const state = g.running ? 'running' : 'done';
+    // Waiting for the user's answer to a permission request (#162) is not work in progress: no spinner.
+    const state = g.waiting ? 'waiting' : g.running ? 'running' : 'done';
     // Rebuilt only when its text or state changes, so the spinner keeps turning; a toggle swaps only the chevron.
     if (line.dataset['text'] !== text || line.dataset['state'] !== state) {
       line.dataset['text'] = text;
@@ -585,7 +594,7 @@ function applyToolVisibility(): void {
       line.dataset['builds'] = String(Number(line.dataset['builds'] ?? 0) + 1);
       line.replaceChildren(
         icon('chevron-right', 'chevron'),
-        icon(g.running ? 'loading~spin' : 'tools'),
+        icon(state === 'waiting' ? 'shield' : state === 'running' ? 'loading~spin' : 'tools'),
         h('span', { class: 'tool-group-text' }, text),
       );
       line.removeAttribute('aria-expanded'); // set below, with the chevron of the new content
@@ -1551,10 +1560,27 @@ function scrollToElement(el: HTMLElement): void {
 
 /** Test mode: whether a tool card's summary row is a single line (less than two font sizes tall). */
 function summaryOneLine(el: HTMLElement): boolean | undefined {
-  const summary = el.querySelector<HTMLElement>(':scope > .card > details > summary');
+  const summary = el.querySelector<HTMLElement>(
+    ':scope > .card > details > summary, :scope > .card > .permission-row',
+  );
   if (!summary) return undefined;
   const fontSize = parseFloat(getComputedStyle(summary).fontSize) || 13;
   return summary.getBoundingClientRect().height < fontSize * 2;
+}
+
+/** Test mode: how an answered permission's one-line summary fits (#162); undefined for other items. */
+function permissionFit(el: HTMLElement): RenderedItem['permissionFit'] {
+  const card = el.querySelector<HTMLElement>(':scope > .card.permission.answered');
+  const title = card?.querySelector<HTMLElement>('.request-title');
+  const outcome = card?.querySelector<HTMLElement>('.outcome');
+  if (!card || !title || !outcome) return undefined;
+  return {
+    titleWidth: title.getBoundingClientRect().width,
+    outcomeInside:
+      outcome.getBoundingClientRect().right <= card.getBoundingClientRect().right + 0.5,
+    outcomeTruncated: outcome.scrollWidth > outcome.clientWidth,
+    outcomeTooltip: outcome.title,
+  };
 }
 
 /** Test mode: the host's `findingsSent` answers by item id (#164). */
@@ -1767,12 +1793,18 @@ function reportRendered(): void {
                     false)
                   : el.dataset['kind'] === 'elicitation'
                     ? el.querySelector<HTMLDetailsElement>('.elicitation-qa')?.open
-                    : undefined,
-              oneLine: el.dataset['kind'] === 'tool' ? summaryOneLine(el) : undefined,
+                    : el.dataset['kind'] === 'permission'
+                      ? el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open
+                      : undefined,
+              oneLine:
+                el.dataset['kind'] === 'tool' || el.dataset['kind'] === 'permission'
+                  ? summaryOneLine(el)
+                  : undefined,
               cardStyle: cardStyle(el),
+              permissionFit: el.dataset['kind'] === 'permission' ? permissionFit(el) : undefined,
               findings: renderedFindings(el),
               hidden:
-                el.dataset['kind'] === 'tool'
+                el.dataset['kind'] === 'tool' || el.dataset['kind'] === 'permission'
                   ? el.classList.contains('tool-hidden')
                   : el.dataset['kind'] === 'walkthrough' || el.dataset['kind'] === 'plan'
                     ? el.hidden === true
