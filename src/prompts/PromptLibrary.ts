@@ -128,6 +128,11 @@ export class PromptLibrary implements vscode.Disposable {
     await this.writeUser(resetBuiltin(this.user(), id));
   }
 
+  /** Empties the user library: own prompts, edits and deletions of built-ins (integration test setup, #184). */
+  async clearUserLibrary(): Promise<void> {
+    await this.writeUser({ prompts: [], deletedBuiltins: [] });
+  }
+
   /** Re-reads the repository prompts (also done on file changes). */
   async reloadWorkspace(): Promise<void> {
     await this.loadWorkspace();

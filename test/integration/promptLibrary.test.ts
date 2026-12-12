@@ -54,6 +54,8 @@ suite('Prompt Library (integration, #131)', function () {
     api = await ext.activate();
     api.setInteractionBroker(undefined);
     api.setPrompter(prompter);
+    // #184: start from an empty user library, whatever earlier suites left behind.
+    await api.promptLibrary.clearUserLibrary();
     workspace = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
     const launch = mockLaunch('review-plain');
     await config().update(
@@ -347,5 +349,25 @@ suite('Prompt Library (integration, #131)', function () {
       10_000,
       'built-in back',
     );
+  });
+
+  test('overlapping saves and deletes are all kept (#184)', async () => {
+    // VS Code's globalState can lose a write that overlaps the echo of an earlier one; a deleted prompt came back.
+    const library = api.promptLibrary;
+    const content = (name: string) => ({ name, description: '', body: name, overrides: {} });
+    const back: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const victim = await library.save(undefined, content(`Victim ${i}`));
+      const other = library.save(undefined, content(`Other ${i}`));
+      await new Promise((resolve) => setTimeout(resolve, i % 4));
+      await library.delete(victim);
+      const otherId = await other;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      library.refresh(); // Recomputes from the stored library.
+      if (library.get(victim)) back.push(i);
+      assert.ok(library.get(otherId), `"Other ${i}" kept`);
+    }
+    await library.clearUserLibrary();
+    assert.deepEqual(back, [], 'deleted prompts that came back');
   });
 });
