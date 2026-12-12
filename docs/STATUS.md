@@ -431,6 +431,20 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #175 — Modified Files: Source Control letters stay after a commit ✅
+
+Branch: `fix/175-stale-status-letters`. Reported by the user: after the agent's changes were committed, the Modified
+Files rows kept their letters.
+
+- **Cause:** `InfoFileDecorations.set` found a node's previous letters with `key.endsWith('sunbeam=<id>')`, but the
+  keys are `Uri.toString()` strings, which encode the query's `=` as `%3D`. Nothing was ever removed: a file that
+  became clean kept its last letter (a changed letter was overwritten), and the all-branch-changes view's letters
+  stayed after switching back. The refresh chain itself worked (Git state → `store.gitChanged` → tree → `set`).
+- **Fix:** the provider keeps the decorated URIs per node and drops exactly those before setting the new letters.
+- **Tests:** integration `git.test.ts`: a commit in a temporary repository clears the committed file's letter and
+  keeps the untracked one's (fails on the old code with the letter left), and switching back from the branch view
+  clears its letters. No unit test: the provider needs the `vscode` API.
+
 ## #164 — Review cards: fix buttons, finding selection, Fix All / Fix Selected ✅
 
 Branch: `feature/164-finding-fix-buttons`. Decisions (user, 2026-12-11) recorded in #164: same layout on delegated

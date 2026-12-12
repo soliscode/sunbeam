@@ -327,6 +327,64 @@ suite('Git integration and links (integration, temp repositories)', function () 
     await api.sessionsPanel.select(S);
     assert.equal(api.infoPanel.provider.showsBranchChanges, true);
     await vscode.commands.executeCommand('sunbeam.info.showAgentChanges');
+    // Back in the agent view, the branch view's letters go (#175): a.txt is committed, so clean in Source Control.
+    assert.deepEqual(
+      (await files()).map(([label]) => label),
+      ['a.txt'],
+    );
+    assert.deepEqual(['a.txt', 'b.txt', 'c.txt', 'u.txt'].map(letter), [
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("Modified Files: a commit clears the committed files' status letters (#175)", async () => {
+    // Its own repository: the commit leaves the other tests' repository alone.
+    const dir = path.join(base, 'commit-clears');
+    await fs.mkdir(dir);
+    git(dir, 'init', '-q', '-b', 'main');
+    commitFile(dir, 'x.txt', '1\n', 'one');
+    const S3 = `${S}-commit`;
+    api.store.addSession(record(S3, dir, { baseRef: 'main' }), { connected: false });
+    await waitFor(() => api.store.get(S3)?.branch === 'main', 15_000, 'repository opened');
+    const x = path.join(dir, 'x.txt');
+    const y = path.join(dir, 'y.txt');
+    await fs.writeFile(x, '2\n');
+    await fs.writeFile(y, 'new\n');
+    api.store.recordFileWrite(S3, x);
+    api.store.recordFileWrite(S3, y);
+    api.store.flush();
+    await api.sessionsPanel.select(S3);
+    assert.equal(api.infoPanel.provider.showsBranchChanges, false, 'agent view');
+
+    // Reads the Modified Files rows as the tree does (which sets the letters), then the letters.
+    const letters = async () => {
+      const provider = api.infoPanel.provider;
+      const section = (await provider.getChildren()).find(
+        (e: InfoElement) => e.type === 'section' && e.section === 'files',
+      );
+      assert.ok(section, 'Modified Files section');
+      await provider.getChildren(section);
+      return [x, y].map(
+        (f) => api.infoPanel.decorations.provideFileDecoration(infoFileUri(S3, f))?.badge,
+      );
+    };
+    const until = async (want: (string | undefined)[], what: string) => {
+      const start = Date.now();
+      let got = await letters();
+      while (JSON.stringify(got) !== JSON.stringify(want)) {
+        if (Date.now() - start > 15_000)
+          assert.fail(`Timed out waiting for ${what}: ${JSON.stringify(got)}`);
+        await new Promise((r) => setTimeout(r, 100));
+        got = await letters();
+      }
+    };
+    await until(['M', 'U'], 'letters of the changed files');
+    git(dir, 'add', 'x.txt');
+    git(dir, 'commit', '-q', '-m', 'commit x');
+    await until([undefined, 'U'], 'the committed file without a letter');
   });
 
   test('a branch switch in the repository updates the Info panel', async () => {

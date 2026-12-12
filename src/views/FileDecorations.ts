@@ -33,27 +33,35 @@ export function infoFileUri(nodeId: string, filePath: string): vscode.Uri {
  * URIs created by `infoFileUri` are decorated.
  */
 export class InfoFileDecorations implements vscode.FileDecorationProvider, vscode.Disposable {
+  /** Letter by decorated URI (`Uri.toString()`). */
   private readonly letters = new Map<string, string>();
+  /**
+   * The URIs each node's rows decorate, so `set` drops exactly those (#175: matching the node's query in the
+   * URI string missed them, as `toString()` encodes the query's `=`, and clean files kept their letter).
+   */
+  private readonly byNode = new Map<string, string[]>();
   private readonly emitter = new vscode.EventEmitter<vscode.Uri[]>();
   readonly onDidChangeFileDecorations = this.emitter.event;
   private readonly registration = vscode.window.registerFileDecorationProvider(this);
 
   /** Replaces the letters for one node's rows. */
   set(nodeId: string, entries: Iterable<[string, string]>): void {
-    const changed: vscode.Uri[] = [];
-    const prefix = `${INFO_URI_QUERY}=${encodeURIComponent(nodeId)}`;
-    for (const key of [...this.letters.keys()]) {
-      if (key.endsWith(prefix)) {
-        this.letters.delete(key);
-        changed.push(vscode.Uri.parse(key));
-      }
+    const changed = new Map<string, vscode.Uri>();
+    for (const key of this.byNode.get(nodeId) ?? []) {
+      this.letters.delete(key);
+      changed.set(key, vscode.Uri.parse(key));
     }
+    const keys: string[] = [];
     for (const [filePath, letter] of entries) {
       const uri = infoFileUri(nodeId, filePath);
-      this.letters.set(uri.toString(), letter);
-      changed.push(uri);
+      const key = uri.toString();
+      this.letters.set(key, letter);
+      keys.push(key);
+      changed.set(key, uri);
     }
-    if (changed.length) this.emitter.fire(changed);
+    if (keys.length) this.byNode.set(nodeId, keys);
+    else this.byNode.delete(nodeId);
+    if (changed.size) this.emitter.fire([...changed.values()]);
   }
 
   provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
