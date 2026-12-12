@@ -1103,6 +1103,8 @@ function temporaryBanner(
 
 /** Why a session's composer is disabled (disconnected, reconnecting, read-only); undefined when it is enabled. */
 export function composerDisabledReason(session: SessionLive): string | undefined {
+  // #180: what is typed meanwhile would be lost with the tab, which shows the new session next.
+  if (session.replacing) return 'Starting a new session in place of this one…';
   if (session.connected) return undefined;
   if (session.issue?.kind === 'reconnecting') return 'Reconnecting…';
   if (session.issue?.kind === 'cannotReconnect')
@@ -1176,7 +1178,7 @@ export function chatView(
       // A temporary session takes one prompt (#134), a delegate only its caller's (#29): no composer.
       visible: isSession && !temporary && !delegate,
       // While a turn runs the composer stays open: prompts sent then are queued (see `SessionService.submit`).
-      enabled: isSession && connected,
+      enabled: isSession && connected && root.replacing !== true,
       disabledReason: root ? composerDisabledReason(root) : undefined,
       running: inFlight || running,
       queued:

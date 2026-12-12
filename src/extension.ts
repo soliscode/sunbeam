@@ -359,7 +359,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       if (!newId) return;
       // The old tab now shows the new session (`onDidReplaceSession`): the draft goes to its composer.
       if (draft.text) chat.setInput(newId, draft.text);
-      for (const attachment of draft.attachments) chat.attach(newId, attachment);
+      for (const attachment of draft.attachments()) chat.attach(newId, attachment);
     },
     prompts: () => composerPrompts(promptLibrary.current()),
     onDidChangePrompts: promptLibrary.onDidChange,

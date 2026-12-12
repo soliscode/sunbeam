@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AcpConnection } from '../../src/acp/AcpConnection';
 import { TrafficLog } from '../../src/acp/TrafficLog';
+import { chatView, composerDisabledReason } from '../../src/chat/chatPresentation';
 import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
 import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
 import { dumpStore } from '../../src/model/serialize';
@@ -314,9 +315,18 @@ suite('SessionService against the mock agent', function () {
     );
     assert.equal(node().transcript.length, 0, 'nothing reached the old session');
     assert.deepEqual(calls, ['first']);
+    // #180: the composer is disabled meanwhile (what is typed would be lost with the tab).
+    assert.equal(node().replacing, true);
+    assert.equal(composerDisabledReason(node()), 'Starting a new session in place of this one…');
+    const composer = () =>
+      chatView({ store: r!.store, harnessDisplayName: () => undefined }, node()).composer;
+    assert.equal(composer().enabled, false);
     // The hook did not replace the session (as when the launch fails): its queue drains normally.
     finish();
     await clearing;
+    assert.equal(node().replacing, undefined);
+    assert.equal(composerDisabledReason(node()), undefined);
+    assert.equal(composer().enabled, true);
     await waitFor(() => node().queuedPrompts.length === 0, 5000, 'queue drained');
   });
 

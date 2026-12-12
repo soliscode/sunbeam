@@ -631,6 +631,11 @@ export interface SessionLive extends SessionData {
     { name: string; title?: string | undefined; version?: string | undefined } | undefined;
   connected: boolean;
   promptInFlight: boolean;
+  /**
+   * #178, #180: a new session is starting in this one's place (`SessionService.whileReplacing`, in memory only).
+   * The session counts as busy and its composer is disabled, so nothing typed meanwhile is lost with its tab.
+   */
+  replacing?: boolean | undefined;
   /** Prompts waiting for the current turn to end, oldest first (in memory only). */
   queuedPrompts: QueuedPrompt[];
   /** Queued prompts handed back to the composer (cancel, disconnect) until a chat panel takes them. */

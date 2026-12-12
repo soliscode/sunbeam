@@ -116,11 +116,23 @@ suite('Chat: Reset session button (integration, #180)', function () {
     api.chat.testPaste(oldId, [{ name: 'image.png', mimeType: 'image/png', data: ONE_PIXEL }]);
     await waitFor(() => rendered(oldId)?.images?.thumbnails === 1, 10_000, 'image chip');
 
-    const newId = await reset(oldId);
+    // Cancel and close each ask the turn to stop; the agent's answer to the cancel may not arrive before the close.
+    const stops: string[] = [];
+    const listener = api.sessions.onDidRequestStop((id) => stops.push(id));
+    let newId: string;
+    try {
+      newId = await reset(oldId);
+    } finally {
+      listener.dispose();
+    }
     const old = api.store.getSession(oldId)!;
     assert.equal(old.connected, false);
     assert.equal(old.restoredDraft, undefined, 'the queue was not handed back to the old composer');
-    assert.equal(old.stopReason, 'cancelled', 'the running turn was stopped');
+    assert.deepEqual(
+      stops,
+      [oldId, oldId],
+      'the running turn was cancelled, then the session closed',
+    );
     await waitFor(() => userTexts(newId).includes('queued next'), 10_000, 'queued prompt sent');
     await waitFor(
       () => rendered(newId)?.images?.thumbnails === 1,

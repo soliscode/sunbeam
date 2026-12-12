@@ -263,8 +263,6 @@ export class SessionService {
   /** #152: a reconnect started a new session in place of one that never ran a prompt (chat tabs follow it). */
   readonly onDidReplaceSession = this.replaceEmitter.event;
   private readonly stopEmitter = new Emitter<string>();
-  /** #178: sessions a `/clear` replacement is running for; they count as busy, so nothing else is sent to them. */
-  private readonly replacing = new Set<string>();
   /** The user (or Sunbeam) asked a top-level session's turn to stop: Cancel or Close (#29 records it as cancelled). */
   readonly onDidRequestStop = this.stopEmitter.event;
 
@@ -288,7 +286,7 @@ export class SessionService {
 
   /** Busy: a turn is running or waits for the user; a prompt sent now is queued instead. */
   private isBusy(node: SessionLive): boolean {
-    return this.replacing.has(node.id) || turnActive(node);
+    return node.replacing === true || turnActive(node);
   }
 
   /**
@@ -299,7 +297,7 @@ export class SessionService {
   async submit(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
     const node = this.requireTopLevel(id, 'Prompting');
     // #178: a second `/clear` while the first one's replacement starts would replace the new session again.
-    if (this.replacing.has(id) && newConversationCommand(text)) {
+    if (node.replacing && newConversationCommand(text)) {
       this.options.logger.info(
         `Session ${id}: ${text.trim()} ignored; a new session is already starting`,
       );
@@ -1235,15 +1233,18 @@ export class SessionService {
    * Afterwards the queue drains again: into nothing when the session was replaced, normally when it was not.
    */
   async whileReplacing(id: string, replace: () => Promise<void>): Promise<void> {
-    if (this.replacing.has(id)) {
+    const { store } = this.options;
+    const node = store.getSession(id);
+    if (!node) return;
+    if (node.replacing) {
       this.options.logger.info(`Session ${id}: a new session is already starting in its place`);
       return;
     }
-    this.replacing.add(id);
+    store.setReplacing(id, true);
     try {
       await replace();
     } finally {
-      this.replacing.delete(id);
+      store.setReplacing(id, false);
       this.drainQueue(id);
     }
   }

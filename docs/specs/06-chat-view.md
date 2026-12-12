@@ -229,7 +229,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   archived; the tab, list place and selection follow the new one. No confirmation and no prompt is sent. A running
   turn is stopped once the new session is up (a failed launch changes nothing); queued prompts move to the new
   session, and the composer's draft (text and attachments) goes to the new session's composer. Disabled with the
-  composer; temporary and delegate sessions have no composer.
+  composer, and while the new session starts (reason "Starting a new session in place of this one…"); temporary and
+  delegate sessions have no composer.
 - IDE actions (#61): entry points elsewhere in VS Code that attach context to a session's composer and draft a
   prompt there; nothing is sent (`src/chat/ideActions.ts`, formatting in `ideContext.ts`). The draft is set only
   when the composer is empty, so text being written is kept; the chips are added either way.

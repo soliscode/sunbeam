@@ -167,11 +167,12 @@ export interface ChatPanelDeps {
   review?(sessionId: string): Promise<void>;
   /**
    * The composer's Reset button (#180): a new session takes this one's place; the draft (text and attachments)
-   * goes to the new session's composer.
+   * goes to the new session's composer. `attachments` is read once the new session is up: IDE actions may add some
+   * while it starts (the composer itself is disabled meanwhile).
    */
   resetSession?(
     sessionId: string,
-    draft: { text: string; attachments: PromptAttachment[] },
+    draft: { text: string; attachments: () => PromptAttachment[] },
   ): Promise<void>;
   /** The Prompt Library prompts the composer offers after `//` (#131), and when they change. */
   prompts?(): ComposerPrompt[];
@@ -668,7 +669,7 @@ class ChatPanel implements vscode.Disposable {
         if (deps.store.getSession(this.sessionId) && deps.resetSession)
           await deps.resetSession(this.sessionId, {
             text: msg.draft,
-            attachments: [...this.attachments.values()].map((a) => a.attachment),
+            attachments: () => [...this.attachments.values()].map((a) => a.attachment),
           });
         return;
       case 'usePrompt': {

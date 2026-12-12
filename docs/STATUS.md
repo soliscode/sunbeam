@@ -464,9 +464,16 @@ session with the `/clear` logic of #178.
   the old session untouched (turn and queue). Queued prompts are taken before the cancel, which would otherwise hand
   them back to the old composer. Disabled while disconnected (with the composer); not shown for temporary and
   delegate sessions (no composer). Tooltip: "Reset session: a new session takes this one's place".
-- **Tests:** unit `chat.test.ts` (message parsing). Integration `chatReset.test.ts`: idle reset (title, harness,
+- **During the launch** (own review): `SessionLive.replacing` (set by `SessionService.whileReplacing`, also for a
+  `/clear` replacement) disables the composer with the reason "Starting a new session in place of this one…", so
+  nothing typed meanwhile is lost with the tab, and the Reset button cannot be clicked twice. The draft's
+  attachments are read once the new session is up (IDE actions may add some meanwhile). The service's busy check
+  reads the same flag.
+- **Tests:** unit `chat.test.ts` (message parsing), `sessionService.test.ts` (the composer disabled, with its
+  reason, while a replacement runs). Integration `chatReset.test.ts`: idle reset (title, harness,
   folder and model kept; old one closed; no prompt; draft in the new tab; old tab replaced) and busy reset (turn
-  cancelled, queued prompt sent by the new session, pasted image in the new composer); `chatComposer.test.ts`
+  cancelled, checked by its stop request since the agent's cancel answer may not beat the close; queued prompt
+  sent by the new session, pasted image in the new composer); `chatComposer.test.ts`
   checks the button's place, icon and tooltip.
 
 ## #178 — `/clear` in Claude Agent starts a new session ✅
