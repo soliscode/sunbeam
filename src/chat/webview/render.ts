@@ -797,7 +797,7 @@ function reviewPart(
   );
   fix.addEventListener('click', (event) => {
     if (event.detail > 1) return; // a double click asks once
-    ctx.post({ type: 'fixFinding', itemId, index: part.index });
+    ctx.post({ type: 'fixFinding', itemId, index: part.index, key: part.key });
   });
   head.append(fix);
   if (select) {
@@ -815,11 +815,12 @@ function reviewPart(
 }
 
 /**
- * Keys of an item's fixable findings by index, in card order (#164). A key is the finding's content plus its
- * occurrence among identical ones, so a selection follows the finding when a re-render (the answer still
- * streaming) moves it to another index.
+ * Selection keys of an item's fixable findings by index, in card order (#164): the finding's head plus its
+ * occurrence among identical ones, so a selection follows the finding when a re-render (the answer still streaming)
+ * moves it to another index or grows its body. Not the host's fingerprint (`ReviewPart.key`), which changes with
+ * the body; that one goes with the request, so the host refuses findings that changed since they were rendered.
  */
-function findingKeys(parts: ReviewPart[]): Map<number, string> {
+function selectionKeys(parts: ReviewPart[]): Map<number, string> {
   const keys = new Map<number, string>();
   const seen = new Map<string, number>();
   for (const p of parts) {
@@ -839,7 +840,10 @@ function findingKeys(parts: ReviewPart[]): Map<number, string> {
  * and a refused request keeps the selection.
  */
 function reviewParts(ctx: RenderContext, itemId: string, parts: ReviewPart[]): HTMLElement[] {
-  const keys = findingKeys(parts);
+  const keys = selectionKeys(parts);
+  const fingerprints = new Map(
+    parts.flatMap((p) => (p.kind === 'finding' && keys.has(p.index) ? [[p.index, p.key]] : [])),
+  );
   if (keys.size < 2) {
     ctx.findingControls.delete(itemId);
     return parts.map((p) => reviewPart(ctx, itemId, p));
@@ -860,9 +864,15 @@ function reviewParts(ctx: RenderContext, itemId: string, parts: ReviewPart[]): H
       // the cleared selection would turn a double click's second click into Fix All.
       if (event.detail > 1 || ctx.fixPending.has(itemId)) return;
       const indices = [...keys.keys()].filter(isSelected);
+      const sent = indices.length ? indices : [...keys.keys()];
       ctx.fixPending.add(itemId);
       update();
-      ctx.post({ type: 'fixFindings', itemId, ...(indices.length ? { indices } : {}) });
+      ctx.post({
+        type: 'fixFindings',
+        itemId,
+        ...(indices.length ? { indices } : {}),
+        keys: sent.map((i) => fingerprints.get(i) ?? ''),
+      });
     },
     { class: 'button secondary fix-findings' },
   );

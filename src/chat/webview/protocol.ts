@@ -200,6 +200,8 @@ export type ReviewPart =
       kind: 'finding';
       /** Index among the item's findings; the host resolves it again for links and fixes. */
       index: number;
+      /** The finding's content fingerprint (#164), sent back with fix requests so a changed finding is refused. */
+      key: string;
       /** Badge text: `P1`, `Important`, `Nit`. */
       severity: string;
       level: 'high' | 'medium' | 'low';
@@ -654,9 +656,13 @@ export type WebviewMessage =
   | { type: 'openFinding'; itemId: string; index: number }
   /** A changed file of a walkthrough (#73): diff vs merge-base. */
   | { type: 'openTurnFile'; itemId: string; index: number }
-  | { type: 'fixFinding'; itemId: string; index: number }
-  /** Fix All (no `indices`) or Fix Selected (#164): findings of agent item `itemId`, in one prompt. */
-  | { type: 'fixFindings'; itemId: string; indices?: number[] }
+  /** `key`: the finding's rendered fingerprint (#164); the host refuses the request when it no longer matches. */
+  | { type: 'fixFinding'; itemId: string; index: number; key: string }
+  /**
+   * Fix All (no `indices`) or Fix Selected (#164): findings of agent item `itemId`, in one prompt. `keys`: the
+   * rendered fingerprints, one per index (Fix All: one per finding, in card order); any mismatch refuses it.
+   */
+  | { type: 'fixFindings'; itemId: string; indices?: number[]; keys: string[] }
   /** A temporary session's card (#134): open its chat, or cancel its run. */
   | { type: 'openTemporary'; itemId: string }
   | { type: 'cancelTemporary'; itemId: string }

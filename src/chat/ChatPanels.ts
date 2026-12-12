@@ -31,7 +31,12 @@ import {
   titleLink,
   type ChatContext,
 } from './chatPresentation';
-import { fixFindingsPrompt, fixPrompt } from './reviewFindings';
+import {
+  findingFingerprint,
+  fixFindingsPrompt,
+  fixPrompt,
+  requestedFindings,
+} from './reviewFindings';
 import { FileExistenceCache, isFileInRoots } from './fileExistence';
 import { type PromptTarget } from './promptEditor';
 import { isString, parseWebviewMessage } from './webviewMessages';
@@ -680,18 +685,18 @@ class ChatPanel implements vscode.Disposable {
         const node = this.node();
         const found =
           node?.kind === 'session' && reviewFinding(this.ctx, node, msg.itemId, msg.index);
-        if (found) await deps.sessions.submit(this.sessionId, fixPrompt(found.finding));
+        // Only the finding the user saw: the answer may have changed under the card (#164).
+        if (found && findingFingerprint(found.finding) === msg.key)
+          await deps.sessions.submit(this.sessionId, fixPrompt(found.finding));
         return;
       }
       case 'fixFindings': {
         const node = this.node();
         const all =
           node?.kind === 'session' && node.connected ? reviewFindings(node, msg.itemId) : undefined;
-        // Card order, each once; a stale or forged index refuses the whole request.
-        const indices = msg.indices ? [...new Set(msg.indices)].sort((a, b) => a - b) : undefined;
-        const chosen = all && (indices ? indices.map((i) => all[i]) : all);
-        const findings =
-          chosen?.length && chosen.every((f) => f !== undefined) ? chosen : undefined;
+        // Card order, each once; a stale or forged index, or a finding that changed since it was rendered (the
+        // answer still streaming), refuses the whole request.
+        const findings = all && requestedFindings(all, msg.indices, msg.keys);
         // Answered before the prompt runs (submit lasts the whole turn): the webview keeps its selection
         // unless the findings were handed to the session.
         this.post({ type: 'findingsSent', itemId: msg.itemId, sent: findings !== undefined });

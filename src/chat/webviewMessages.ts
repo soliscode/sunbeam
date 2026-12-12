@@ -26,6 +26,11 @@ export function isString(v: unknown): v is string {
   return typeof v === 'string';
 }
 
+/** A finding fingerprint as the host renders it (#164): short, so a forged one cannot be large. */
+function isFingerprint(v: unknown): v is string {
+  return isString(v) && v.length > 0 && v.length <= 64;
+}
+
 /** Checks a webview message's shape (the webview is untrusted input). */
 export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
@@ -86,21 +91,33 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
         Number.isInteger(m['index'])
         ? { type: m['type'], toolCallId: m['toolCallId'], index: m['index'] }
         : undefined;
-    case 'openFinding':
     case 'fixFinding':
+      return isString(m['itemId']) &&
+        typeof m['index'] === 'number' &&
+        Number.isInteger(m['index']) &&
+        isFingerprint(m['key'])
+        ? { type: 'fixFinding', itemId: m['itemId'], index: m['index'], key: m['key'] }
+        : undefined;
+    case 'openFinding':
     case 'openTurnFile':
       return isString(m['itemId']) && typeof m['index'] === 'number' && Number.isInteger(m['index'])
         ? { type: m['type'], itemId: m['itemId'], index: m['index'] }
         : undefined;
     case 'fixFindings': {
-      if (!isString(m['itemId'])) return undefined;
-      const indices = m['indices'];
-      if (indices === undefined) return { type: 'fixFindings', itemId: m['itemId'] };
+      const { itemId, indices, keys } = m;
+      if (
+        !isString(itemId) ||
+        !Array.isArray(keys) ||
+        keys.length === 0 ||
+        keys.length > MAX_FINDING_INDICES ||
+        !keys.every(isFingerprint)
+      )
+        return undefined;
+      if (indices === undefined) return { type: 'fixFindings', itemId, keys };
       return Array.isArray(indices) &&
-        indices.length > 0 &&
-        indices.length <= MAX_FINDING_INDICES &&
+        indices.length === keys.length &&
         indices.every((i) => typeof i === 'number' && Number.isInteger(i) && i >= 0)
-        ? { type: 'fixFindings', itemId: m['itemId'], indices: indices as number[] }
+        ? { type: 'fixFindings', itemId, indices: indices as number[], keys }
         : undefined;
     }
     case 'openTemporary':

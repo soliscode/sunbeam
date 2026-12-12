@@ -275,7 +275,9 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     is kept while the transcript re-renders (also while the answer streams), not across a reload. Subagent,
     temporary and delegate chats show no fix actions. Fenced code is never parsed; answers without a recognized
     finding stay plain Markdown. The host resolves clicks from the item id and finding indices (each once, in card
-    order; an unknown index refuses the request) and re-checks the path.
+    order) and re-checks the path. Each card carries a fingerprint of its finding's content, sent back with fix
+    requests: an unknown index, or a finding that changed since it was rendered (the answer still streaming; for
+    Fix All, also a finding added since), refuses the whole request.
 - Prompt Library (#131, §4a): `//` as the first non-space characters of the input, or the **Prompt library** button
   (codicon `book`, after the slash button), opens the library in the completion popup: names on the left, the
   description (or the start of the body) and its source on the right, matched like slash commands. Enter sends the

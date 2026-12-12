@@ -7,6 +7,8 @@
  * Everything else stays Markdown around the findings.
  */
 
+import { createHash } from 'node:crypto';
+
 type SeverityLevel = 'high' | 'medium' | 'low';
 
 export interface ReviewFinding {
@@ -190,4 +192,43 @@ export function fixFindingsPrompt(findings: readonly ReviewFinding[]): string {
     return [lead + findingHeadline(f), ...body].join('\n');
   });
   return [`Fix these ${findings.length} review findings:`, '', entries.join('\n\n')].join('\n');
+}
+
+/**
+ * A finding's content as a short hash (#164): sent with its card, and back with a fix request, so the host can tell
+ * that the finding it resolves now is the one the user saw (the answer may still be streaming).
+ */
+export function findingFingerprint(f: ReviewFinding): string {
+  return createHash('sha256')
+    .update(JSON.stringify([f.severity, f.title, f.body, f.path, f.line, f.endLine ?? null]))
+    .digest('base64url')
+    .slice(0, 16);
+}
+
+/**
+ * The findings a Fix All (`indices` undefined: every finding) or Fix Selected request names, in card order and
+ * each once; undefined, refusing the whole request, unless every requested finding exists and still has the
+ * fingerprint the webview rendered (`keys`, one per index, or one per finding for Fix All).
+ */
+export function requestedFindings(
+  all: readonly ReviewFinding[],
+  indices: readonly number[] | undefined,
+  keys: readonly string[],
+): ReviewFinding[] | undefined {
+  const wanted = indices ?? all.map((_, i) => i);
+  if (!wanted.length || keys.length !== wanted.length) return undefined;
+  const byIndex = new Map<number, string>();
+  for (const [n, index] of wanted.entries()) {
+    const key = keys[n];
+    const earlier = byIndex.get(index);
+    if (key === undefined || (earlier !== undefined && earlier !== key)) return undefined;
+    byIndex.set(index, key);
+  }
+  const chosen: ReviewFinding[] = [];
+  for (const [index, key] of [...byIndex].sort((a, b) => a[0] - b[0])) {
+    const f = all[index];
+    if (!f || findingFingerprint(f) !== key) return undefined;
+    chosen.push(f);
+  }
+  return chosen;
 }

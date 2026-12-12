@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { findingFingerprint, parseReview } from '../../src/chat/reviewFindings';
 import { type SunbeamApi } from '../../src/extension';
 import { FINDING_FORMAT_INTRO } from '../../src/prompts/variables';
 import { waitFor } from '../support/fakes';
@@ -297,23 +298,48 @@ suite('Code review (integration, #82)', function () {
     );
     await waitFor(() => agent()?.findings?.answers === 2, 10_000, 'host answered Fix All');
 
-    // An unknown index refuses the whole request.
-    await api.chat.testReceive(id, { type: 'fixFindings', itemId: agent()!.id, indices: [0, 5] });
+    // The host checks each index against the fingerprint the webview rendered. A changed finding (the answer
+    // still streaming) is the case of a valid index sent with another finding's fingerprint: refused, like an
+    // unknown index. Each refusal answers the webview.
+    const itemId = agent()!.id;
+    // The review answer is the first agent message (this module's chat ids are not the extension's).
+    const answer = api.store
+      .getSession(id)!
+      .transcript.find((t) => t.kind === 'message' && t.role === 'agent');
+    assert.ok(answer?.kind === 'message');
+    const [first, second] = parseReview(answer.text)!.flatMap((s) =>
+      s.kind === 'finding' ? [findingFingerprint(s.finding)] : [],
+    );
+    await api.chat.testReceive(id, {
+      type: 'fixFindings',
+      itemId,
+      indices: [0, 5],
+      keys: [first, second],
+    });
     await waitFor(() => agent()?.findings?.answers === 3, 10_000, 'host refused the index');
-    assert.equal(userPrompts(id).length, 4, 'nothing sent for an unknown index');
+    await api.chat.testReceive(id, { type: 'fixFindings', itemId, indices: [0], keys: [second] });
+    await waitFor(() => agent()?.findings?.answers === 4, 10_000, 'host refused the change');
+    await api.chat.testReceive(id, { type: 'fixFindings', itemId, keys: [first] });
+    await waitFor(() => agent()?.findings?.answers === 5, 10_000, 'Fix All of a grown review');
+    await api.chat.testReceive(id, { type: 'fixFinding', itemId, index: 0, key: second });
+    assert.equal(
+      userPrompts(id).length,
+      4,
+      'nothing sent for an unknown index or a changed finding',
+    );
 
     // A refused request (the session is closed) keeps the selection, and the button works again.
     api.chat.testClick(id, '[data-finding="0"] .finding-select');
     await waitFor(() => agent()?.findings?.batch === 'Fix Selected (1)', 10_000, 'ticked');
     await api.sessions.close(id);
     api.chat.testClick(id, '[data-action="fix-findings"]');
-    await waitFor(() => agent()?.findings?.answers === 4, 10_000, 'host refused');
+    await waitFor(() => agent()?.findings?.answers === 6, 10_000, 'host refused');
     assert.deepEqual(agent()!.findings, {
       fixButtons: 2,
       checkboxes: 2,
       selected: [0],
       batch: 'Fix Selected (1)',
-      answers: 4,
+      answers: 6,
     });
     assert.equal(userPrompts(id).length, 4, 'nothing sent');
   });

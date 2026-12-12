@@ -43,7 +43,7 @@ import { type ImageRegistry } from './imageRegistry';
 import { unifiedDiff } from './lineDiff';
 import { commandSegments, shellCommand, shellDescription, shellTitle } from './shellCommand';
 import { isReviewPrompt } from './reviewCommands';
-import { parseReview, type ReviewFinding } from './reviewFindings';
+import { findingFingerprint, parseReview, type ReviewFinding } from './reviewFindings';
 import {
   type ChatItem,
   type ChatLocation,
@@ -453,6 +453,7 @@ function reviewParts(
     return {
       kind: 'finding',
       index: index++,
+      key: findingFingerprint(f),
       severity: f.severity,
       level: f.level,
       title: f.title,
