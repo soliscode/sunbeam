@@ -435,7 +435,14 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   });
   context.subscriptions.push(promptLibraryEditors, promptLibraryPanel);
   const worktrees = new WorktreeService(gitService, log);
-  late.delegation = new VscodeDelegation({ store, registry, delegates, worktrees });
+  late.delegation = new VscodeDelegation({
+    store,
+    registry,
+    delegates,
+    worktrees,
+    confirm: (message, detail, action) => prompter.confirm(message, detail, action),
+    logger: log,
+  });
   const sessionsPanel = new SessionsPanel({
     store,
     sessions,

@@ -254,6 +254,34 @@ export class WorktreeService {
   }
 
   /**
+   * Rolls back a worktree created moments ago for a session that never started (no record owns it): removes it
+   * (never forced: uncommitted changes refuse) and its branch, which is still at the source tip and so merged.
+   * Callers confirm with the user first.
+   */
+  async rollBackNew(origin: {
+    createdWorktree?: string | undefined;
+    createdBranch?: string | undefined;
+    worktreeRepo?: string | undefined;
+    baseRef?: string | undefined;
+    startCommit?: string | undefined;
+  }): Promise<void> {
+    if (!origin.createdWorktree) return;
+    const at = new Date().toISOString();
+    const record: SessionRecord = {
+      id: 'not-started',
+      harnessId: '',
+      cwd: origin.createdWorktree,
+      additionalDirectories: [],
+      archived: false,
+      createdAt: at,
+      lastSeenAt: at,
+      ...origin,
+    };
+    await this.remove(record, { force: false });
+    await this.deleteBranchIfMerged(record);
+  }
+
+  /**
    * Removes a worktree the extension created: `git worktree remove` (with `--force` only when `force`), or a
    * prune when its directory is already gone. Refuses paths git does not list as a linked worktree.
    */

@@ -36,6 +36,12 @@ suite('Delegate sessions (integration, #29)', function () {
         harness('mock-delegate-codex', 'delegate-edit'),
         harness('mock-delegate-slow', 'temp-slow'),
         harness('mock-delegate-live', 'delegate-no-resume'),
+        // An agent that cannot launch.
+        {
+          id: 'mock-delegate-broken',
+          displayName: 'Broken',
+          command: '/nonexistent/sunbeam-agent',
+        },
       ],
       vscode.ConfigurationTarget.Global,
     );
@@ -265,5 +271,52 @@ suite('Delegate sessions (integration, #29)', function () {
         "the caller's untracked folder is not in the worktree: its root",
       );
     await api.sessions.close(caller);
+  });
+
+  test('a worktree delegate that fails to launch: the user is asked to remove the worktree', async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo3');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    const caller = (await api.sessions.startSession('mock-delegate-caller', repo)).id;
+    const broken = {
+      harnessId: 'mock-delegate-broken',
+      prompt: 'Anything.',
+      title: 'Broken',
+      worktree: true,
+    };
+    const worktrees = () =>
+      git(repo, 'worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((l) => l.startsWith('worktree '))
+        .slice(1);
+    const branches = () => git(repo, 'branch', '--format=%(refname:short)').split('\n');
+    try {
+      prompter.reset();
+      prompter.confirmAnswer = false;
+      await assert.rejects(api.delegation.start(caller, broken), /The user kept the worktree/);
+      assert.equal(prompter.confirms.length, 1);
+      assert.match(prompter.confirms[0]?.message ?? '', /did not start/);
+      assert.equal(worktrees().length, 1, 'kept');
+
+      prompter.reset();
+      prompter.confirmAnswer = true;
+      await assert.rejects(api.delegation.start(caller, broken), /was removed/);
+      assert.equal(worktrees().length, 1, 'only the first, kept one is left');
+      assert.equal(
+        branches().filter((b) => b.startsWith('agent/')).length,
+        1,
+        "the removed worktree's branch is gone too",
+      );
+    } finally {
+      prompter.reset();
+      await api.sessions.close(caller);
+    }
   });
 });

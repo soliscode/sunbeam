@@ -385,7 +385,8 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   Tools (group `mcp.delegation`): `list_agents` (harnesses with presets and whether their delegates stay alive
   between turns, plus the caller's delegates), `delegate` (agent, prompt, optional preset, title and `worktree`:
   a new worktree and `agent/<harness>-<time>` branch off the caller's branch, same subfolder, kept for Clean Up
-  Session Worktrees), `continue`, `get_delegate_result` and `end_delegate`. `delegate`, `continue` and
+  Session Worktrees; if the delegate fails to start, the user is asked whether to remove it, as after a failed New
+  Session), `continue`, `get_delegate_result` and `end_delegate`. `delegate`, `continue` and
   `get_delegate_result` wait up to `delegation.waitSeconds` and then answer `running` (call `get_delegate_result`
   again). A caller sees only its own delegates; delegates get no delegation tools (depth 1); over
   `delegation.maxRunning` running turns the call is a tool error.

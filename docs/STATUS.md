@@ -450,8 +450,8 @@ Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions a
   - The delegate gets the caller's `additionalDirectories` too.
   - `worktree: true`: a branch `agent/<harness>-<time>` (`-2`, `-3`… when taken) off the caller's branch (its commit
     when detached), the folder per `sunbeam.worktrees.location`, and the caller's subfolder inside it. The record
-    keeps `createdWorktree`/`createdBranch`, so Clean Up Session Worktrees offers it. A delegate that fails to
-    start keeps its worktree (never deleted without the user) and the tool error says so.
+    keeps `createdWorktree`/`createdBranch`, so Clean Up Session Worktrees offers it. For a delegate that fails to
+    start, see the review fixes below.
   - `get_delegate_result` after a window reload answers the persisted turn state (`interrupted`: send it again).
   - The test API exposes the port as `delegation`.
 - **Review fixes:**
@@ -466,10 +466,15 @@ Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions a
     resolved first (a workspace opened through a symlink), and a folder the worktree lacks (untracked) falls back
     to the worktree's root.
   - The integration suite's teardown forgets callers and waits for their delegates instead of forgetting both (P3).
+  - A worktree delegate that failed to launch left a worktree no record owned, which Clean Up Session Worktrees
+    cannot list (P1). Like a failed New Session, the user is now asked whether to remove it (`Remove Worktree`:
+    the worktree, never forced, and its branch, still at the source tip); the tool error says what happened. A
+    delegate that started and was then closed (its caller closed meanwhile) keeps its record, so cleanup offers it.
+    The rollback moved to `WorktreeService.rollBackNew`, shared with the New Session form.
 - **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; the group on the host, off at the next
   request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:
   in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`; parallel calls: the cap, distinct
-  branches, an untracked folder).
+  branches, an untracked folder; a failed launch with the worktree kept, then removed).
 
 ## #29 — Cross-harness delegation (PR A of 2: delegate sessions) 🚧
 

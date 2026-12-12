@@ -17,6 +17,7 @@ import {
 import { type SessionOrigin } from '../../model/replaceSession';
 import { type SessionStore } from '../../model/SessionStore';
 import { delegateOf, type SessionLive } from '../../model/types';
+import { errorMessage, type Logger } from '../../util/logger';
 import { leavesBase } from '../../util/roots';
 import { sessionTitle } from '../../views/sessionPresentation';
 import {
@@ -31,6 +32,9 @@ interface Deps {
   registry: HarnessRegistry;
   delegates: DelegateSessions;
   worktrees: WorktreeService;
+  /** A modal confirmation; true when the user chose `action`. */
+  confirm: (message: string, detail: string, action: string) => Promise<boolean>;
+  logger: Logger;
   now?: (() => Date) | undefined;
 }
 
@@ -145,15 +149,11 @@ export class VscodeDelegation implements DelegationPort {
         prompt: request.prompt,
       });
     } catch (err) {
-      // Never removed without the user: Clean Up Session Worktrees offers it.
-      if (place.origin?.createdWorktree)
-        throw new Error(
-          `${err instanceof Error ? err.message : String(err)} The worktree ${place.origin.createdWorktree} ` +
-            `(branch ${place.origin.createdBranch ?? ''}) was kept; the user can remove it with ` +
-            'Sunbeam: Clean Up Session Worktrees.',
-          { cause: err },
-        );
-      throw err;
+      const { origin } = place;
+      if (!origin?.createdWorktree) throw err;
+      throw new Error(`${errorMessage(err)} ${await this.afterFailedLaunch(origin)}`, {
+        cause: err,
+      });
     }
   }
 
@@ -203,6 +203,36 @@ export class VscodeDelegation implements DelegationPort {
         worktreeRepo: created.repoRoot,
       },
     };
+  }
+
+  /**
+   * The worktree of a delegate that did not start. A session record that owns it (a delegate closed because its
+   * caller closed meanwhile) leaves it to Clean Up Session Worktrees. Otherwise nothing lists it, so the user is
+   * asked, as after a failed New Session, whether to remove it now. Returns what happened, for the tool error.
+   */
+  private async afterFailedLaunch(origin: SessionOrigin): Promise<string> {
+    const worktree = origin.createdWorktree ?? '';
+    const where = `${worktree} (branch ${origin.createdBranch ?? '?'})`;
+    if (this.d.store.topLevel().some((s) => s.record.createdWorktree === worktree))
+      return `The worktree ${where} was kept; Sunbeam: Clean Up Session Worktrees offers to remove it.`;
+    let remove = false;
+    try {
+      remove = await this.d.confirm(
+        'The delegate did not start. Remove the worktree that was just created for it?',
+        where,
+        'Remove Worktree',
+      );
+    } catch (err) {
+      this.d.logger.warn(`Asking to remove worktree ${worktree} failed: ${errorMessage(err)}`);
+    }
+    if (!remove) return `The user kept the worktree ${where}.`;
+    try {
+      await this.d.worktrees.rollBackNew(origin);
+      return `The worktree ${where} was removed.`;
+    } catch (err) {
+      this.d.logger.warn(`Removing worktree ${worktree} failed: ${errorMessage(err)}`);
+      return `Removing the worktree ${where} failed: ${errorMessage(err)}`;
+    }
   }
 
   /** `base`, else `base-2`, `base-3`…: the first name neither taken in the repository nor being created. */
