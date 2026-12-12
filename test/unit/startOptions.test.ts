@@ -27,6 +27,65 @@ import {
 import { mockLaunch } from '../support/mockAgent';
 
 suite('session start options (#28): settings and merging', () => {
+  test('templates in start options are reported, field by field, and passed through', () => {
+    const warnings: string[] = [];
+    const warn = (m: string) => warnings.push(m);
+    const spec = parseStartOptions(
+      {
+        configOptions: { model: '${env:MODEL}', fast: true },
+        meta: { claudeCode: { headers: { token: 'Bearer ${env:TOKEN}' } } },
+        startupCommands: ['/login ${env:TOKEN}', { text: '/remote', rerunOnReconnect: true }],
+      },
+      'sunbeam.harnesses["claude"].startOptions',
+      warn,
+    );
+    // The value is still passed through unchanged: this is a warning, not a behavior change.
+    assert.deepEqual(spec, {
+      configOptions: [
+        { configId: 'model', value: '${env:MODEL}' },
+        { configId: 'fast', value: true },
+      ],
+      meta: { claudeCode: { headers: { token: 'Bearer ${env:TOKEN}' } } },
+      startupCommands: [
+        { text: '/login ${env:TOKEN}', rerunOnReconnect: false },
+        { text: '/remote', rerunOnReconnect: true },
+      ],
+    });
+    assert.equal(warnings.length, 3);
+    assert.match(
+      warnings[0] ?? '',
+      /sunbeam\.harnesses\["claude"\]\.startOptions\.configOptions\.model/,
+    );
+    assert.match(warnings[0] ?? '', /presets do not expand/);
+    assert.match(warnings[1] ?? '', /startOptions\.meta\.claudeCode\.headers\.token/);
+    assert.match(warnings[2] ?? '', /startOptions\.startupCommands\[0\]/);
+    for (const w of warnings) {
+      assert.match(w, /not expanded/);
+      // The warning names the field, never the value: no secret reaches the log.
+      assert.doesNotMatch(w, /TOKEN/);
+      assert.doesNotMatch(w, /MODEL/);
+    }
+    assert.match(warnings[0] ?? '', /harness "env" setting/);
+
+    // A preset without templates warns about nothing; a template inside it names the preset.
+    const quiet: string[] = [];
+    parseStartPresets(
+      [{ id: 'plain', configOptions: { model: 'sonnet' }, startupCommands: ['/remote-control'] }],
+      'sunbeam.harnesses["claude"].presets',
+      (m) => quiet.push(m),
+    );
+    assert.deepEqual(quiet, []);
+    const presetWarnings: string[] = [];
+    parseStartPresets(
+      [{ id: 'leaky', startupCommands: [{ text: '/login ${env:TOKEN}', rerunOnReconnect: true }] }],
+      'sunbeam.harnesses["claude"].presets',
+      (m) => presetWarnings.push(m),
+    );
+    assert.equal(presetWarnings.length, 1);
+    assert.match(presetWarnings[0] ?? '', /presets\[0\]\.startupCommands\[0\]/);
+    assert.doesNotMatch(presetWarnings[0] ?? '', /TOKEN/);
+  });
+
   test('parse: config options in order, meta, commands as strings or objects; invalid parts reported', () => {
     const warnings: string[] = [];
     const spec = parseStartOptions(

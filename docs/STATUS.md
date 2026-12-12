@@ -897,6 +897,11 @@ go to workspace settings (`scope: "workspace"`, needs an open folder).
   secret-looking name, and secret-looking text in presets, and point to the harness's `env` (`set_harness`) instead.
   Expanding presets was not chosen: a startup command is sent as a prompt, so an expanded secret would be stored in
   the transcript, and config option values in the session state.
+- **Hand-written templates are reported** (#168): the MCP setting tools refuse `${env:…}`, but a setting written by
+  hand (or carried forward unchanged) was never checked. `parseStartOptions` now warns through the existing `warn`
+  path for every `${env:…}` in `meta` (nested), `configOptions` and `startupCommands` (string or `{ text }`), naming
+  the harness, the preset (if any) and the field, never the value, and pointing at the harness `env` setting. The
+  value is still passed through unchanged — a warning, not a behavior change — and each settings change warns once.
 - **Protocol log:** `formatPayload` now runs `redactSecrets` over every string in the payload, so a token inside an
   argument, URL or prompt text is redacted in trace output too. It runs per string (review finding P3): over the
   serialized JSON, its `name: value` rule also redacted `idempotencyKey`. `redact()` also masks the array element
