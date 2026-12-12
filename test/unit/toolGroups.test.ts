@@ -15,6 +15,12 @@ const t = (id: string, status: string, title = id): ToolRow => ({
   title,
 });
 const other = (id: string, kind = 'agent'): ToolRow => ({ id, kind });
+const perm = (id: string, status: 'pending' | 'answered', title = id): ToolRow => ({
+  id,
+  kind: 'permission',
+  status,
+  title,
+});
 
 suite('hidden tool calls (#81)', () => {
   test('consecutive tool calls form a run; any other item ends it', () => {
@@ -24,7 +30,7 @@ suite('hidden tool calls (#81)', () => {
       t('b', 'completed'),
       other('m'),
       t('c', 'completed'),
-      other('p', 'permission'),
+      other('e', 'elicitation'),
       t('d', 'failed'),
     ]);
     assert.deepEqual(
@@ -58,9 +64,49 @@ suite('hidden tool calls (#81)', () => {
     ]);
     assert.ok(g);
     assert.equal(groupSummary(g), '5 tool calls, 1 failure');
-    assert.equal(groupSummary({ total: 1, failed: 0 }), '1 tool call');
-    assert.equal(groupSummary({ total: 3, failed: 0 }), '3 tool calls');
-    assert.equal(groupSummary({ total: 3, failed: 2 }), '3 tool calls, 2 failures');
+    assert.equal(groupSummary({ total: 1, permissions: 0, failed: 0 }), '1 tool call');
+    assert.equal(groupSummary({ total: 3, permissions: 0, failed: 0 }), '3 tool calls');
+    assert.equal(groupSummary({ total: 3, permissions: 0, failed: 2 }), '3 tool calls, 2 failures');
+  });
+
+  test('permission requests join the run and are counted separately (#162)', () => {
+    const [g, ...rest] = toolGroups([
+      t('a', 'completed'),
+      perm('p', 'answered'),
+      t('b', 'failed'),
+      perm('q', 'answered'),
+      t('c', 'completed'),
+    ]);
+    assert.equal(rest.length, 0, 'a permission does not split the run');
+    assert.ok(g);
+    assert.deepEqual(g.ids, ['a', 'p', 'b', 'q', 'c']);
+    assert.equal(groupSummary(g), '3 tool calls, 2 permissions, 1 failure');
+    assert.equal(
+      groupSummary({ total: 1, permissions: 1, failed: 0 }),
+      '1 tool call, 1 permission',
+    );
+    const [only] = toolGroups([other('u', 'user'), perm('p', 'answered')]);
+    assert.ok(only);
+    assert.equal(groupSummary(only), '1 permission', 'zero parts are left out');
+  });
+
+  test('a pending permission keeps its card; answered ones fold (#162)', () => {
+    const rows = [t('a', 'pending'), perm('p', 'pending'), perm('q', 'answered'), t('b', 'failed')];
+    const folded = foldedIds(toolGroups(rows), new Map(rows.map((r) => [r.id, r])), () => false);
+    assert.deepEqual([...folded], ['a', 'q']);
+  });
+
+  test('the running line names a pending permission when no tool call is under way (#162)', () => {
+    assert.equal(
+      toolGroups([t('a', 'pending', 'Edit x'), perm('p', 'pending', 'Allow edit?')])[0]?.running,
+      'Edit x',
+      'the tool waiting for permission wins',
+    );
+    assert.equal(
+      toolGroups([t('a', 'completed'), perm('p', 'pending', 'Allow edit?')])[0]?.running,
+      'Allow edit?',
+    );
+    assert.equal(toolGroups([perm('p', 'answered')])[0]?.running, undefined);
   });
 
   test('only failed tool calls keep their card', () => {

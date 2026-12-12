@@ -1,28 +1,37 @@
 /**
  * Hidden tool calls (#81): each run of consecutive tool calls folds into one line, the tool running now while
- * one runs, else a count. Pure, so the webview and unit tests share it.
+ * one runs, else a count. Permission requests (#162) belong to the run like tool calls: answered ones fold with
+ * it, pending ones keep their card. Pure, so the webview and unit tests share it.
  */
 
 /** One chat item, as far as grouping needs it. */
 export interface ToolRow {
   id: string;
   kind: string;
-  /** Tool calls: their ACP status. */
+  /** Tool calls: their ACP status. Permission requests (#162): `pending` until answered, then `answered`. */
   status?: string | undefined;
-  /** Tool calls: their title. */
+  /** Tool calls and permission requests: their title. */
   title?: string | undefined;
 }
 
 export interface ToolGroup {
-  /** The run's tool calls, in order. */
+  /** The run's tool calls and permission requests, in order. */
   ids: string[];
-  /** The title of the tool running now; absent when none runs. */
+  /** The title of the tool running now (else of a permission request waiting for an answer); absent when none. */
   running?: string | undefined;
+  /** The run's tool calls. */
   total: number;
+  /** The run's permission requests (#162). */
+  permissions: number;
   failed: number;
 }
 
-/** Splits the items into runs of consecutive tool calls; any other item ends a run. */
+/** Whether an item of `kind` belongs to a run: tool calls and permission requests (#162). */
+function inRun(kind: string): boolean {
+  return kind === 'tool' || kind === 'permission';
+}
+
+/** Splits the items into runs of consecutive tool calls and permission requests; any other item ends a run. */
 export function toolGroups(rows: readonly ToolRow[]): ToolGroup[] {
   const groups: ToolGroup[] = [];
   let run: ToolRow[] = [];
@@ -31,7 +40,7 @@ export function toolGroups(rows: readonly ToolRow[]): ToolGroup[] {
     run = [];
   };
   for (const row of rows) {
-    if (row.kind === 'tool') run.push(row);
+    if (inRun(row.kind)) run.push(row);
     else close();
   }
   close();
@@ -39,26 +48,41 @@ export function toolGroups(rows: readonly ToolRow[]): ToolGroup[] {
 }
 
 function group(run: ToolRow[]): ToolGroup {
-  // The newest one in progress; else the newest one about to start (e.g. waiting for permission).
-  const running =
-    run.findLast((r) => r.status === 'in_progress') ?? run.findLast((r) => r.status === 'pending');
+  const tools = run.filter((r) => r.kind === 'tool');
+  const permissions = run.filter((r) => r.kind === 'permission');
+  // The newest one in progress; else the newest one about to start (e.g. waiting for permission); else a
+  // permission request without its tool call in the run.
+  const tool =
+    tools.findLast((r) => r.status === 'in_progress') ??
+    tools.findLast((r) => r.status === 'pending');
+  const asking = permissions.findLast((r) => r.status === 'pending');
   return {
     ids: run.map((r) => r.id),
-    running: running ? running.title || 'Tool call' : undefined,
-    total: run.length,
-    failed: run.filter((r) => r.status === 'failed').length,
+    running: tool ? tool.title || 'Tool call' : asking ? asking.title || 'Permission' : undefined,
+    total: tools.length,
+    permissions: permissions.length,
+    failed: tools.filter((r) => r.status === 'failed').length,
   };
 }
 
-/** "5 tool calls, 1 failure". */
-export function groupSummary(g: Pick<ToolGroup, 'total' | 'failed'>): string {
-  const calls = `${g.total} tool call${g.total === 1 ? '' : 's'}`;
-  return g.failed ? `${calls}, ${g.failed} failure${g.failed === 1 ? '' : 's'}` : calls;
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** "5 tool calls, 2 permissions, 1 failure"; parts that are zero are left out (#162). */
+export function groupSummary(g: Pick<ToolGroup, 'total' | 'permissions' | 'failed'>): string {
+  const parts: string[] = [];
+  if (g.total) parts.push(plural(g.total, 'tool call'));
+  if (g.permissions) parts.push(plural(g.permissions, 'permission'));
+  if (g.failed) parts.push(plural(g.failed, 'failure'));
+  return parts.join(', ');
 }
 
-/** Hidden mode shows failed tool calls as cards; the rest are folded into the group's line. */
-function staysVisible(status: string | undefined): boolean {
-  return status === 'failed';
+/**
+ * Hidden mode shows failed tool calls and permission requests waiting for an answer as cards; the rest are folded
+ * into the group's line.
+ */
+function staysVisible(row: ToolRow | undefined): boolean {
+  if (row?.kind === 'permission') return row.status !== 'answered';
+  return row?.status === 'failed';
 }
 
 /**
@@ -77,8 +101,8 @@ export function groupState(
 }
 
 /**
- * The tool calls hidden behind their group's line: all but failed ones, except in an expanded group (#118), which
- * shows all of its cards. `expanded` is asked by the group's first tool call id.
+ * The items hidden behind their group's line: all but failed tool calls and pending permission requests, except in
+ * an expanded group (#118), which shows all of its cards. `expanded` is asked by the group's first item id.
  */
 export function foldedIds(
   groups: readonly ToolGroup[],
@@ -88,7 +112,7 @@ export function foldedIds(
   const folded = new Set<string>();
   for (const g of groups) {
     if (expanded(g.ids[0] ?? '')) continue;
-    for (const id of g.ids) if (!staysVisible(rows.get(id)?.status)) folded.add(id);
+    for (const id of g.ids) if (!staysVisible(rows.get(id))) folded.add(id);
   }
   return folded;
 }
