@@ -77,7 +77,11 @@ function meterText(meter: QuotaMeterView, now: number): MeterText {
   };
 }
 
-function renderMeter(meter: QuotaMeterView, text: MeterText): HTMLElement {
+/**
+ * One meter in two compact lines around its bar (#186): the pool name and the percent left above it, the limit label
+ * and the reset countdown below it.
+ */
+function renderMeter(poolLabel: string, meter: QuotaMeterView, text: MeterText): HTMLElement {
   const severity = text.stale ? 'stale' : SEVERITY_CLASS[meter.severity];
   const fill = h('div', { class: 'fill' });
   // Through the CSSOM: the CSP blocks inline `style` attributes.
@@ -87,8 +91,8 @@ function renderMeter(meter: QuotaMeterView, text: MeterText): HTMLElement {
     { class: `meter ${severity}`.trim(), title: meter.tooltip, 'data-key': meter.key },
     h(
       'div',
-      { class: 'meter-head' },
-      h('span', { class: 'meter-label' }, meter.label),
+      { class: 'meter-line' },
+      h('span', { class: 'meter-pool' }, poolLabel),
       h('span', { class: 'meter-percent' }, text.percent),
     ),
     text.bar === null
@@ -101,11 +105,16 @@ function renderMeter(meter: QuotaMeterView, text: MeterText): HTMLElement {
             'aria-valuemin': '0',
             'aria-valuemax': '100',
             'aria-valuenow': String(Math.round(text.bar)),
-            'aria-label': `${meter.label}: ${text.percent}`,
+            'aria-label': `${poolLabel}, ${meter.label}: ${text.percent}`,
           },
           fill,
         ),
-    text.reset ? h('div', { class: 'meter-reset' }, text.reset) : null,
+    h(
+      'div',
+      { class: 'meter-line meter-foot' },
+      h('span', { class: 'meter-label' }, meter.label),
+      text.reset ? h('span', { class: 'meter-reset' }, text.reset) : null,
+    ),
   );
 }
 
@@ -152,7 +161,6 @@ function render(): void {
             return h(
               'div',
               { class: `pool ${SEVERITY_CLASS[pool.severity]}`.trim() },
-              h('h3', {}, pool.label),
               pool.note ? h('div', { class: 'pool-note' }, pool.note) : null,
               ...pool.meters.map((meter) => {
                 const text = meterText(meter, now);
@@ -162,7 +170,7 @@ function render(): void {
                   reset: text.reset,
                   bar: text.bar,
                 });
-                return renderMeter(meter, text);
+                return renderMeter(pool.label, meter, text);
               }),
             );
           }),

@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-12 — Compact Quota meters (overview §6.2a; #186)
+
+- §6.2a: each meter takes two lines around its bar: pool name and percent left above, meter label and reset below.
+  The pool heading row is gone; the pool name repeats on every meter of the pool, in normal text.
+
 ### 2026-12-12 — Quota view and status bar (overview D4, §6.1, new §6.2a; AGENTS.md; #183)
 
 - New §6.2a: a Quota webview view below Session Info and one status bar item per meter; D4 and the AGENTS.md webview
@@ -450,6 +455,17 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #186 — Compact Quota meters ✅
+
+Branch: `feature/compact-quota-layout`. Requested by the user; decisions are recorded on #186.
+
+- Each meter is two lines around its bar (`quotaPanel.ts` `renderMeter`, `quotaPanel.css` `.meter-line`): the pool
+  name left and the percent left right above it; the meter label left and the reset countdown right below it, in the
+  smaller description color. The separate uppercase pool heading is removed; the pool name repeats on every meter.
+- Meters without a bar (a balance, or a stale "reset" meter) keep both lines. Long names truncate with an ellipsis;
+  the percent and countdown never shrink. The bar's accessible label now includes the pool name.
+- Not checked by hand yet: the layout in the running extension in light, dark and high-contrast themes.
 
 ## #183 — Quota view and status bar ✅
 

@@ -342,7 +342,9 @@ action.
 - **View** (user decision, #183: an allowed webview; in the Session Info container, below Session Info, movable like
   any view): per harness (its icon image, else its codicon, and name) its pools, and under each pool its meters:
   a bar of what is used, the **percent left**, and the time until the reset (`2d 4h`, `3h 12m`, `45m`; ticks while
-  shown). A pool that cannot be used shows its state and description. Warning and exceeded colors follow the
+  shown). Each meter takes two lines around its bar (user decision, #186): the pool name (repeated on every meter of
+  the pool) left and the percent left right above the bar; the meter label left and the reset right below it. A pool
+  that cannot be used shows its state and description. Warning and exceeded colors follow the
   meter's `status` (or ≥ 80% / ≥ 100% used without one) and the pool's `state`.
 - **Percent:** the agent's `usedPercent`; else `used / limit` or `1 − remaining / limit` when `limit > 0`; else
   (a balance) the amount left with its unit, without a bar. Never invented.
