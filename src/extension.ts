@@ -174,7 +174,12 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const loopback = new LoopbackMcpServer(log);
   context.subscriptions.push(ideContext, { dispose: () => void loopback.dispose() });
   // #158: the UI control tools reach the views, which are created below.
-  const late: { uiControl?: UiControlPort; delegation?: DelegationPort } = {};
+  const late: {
+    uiControl?: UiControlPort;
+    delegation?: DelegationPort;
+    /** #178: the Sessions panel's replacement for a refused `/clear` (the panel exists only later). */
+    startInPlaceOf?: SessionsPanel['startInPlaceOf'];
+  } = {};
   const builtinMcp = new BuiltinMcpHost({
     groups: () => {
       const trusted = vscode.workspace.isTrusted;
@@ -210,6 +215,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     cacheItems: () => settings().get<number>('transcript.cacheItems', 500),
     reconnectConcurrency: () => settings().get<number>('reconnectConcurrency', 3),
     startBlocked: (harnessId) => registry.startBlocked(harnessId),
+    newConversation: (id, firstPrompt, how) =>
+      late.startInPlaceOf?.(id, firstPrompt, how) ?? Promise.resolve(),
     startOptions: (harnessId, presetId) =>
       resolveStartOptions(registry.get(harnessId) ?? {}, presetId),
     agentInstructions: (harnessId) =>
@@ -471,6 +478,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     temporary: { cancel: (id) => temps.cancel(id), delete: (id) => temps.delete(id) },
     delegates: { cancel: (id) => delegates.cancel(id) },
   });
+  late.startInPlaceOf = (id, firstPrompt, how) =>
+    sessionsPanel.startInPlaceOf(id, firstPrompt, how);
   late.uiControl = new VscodeUiControl({
     store,
     sessions,

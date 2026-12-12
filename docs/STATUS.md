@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — `/clear` for agents that refuse it (overview §6.3; #178)
+
+- A `/clear`, `/reset` or `/new` that the agent refuses (Claude Agent ACP 0.117+) is not sent: a new session takes
+  the old one's place, and the text after the command is its first prompt.
+
 ### 2026-12-11 — Registry harnesses and Manage Harnesses (overview D3, §6.5, §8 Settings; AGENTS.md; #160)
 
 - `sunbeam.harnesses` entries take `registryId` (launch any ACP Registry agent) and `enabled: false`. New §6.5:
@@ -436,6 +441,40 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #178 — `/clear` in Claude Agent starts a new session ✅
+
+Branch: `fix/178-clear-new-session`. Reported by the user: every `/clear` in a Claude Agent session ended in an
+error.
+
+- **Cause (verified in the installed adapter):** `@agentclientprotocol/claude-agent-acp` 0.117.1 refuses a typed
+  `/clear`, `/reset` or `/new` with JSON-RPC -32600 ("… would start a new conversation that this session can't
+  follow. Start a new session to clear the context.", `dist/adapter-command.js`, upstream #906): Claude Code's
+  `/clear` mounts a new conversation, but the ACP session ID still names the old one. It also drops `clear` from
+  `available_commands`; a user command named `clear` still runs. 0.115.1 and 0.116.0 accepted `/clear`.
+- **Behavior (user decisions, #178):** for an agent that refuses it, Sunbeam never sends the command. A new session
+  with the same harness, folder, additional directories, start preset, title and settings (every select/boolean
+  config option and the legacy mode) takes the old one's place as "New session from this one" (#33) does: the old
+  one is closed and archived, an extension-created worktree moves to the new one. The text after the command is
+  the new session's first prompt (after the preset's startup commands). The chat switches to the new session.
+- **Which agents:** `commands.agentRefusesNewConversation`: `agentInfo.name` ending in `claude-agent-acp` or
+  `claude-code-acp`, version 0.117.0 or later (or unknown), and no advertised command of the typed name. Any other
+  agent that answers with the same refusal (`isNewConversationRefusal`, matched on the message) gets an information
+  message with **Start New Session** instead of an error, and the turn ends with stop reason `refusal`.
+- **Where:** `SessionService.prompt` (so typed, queued and steered prompts all go through it), user sessions only
+  (not temporary or delegate ones) and only without attachments (with them the command is not the message's last
+  text block, so the adapter does not read it as a command). The host hook `newConversation` is
+  `SessionsPanel.startInPlaceOf`; `SessionService.copySettings` copies the settings.
+- **Small choices:** 0.117.0 as the first refusing version is an assumption (only 0.116.0 and 0.117.1 were
+  inspected); a miss falls back to the refusal path. Command matching follows Claude Code: no leading whitespace,
+  case-sensitive. For the fallback (another agent), the v1 transcript keeps the local `/clear` message and Modified
+  Files were already emptied, since the refusal arrives after the prompt was sent.
+- **Tests:** unit `commands.test.ts` (command parsing, which agents refuse, refusal detection) and
+  `sessionService.test.ts` (interception without a prompt, `/reset` via `submit`, the agent's own `/clear`,
+  another agent's refusal, `copySettings`), against the mock agent's new `refuseClear` scenario flag
+  (`clear-refused`, `clear-refused-other`). Integration `clearCommand.test.ts`: `/clear now fix the tests` typed in
+  the chat replaces the session (title, group, model, folder kept; old one archived and never prompted; the text
+  sent as the first prompt; chat opened), and `/reset` alone replaces it without a prompt.
 
 ## #160 — Registry harnesses and Manage Harnesses ✅
 

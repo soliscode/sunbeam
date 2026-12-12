@@ -13,7 +13,13 @@ import { Limiter } from '../util/limiter';
 import { type InternalEvent } from './events';
 import { errorMessage, type Logger } from '../util/logger';
 import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
-import { isClearCommand, settingsCommand } from './commands';
+import {
+  agentRefusesNewConversation,
+  isClearCommand,
+  isNewConversationRefusal,
+  newConversationCommand,
+  settingsCommand,
+} from './commands';
 import { normalizeConfigOptions } from './adapters/common';
 import { type StartOptions } from '../harness/startOptions';
 import { type McpServerSpec, type SessionRoots } from '../acp/types';
@@ -171,6 +177,14 @@ export interface SessionServiceOptions {
    * affected, so existing sessions of a disabled harness keep working.
    */
   startBlocked?: ((harnessId: string) => string | undefined) | undefined;
+  /**
+   * #178: starts a session in place of `id` for a `/clear` (or `/reset`, `/new`) the agent refuses, with
+   * `firstPrompt` (the text after the command, may be empty) as its first prompt. `refused`: the agent already
+   * answered with its refusal, so the user is asked first. Unset: the command goes to the agent as typed.
+   */
+  newConversation?:
+    | ((id: string, firstPrompt: string, how: 'intercepted' | 'refused') => Promise<void>)
+    | undefined;
   /**
    * Start options of a harness (#28): its defaults merged with preset `presetId`. Read again at every reconnect,
    * so `_meta` and re-run commands follow the current settings.
@@ -1122,6 +1136,12 @@ export class SessionService {
     const node = this.requireTopLevel(id, 'Prompting');
     const connection = this.connectionFor(id);
     const { store } = this.options;
+    // #178: a `/clear` the agent would refuse starts a session in this one's place instead.
+    const replacement = this.newConversationFor(node, text, attachments);
+    if (replacement && agentRefusesNewConversation(node, replacement.name)) {
+      await replacement.start('intercepted');
+      return { stopReason: 'end_turn' };
+    }
     if (node.record.neverPrompted) store.updateRecord(id, { neverPrompted: undefined });
     const { body, blocks, input, skippedImages } = promptContent(
       connection.capabilities,
@@ -1150,6 +1170,14 @@ export class SessionService {
       if (connection.protocolVersion === 1) store.recordTurnEnd(id, result.stopReason);
       return result;
     } catch (err) {
+      if (replacement && isNewConversationRefusal(err)) {
+        // Another agent with the same refusal: offer a new session instead of an error (#178).
+        this.options.logger.info(`Session ${id}: the agent refused ${text.trim()}`);
+        void replacement.start('refused').catch((e: unknown) => {
+          this.options.logger.error(`Starting a new session failed: ${errorMessage(e)}`);
+        });
+        return { stopReason: 'refusal' };
+      }
       // A crash: the request can fail before the exit is reported. Never invent a turn end for it.
       await connection.settle();
       if (connection.protocolVersion === 1 && connection.isConnected)
@@ -1158,6 +1186,50 @@ export class SessionService {
     } finally {
       store.setPromptInFlight(id, false);
     }
+  }
+
+  /**
+   * #178: gives session `toId` the settings `from` had (model, mode, …): every select or boolean option and the
+   * legacy mode that differ. Options the new session lacks and refused values are logged and skipped.
+   */
+  async copySettings(from: SessionLive, toId: string): Promise<void> {
+    const to = this.requireTopLevel(toId, 'Copying settings');
+    const entries: StartOptions['configOptions'] = [];
+    for (const option of from.configOptions) {
+      const value = option.currentValue;
+      if (option.type !== 'select' && option.type !== 'boolean') continue;
+      if (typeof value !== 'string' && typeof value !== 'boolean') continue;
+      const current = to.configOptions.find((o) => o.id === option.id)?.currentValue;
+      if (current !== value) entries.push({ configId: option.id, value });
+    }
+    await this.applyConfigOptions(toId, entries);
+    const mode = from.modes?.current;
+    const target = this.options.store.getSession(toId);
+    if (mode && target?.modes && target.modes.current !== mode) {
+      try {
+        await this.setConfig(toId, LEGACY_MODE_OPTION_ID, mode);
+      } catch (err) {
+        this.options.logger.warn(`Session ${toId}: mode "${mode}" refused: ${errorMessage(err)}`);
+      }
+    }
+  }
+
+  /**
+   * The replacement for a `/clear`, `/reset` or `/new` prompt (#178), when the host can start one: user sessions
+   * only (not temporary or delegate ones) and without attachments (with them, the command is not the message's
+   * last text block, so the agent does not read it as a command).
+   */
+  private newConversationFor(
+    node: SessionLive,
+    text: string,
+    attachments: readonly PromptAttachment[],
+  ): { name: string; start: (how: 'intercepted' | 'refused') => Promise<void> } | undefined {
+    const hook = this.options.newConversation;
+    if (!hook || attachments.length || node.record.temporary || node.record.delegate)
+      return undefined;
+    const command = newConversationCommand(text);
+    if (!command) return undefined;
+    return { name: command.name, start: (how) => hook(node.id, command.rest, how) };
   }
 
   /**

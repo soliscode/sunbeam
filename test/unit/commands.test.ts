@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { isClearCommand, settingsCommand, settingsCommandArgument } from '../../src/model/commands';
+import {
+  agentRefusesNewConversation,
+  isClearCommand,
+  isNewConversationRefusal,
+  newConversationCommand,
+  settingsCommand,
+  settingsCommandArgument,
+} from '../../src/model/commands';
 import { SessionStore } from '../../src/model/SessionStore';
 import { MemoryLogger } from '../support/fakes';
 
@@ -53,6 +60,43 @@ suite('slash commands (#41, #56)', () => {
     assert.ok(isClearCommand('  /clear'));
     assert.ok(isClearCommand('/clear now'));
     assert.ok(!isClearCommand('/clearly'));
+  });
+
+  test('#178: /clear, /reset and /new with the text after them', () => {
+    assert.deepEqual(newConversationCommand('/clear'), { name: 'clear', rest: '' });
+    assert.deepEqual(newConversationCommand('/reset  fix it\n'), { name: 'reset', rest: 'fix it' });
+    assert.deepEqual(newConversationCommand('/new\nline two'), { name: 'new', rest: 'line two' });
+    assert.equal(newConversationCommand('/clearly'), undefined);
+    assert.equal(newConversationCommand(' /clear'), undefined, 'not after leading whitespace');
+    assert.equal(newConversationCommand('/Clear'), undefined, 'case-sensitive, as Claude Code');
+  });
+
+  test('#178: which agents refuse /clear', () => {
+    const s = session([]);
+    const as = (name: string, version?: string) => ({
+      ...s,
+      agentInfo: { name, ...(version ? { version } : {}) },
+    });
+    const claude = '@agentclientprotocol/claude-agent-acp';
+    assert.ok(agentRefusesNewConversation(as(claude, '0.117.1'), 'clear'));
+    assert.ok(agentRefusesNewConversation(as(claude, '1.0.0'), 'new'));
+    assert.ok(agentRefusesNewConversation(as(claude), 'clear'), 'unknown version: current');
+    assert.ok(
+      agentRefusesNewConversation(as('@zed-industries/claude-code-acp', '0.120.0'), 'clear'),
+    );
+    assert.ok(!agentRefusesNewConversation(as(claude, '0.116.0'), 'clear'), 'older ones accept it');
+    assert.ok(!agentRefusesNewConversation(as('mock-agent', '9.0.0'), 'clear'));
+    assert.ok(!agentRefusesNewConversation(s, 'clear'), 'no agent info');
+    const own = { ...as(claude, '0.117.1'), commands: [{ name: 'clear' }] };
+    assert.ok(!agentRefusesNewConversation(own, 'clear'), "the user's own /clear runs");
+  });
+
+  test('#178: the refusal is recognized by its message', () => {
+    const text =
+      "/clear would start a new conversation that this session can't follow. Start a new session to clear the context.";
+    assert.ok(isNewConversationRefusal(new Error(`Invalid request: ${text}`)));
+    assert.ok(isNewConversationRefusal({ message: 'Invalid request', data: text }));
+    assert.ok(!isNewConversationRefusal(new Error('Invalid request')));
   });
 
   test('settings commands: boolean options and legacy modes', () => {
