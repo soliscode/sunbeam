@@ -10,6 +10,7 @@
     "src/chat/webview/quotaPanel.ts!",
     "src/chat/webview/mermaidChunk.ts!",
     "test/unit/**/*.test.ts",
+    "test/support/openHandles.ts",
     "test/integration/index.ts",
     "test/integration/**/*.test.ts",
     "test/smoke/index.ts",

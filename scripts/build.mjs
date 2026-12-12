@@ -18,6 +18,7 @@ if (!production) {
   rmSync('out', { recursive: true, force: true });
   const testEntries = [
     ...globSync('test/unit/**/*.test.ts'),
+    'test/support/openHandles.ts',
     ...globSync('test/integration/**/*.ts'),
     ...globSync('test/smoke/**/*.ts'),
   ];
