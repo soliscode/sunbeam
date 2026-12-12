@@ -526,10 +526,12 @@ suite('Modified Files letters (integration, #175)', () => {
     const letter = () => decorations.provideFileDecoration(infoFileUri(id, file))?.badge;
     const section: InfoElement = { type: 'section', nodeId: id, section: 'files' };
     try {
-      // Two overlapping reads: the older one (before a commit) finishes last.
+      // Two overlapping reads: the older one (before a commit) finishes last. Each awaits a folder check before
+      // git, so the newer one starts once the older one waits on git: `reads` is then in call order.
       const older = provider.getChildren(section);
+      await waitFor(() => reads.length === 1, 5_000, 'older read waits on git');
       const newer = provider.getChildren(section);
-      await waitFor(() => reads.length === 2, 5_000, 'both reads started');
+      await waitFor(() => reads.length === 2, 5_000, 'newer read waits on git');
       reads[1]!.resolve([]);
       await newer;
       assert.equal(letter(), undefined, 'the newest read: clean');
