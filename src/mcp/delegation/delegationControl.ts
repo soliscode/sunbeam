@@ -5,6 +5,7 @@
  */
 import { type DelegateTurnResult } from '../../model/DelegateSessions';
 import { type DelegateTurnState } from '../../model/types';
+import { type LaunchTracker } from './launches';
 
 /** A harness a session can delegate to. */
 export interface AgentChoice {
@@ -77,6 +78,11 @@ export interface DelegationBinding {
   port: DelegationPort;
   /** The calling top-level session, or undefined while it is being created. */
   caller: () => string | undefined;
-  /** How long `delegate`, `continue` and `get_delegate_result` wait for the turn (`sunbeam.delegation.waitSeconds`). */
+  /**
+   * How long `delegate`, `continue` and `get_delegate_result` may take in all, launch included
+   * (`sunbeam.delegation.waitSeconds`).
+   */
   waitMs: () => number;
+  /** This session's delegate launches still in progress. */
+  launches: LaunchTracker;
 }

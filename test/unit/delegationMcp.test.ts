@@ -9,6 +9,7 @@ import {
   type DelegateSummary,
   type DelegationPort,
 } from '../../src/mcp/delegation/delegationControl';
+import { LaunchTracker } from '../../src/mcp/delegation/launches';
 import { type DelegateTurnResult } from '../../src/model/DelegateSessions';
 import { MemoryLogger } from '../support/fakes';
 import { connect, type ToolResult } from '../support/mcpClient';
@@ -78,6 +79,8 @@ class FakePort implements DelegationPort {
   runningTurns = new Map<string, Promise<DelegateTurnResult>>();
   results = new Map<string, DelegateTurnResult>();
   startError: Error | undefined;
+  /** Set: the launch waits for it (a slow worktree or agent setup); a rejection fails the launch. */
+  launchGate: Promise<void> | undefined;
 
   agents() {
     return this.agentList;
@@ -107,8 +110,9 @@ class FakePort implements DelegationPort {
     });
     return turn;
   }
-  start(callerId: string, request: DelegateRequest) {
-    if (this.startError) return Promise.reject(this.startError);
+  async start(callerId: string, request: DelegateRequest) {
+    if (this.launchGate) await this.launchGate;
+    if (this.startError) throw this.startError;
     this.started.push({ callerId, request });
     const id = 'new';
     this.delegateIds.add(id);
@@ -117,7 +121,7 @@ class FakePort implements DelegationPort {
       summary({ id, turnState: 'running' }),
     ]);
     const turn = this.track(id, this.next ?? Promise.resolve(done(id)));
-    return Promise.resolve({ delegateId: id, done: turn });
+    return { delegateId: id, done: turn };
   }
   continue(id: string, prompt: string) {
     this.continued.push({ id, prompt });
@@ -146,10 +150,17 @@ suite('built-in MCP (#29): delegation tools', function () {
     loopback = new LoopbackMcpServer(new MemoryLogger());
     port = new FakePort();
     caller = 's1';
+    // One per session, as on the host: the server itself is created per request.
+    const launches = new LaunchTracker();
     client = await connect(loopback, () =>
       createSunbeamMcpServer({
         roots: ['/w'],
-        delegation: { port, caller: () => caller, waitMs: () => 200 },
+        delegation: {
+          port,
+          caller: () => caller,
+          waitMs: () => 200,
+          launches,
+        },
         version: '0',
       }),
     );
@@ -256,6 +267,76 @@ suite('built-in MCP (#29): delegation tools', function () {
       parse(await client.call('get_delegate_result', { delegateId: 'new' }))['reply'],
       'Finally.',
     );
+  });
+
+  test('a slow launch answers with a launch id the tools accept until the delegate has its own', async () => {
+    let open!: () => void;
+    port.launchGate = new Promise((resolve) => (open = resolve));
+    const began = Date.now();
+    const first = parse(await client.call('delegate', { agent: 'gemini', prompt: 'Task' }));
+    assert.ok(Date.now() - began < 2000, 'answered within the wait budget');
+    assert.deepEqual(
+      { id: first['delegateId'], state: first['state'], starting: first['starting'] },
+      { id: 'launch-1', state: 'running', starting: true },
+    );
+    const early = await client.call('continue', { delegateId: 'launch-1', prompt: 'More' });
+    assert.equal(early.isError, true);
+    assert.match(early.content[0]?.text ?? '', /still starting/);
+    assert.equal((await client.call('end_delegate', { delegateId: 'launch-1' })).isError, true);
+    assert.equal(
+      parse(await client.call('get_delegate_result', { delegateId: 'launch-1' }))['starting'],
+      true,
+      'still starting after another wait',
+    );
+    open();
+    const result = parse(await client.call('get_delegate_result', { delegateId: 'launch-1' }));
+    assert.equal(result['delegateId'], 'new', 'the delegate now has its own id');
+    assert.equal(result['reply'], 'All done.');
+    // The launch id keeps working afterwards.
+    assert.equal(
+      parse(await client.call('end_delegate', { delegateId: 'launch-1' }))['delegateId'],
+      'new',
+    );
+    assert.deepEqual(port.ended, ['new']);
+  });
+
+  test('a launch that fails after the answer: get_delegate_result reports the error', async () => {
+    let fail!: () => void;
+    port.launchGate = new Promise((_, reject) => {
+      fail = () => {
+        reject(new Error('spawn failed'));
+      };
+    });
+    assert.equal(
+      parse(await client.call('delegate', { agent: 'gemini', prompt: 'Task' }))['starting'],
+      true,
+    );
+    fail();
+    const r = await client.call('get_delegate_result', { delegateId: 'launch-1' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0]?.text ?? '', /could not start: spawn failed/);
+    const unknown = await client.call('get_delegate_result', { delegateId: 'launch-9' });
+    assert.equal(unknown.isError, true);
+  });
+
+  test('the launch and the turn share one wait budget', async () => {
+    // The launch takes most of the 200 ms budget; the turn, starting after it, would finish after it ran out.
+    port.launchGate = new Promise((resolve) =>
+      setTimeout(() => {
+        port.next = new Promise((r) => {
+          setTimeout(() => {
+            r(done('new'));
+          }, 150);
+        });
+        resolve();
+      }, 150),
+    );
+    const began = Date.now();
+    const r = parse(await client.call('delegate', { agent: 'gemini', prompt: 'Task' }));
+    const took = Date.now() - began;
+    assert.equal(r['state'], 'running', 'not the answer: the budget ran out first');
+    assert.equal(r['delegateId'], 'new');
+    assert.ok(took < 290, `one budget, not two (${took} ms)`);
   });
 
   test('continue: only own delegates, never while a turn runs', async () => {

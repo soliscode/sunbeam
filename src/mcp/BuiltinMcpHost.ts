@@ -15,6 +15,7 @@ import { ProposalTracker } from './ui/proposals';
 import { type UiControlPort } from './ui/uiControl';
 import { type ConfigControlPort } from './config/configControl';
 import { type DelegationPort } from './delegation/delegationControl';
+import { LaunchTracker } from './delegation/launches';
 
 /** How the stdio bridge is launched: VS Code's own runtime running `dist/mcpBridge.js`. */
 interface BridgeLaunch {
@@ -86,6 +87,8 @@ export class BuiltinMcpHost {
     const allRoots = [roots.cwd, ...roots.additionalDirectories];
     // Proposals outlive the per-request server: one tracker for the session's registration.
     const proposals = new ProposalTracker();
+    // Delegate launches too (#29): `delegate` may answer before a slow launch has given the delegate its id.
+    const launches = new LaunchTracker();
     const factory = () => {
       const groups = this.o.groups();
       const ui = this.o.ui?.();
@@ -100,6 +103,7 @@ export class BuiltinMcpHost {
               port: delegation,
               caller,
               waitMs: () => this.o.delegationWaitMs?.() ?? DEFAULT_DELEGATION_WAIT_MS,
+              launches,
             }
           : undefined,
         version: this.o.version,

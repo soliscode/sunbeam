@@ -387,8 +387,9 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   a new worktree and `agent/<harness>-<time>` branch off the caller's branch, same subfolder, kept for Clean Up
   Session Worktrees; if the delegate fails to start, the user is asked whether to remove it, as after a failed New
   Session), `continue`, `get_delegate_result` and `end_delegate`. `delegate`, `continue` and
-  `get_delegate_result` wait up to `delegation.waitSeconds` and then answer `running` (call `get_delegate_result`
-  again). A caller sees only its own delegates; delegates get no delegation tools (depth 1); over
+  `get_delegate_result` wait up to `delegation.waitSeconds` in all, the delegate's launch included, and then answer
+  `running` (call `get_delegate_result` again); a delegate still starting is named by a `launch-N` id the tools
+  accept until it has its own. A caller sees only its own delegates; delegates get no delegation tools (depth 1); over
   `delegation.maxRunning` running turns the call is a tool error.
 - Prompt editor (#97): the composer's Edit button opens its text in a CodeMirror editor tab right of the chat tab
   (webview `sunbeam.promptEditor`, one per session), in Plain text or Markdown (toolbar list, remembered), with

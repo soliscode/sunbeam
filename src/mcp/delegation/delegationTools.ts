@@ -4,8 +4,9 @@
  * - Any configured harness, without an extra launch confirmation: the delegate's own permission requests are
  *   surfaced to the user like any session's.
  * - Depth 1: a delegate gets no delegation tools, and the port refuses a delegate caller as well.
- * - A turn is waited for a bounded time (`sunbeam.delegation.waitSeconds`, 45 s by default, below common MCP
- *   client timeouts); a turn still running then is collected with `get_delegate_result`.
+ * - A call waits a bounded time in all (`sunbeam.delegation.waitSeconds`, 45 s by default, below common MCP
+ *   client timeouts), the delegate's launch (worktree, agent setup) included. A turn still running then is collected
+ *   with `get_delegate_result`; a delegate still starting answers with a launch id the tools accept until then.
  * - A caller sees and drives only its own delegates.
  */
 import { type McpServer } from '@modelcontextprotocol/server';
@@ -14,25 +15,26 @@ import { type DelegateTurnResult } from '../../model/DelegateSessions';
 import { errorMessage } from '../../util/logger';
 import { json, toolError } from '../toolResults';
 import { type DelegateSummary, type DelegationBinding } from './delegationControl';
+import { isLaunchId } from './launches';
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
 /** Starts or drives another agent, which may change files (with the user's permission). */
 const AGENT = { readOnlyHint: false, destructiveHint: false, openWorldHint: true } as const;
 const STOP = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 
-/** Waits up to `ms` for a turn; undefined when it still runs. */
-async function waitFor(
-  done: Promise<DelegateTurnResult>,
-  ms: number,
-): Promise<DelegateTurnResult | undefined> {
+/** Waits up to `ms` for `promise`; undefined when it has not settled by then (a rejection is thrown). */
+async function waitFor<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => {
-      resolve(undefined);
-    }, ms);
+    timer = setTimeout(
+      () => {
+        resolve(undefined);
+      },
+      Math.max(0, ms),
+    );
   });
   try {
-    return await Promise.race([done, timeout]);
+    return await Promise.race([promise, timeout]);
   } finally {
     clearTimeout(timer);
   }
@@ -59,6 +61,19 @@ function stillRunning(delegateId: string) {
       'The delegate is still working. Call get_delegate_result with this delegateId to wait for its answer.',
   });
 }
+
+function stillStarting(launchId: string) {
+  return json({
+    delegateId: launchId,
+    state: 'running',
+    starting: true,
+    message:
+      'The delegate is still starting (its worktree or agent is being set up). Call get_delegate_result with ' +
+      'this delegateId to wait; the result then gives the delegate its own id.',
+  });
+}
+
+const launchFailed = (error: string) => toolError(`The delegate could not start: ${error}`);
 
 function delegateSummary(d: DelegateSummary) {
   return {
@@ -90,6 +105,30 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
     if (port.isDelegate(id))
       return { error: toolError('A delegate cannot delegate further (nesting depth is 1).') };
     return { id };
+  };
+
+  /** A budget for one call: the time left of `waitSeconds` from now. */
+  const budget = () => {
+    const end = Date.now() + b.waitMs();
+    return () => end - Date.now();
+  };
+
+  /**
+   * A delegate id as given (a launch id while the delegate starts, or an id a fresh start replaced) → the id the
+   * delegate has now, a launch still starting, or a tool error.
+   */
+  const resolveId = (
+    given: string,
+  ):
+    | { id: string }
+    | { starting: Promise<{ delegateId: string }>; launchId: string }
+    | { error: ReturnType<typeof toolError> } => {
+    if (!isLaunchId(given)) return { id: port.currentId(given) };
+    const launch = b.launches.get(given);
+    if (!launch) return { error: toolError(`No delegate ${given} of this session.`) };
+    if (launch.state === 'failed') return { error: launchFailed(launch.error) };
+    if (launch.state === 'starting') return { starting: launch.started, launchId: given };
+    return { id: port.currentId(launch.delegateId) };
   };
 
   /** The caller's delegate `delegateId`, or a tool error. */
@@ -149,8 +188,9 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       title: 'Delegate a task',
       description:
         'Hands a task to another agent: starts a new session of that agent (shown to the user under this one) and ' +
-        'sends it `prompt`. Waits a while for the answer; if the agent is still working then, returns ' +
-        "`state: running` with the delegateId: call get_delegate_result to wait again. The result has the agent's " +
+        'sends it `prompt`. Waits a while for the answer; if the agent is still starting or working then, returns ' +
+        '`state: running` with a delegateId (a temporary `launch-N` while it starts): call get_delegate_result ' +
+        "with it to wait again. The result has the agent's " +
         'answer, stop reason, the files it changed (relative to its folder), cost and duration. It works in this ' +
         "session's folder unless `worktree` is true (a new git worktree and branch off this session's branch). The " +
         "user answers the delegate's permission requests. Send follow-ups with `continue`.",
@@ -183,19 +223,24 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
         return toolError(`Agent "${agent}" has no start preset "${preset}".`);
       const capped = overCap(caller.id);
       if (capped) return capped;
-      let started: Awaited<ReturnType<typeof port.start>>;
+      // One budget for the whole call: a slow launch must not use up the caller's MCP timeout.
+      const left = budget();
+      const launch = port.start(caller.id, {
+        harnessId: agent,
+        presetId: preset,
+        prompt,
+        title: `${title?.trim() || titleFrom(prompt)} · ${choice.name}`,
+        worktree: worktree ?? false,
+      });
+      const launchId = b.launches.track(launch);
+      let started: Awaited<typeof launch> | undefined;
       try {
-        started = await port.start(caller.id, {
-          harnessId: agent,
-          presetId: preset,
-          prompt,
-          title: `${title?.trim() || titleFrom(prompt)} · ${choice.name}`,
-          worktree: worktree ?? false,
-        });
+        started = await waitFor(launch, left());
       } catch (err) {
-        return toolError(`The delegate could not start: ${errorMessage(err)}`);
+        return launchFailed(errorMessage(err));
       }
-      const result = await waitFor(started.done, b.waitMs());
+      if (!started) return stillStarting(launchId);
+      const result = await waitFor(started.done, left());
       return result ? turnResult(result) : stillRunning(started.delegateId);
     },
   );
@@ -214,9 +259,15 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       annotations: AGENT,
     },
     async ({ delegateId: given, prompt }) => {
-      const delegateId = port.currentId(given);
       const caller = callerOrError();
       if ('error' in caller) return caller.error;
+      const resolved = resolveId(given);
+      if ('error' in resolved) return resolved.error;
+      if ('starting' in resolved)
+        return toolError(
+          'This delegate is still starting. Wait for its first answer with get_delegate_result.',
+        );
+      const delegateId = resolved.id;
       const own = ownDelegate(caller.id, delegateId);
       if ('error' in own) return own.error;
       if (port.running(delegateId))
@@ -248,14 +299,27 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       annotations: READ_ONLY,
     },
     async ({ delegateId: given }) => {
-      const delegateId = port.currentId(given);
       const caller = callerOrError();
       if ('error' in caller) return caller.error;
+      const left = budget();
+      const resolved = resolveId(given);
+      if ('error' in resolved) return resolved.error;
+      let delegateId: string;
+      if ('starting' in resolved) {
+        let started: { delegateId: string } | undefined;
+        try {
+          started = await waitFor(resolved.starting, left());
+        } catch (err) {
+          return launchFailed(errorMessage(err));
+        }
+        if (!started) return stillStarting(resolved.launchId);
+        delegateId = port.currentId(started.delegateId);
+      } else delegateId = resolved.id;
       const own = ownDelegate(caller.id, delegateId);
       if ('error' in own) return own.error;
       const running = port.running(delegateId);
       if (running) {
-        const result = await waitFor(running, b.waitMs());
+        const result = await waitFor(running, left());
         return result ? turnResult(result) : stillRunning(port.currentId(delegateId));
       }
       const last = port.lastResult(delegateId);
@@ -284,9 +348,15 @@ export function registerDelegationTools(server: McpServer, b: DelegationBinding)
       annotations: STOP,
     },
     async ({ delegateId: given }) => {
-      const delegateId = port.currentId(given);
       const caller = callerOrError();
       if ('error' in caller) return caller.error;
+      const resolved = resolveId(given);
+      if ('error' in resolved) return resolved.error;
+      if ('starting' in resolved)
+        return toolError(
+          'This delegate is still starting; it can be ended once get_delegate_result gives its id.',
+        );
+      const delegateId = resolved.id;
       const own = ownDelegate(caller.id, delegateId);
       if ('error' in own) return own.error;
       try {

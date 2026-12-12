@@ -475,7 +475,14 @@ Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions a
     `DelegateSessions.start` took the caller's state only after the worktree existed. `VscodeDelegation` takes it
     when the request comes in and passes it as `DelegateStart.callerConnected`; `start` refuses a caller that
     ended since, before launching, and the worktree goes through the same confirmed rollback.
-- **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; the group on the host, off at the next
+  - `delegate` started its wait only once the launch (worktree, agent setup) was done, so a slow launch could use up
+    the calling agent's MCP timeout before it had an id (P1). The wait budget now covers the whole call. A delegate
+    still starting then is answered as `running` with `starting: true` and a `launch-N` id from a per-session
+    `LaunchTracker` (`src/mcp/delegation/launches.ts`, like prompt proposals). `get_delegate_result` waits on it
+    and then gives the delegate's own id; `continue` and `end_delegate` refuse it while starting and accept it
+    after; a launch that failed meanwhile is reported by `get_delegate_result`.
+- **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; a slow or failing launch and the shared
+  wait budget; the group on the host, off at the next
   request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:
   in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`; parallel calls: the cap, distinct
   branches, an untracked folder; a failed launch with the worktree kept, then removed; the caller closed during
