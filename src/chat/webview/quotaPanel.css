@@ -106,17 +106,17 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .harness-icon img.dar
   font-variant-numeric: tabular-nums;
 }
 
+/* A neutral track for every state; only the fill carries the color: green, yellow or red (#191). */
 .bar {
   height: 4px;
   border-radius: 2px;
-  background: var(--vscode-progressBar-background);
-  background: color-mix(in srgb, var(--vscode-progressBar-background) 20%, transparent);
+  background: color-mix(in srgb, var(--vscode-foreground) 15%, transparent);
   overflow: hidden;
 }
 
 .fill {
   height: 100%;
-  background: var(--vscode-progressBar-background);
+  background: var(--vscode-charts-green);
 }
 
 .meter.warning .fill {

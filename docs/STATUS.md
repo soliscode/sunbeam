@@ -67,6 +67,10 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-12 — Green Quota bars (overview §6.2a; #191)
+
+- §6.2a: a normal meter's bar is green (`charts.green`), on a neutral track for every state.
+
 ### 2026-12-12 — Compact Quota meters (overview §6.2a; #186)
 
 - §6.2a: each meter takes two lines around its bar: pool name and percent left above, meter label and reset below.
@@ -457,6 +461,21 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #191 — Quota panel logos, green bars ✅
+
+Branch: `feature/quota-green-icons`. Reported and decided by the user on 2026-12-12; recorded on #191.
+
+- **Bug:** the harness logos never loaded in the Quota panel; it showed a broken image. `context.globalStorageUri`
+  uses the `vscode-userdata:` scheme in VS Code 1.150, and the webview root for the icon folder was that URI while the
+  icon URLs are `file:` URIs. VS Code serves a resource only under a root of the same scheme. `extension.ts` now
+  builds one `file:` URI for the icon folder and gives it to both the icon cache and the panel. Reality differs from
+  what the code assumed: **any webview root under `globalStorageUri` must be converted with `Uri.file(...fsPath)`.**
+- In test mode the panel reports each harness icon's load state (`codicon`, `loading`, `loaded`, `broken`); a new
+  integration test loads a local SVG logo through the cache into the webview (it failed with `broken` before the fix).
+- Normal bars are green (`charts.green`); the track is a neutral 15% tint of the text color for every state.
+- Seen while debugging, not changed: the icon cache keeps a new copy of the bundled fallback icon each time the
+  extension is reinstalled (keyed by path and mtime; 33 copies of 500 bytes on the user's machine).
 
 ## #186 — Compact Quota meters ✅
 

@@ -49,6 +49,8 @@ export interface RenderedQuota {
     harnessId: string;
     name: string;
     connected: boolean;
+    /** The harness icon: a codicon (no image sent), or the image's load state. */
+    icon: 'codicon' | 'loading' | 'loaded' | 'broken';
     pools: {
       label: string;
       meters: { label: string; percent: string; reset: string; bar: number | null }[];
