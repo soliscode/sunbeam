@@ -4,7 +4,12 @@ import { ConnectionManager } from './acp/ConnectionManager';
 import { QuickPickInteractionBroker } from './acp/QuickPickInteractionBroker';
 import { VscodeFileAccess } from './acp/VscodeFileAccess';
 import { registerDevCommands } from './devCommands';
-import { HarnessIconCache, iconSource, type IconSource } from './harness/harnessIcons';
+import {
+  HarnessIconCache,
+  ICON_KEEP_ALIVE_MS,
+  iconSource,
+  type IconSource,
+} from './harness/harnessIcons';
 import { HarnessRegistry } from './harness/HarnessRegistry';
 import { resolveStartOptions } from './harness/startOptions';
 import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/agentInstructions';
@@ -340,6 +345,15 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       ...sources.filter((s): s is IconSource => s !== undefined),
     ]);
     if (removed) log.info(`Harness icon cache: removed ${removed} unused file(s)`);
+  });
+  // Icons shown in this window stay marked as used, so other windows' prune keeps them (#192 review).
+  const iconKeepAlive = setInterval(() => {
+    void icons.keepAlive();
+  }, ICON_KEEP_ALIVE_MS);
+  context.subscriptions.push({
+    dispose: () => {
+      clearInterval(iconKeepAlive);
+    },
   });
   const chat = new ChatPanelManager({
     store,

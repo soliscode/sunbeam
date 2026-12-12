@@ -12,6 +12,8 @@ const MAX_ICON_BYTES = 512 * 1024;
  * configure harnesses this one does not know (#192).
  */
 const PRUNE_GRACE_MS = 24 * 60 * 60 * 1000;
+/** How often a window marks the icons it shows as used, well within `PRUNE_GRACE_MS`. */
+export const ICON_KEEP_ALIVE_MS = 6 * 60 * 60 * 1000;
 /** VS Code's default icon foregrounds, for SVGs drawn in `currentColor` (the ACP Registry's icons are). */
 const LIGHT_FOREGROUND = '#424242';
 const DARK_FOREGROUND = '#C5C5C5';
@@ -105,9 +107,10 @@ export class HarnessIconCache {
         return undefined;
       });
       this.inFlight.set(id, pending);
-      // Local files may change; downloads are cached on disk, so only a failure is retried.
-      void pending.then((files) => {
-        if (source.kind === 'file' || !files) this.inFlight.delete(id);
+      // Each later call checks the disk again: a local file may change, and another window's `prune` may have removed
+      // a cached download (#192 review), which is then fetched again. A download already on disk is not.
+      void pending.then(() => {
+        this.inFlight.delete(id);
       });
     }
     return pending;
@@ -148,6 +151,20 @@ export class HarnessIconCache {
       }
     }
     return removed;
+  }
+
+  /**
+   * Marks the files of every icon handed out in this session as used now, so other windows' `prune` keeps them while
+   * this window may still show them (#192 review). Call it every `ICON_KEEP_ALIVE_MS`. Never throws.
+   */
+  async keepAlive(): Promise<void> {
+    await Promise.all(
+      [...this.used].flatMap((key) =>
+        [`${key}-light.svg`, `${key}-dark.svg`, `${key}.svg`, `${key}.png`].map((name) =>
+          touch(path.join(this.dir, name)),
+        ),
+      ),
+    );
   }
 
   private async load(source: IconSource): Promise<ThemedIconFiles> {
@@ -241,9 +258,14 @@ async function readLocalIcon(file: string): Promise<Uint8Array> {
   return fs.readFile(file);
 }
 
-/** Writes via a temporary file, so a crash never leaves a half-written icon under its final name. */
+let tmpCounter = 0;
+
+/**
+ * Writes via a temporary file, so a crash never leaves a half-written icon under its final name. The temporary name
+ * is unique per write: two local files with the same content share a key and may be stored at once (#192 review).
+ */
 async function writeAtomic(file: string, data: string | Uint8Array): Promise<void> {
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${++tmpCounter}.tmp`;
   await fs.writeFile(tmp, data);
   await fs.rename(tmp, file);
 }

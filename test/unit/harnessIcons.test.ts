@@ -194,6 +194,52 @@ suite('harness icons (#24)', () => {
       await fs.rm(local, { force: true });
     }
   });
+
+  test('a download removed by another window is fetched again; keepAlive marks shown icons used (#192 review)', async () => {
+    const fetch = fakeFetch(SVG);
+    const cache = new HarnessIconCache(dir, () => undefined, fetch);
+    const source = { kind: 'url', url: 'https://x/a.svg' } as const;
+    const files = await cache.forSource(source);
+    assert.ok(files);
+    assert.deepEqual(await cache.forSource(source), files);
+    assert.equal(fetch.calls.length, 1, 'on disk: not fetched again');
+
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    await fs.utimes(files.light, old, old);
+    await cache.keepAlive();
+    assert.ok((await fs.stat(files.light)).mtimeMs > Date.now() - 60_000);
+
+    await fs.rm(files.light);
+    await fs.rm(files.dark);
+    assert.deepEqual(await cache.forSource(source), files);
+    assert.equal(fetch.calls.length, 2);
+    assert.match(await fs.readFile(files.light, 'utf8'), /#424242/);
+  });
+
+  test('two local files with the same content are stored at once without a clash (#192 review)', async () => {
+    const src = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-icon-src-'));
+    try {
+      const a = path.join(src, 'a.svg');
+      const b = path.join(src, 'b.svg');
+      await fs.writeFile(a, SVG);
+      await fs.writeFile(b, SVG);
+      const warnings: string[] = [];
+      const cache = new HarnessIconCache(dir, (m) => warnings.push(m));
+      const [fa, fb] = await Promise.all([
+        cache.forSource({ kind: 'file', path: a }),
+        cache.forSource({ kind: 'file', path: b }),
+      ]);
+      assert.deepEqual(warnings, []);
+      assert.ok(fa);
+      assert.deepEqual(fb, fa);
+      assert.deepEqual(
+        (await fs.readdir(dir)).sort(),
+        [fa.dark, fa.light].map((f) => path.basename(f)).sort(),
+      );
+    } finally {
+      await fs.rm(src, { recursive: true, force: true });
+    }
+  });
 });
 
 suite('LatestRequest', () => {

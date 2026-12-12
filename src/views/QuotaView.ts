@@ -136,6 +136,8 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
       }
       if (msg.type === 'ready') {
         this.ready = true;
+        // A (re)loaded webview asks for the icons again: another window may have pruned a cached file (#192 review).
+        this.iconRequested.clear();
         this.postState();
       } else if (this.deps.testMode) {
         const { type: _type, ...rendered } = msg;

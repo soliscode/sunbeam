@@ -477,6 +477,11 @@ Branch: `feature/icon-cache-dedupe`. Decisions by the user on 2026-12-12; record
   do not know, so prune also keeps icons handed out in this session and files used in the last 24 hours (a cache hit
   refreshes the file's mtime). The stale copies from earlier installs are removed on the first activation that is
   at least a day after their last use.
+- Review fixes: a window marks the files of every icon it handed out as used every 6 hours (`keepAlive`), so another
+  window's prune keeps icons still shown in open tabs or the Quota panel. A successful download is no longer held in
+  memory for the session: each request checks the disk again and fetches the icon again if another window removed it.
+  The Quota panel asks for its icons again when its webview (re)loads. Temporary file names are unique per write, since
+  two local files with the same content now share a key and may be stored at the same time.
 
 ## #191 — Quota panel logos, green bars ✅
 
