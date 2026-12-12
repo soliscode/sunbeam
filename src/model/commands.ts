@@ -1,3 +1,4 @@
+import { errorMessage } from '../util/logger';
 import { toText } from '../util/text';
 import { getConfig, resolvedLabel } from './config';
 import { type ConfigCategory, type SessionLive } from './types';
@@ -7,6 +8,63 @@ const CLEAR_COMMAND = /^\/clear(?:\s|$)/;
 /** Whether a prompt is the agent's `/clear` command, which drops the conversation before it (#38, #41). */
 export function isClearCommand(text: string): boolean {
   return CLEAR_COMMAND.test(text.trim());
+}
+
+/**
+ * `/clear` and its aliases as Claude Code reads them (#178): the command must start the text (no leading
+ * whitespace), case-sensitively, followed by whitespace or the end. `rest` is the text after it, trimmed.
+ */
+const NEW_CONVERSATION_COMMAND = /^\/(clear|reset|new)(?!\S)\s*([\s\S]*)$/;
+
+export interface NewConversationCommand {
+  /** The name typed: `clear`, `reset` or `new`. */
+  name: string;
+  /** Text after the command; the replacement session's first prompt when not empty. */
+  rest: string;
+}
+
+/** `/clear`, `/reset` or `/new` (with any text after it), else undefined (#178). */
+export function newConversationCommand(text: string): NewConversationCommand | undefined {
+  const match = NEW_CONVERSATION_COMMAND.exec(text);
+  if (!match) return undefined;
+  return { name: match[1] ?? 'clear', rest: (match[2] ?? '').trim() };
+}
+
+/** `agentInfo.name` of the Claude Agent ACP adapter (`@agentclientprotocol/claude-agent-acp`, older scopes too). */
+const CLAUDE_AGENT_NAME = /(^|\/)claude-(agent|code)-acp$/;
+
+/** The first Claude Agent adapter version that refuses a typed `/clear` (upstream #906). */
+const CLAUDE_REFUSES_CLEAR_FROM: readonly number[] = [0, 117, 0];
+
+function versionAtLeast(version: string, minimum: readonly number[]): boolean {
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number);
+  if (!parts) return true; // An unreadable version is taken as current.
+  for (let i = 0; i < minimum.length; i++) {
+    const a = parts[i] ?? 0;
+    const b = minimum[i] ?? 0;
+    if (a !== b) return a > b;
+  }
+  return true;
+}
+
+/**
+ * Whether the session's agent refuses `/<name>` as a new conversation it can't follow (#178): the Claude Agent
+ * adapter from 0.117 on, unless the agent advertises a command of that name (the user's own command, which the
+ * adapter runs instead of Claude Code's).
+ */
+export function agentRefusesNewConversation(session: SessionLive, name: string): boolean {
+  const info = session.agentInfo;
+  if (!info || !CLAUDE_AGENT_NAME.test(info.name)) return false;
+  if (info.version !== undefined && !versionAtLeast(info.version, CLAUDE_REFUSES_CLEAR_FROM))
+    return false;
+  return !session.commands.some((c) => c.name === name);
+}
+
+/** The Claude Agent adapter's refusal of a typed `/clear` (JSON-RPC -32600), by its message (#178). */
+export function isNewConversationRefusal(err: unknown): boolean {
+  return errorMessage(err).includes(
+    "would start a new conversation that this session can't follow",
+  );
 }
 
 /** Slash commands that change a setting the agent also exposes as a config option (#56). */

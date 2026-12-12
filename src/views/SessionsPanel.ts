@@ -47,7 +47,7 @@ import {
 import { WorktreeCleanup, type CleanupResult } from './WorktreeCleanup';
 import { type Prompter } from './Prompter';
 import { type SelectionService } from './SelectionService';
-import { configPickItems, sessionTitle, type PickItem } from './sessionPresentation';
+import { configPickItems, harnessName, sessionTitle, type PickItem } from './sessionPresentation';
 import {
   CHANGE_SETTING,
   COPY_SESSION_ID,
@@ -772,6 +772,81 @@ export class SessionsPanel implements vscode.Disposable {
       void vscode.window.showErrorMessage(`The initial prompt failed: ${errorMessage(err)}`);
     });
     return sessionId;
+  }
+
+  /**
+   * #178: `/clear` (or `/reset`, `/new`) in a session whose agent can't start a new conversation in it. A session
+   * with the same harness, folder, preset, settings and title takes its place, as "New session from this one"
+   * (#33) does; `firstPrompt` (the text after the command) is its first prompt. `intercepted`: the service already
+   * holds the old session busy (`whileReplacing`). `refused`: the agent already refused the command, so ask first.
+   */
+  async startInPlaceOf(
+    oldId: string,
+    firstPrompt: string,
+    how: 'intercepted' | 'refused',
+  ): Promise<void> {
+    const old = this.deps.store.getSession(oldId);
+    if (!old) return;
+    if (how === 'intercepted') {
+      await this.replaceInPlace(oldId, firstPrompt);
+      return;
+    }
+    const choice = await vscode.window.showInformationMessage(
+      `${harnessName(old, this.deps.registry.get(old.record.harnessId)?.displayName)} can't clear the context of this session. Start a new session in its place?`,
+      'Start New Session',
+    );
+    if (choice !== 'Start New Session') return;
+    await this.deps.sessions.whileReplacing(oldId, () => this.replaceInPlace(oldId, firstPrompt));
+  }
+
+  /** #178: the replacement itself; prompts still queued for the old session follow the new one's first prompt. */
+  private async replaceInPlace(oldId: string, firstPrompt: string): Promise<void> {
+    const { sessions, store, log } = this.deps;
+    const old = store.getSession(oldId);
+    if (!old?.connected || old.record.archived) return;
+    const { record } = old;
+    const inherited = inheritedOrigin(record, record.cwd, false);
+    let newId: string;
+    try {
+      const session = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Starting a new session…' },
+        () =>
+          sessions.startSession(
+            record.harnessId,
+            record.cwd,
+            record.additionalDirectories,
+            inherited,
+            {
+              presetId: record.startPresetId,
+              title: sessionTitle(old),
+            },
+          ),
+      );
+      newId = session.id;
+    } catch (err) {
+      log.error(`Starting a new session in place of ${oldId} failed: ${errorMessage(err)}`);
+      await showLaunchError(err);
+      return;
+    }
+    await this.run('Copying the session settings', () => sessions.copySettings(old, newId));
+    // Taken before the old session closes (closing hands its queue back to its composer).
+    const queued = sessions.takeQueuedPrompts(oldId);
+    await this.run('Replacing the session', () =>
+      sessions.replaceSession(oldId, newId, !!inherited?.createdWorktree, true),
+    );
+    await this.select(newId);
+    // The old session's chat tab already shows the new session (`onDidReplaceSession`).
+    if (!this.deps.chat.isOpen(newId)) this.deps.chat.open(newId);
+    void sessions
+      .runStartup(newId, { initialPrompt: firstPrompt || undefined })
+      .catch((err: unknown) => {
+        log.error(`Initial prompt failed: ${errorMessage(err)}`);
+        void vscode.window.showErrorMessage(`The initial prompt failed: ${errorMessage(err)}`);
+      })
+      .finally(() => {
+        if (queued.length && store.getSession(newId)?.connected)
+          sessions.enqueuePrompts(newId, queued);
+      });
   }
 
   /** The session did not start: offer to remove the worktree that was just created for it. */

@@ -1,0 +1,42 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "@agentclientprotocol/claude-agent-acp",
+    "title": "Claude Agent",
+    "version": "0.117.1"
+  },
+  "refuseClear": true,
+  "steering": true,
+  "configOptions": [
+    {
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "type": "select",
+      "currentValue": "default",
+      "options": [
+        {
+          "value": "default",
+          "name": "Default (recommended)"
+        },
+        {
+          "value": "sonnet",
+          "name": "Sonnet"
+        }
+      ]
+    }
+  ],
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Done."
+          }
+        }
+      }
+    ]
+  }
+}

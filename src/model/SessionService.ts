@@ -13,7 +13,13 @@ import { Limiter } from '../util/limiter';
 import { type InternalEvent } from './events';
 import { errorMessage, type Logger } from '../util/logger';
 import { createAdapter, type ProtocolAdapter } from './adapters/adapters';
-import { isClearCommand, settingsCommand } from './commands';
+import {
+  agentRefusesNewConversation,
+  isClearCommand,
+  isNewConversationRefusal,
+  newConversationCommand,
+  settingsCommand,
+} from './commands';
 import { normalizeConfigOptions } from './adapters/common';
 import { type StartOptions } from '../harness/startOptions';
 import { type McpServerSpec, type SessionRoots } from '../acp/types';
@@ -172,6 +178,14 @@ export interface SessionServiceOptions {
    */
   startBlocked?: ((harnessId: string) => string | undefined) | undefined;
   /**
+   * #178: starts a session in place of `id` for a `/clear` (or `/reset`, `/new`) the agent refuses, with
+   * `firstPrompt` (the text after the command, may be empty) as its first prompt. `refused`: the agent already
+   * answered with its refusal, so the user is asked first. Unset: the command goes to the agent as typed.
+   */
+  newConversation?:
+    | ((id: string, firstPrompt: string, how: 'intercepted' | 'refused') => Promise<void>)
+    | undefined;
+  /**
    * Start options of a harness (#28): its defaults merged with preset `presetId`. Read again at every reconnect,
    * so `_meta` and re-run commands follow the current settings.
    */
@@ -249,6 +263,8 @@ export class SessionService {
   /** #152: a reconnect started a new session in place of one that never ran a prompt (chat tabs follow it). */
   readonly onDidReplaceSession = this.replaceEmitter.event;
   private readonly stopEmitter = new Emitter<string>();
+  /** #178: sessions a `/clear` replacement is running for; they count as busy, so nothing else is sent to them. */
+  private readonly replacing = new Set<string>();
   /** The user (or Sunbeam) asked a top-level session's turn to stop: Cancel or Close (#29 records it as cancelled). */
   readonly onDidRequestStop = this.stopEmitter.event;
 
@@ -272,7 +288,7 @@ export class SessionService {
 
   /** Busy: a turn is running or waits for the user; a prompt sent now is queued instead. */
   private isBusy(node: SessionLive): boolean {
-    return turnActive(node);
+    return this.replacing.has(node.id) || turnActive(node);
   }
 
   /**
@@ -282,12 +298,19 @@ export class SessionService {
    */
   async submit(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
     const node = this.requireTopLevel(id, 'Prompting');
+    // #178: a second `/clear` while the first one's replacement starts would replace the new session again.
+    if (this.replacing.has(id) && newConversationCommand(text)) {
+      this.options.logger.info(
+        `Session ${id}: ${text.trim()} ignored; a new session is already starting`,
+      );
+      return;
+    }
     if (this.isBusy(node) || node.queuedPrompts.length > 0) {
       if (!attachments.length && (await this.applySettingsCommand(id, text))) return;
       this.options.store.enqueuePrompt(id, text, attachments);
       return;
     }
-    await this.prompt(id, text, attachments);
+    await this.prompt(id, text, attachments, { userInput: true });
   }
 
   /**
@@ -329,7 +352,7 @@ export class SessionService {
     const next = store.takeQueuedPrompt(id);
     if (!next) return;
     // `prompt` marks the turn in flight before its first await, so the next change does not send another.
-    void this.prompt(id, next.text, next.attachments).catch((err: unknown) => {
+    void this.prompt(id, next.text, next.attachments, { userInput: true }).catch((err: unknown) => {
       logger.error(`Queued prompt failed for ${id}: ${errorMessage(err)}`);
     });
   }
@@ -1113,15 +1136,27 @@ export class SessionService {
     return node;
   }
 
-  /** Sends a prompt (attachments: see `promptContent`). */
+  /**
+   * Sends a prompt (attachments: see `promptContent`). `userInput`: the user sent it (typed, queued), so a `/clear`
+   * the agent refuses starts a session in this one's place (#178); startup commands and initial prompts never do.
+   */
   async prompt(
     id: string,
     text: string,
     attachments: PromptAttachment[] = [],
+    options: { userInput?: boolean } = {},
   ): Promise<PromptResult> {
     const node = this.requireTopLevel(id, 'Prompting');
     const connection = this.connectionFor(id);
     const { store } = this.options;
+    // #178: a `/clear` the agent would refuse starts a session in this one's place instead.
+    const replacement = options.userInput
+      ? this.newConversationFor(node, text, attachments)
+      : undefined;
+    if (replacement && agentRefusesNewConversation(node, replacement.name)) {
+      await this.whileReplacing(id, () => replacement.start('intercepted'));
+      return { stopReason: 'end_turn' };
+    }
     if (node.record.neverPrompted) store.updateRecord(id, { neverPrompted: undefined });
     const { body, blocks, input, skippedImages } = promptContent(
       connection.capabilities,
@@ -1150,6 +1185,14 @@ export class SessionService {
       if (connection.protocolVersion === 1) store.recordTurnEnd(id, result.stopReason);
       return result;
     } catch (err) {
+      if (replacement && isNewConversationRefusal(err)) {
+        // Another agent with the same refusal: offer a new session instead of an error (#178).
+        this.options.logger.info(`Session ${id}: the agent refused ${text.trim()}`);
+        void replacement.start('refused').catch((e: unknown) => {
+          this.options.logger.error(`Starting a new session failed: ${errorMessage(e)}`);
+        });
+        return { stopReason: 'refusal' };
+      }
       // A crash: the request can fail before the exit is reported. Never invent a turn end for it.
       await connection.settle();
       if (connection.protocolVersion === 1 && connection.isConnected)
@@ -1161,6 +1204,108 @@ export class SessionService {
   }
 
   /**
+   * #178: gives session `toId` the settings `from` had (model, mode, …): every select or boolean option and the
+   * legacy mode that differ. Options the new session lacks and refused values are logged and skipped.
+   */
+  async copySettings(from: SessionLive, toId: string): Promise<void> {
+    const to = this.requireTopLevel(toId, 'Copying settings');
+    const entries: StartOptions['configOptions'] = [];
+    for (const option of from.configOptions) {
+      const value = option.currentValue;
+      if (option.type !== 'select' && option.type !== 'boolean') continue;
+      if (typeof value !== 'string' && typeof value !== 'boolean') continue;
+      const current = to.configOptions.find((o) => o.id === option.id)?.currentValue;
+      if (current !== value) entries.push({ configId: option.id, value });
+    }
+    await this.applyConfigOptions(toId, entries);
+    const mode = from.modes?.current;
+    const target = this.options.store.getSession(toId);
+    if (mode && target?.modes && target.modes.current !== mode) {
+      try {
+        await this.setConfig(toId, LEGACY_MODE_OPTION_ID, mode);
+      } catch (err) {
+        this.options.logger.warn(`Session ${toId}: mode "${mode}" refused: ${errorMessage(err)}`);
+      }
+    }
+  }
+
+  /**
+   * #178: runs `replace` (a new session taking `id`'s place) while `id` counts as busy, so typed and queued prompts
+   * wait instead of reaching a session that is about to close. A second replacement of the same session is ignored.
+   * Afterwards the queue drains again: into nothing when the session was replaced, normally when it was not.
+   */
+  async whileReplacing(id: string, replace: () => Promise<void>): Promise<void> {
+    if (this.replacing.has(id)) {
+      this.options.logger.info(`Session ${id}: a new session is already starting in its place`);
+      return;
+    }
+    this.replacing.add(id);
+    try {
+      await replace();
+    } finally {
+      this.replacing.delete(id);
+      this.drainQueue(id);
+    }
+  }
+
+  /**
+   * #178: takes all prompts queued for `id`, oldest first, to send them to the session replacing it. `/clear`,
+   * `/reset` and `/new` are dropped: the replacement already is the new conversation.
+   */
+  takeQueuedPrompts(id: string): QueuedPrompt[] {
+    this.requireTopLevel(id, 'Editing the queue');
+    const taken: QueuedPrompt[] = [];
+    for (
+      let next = this.options.store.takeQueuedPrompt(id);
+      next;
+      next = this.options.store.takeQueuedPrompt(id)
+    ) {
+      if (!next.attachments.length && newConversationCommand(next.text)) {
+        this.options.logger.info(
+          `Session ${id}: queued ${next.text.trim()} dropped by the replacement`,
+        );
+        continue;
+      }
+      taken.push(next);
+    }
+    return taken;
+  }
+
+  /** #178: queues `prompts` for `id` in order; they are sent as its turns end. */
+  enqueuePrompts(id: string, prompts: readonly QueuedPrompt[]): void {
+    this.requireTopLevel(id, 'Editing the queue');
+    for (const p of prompts) this.options.store.enqueuePrompt(id, p.text, p.attachments);
+  }
+
+  /** Whether `text` is a `/clear` that would start a session in `node`'s place (#178). */
+  private replacesSession(
+    node: SessionLive,
+    text: string,
+    attachments: readonly PromptAttachment[],
+  ): boolean {
+    const replacement = this.newConversationFor(node, text, attachments);
+    return !!replacement && agentRefusesNewConversation(node, replacement.name);
+  }
+
+  /**
+   * The replacement for a `/clear`, `/reset` or `/new` prompt (#178), when the host can start one: user sessions
+   * only (not temporary or delegate ones) and without attachments (with them, the command is not the message's
+   * last text block, so the agent does not read it as a command).
+   */
+  private newConversationFor(
+    node: SessionLive,
+    text: string,
+    attachments: readonly PromptAttachment[],
+  ): { name: string; start: (how: 'intercepted' | 'refused') => Promise<void> } | undefined {
+    const hook = this.options.newConversation;
+    if (!hook || attachments.length || node.record.temporary || node.record.delegate)
+      return undefined;
+    const command = newConversationCommand(text);
+    if (!command) return undefined;
+    return { name: command.name, start: (how) => hook(node.id, command.rest, how) };
+  }
+
+  /**
    * Sends input into the running turn without cancelling it (#84): `_session/steering` on v1, an immediate
    * `session/prompt` on v2. Falls back to `submit` (send now, or queue) when no turn is running, the agent cannot
    * steer, or the agent finds no turn to steer (`promptRequired`). A settings command is applied at once, as by
@@ -1168,7 +1313,12 @@ export class SessionService {
    */
   async steer(id: string, text: string, attachments: PromptAttachment[] = []): Promise<void> {
     const node = this.requireTopLevel(id, 'Steering');
-    if (!this.isBusy(node) || !node.capabilities?.steering) {
+    // #178: the agent refuses a steered `/clear` too: it waits for the turn's end and then replaces the session.
+    if (
+      !this.isBusy(node) ||
+      !node.capabilities?.steering ||
+      this.replacesSession(node, text, attachments)
+    ) {
       await this.submit(id, text, attachments);
       return;
     }
@@ -1275,13 +1425,20 @@ export class SessionService {
    * rename) and the old one is archived (closed first if it is connected). `worktreeMoved`: the new
    * session works in the old one's extension-created worktree and now owns it.
    */
-  async replaceSession(oldId: string, newId: string, worktreeMoved: boolean): Promise<void> {
+  async replaceSession(
+    oldId: string,
+    newId: string,
+    worktreeMoved: boolean,
+    /** #178: announce it on `onDidReplaceSession` (its chat tab, place and selection follow the new one). */
+    announce = false,
+  ): Promise<void> {
     const old = this.requireTopLevel(oldId, 'Replacing');
     this.requireTopLevel(newId, 'Replacing');
     const { forNew, forOld } = replacementPatches(old.record, worktreeMoved);
     if (old.connected) await this.close(oldId);
     this.options.store.updateRecord(newId, forNew);
     this.options.store.updateRecord(oldId, forOld);
+    if (announce) this.replaceEmitter.fire({ oldId, newId });
   }
 
   /** Forgets the worktree a session created, after cleanup removed it. */

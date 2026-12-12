@@ -404,6 +404,10 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   toggle hides them (`sunbeam.chat.showWalkthroughs`, #120), like tool calls (#81).
 - A `/clear` prompt clears the chat: the view starts at the last `/clear` prompt (#38). The stored transcript keeps
   the full history.
+- Agents that refuse `/clear` (Claude Agent ACP 0.117+ refuses `/clear`, `/reset` and `/new`: the ACP session could
+  not follow the new conversation) never get it: a new session with the same harness, folder, preset, title and
+  settings replaces the old one, as "New session from this one" does, and the text after the command is its first
+  prompt (#178). Another agent's refusal offers **Start New Session** instead of an error.
 - Subagent tabs: read-only banner "Subagent of \<parent> — read-only", only Cancel if allowed.
 - Theming via VS Code CSS variables; Content-Security-Policy with nonce; restore across reload with
   `WebviewPanelSerializer`.

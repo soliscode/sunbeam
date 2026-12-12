@@ -7,7 +7,7 @@ import { TrafficLog } from '../../src/acp/TrafficLog';
 import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
 import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
 import { dumpStore } from '../../src/model/serialize';
-import { SessionService } from '../../src/model/SessionService';
+import { SessionService, type SessionServiceOptions } from '../../src/model/SessionService';
 import { SessionStore } from '../../src/model/SessionStore';
 import { TrackingBroker } from '../../src/model/TrackingBroker';
 import { type SubagentNode } from '../../src/model/types';
@@ -37,6 +37,7 @@ function rig(
   preferV2 = false,
   /** A base-ref lookup that takes this long (the real one runs git after `session/new`). */
   baseRefDelayMs?: number,
+  extra: Partial<SessionServiceOptions> = {},
 ): Rig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 5, worktreeProbe: new FsWorktreeProbe() });
@@ -71,6 +72,7 @@ function rig(
               ),
           },
         }),
+    ...extra,
     connections: {
       connect: async (harnessId, cwd) => {
         const c = await AcpConnection.start({
@@ -208,6 +210,168 @@ suite('SessionService against the mock agent', function () {
     assert.equal(node.modifiedFiles.get(path.join(dir, 'a.txt'))?.kind, 'modified');
     assert.equal(r.store.get('grandchild-1')?.state, 'unknown', 'v2 subagent unknown state');
     assert.deepEqual(node.usage?.cost, { amount: 0.01, currency: 'USD' });
+  });
+
+  test('#178: /clear the agent would refuse starts a replacement instead of a prompt', async () => {
+    const calls: [string, string, string][] = [];
+    r = rig(dir, 'clear-refused', false, undefined, {
+      newConversation: (id, firstPrompt, how) => {
+        calls.push([id, firstPrompt, how]);
+        return Promise.resolve();
+      },
+    });
+    const session = await r.service.startSession('mock', dir);
+    const result = await r.service.prompt(session.id, '/clear  now fix the tests ', [], {
+      userInput: true,
+    });
+    assert.equal(result.stopReason, 'end_turn');
+    assert.deepEqual(calls, [[session.id, 'now fix the tests', 'intercepted']]);
+    await r.service.submit(session.id, '/reset');
+    assert.deepEqual(calls[1], [session.id, '', 'intercepted']);
+    r.store.flush();
+    const node = r.store.getSession(session.id)!;
+    assert.equal(node.transcript.length, 0, 'nothing was sent or shown');
+    assert.equal(node.state, 'idle');
+    // Not a command: `/clearly` and a command after leading text go to the agent.
+    await r.service.prompt(session.id, '/clearly done');
+    assert.equal(calls.length, 2);
+  });
+
+  test("#178: the agent's own /clear command is not intercepted", async () => {
+    const calls: string[] = [];
+    r = rig(dir, 'clear-refused', false, undefined, {
+      newConversation: (_id, _firstPrompt, how) => {
+        calls.push(how);
+        return Promise.resolve();
+      },
+    });
+    const session = await r.service.startSession('mock', dir);
+    r.store.apply(session.id, [{ type: 'CommandsChanged', commands: [{ name: 'clear' }] }]);
+    r.store.flush();
+    // Sent to the agent (this mock refuses it anyway, so the refusal path offers a new session).
+    await r.service.submit(session.id, '/clear');
+    await waitFor(() => calls.length === 1, 2000, 'offer');
+    assert.deepEqual(calls, ['refused']);
+  });
+
+  test('#178: another agent refusing /clear offers a new session instead of an error', async () => {
+    const calls: [string, string, string][] = [];
+    r = rig(dir, 'clear-refused-other', false, undefined, {
+      newConversation: (id, firstPrompt, how) => {
+        calls.push([id, firstPrompt, how]);
+        return Promise.resolve();
+      },
+    });
+    const session = await r.service.startSession('mock', dir);
+    const result = await r.service.prompt(session.id, '/new go on', [], { userInput: true });
+    assert.equal(result.stopReason, 'refusal');
+    await waitFor(() => calls.length === 1, 2000, 'offer');
+    assert.deepEqual(calls, [[session.id, 'go on', 'refused']]);
+  });
+
+  test('#178: startup commands and initial prompts are never intercepted', async () => {
+    const calls: string[] = [];
+    r = rig(dir, 'clear-refused', false, undefined, {
+      newConversation: (id) => {
+        calls.push(id);
+        return Promise.resolve();
+      },
+    });
+    const session = await r.service.startSession('mock', dir);
+    // As `runStartup` sends them: the agent's refusal is an error, and no replacement starts (no loop).
+    await assert.rejects(r.service.prompt(session.id, '/clear'), /can't follow/);
+    await assert.rejects(
+      r.service.runStartup(session.id, { initialPrompt: '/new' }),
+      /can't follow/,
+    );
+    assert.deepEqual(calls, []);
+  });
+
+  test('#178: while the replacement starts, prompts wait and a second /clear is ignored', async () => {
+    const calls: string[] = [];
+    let finish!: () => void;
+    r = rig(dir, 'clear-refused', false, undefined, {
+      newConversation: (_id, firstPrompt) => {
+        calls.push(firstPrompt);
+        return new Promise<void>((res) => {
+          finish = res;
+        });
+      },
+    });
+    const session = await r.service.startSession('mock', dir);
+    const clearing = r.service.submit(session.id, '/clear first');
+    await waitFor(() => calls.length === 1, 2000, 'replacement started');
+    await r.service.submit(session.id, 'do X');
+    await r.service.submit(session.id, '/clear again');
+    // Steering into the session being replaced queues too.
+    await r.service.steer(session.id, 'and Y');
+    r.store.flush();
+    const node = () => r!.store.getSession(session.id)!;
+    assert.deepEqual(
+      node().queuedPrompts.map((q) => q.text),
+      ['do X', 'and Y'],
+      'queued, not sent; the second /clear dropped',
+    );
+    assert.equal(node().transcript.length, 0, 'nothing reached the old session');
+    assert.deepEqual(calls, ['first']);
+    // The hook did not replace the session (as when the launch fails): its queue drains normally.
+    finish();
+    await clearing;
+    await waitFor(() => node().queuedPrompts.length === 0, 5000, 'queue drained');
+  });
+
+  test('#178: takeQueuedPrompts hands over the queue without new-conversation commands', async () => {
+    r = rig(dir, 'clear-refused');
+    const session = await r.service.startSession('mock', dir);
+    r.store.enqueuePrompt(session.id, 'one', []);
+    r.store.enqueuePrompt(session.id, '/reset', []);
+    r.store.enqueuePrompt(session.id, 'two', []);
+    const taken = r.service.takeQueuedPrompts(session.id);
+    assert.deepEqual(
+      taken.map((q) => q.text),
+      ['one', 'two'],
+    );
+    assert.equal(r.store.getSession(session.id)?.queuedPrompts.length, 0);
+  });
+
+  test('#178: a steered /clear during a turn is queued, not steered', async () => {
+    const calls: string[] = [];
+    r = rig(dir, 'clear-refused', false, undefined, {
+      newConversation: (_id, firstPrompt) => {
+        calls.push(firstPrompt);
+        return Promise.resolve();
+      },
+    });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.steer(session.id, '/clear later');
+    r.store.flush();
+    assert.deepEqual(
+      r.store.getSession(session.id)?.queuedPrompts.map((q) => q.text),
+      ['/clear later'],
+    );
+    assert.equal(
+      r.store.getSession(session.id)?.transcript.length,
+      0,
+      'no steering notice, nothing sent',
+    );
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(() => calls.length === 1, 5000, 'replacement once the turn ended');
+    assert.deepEqual(calls, ['later']);
+  });
+
+  test("#178: copySettings gives the new session the old one's model", async () => {
+    r = rig(dir, 'clear-refused');
+    const a = await r.service.startSession('mock', dir);
+    await r.service.setConfig(a.id, 'model', 'sonnet');
+    const b = await r.service.startSession('mock', dir);
+    r.store.flush();
+    await r.service.copySettings(r.store.getSession(a.id)!, b.id);
+    r.store.flush();
+    assert.equal(
+      r.store.getSession(b.id)?.configOptions.find((o) => o.id === 'model')?.currentValue,
+      'sonnet',
+    );
   });
 
   test('a /clear prompt empties the modified files (#41)', async () => {

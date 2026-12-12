@@ -132,6 +132,8 @@ export interface Scenario {
   steering?: boolean | undefined;
   /** v1: `_session/steering` fails (the agent rejects the steer). */
   steeringError?: boolean | undefined;
+  /** v1: refuses a prompt that starts with `/clear`, `/reset` or `/new` as Claude Agent ACP 0.117 does (#178). */
+  refuseClear?: boolean | undefined;
   /**
    * Advertise `systemPrompt` (#55; v1 `sessionCapabilities.systemPrompt`, v2 `session.systemPrompt`), append mode
    * only. Without it, a setup request carrying `systemPrompt` fails with -32602, as do `override` and empty content.
@@ -790,6 +792,14 @@ const v1Agent = v1
     const session = sessions.get(params.sessionId);
     if (!session) throw v1.RequestError.sessionNotFound(params.sessionId);
     session.lastPrompt = params.prompt;
+    const last = params.prompt.at(-1);
+    const clear =
+      last?.type === 'text' ? /^\/(clear|reset|new)(?!\S)/.exec(last.text)?.[1] : undefined;
+    if (scenario.refuseClear && clear)
+      throw v1.RequestError.invalidRequest(
+        undefined,
+        `/${clear} would start a new conversation that this session can't follow. Start a new session to clear the context.`,
+      );
     const reply = commandReply(params.prompt);
     if (reply !== undefined) {
       await client.notify('session/update', {
