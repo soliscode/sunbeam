@@ -441,9 +441,18 @@ Files rows kept their letters.
   became clean kept its last letter (a changed letter was overwritten), and the all-branch-changes view's letters
   stayed after switching back. The refresh chain itself worked (Git state → `store.gitChanged` → tree → `set`).
 - **Fix:** the provider keeps the decorated URIs per node and drops exactly those before setting the new letters.
+- **Overlapping reads** (own review, P3): Modified Files reads are async and a commit fires several git changes, so an
+  older read could finish last and put back letters from before the commit. `InfoTreeProvider` numbers each node's
+  reads; only the newest sets the letters, and a read that finishes after its node was removed sets none.
+- **Removed nodes** (own review, P3): letters of deleted sessions and subagents (also those dropped by a reconnect)
+  stayed for the life of the window. On every store tree change the provider keeps only the letters (and read
+  numbers) of nodes still in the store (`InfoFileDecorations.retain`).
 - **Tests:** integration `git.test.ts`: a commit in a temporary repository clears the committed file's letter and
   keeps the untracked one's (fails on the old code with the letter left), and switching back from the branch view
-  clears its letters. No unit test: the provider needs the `vscode` API.
+  clears its letters. `infoPanel.test.ts` builds a provider on a stub git service whose reads the test finishes in
+  order: an older read finishing last sets nothing, removing the session drops its letters, and a read finishing
+  after the removal sets none (each check fails without its fix). No unit test: the provider needs the `vscode`
+  API.
 
 ## #164 — Review cards: fix buttons, finding selection, Fix All / Fix Selected ✅
 

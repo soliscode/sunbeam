@@ -61,6 +61,12 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
   private readonly disposables: { dispose(): void }[] = [this.emitter];
   /** Agent ⇄ all-branch-changes view, remembered per top-level session. */
   private readonly branchView = new Map<string, boolean>();
+  /**
+   * The latest Modified Files read per node (#175): reads overlap (a commit fires several git changes), and only
+   * the newest may set the letters, so an older one finishing last cannot put back letters from before.
+   */
+  private readonly filesRead = new Map<string, number>();
+  private filesReadSeq = 0;
 
   constructor(
     private readonly store: SessionStore,
@@ -79,6 +85,12 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
       store.onDidChangeSession((c) => {
         const focused = this.selection.focusedId;
         if (focused && this.store.subtree(focused).includes(c.sessionId)) this.refresh();
+      }),
+      // Removed sessions and subagents (deleted, gone on reconnect): forget their letters and reads (#175).
+      store.onDidChangeTree(() => {
+        const present = (id: string) => this.store.get(id) !== undefined;
+        this.decorations.retain(present);
+        for (const id of this.filesRead.keys()) if (!present(id)) this.filesRead.delete(id);
       }),
     );
   }
@@ -183,6 +195,13 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
    */
   private async files(node: SessionNode): Promise<InfoElement[]> {
     const nodeId = node.id;
+    const read = ++this.filesReadSeq;
+    this.filesRead.set(nodeId, read);
+    // A newer read started meanwhile, or the node is gone: its letters are not ours to set.
+    const setLetters = (entries: [string, string][]) => {
+      if (this.filesRead.get(nodeId) === read && this.store.get(nodeId))
+        this.decorations.set(nodeId, entries);
+    };
     const cwd = this.store.effectiveRoots(nodeId)?.cwd;
     const exists = cwd !== undefined && (await isDirectory(cwd));
     const branchView = this.showsBranchChanges;
@@ -192,7 +211,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         ? await this.safely('branch changes', () => this.git.branchChanges(nodeId))
         : undefined;
       if (!changes) {
-        this.decorations.set(nodeId, []);
+        setLetters([]);
         return [{ type: 'branchChangesUnavailable', nodeId }];
       }
       rows = changes.map((c) => ({
@@ -219,8 +238,7 @@ export class InfoTreeProvider implements vscode.TreeDataProvider<InfoElement>, v
         };
       });
     }
-    this.decorations.set(
-      nodeId,
+    setLetters(
       rows.flatMap((r) =>
         r.type === 'file' && r.status ? [[r.path, r.status] as [string, string]] : [],
       ),

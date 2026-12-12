@@ -64,6 +64,20 @@ export class InfoFileDecorations implements vscode.FileDecorationProvider, vscod
     if (changed.size) this.emitter.fire([...changed.values()]);
   }
 
+  /** Drops the letters of every node `keep` rejects (sessions and subagents no longer in the store). */
+  retain(keep: (nodeId: string) => boolean): void {
+    const changed: vscode.Uri[] = [];
+    for (const [nodeId, keys] of this.byNode) {
+      if (keep(nodeId)) continue;
+      this.byNode.delete(nodeId);
+      for (const key of keys) {
+        this.letters.delete(key);
+        changed.push(vscode.Uri.parse(key));
+      }
+    }
+    if (changed.length) this.emitter.fire(changed);
+  }
+
   provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
     if (!uri.query.startsWith(`${INFO_URI_QUERY}=`)) return undefined;
     const letter = this.letters.get(uri.toString());
