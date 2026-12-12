@@ -6,6 +6,7 @@
     "version": "0.117.1"
   },
   "refuseClear": true,
+  "steering": true,
   "configOptions": [
     {
       "id": "model",
@@ -14,8 +15,14 @@
       "type": "select",
       "currentValue": "default",
       "options": [
-        { "value": "default", "name": "Default (recommended)" },
-        { "value": "sonnet", "name": "Sonnet" }
+        {
+          "value": "default",
+          "name": "Default (recommended)"
+        },
+        {
+          "value": "sonnet",
+          "name": "Sonnet"
+        }
       ]
     }
   ],
@@ -24,7 +31,10 @@
       {
         "update": {
           "sessionUpdate": "agent_message_chunk",
-          "content": { "type": "text", "text": "Done." }
+          "content": {
+            "type": "text",
+            "text": "Done."
+          }
         }
       }
     ]

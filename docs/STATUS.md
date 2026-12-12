@@ -461,20 +461,33 @@ error.
   `claude-code-acp`, version 0.117.0 or later (or unknown), and no advertised command of the typed name. Any other
   agent that answers with the same refusal (`isNewConversationRefusal`, matched on the message) gets an information
   message with **Start New Session** instead of an error, and the turn ends with stop reason `refusal`.
-- **Where:** `SessionService.prompt` (so typed, queued and steered prompts all go through it), user sessions only
-  (not temporary or delegate ones) and only without attachments (with them the command is not the message's last
-  text block, so the adapter does not read it as a command). The host hook `newConversation` is
-  `SessionsPanel.startInPlaceOf`; `SessionService.copySettings` copies the settings.
+- **Where:** `SessionService.prompt` with `userInput` (from `submit` and the queue drain), user sessions only (not
+  temporary or delegate ones) and only without attachments (with them the command is not the message's last text
+  block, so the adapter does not read it as a command). Startup commands and initial prompts (`runStartup`) are
+  never intercepted, so a preset's `/clear` cannot replace sessions in a loop. `steer` sends such a command
+  through `submit` instead of steering it (the adapter refuses a steered `/clear` too): it waits for the turn's end.
+  The host hook `newConversation` is `SessionsPanel.startInPlaceOf`; `SessionService.copySettings` copies the
+  settings.
+- **During the replacement** (own review): `SessionService.whileReplacing` holds the old session busy until the
+  replacement is done, so typed and queued prompts wait instead of starting a turn the close would stop; a second
+  `/clear` meanwhile is ignored. Prompts still queued are taken before the old session closes
+  (`takeQueuedPrompts`, without further `/clear`s) and queued for the new session after its startup and first
+  prompt. `replaceSession(…, announce)` fires `onDidReplaceSession`, so the old chat tab, list place and selection
+  follow the new session (as on a #152 fresh start). If the launch fails, the old session's queue drains normally.
 - **Small choices:** 0.117.0 as the first refusing version is an assumption (only 0.116.0 and 0.117.1 were
   inspected); a miss falls back to the refusal path. Command matching follows Claude Code: no leading whitespace,
   case-sensitive. For the fallback (another agent), the v1 transcript keeps the local `/clear` message and Modified
   Files were already emptied, since the refusal arrives after the prompt was sent.
 - **Tests:** unit `commands.test.ts` (command parsing, which agents refuse, refusal detection) and
   `sessionService.test.ts` (interception without a prompt, `/reset` via `submit`, the agent's own `/clear`,
-  another agent's refusal, `copySettings`), against the mock agent's new `refuseClear` scenario flag
+  another agent's refusal, `copySettings`, no interception from `runStartup`, prompts waiting and a second
+  `/clear` ignored during the replacement, the queue hand-over, a steered `/clear` queued), against the mock
+  agent's new `refuseClear` scenario flag
   (`clear-refused`, `clear-refused-other`). Integration `clearCommand.test.ts`: `/clear now fix the tests` typed in
   the chat replaces the session (title, group, model, folder kept; old one archived and never prompted; the text
-  sent as the first prompt; chat opened), and `/reset` alone replaces it without a prompt.
+  sent as the first prompt; chat opened), prompts sent during the replacement reach the new session after the first
+  prompt (one replacement for two `/clear`s; the old tab shows the new session), and `/reset` alone replaces it
+  without a prompt.
 
 ## #160 — Registry harnesses and Manage Harnesses ✅
 

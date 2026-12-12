@@ -103,6 +103,37 @@ suite('/clear starts a new session for agents that refuse it (integration)', fun
     await waitFor(() => api.chat.rendered(next.id) !== undefined, 10_000, 'chat opened');
   });
 
+  test('prompts sent during the replacement follow the first prompt; the chat tab shows the new session', async () => {
+    const oldId = (await api.sessions.startSession(HARNESS, workspace)).id;
+    api.chat.open(oldId);
+    await waitFor(() => api.chat.rendered(oldId)?.composerEnabled === true, 10_000, 'composer');
+    const before = new Set(api.store.topLevel().map((s) => s.id));
+    const clearing = api.sessions.submit(oldId, '/clear first');
+    // Typed while the new session starts: waits, then goes to the new session after its first prompt.
+    await api.sessions.submit(oldId, 'second');
+    await api.sessions.submit(oldId, '/clear twice');
+    await clearing;
+    const fresh = api.store.topLevel().filter((s) => !before.has(s.id));
+    assert.equal(fresh.length, 1, 'one replacement, the second /clear ignored');
+    const next = fresh[0]!;
+    const userTexts = () =>
+      api.store
+        .getSession(next.id)
+        ?.transcript.filter((t) => t.kind === 'message' && t.role === 'user')
+        .map((t) => (t.kind === 'message' ? t.text : '')) ?? [];
+    await waitFor(() => userTexts().length === 2, 15_000, 'both prompts sent');
+    assert.deepEqual(userTexts(), ['first', 'second']);
+    const old = api.store.getSession(oldId)!;
+    assert.equal(
+      old.transcript.some((t) => t.kind === 'message' && t.role === 'user'),
+      false,
+      'nothing reached the old session',
+    );
+    assert.equal(old.restoredDraft, undefined, 'nothing handed back to the old composer');
+    await waitFor(() => api.chat.isOpen(next.id), 10_000, 'new tab');
+    assert.equal(api.chat.isOpen(oldId), false, "the old session's tab was replaced");
+  });
+
   test('/reset alone: replaced, no prompt sent', async () => {
     const oldId = (await api.sessions.startSession(HARNESS, workspace)).id;
     const before = new Set(api.store.topLevel().map((s) => s.id));
