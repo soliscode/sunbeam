@@ -344,6 +344,30 @@ suite('Code review (integration, #82)', function () {
     assert.equal(userPrompts(id).length, 4, 'nothing sent');
   });
 
+  test('review state is dropped when the review leaves the chat (#164)', async () => {
+    const id = await start('mock-review-codex');
+    api.chat.open(id);
+    await vscode.commands.executeCommand('sunbeam.review.uncommitted', id);
+    await agentDone(id, 1);
+    const agent = () => api.chat.rendered(id)?.items.find((i) => i.kind === 'agent');
+    await waitFor(() => agent()?.findings?.fixButtons === 2, 10_000, 'finding cards');
+    const reviewId = agent()!.id;
+    api.chat.testClick(id, '[data-finding="1"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix Selected (1)', 10_000, 'ticked');
+    assert.deepEqual(api.chat.rendered(id)!.findingState, [reviewId]);
+
+    // `/clear` starts the view after it: the review item leaves, and so does its state.
+    await api.sessions.submit(id, '/clear');
+    await agentDone(id, 2);
+    await waitFor(
+      () => !api.chat.rendered(id)!.items.some((i) => i.id === reviewId),
+      10_000,
+      'review removed',
+    );
+    assert.deepEqual(api.chat.rendered(id)!.findingState, []);
+    await api.sessions.close(id);
+  });
+
   test('without review commands: the branch prompt, and Claude-format findings', async () => {
     const id = await start('mock-review-plain');
     await vscode.commands.executeCommand('sunbeam.review.branch', id);

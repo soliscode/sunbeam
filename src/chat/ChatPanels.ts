@@ -235,6 +235,8 @@ export interface RenderedChat {
   images?: RenderedImages | undefined;
   /** Buttons without a hover tooltip (#108); should be empty. */
   untitledButtons: string[];
+  /** Item ids the webview keeps review state for (#164); only items in the chat. */
+  findingState: string[];
   /** Highlighting, math, Mermaid and CSP violations (#69). */
   markdown?: RenderedMarkdown | undefined;
 }

@@ -220,6 +220,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
             untitledButtons: Array.isArray(m['untitledButtons'])
               ? m['untitledButtons'].map(String)
               : [],
+            findingState: Array.isArray(m['findingState']) ? m['findingState'].map(String) : [],
             // Test mode only, recorded as is (like `items`).
             markdown:
               typeof m['markdown'] === 'object' && m['markdown'] !== null

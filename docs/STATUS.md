@@ -456,6 +456,12 @@ finding only its own fix button (no checkbox, no footer); icon-only title button
   (`requestedFindings`) refuses the request unless every one still matches; for Fix All, a finding added since
   refuses it too. A refusal keeps the selection (the card re-renders with the new content), so the user clicks
   again. The webview's selection keys stay separate: they leave out the body, so a tick survives a growing body.
+- **State of removed items** (review finding P2 on PR #174): `findingControls` held closures over a review's cards,
+  so reviews removed by `/clear` or transcript trimming stayed in memory for the life of the webview.
+  `applyOrder` (also run by a snapshot, after it replaced the elements) now drops every item-keyed piece of review
+  state (`findingControls`, `selectedFindings`, `fixPending`, the test-mode answer counts) for ids no longer in the
+  chat. Test mode reports the ids still holding such state (`findingState`). `ctx.open` (booleans by
+  `<itemId>/<section>`, no DOM) is not pruned, as before.
 - **One send per gesture** (review finding P1 on PR #174): the host can answer the first click of a double click
   before the second arrives; the button is then enabled and reads Fix All again. The footer and the per-card fix
   button ignore clicks with `event.detail > 1`. Test mode: `testClick` takes an optional click `detail`, and every
@@ -470,10 +476,10 @@ finding only its own fix button (no checkbox, no footer); icon-only title button
 - **Tests:** unit `review.test.ts` (prompt, `reviewFindings`, fingerprints and `requestedFindings`, message
   validation); integration `review.test.ts`
   (fix button, Fix Selected with one ticked card and the selection clearing, a double click whose first click is
-  answered before the second sending once, Fix All,
-  an unknown index, a valid index with another finding's fingerprint, a Fix All missing a finding and a stale single
-  fix refused, a refusal on a closed session keeping the selection, one-finding review without
-  checkbox or footer, native command cards) and `temporarySessions.test.ts` (delegated card controls and fix to the
+  answered before the second sending once, Fix All, an unknown index, a valid index with another finding's
+  fingerprint, a Fix All missing a finding and a stale single fix refused, a refusal on a closed session keeping
+  the selection, review state dropped after `/clear`, one-finding review without checkbox or footer, native command
+  cards) and `temporarySessions.test.ts` (delegated card controls and fix to the
   original agent; the temporary chat's own cards have no fix actions). Test mode reports each item's `findings`
   controls, whether they wait for the host and how many host answers the item got.
 

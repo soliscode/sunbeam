@@ -742,5 +742,7 @@ export type WebviewMessage =
       images?: RenderedImages | undefined;
       /** Buttons without a hover tooltip (#108); should be empty. */
       untitledButtons: string[];
+      /** Item ids the webview keeps review state for (#164): fix controls, selection, pending fixes, answers. */
+      findingState: string[];
       markdown?: RenderedMarkdown | undefined;
     };

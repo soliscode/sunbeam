@@ -461,6 +461,16 @@ function upsertItems(items: ChatItem[]): void {
   }
 }
 
+/**
+ * Drops what the webview keeps by item id for items no longer in the chat (`/clear`, a trimmed transcript, a
+ * snapshot without them): the review state of #164, whose fix controls hold the item's detached cards.
+ */
+function forgetRemovedItems(keep: ReadonlySet<string>): void {
+  for (const map of [ctx.findingControls, ctx.selectedFindings, findingAnswers])
+    for (const id of map.keys()) if (!keep.has(id)) map.delete(id);
+  for (const id of ctx.fixPending) if (!keep.has(id)) ctx.fixPending.delete(id);
+}
+
 function applyOrder(ids: string[]): void {
   const keep = new Set(ids);
   for (const [id, el] of elements) {
@@ -471,6 +481,8 @@ function applyOrder(ids: string[]): void {
       rows.delete(id);
     }
   }
+  // Also after a snapshot, which replaced the elements before calling this.
+  forgetRemovedItems(keep);
   // Append in order; elements already in place are moved only when out of order.
   let previous: Element | null = null;
   for (const id of ids) {
@@ -1761,6 +1773,14 @@ function reportRendered(): void {
       stored: imageData.size,
     },
     untitledButtons: untitledButtons(document),
+    findingState: [
+      ...new Set([
+        ...ctx.findingControls.keys(),
+        ...ctx.selectedFindings.keys(),
+        ...ctx.fixPending,
+        ...findingAnswers.keys(),
+      ]),
+    ],
     markdown: renderedMarkdown(),
     scroll: {
       pinned: pin.pinned,
