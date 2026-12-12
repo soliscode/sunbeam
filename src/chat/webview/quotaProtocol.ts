@@ -8,9 +8,8 @@ export interface QuotaMeterView {
   key: string;
   label: string;
   /** Used share, 0–100+ (reported, or worked out from the limit); undefined without one (a balance). */
-  usedPercent?: number | undefined;
-  /** For a meter without a percent: the amount with its unit (`120 credits`), and whether it is what is left or what was used. */
-  amount?: { value: string; kind: 'left' | 'used' } | undefined;
+  /** Meters without a percent (a balance, an amount without a limit) are not shown (#186). */
+  usedPercent: number;
   /** RFC 3339. */
   resetsAt?: string | undefined;
   /** Hover text: every reported value. */

@@ -65,17 +65,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .harness-icon img.dar
 .pool {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin: 0 0 8px;
-}
-
-.pool h3 {
-  margin: 4px 0 0;
-  font-size: 0.85em;
-  font-weight: 600;
-  color: var(--vscode-descriptionForeground);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .pool-note {
@@ -86,19 +77,28 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .harness-icon img.dar
 .meter {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
-.meter-head {
+/* Above the bar: pool name | percent left. Below it: limit label | reset countdown (#186). */
+.meter-line {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 8px;
 }
 
+.meter-pool,
 .meter-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.meter-foot {
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
 }
 
 .meter-percent {
@@ -140,6 +140,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .harness-icon img.dar
 }
 
 .meter-reset {
-  font-size: 0.9em;
-  color: var(--vscode-descriptionForeground);
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }

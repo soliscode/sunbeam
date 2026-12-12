@@ -243,10 +243,14 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
     const view = this.view;
     if (!view || !this.ready) return;
     const state: QuotaPanelState = {
-      harnesses: this.deps.tracker.entries().map((entry) => ({
-        ...quotaHarnessView(entry, this.harnessInfo(entry.harnessId)),
-        image: this.image(entry.harnessId, view.webview),
-      })),
+      harnesses: this.deps.tracker
+        .entries()
+        .map((entry) => ({
+          ...quotaHarnessView(entry, this.harnessInfo(entry.harnessId)),
+          image: this.image(entry.harnessId, view.webview),
+        }))
+        // A harness that only reports meters without a percent has nothing to show (#186).
+        .filter((harness) => harness.pools.length > 0),
     };
     const message: QuotaHostMessage = {
       type: 'state',

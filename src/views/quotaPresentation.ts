@@ -84,15 +84,6 @@ function poolStateText(pool: QuotaPoolInfo): string | undefined {
   return pool.state === state ? state : `${state} (${pool.state ?? ''})`;
 }
 
-/** The amount shown for a meter without a percent: what is left, else what was used. */
-function meterAmount(meter: QuotaMeterInfo, locale?: string): QuotaMeterView['amount'] {
-  if (meter.remaining !== undefined)
-    return { value: formatQuotaAmount(meter.remaining, meter.unit, locale), kind: 'left' };
-  if (meter.used !== undefined)
-    return { value: formatQuotaAmount(meter.used, meter.unit, locale), kind: 'used' };
-  return undefined;
-}
-
 function meterTooltip(
   pool: QuotaPoolInfo,
   meter: QuotaMeterInfo,
@@ -125,29 +116,38 @@ function meterTooltip(
   ].join('\n');
 }
 
-/** Pools and meters of a snapshot, in the agent's order. */
+/**
+ * Pools and meters of a snapshot, in the agent's order. Only meters with a percent are shown (user decision, #186):
+ * a balance or an amount used without a limit is left out, and so is a pool left without meters by that.
+ */
 function quotaPools(entry: HarnessQuota, locale?: string): QuotaPoolView[] {
-  return entry.snapshot.pools.map((pool): QuotaPoolView => {
+  return entry.snapshot.pools.flatMap((pool): QuotaPoolView[] => {
     const stateText = poolStateText(pool);
     const note = [stateText, pool.description].filter(Boolean).join(' · ') || undefined;
-    const meters = pool.meters.map((meter): QuotaMeterView => {
+    const meters = pool.meters.flatMap((meter): QuotaMeterView[] => {
       const used = usedPercentOf(meter);
-      return {
-        key: `${pool.poolId}/${meter.meterId}`,
-        label: meterName(meter),
-        ...(used !== undefined ? { usedPercent: used } : { amount: meterAmount(meter, locale) }),
-        ...(meter.resetsAt ? { resetsAt: meter.resetsAt } : {}),
-        tooltip: meterTooltip(pool, meter, used, locale),
-        severity: meterSeverity(pool, meter),
-      };
+      if (used === undefined) return [];
+      return [
+        {
+          key: `${pool.poolId}/${meter.meterId}`,
+          label: meterName(meter),
+          usedPercent: used,
+          ...(meter.resetsAt ? { resetsAt: meter.resetsAt } : {}),
+          tooltip: meterTooltip(pool, meter, used, locale),
+          severity: meterSeverity(pool, meter),
+        },
+      ];
     });
-    return {
-      poolId: pool.poolId,
-      label: pool.label ?? pool.poolId,
-      ...(note ? { note } : {}),
-      severity: meterSeverity(pool),
-      meters,
-    };
+    if (pool.meters.length && !meters.length) return [];
+    return [
+      {
+        poolId: pool.poolId,
+        label: pool.label ?? pool.poolId,
+        ...(note ? { note } : {}),
+        severity: meterSeverity(pool),
+        meters,
+      },
+    ];
   });
 }
 
@@ -178,8 +178,8 @@ export interface QuotaStatusEntry {
 }
 
 /**
- * The status bar items of a harness: one per meter, `$(<codicon>) <tag> <left>%`, or the amount for a meter
- * without a percent (`$(hubot) Credits 120 credits`). None while the harness is not connected.
+ * The status bar items of a harness: one per shown meter, `$(<codicon>) <tag> <left>%`. None while the harness is not
+ * connected.
  */
 export function quotaStatusEntries(
   entry: HarnessQuota,
@@ -195,14 +195,7 @@ export function quotaStatusEntries(
       const tag = tags.get(meter.key) ?? meter.label;
       // Past its reset time the usage is from the window that ended (#183 review).
       const stale = resetPassed(meter.resetsAt, now);
-      const amount = meter.amount
-        ? `${meter.amount.value}${meter.amount.kind === 'used' ? ' used' : ''}`
-        : '—';
-      const value = stale
-        ? 'reset'
-        : meter.usedPercent !== undefined
-          ? `${remainingPercent(meter.usedPercent)}%`
-          : amount;
+      const value = stale ? 'reset' : `${remainingPercent(meter.usedPercent)}%`;
       const reset = formatCountdown(meter.resetsAt, now);
       out.push({
         id: `${entry.harnessId}/${meter.key}`,
