@@ -71,6 +71,8 @@ above are deliberate policy, not suppressions.
 
 - §6.2a: each meter takes two lines around its bar: pool name and percent left above, meter label and reset below.
   The pool heading row is gone; the pool name repeats on every meter of the pool, in normal text.
+- §6.2a: meters without a percent (a credit balance, an amount used without a limit) are no longer shown, in the
+  view or the status bar; neither is a pool they leave empty.
 
 ### 2026-12-12 — Quota view and status bar (overview D4, §6.1, new §6.2a; AGENTS.md; #183)
 
@@ -463,7 +465,10 @@ Branch: `feature/compact-quota-layout`. Requested by the user; decisions are rec
 - Each meter is two lines around its bar (`quotaPanel.ts` `renderMeter`, `quotaPanel.css` `.meter-line`): the pool
   name left and the percent left right above it; the meter label left and the reset countdown right below it, in the
   smaller description color. The separate uppercase pool heading is removed; the pool name repeats on every meter.
-- Meters without a bar (a balance, or a stale "reset" meter) keep both lines. Long names truncate with an ellipsis;
+- Meters without a percent are left out (user decision): a credit balance (Codex `credits/balance`) or an amount used
+  without a limit. `quotaPools` drops them, and a pool they leave empty; the panel skips a harness with nothing left.
+  `QuotaMeterView.amount` is gone and `usedPercent` is required. A pool that never had meters (only a state) stays.
+- A stale "reset" meter keeps both lines without the bar. Long names truncate with an ellipsis;
   the percent and countdown never shrink. The bar's accessible label now includes the pool name.
 - Not checked by hand yet: the layout in the running extension in light, dark and high-contrast themes.
 

@@ -178,7 +178,7 @@ suite('Account quota (#51, #183)', () => {
     });
   });
 
-  test('#183 panel view and status bar entries: remaining %, calculated %, amounts, greyed when disconnected', () => {
+  test('#183 panel view and status bar entries: remaining %, calculated %, no balances (#186), greyed when disconnected', () => {
     const entry = {
       harnessId: 'codex',
       connected: true,
@@ -216,25 +216,19 @@ suite('Account quota (#51, #183)', () => {
     const view = quotaHarnessView(entry, harness, 'en-US');
     assert.equal(view.connected, true);
     assert.deepEqual(
-      view.pools.map((p) => [p.label, p.meters.map((m) => [m.label, m.usedPercent, m.amount])]),
+      view.pools.map((p) => [p.label, p.meters.map((m) => [m.label, m.usedPercent])]),
       [
-        ['codex', [['5 hours', 38, undefined]]],
-        [
-          'Credits',
-          [
-            ['balance', undefined, { value: '120 credits', kind: 'left' }],
-            ['Monthly spend limit', 90, undefined],
-          ],
-        ],
+        ['codex', [['5 hours', 38]]],
+        ['Credits', [['Monthly spend limit', 90]]],
       ],
+      'the balance (no percent) is left out (#186)',
     );
-    assert.match(view.pools[1]?.meters[1]?.tooltip ?? '', /Left: 10% \(from the limit\)/);
+    assert.match(view.pools[1]?.meters[0]?.tooltip ?? '', /Left: 10% \(from the limit\)/);
     const status = quotaStatusEntries(entry, harness, NOW, 'en-US');
     assert.deepEqual(
       status.map((e) => [e.id, e.text, e.severity]),
       [
         ['codex/codex/primary', '$(hubot) 5h 62%', 0],
-        ['codex/credits/balance', '$(hubot) Credits balance 120 credits', 0],
         ['codex/credits/spend_cap', '$(hubot) Credits 1mo 10%', 1],
       ],
     );
@@ -253,7 +247,7 @@ suite('Account quota (#51, #183)', () => {
     assert.match(stale.tooltip, /Reset; waiting for new data/);
   });
 
-  test('#183 review: used-only amounts, and agent labels never render as icons', () => {
+  test('#186: meters without a percent and the pools they empty are left out; agent labels never render as icons', () => {
     const entry = {
       harnessId: 'x',
       connected: true,
@@ -261,16 +255,26 @@ suite('Account quota (#51, #183)', () => {
         {
           poolId: 'p',
           label: 'Plan',
-          meters: [{ meterId: 'm', label: 'Spend $(alert) cap', used: 3, unit: 'USD' }],
+          meters: [{ meterId: 'm', label: 'Spend $(alert) cap', used: 3, limit: 4, unit: 'USD' }],
         },
+        { poolId: 'spent', meters: [{ meterId: 'u', used: 3, unit: 'USD' }] },
+        { poolId: 'credits', meters: [{ meterId: 'balance', remaining: 120 }] },
+        { poolId: 'paused', state: 'exhausted', meters: [] },
       ]),
     };
     const harness = { name: 'X', codicon: 'hubot' };
     const view = quotaHarnessView(entry, harness, 'en-US');
-    assert.deepEqual(view.pools[0]?.meters[0]?.amount, { value: '$3.00', kind: 'used' });
+    assert.deepEqual(
+      view.pools.map((p) => [p.poolId, p.meters.length]),
+      [
+        ['p', 1],
+        ['paused', 0],
+      ],
+      'a used amount without a limit and a balance are dropped with their pools; a pool without meters stays',
+    );
     assert.deepEqual(
       quotaStatusEntries(entry, harness, NOW, 'en-US').map((e) => e.text),
-      ['$(hubot) Spend \\$(alert) cap $3.00 used'],
+      ['$(hubot) Spend \\$(alert) cap 25%'],
     );
   });
 

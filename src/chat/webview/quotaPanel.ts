@@ -62,13 +62,6 @@ function meterText(meter: QuotaMeterView, now: number): MeterText {
     return { percent: 'reset', reset: 'waiting for new data', bar: null, stale: true };
   const countdown = formatCountdown(meter.resetsAt, now);
   const reset = countdown ? `resets in ${countdown}` : '';
-  if (meter.usedPercent === undefined)
-    return {
-      percent: meter.amount ? `${meter.amount.value} ${meter.amount.kind}` : '—',
-      reset,
-      bar: null,
-      stale: false,
-    };
   return {
     percent: `${remainingPercent(meter.usedPercent)}% left`,
     reset,

@@ -346,8 +346,9 @@ action.
   the pool) left and the percent left right above the bar; the meter label left and the reset right below it. A pool
   that cannot be used shows its state and description. Warning and exceeded colors follow the
   meter's `status` (or ≥ 80% / ≥ 100% used without one) and the pool's `state`.
-- **Percent:** the agent's `usedPercent`; else `used / limit` or `1 − remaining / limit` when `limit > 0`; else
-  (a balance) the amount left with its unit, without a bar. Never invented.
+- **Percent:** the agent's `usedPercent`; else `used / limit` or `1 − remaining / limit` when `limit > 0`. Never
+  invented: a meter without one (a balance, or an amount used without a limit) is not shown in the view or the
+  status bar, nor is a pool left without meters by that (user decision, #186).
 - **Status bar:** one item per meter of every **connected** harness: the harness's codicon (status bar items cannot
   show images), a short tag (the window: `5h`, `7d`; the pool's first word for every pool after the first: `Opus 7d`;
   the meter label when tags would repeat) and the percent left (or the amount). Hover: harness, pool, meter, values,
