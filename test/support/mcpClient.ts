@@ -17,10 +17,14 @@ export async function connect(
   const reg = await loopback.register(factory);
   const input = new PassThrough();
   const replies = new Map<number, { result?: Record<string, unknown>; error?: unknown }>();
+  // `close()` aborts requests still in flight: the bridge waits for every answer, so a tool call that never
+  // answers would otherwise keep `close()` (and the loopback server behind it) open forever (#196).
+  const closing = new AbortController();
   const done = runBridge({
     url: reg.url,
     token: reg.token,
     input,
+    fetch: (url, init) => fetch(url, { ...init, signal: closing.signal }),
     write: (l) => {
       const m = JSON.parse(l) as { id: number; result?: Record<string, unknown>; error?: unknown };
       replies.set(m.id, m);
@@ -51,6 +55,7 @@ export async function connect(
       (await request('tools/call', { name, arguments: args })) as unknown as ToolResult,
     close: async () => {
       input.end();
+      closing.abort();
       await done;
       await reg.dispose();
     },

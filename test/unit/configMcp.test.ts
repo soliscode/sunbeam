@@ -91,8 +91,12 @@ suite('built-in MCP (#158): configuration tools', function () {
   });
 
   teardown(async () => {
-    await client.close();
-    await loopback.dispose();
+    // The listener goes even when closing the client fails, or it keeps mocha from exiting (#196).
+    try {
+      await client.close();
+    } finally {
+      await loopback.dispose();
+    }
   });
 
   test('lists the configuration tools only', async () => {
