@@ -481,12 +481,16 @@ Branch: `feature/29-delegation-tools` off `main` (after PR A, #171). Decisions a
     `LaunchTracker` (`src/mcp/delegation/launches.ts`, like prompt proposals). `get_delegate_result` waits on it
     and then gives the delegate's own id; `continue` and `end_delegate` refuse it while starting and accept it
     after; a launch that failed meanwhile is reported by `get_delegate_result`.
+  - Branch reservations were keyed by the checkout root, but linked worktrees of one repository have their own
+    roots and share branch names (P2). They are keyed by the repository's common git directory
+    (`WorktreeService.commonDir`), so callers in linked worktrees starting delegates in parallel get distinct
+    branches.
 - **Tests:** `test/unit/delegationMcp.test.ts` (tool rules on a fake port; a slow or failing launch and the shared
   wait budget; the group on the host, off at the next
   request and never for a delegate), `test/integration/delegateSessions.test.ts` (the port with the mock agent:
   in the caller's subfolder and in a new worktree, `keepsDelegateAlive`, `end`; parallel calls: the cap, distinct
   branches, an untracked folder; a failed launch with the worktree kept, then removed; the caller closed during
-  worktree creation).
+  worktree creation; callers in linked worktrees of one repository).
 
 ## #29 — Cross-harness delegation (PR A of 2: delegate sessions) 🚧
 

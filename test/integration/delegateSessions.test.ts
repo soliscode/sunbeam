@@ -363,4 +363,40 @@ suite('Delegate sessions (integration, #29)', function () {
       'the worktree was removed after the user agreed',
     );
   });
+
+  test('callers in linked worktrees of one repository get distinct branches in parallel', async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    const repo = path.join(dir, 'repo5');
+    await fs.mkdir(repo, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@example.com');
+    git(repo, 'config', 'user.name', 'T');
+    await fs.writeFile(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'one');
+    // A second checkout of the same repository: its own root, the same branch names.
+    const linked = path.join(dir, 'repo5-linked');
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', linked);
+    const inMain = (await api.sessions.startSession('mock-delegate-caller', repo)).id;
+    const inLinked = (await api.sessions.startSession('mock-delegate-caller', linked)).id;
+    const request = {
+      harnessId: 'mock-delegate-codex',
+      prompt: 'Write delegated.txt.',
+      title: 'Linked',
+      worktree: true,
+    };
+    const [a, b] = await Promise.all([
+      api.delegation.start(inMain, request),
+      api.delegation.start(inLinked, request),
+    ]);
+    assert.equal((await a.done).state, 'done');
+    assert.equal((await b.done).state, 'done');
+    const branchA = api.delegation.delegates(inMain)[0]?.worktree?.branch;
+    const branchB = api.delegation.delegates(inLinked)[0]?.worktree?.branch;
+    assert.ok(branchA && branchB);
+    assert.notEqual(branchA, branchB);
+    await api.sessions.close(inMain);
+    await api.sessions.close(inLinked);
+  });
 });

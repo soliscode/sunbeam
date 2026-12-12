@@ -123,6 +123,22 @@ export class WorktreeService {
     }
   }
 
+  /**
+   * The repository's common git directory (resolved), shared by its main and linked worktrees, which share branch
+   * names; undefined when git cannot tell.
+   */
+  async commonDir(dir: string): Promise<string | undefined> {
+    try {
+      const cli = await this.cli();
+      const common = (
+        await cli.run(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+      ).trim();
+      return common ? await realpath(common) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Whether a local branch `name` exists in the repository of `dir`. */
   async branchExists(dir: string, name: string): Promise<boolean> {
     return (await this.cli()).succeeds(dir, ['rev-parse', '--verify', '-q', `refs/heads/${name}`]);

@@ -177,7 +177,9 @@ export class VscodeDelegation implements DelegationPort {
     const source = repo.branch ?? repo.head;
     if (!source) throw new Error('The repository has no commit to branch from.');
     const base = defaultBranchName(harnessId, (this.d.now ?? (() => new Date()))());
-    const branch = await this.reserveBranch(repo.root, base);
+    // Linked worktrees of one repository share its branches: reserve per common git directory, not per checkout.
+    const repoKey = (await worktrees.commonDir(repo.root)) ?? repo.root;
+    const branch = await this.reserveBranch(repo.root, repoKey, base);
     let created: Awaited<ReturnType<WorktreeService['create']>>;
     try {
       const location = vscode.workspace
@@ -190,7 +192,7 @@ export class VscodeDelegation implements DelegationPort {
         path: worktreePath(location, repo.root, branch, os.homedir()),
       });
     } finally {
-      this.reservedBranches.delete(reservationKey(repo.root, branch));
+      this.reservedBranches.delete(reservationKey(repoKey, branch));
     }
     // git reports the physical root: compare with the physical cwd (a workspace opened through a symlink).
     const physicalCwd = await fs.realpath(callerCwd).catch(() => callerCwd);
@@ -238,11 +240,14 @@ export class VscodeDelegation implements DelegationPort {
     }
   }
 
-  /** `base`, else `base-2`, `base-3`…: the first name neither taken in the repository nor being created. */
-  private async reserveBranch(repoRoot: string, base: string): Promise<string> {
+  /**
+   * `base`, else `base-2`, `base-3`…: the first name neither taken in the repository nor being created. `repoKey`
+   * names the repository across its worktrees (its common git directory).
+   */
+  private async reserveBranch(repoRoot: string, repoKey: string, base: string): Promise<string> {
     for (let n = 1; ; n++) {
       const branch = n === 1 ? base : `${base}-${n}`;
-      const key = reservationKey(repoRoot, branch);
+      const key = reservationKey(repoKey, branch);
       if (this.reservedBranches.has(key)) continue;
       // Reserved before the await: a parallel call moves on to the next name.
       this.reservedBranches.add(key);
@@ -268,7 +273,7 @@ export class VscodeDelegation implements DelegationPort {
   }
 }
 
-const reservationKey = (repoRoot: string, branch: string) => `${repoRoot}\0${branch}`;
+const reservationKey = (repoKey: string, branch: string) => `${repoKey}\0${branch}`;
 
 async function isDirectory(p: string): Promise<boolean> {
   try {
