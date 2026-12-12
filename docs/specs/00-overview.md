@@ -444,11 +444,12 @@ in user settings (never workspace settings). When the workspace sets its own lis
 other workspaces.
 
 - **Configured Harnesses:** every harness with its source (Built-in, ACP Registry or Custom, plus "local CLI" or
-  "overridden"), version and launch line (env values never shown), or its launch error. Actions: **Edit** (form:
-  name, command, arguments one per line, environment with values masked until revealed, working folder, agent
+  "overridden"), version and launch line (env values never shown), or its launch error. Actions: **Edit** (form: name,
+  command, arguments (one field each, kept exactly; a built-in or registry harness replaces its default agent arguments
+  only when asked, and its package runner's stay), environment with values masked until revealed, working folder, agent
   instructions as global/own text/none, presets and MCP servers as validated JSON; emptied fields fall back to the
-  default), **Disable**/**Enable**, **Reset** (a built-in's entry) or **Remove** (an added harness), both after a
-  modal confirmation, and **Add Custom Harness…** (id and command required). A link opens `settings.json`.
+  default), **Disable**/**Enable**, **Reset** (a built-in's entry) or **Remove** (an added harness), both after a modal
+  confirmation, and **Add Custom Harness…** (id and command required). A link opens `settings.json`.
 - **ACP Registry:** search, refresh, and the registry's agents: **Popular** (OpenCode, goose, GitHub Copilot,
   Gemini CLI), then the others by name, then legacy agents and those without a distribution for this platform,
   greyed with the reason. **Add** writes `{ id, registryId }` (the agent id, or the next free `-2`, `-3` …); an agent

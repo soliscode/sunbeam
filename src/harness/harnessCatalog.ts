@@ -2,6 +2,7 @@
  * Manage Harnesses (#160), the parts without VS Code: the ACP Registry catalog the panel browses, and the edits
  * it makes to the raw `sunbeam.harnesses` list (user settings). Entries are user input: unknown keys are kept.
  */
+import { parseMcpServers } from '../mcp/mcpServers';
 import { resolveRegistryLaunch } from './resolve';
 import { parseStartPresets } from './startOptions';
 import { type HarnessDefinition, type RegistryAgent, type RegistryDocument } from './types';
@@ -148,8 +149,11 @@ type CwdChoice = '' | 'session' | 'workspace' | 'home';
 export interface HarnessForm {
   displayName: string;
   command: string;
-  /** One argument per item. */
-  args: string[];
+  /**
+   * One argument per item, exactly as typed (empty and space-padded ones too). Null: not set, so a built-in or
+   * registry harness keeps its default arguments (#160 review).
+   */
+  args: string[] | null;
   env: { name: string; value: string }[];
   cwdPolicy: CwdChoice;
   instructionsMode: InstructionsMode;
@@ -174,7 +178,7 @@ export function formFromEntry(entry: RawEntry | undefined): HarnessForm {
     command: str('command'),
     args: Array.isArray(e['args'])
       ? e['args'].filter((a): a is string => typeof a === 'string')
-      : [],
+      : null,
     env:
       typeof env === 'object' && env !== null && !Array.isArray(env)
         ? Object.entries(env).flatMap(([name, value]) =>
@@ -234,6 +238,11 @@ export function formErrors(form: HarnessForm, target: FormTarget): string[] {
       Array.isArray(parsed.value)
     )
       errors.push('MCP servers: expected a JSON object of servers by name.');
+    // The parser sessions use: an entry it would leave out is an error here (#160 review).
+    else
+      parseMcpServers(parsed.value, 'MCP servers', 'harness', (m) =>
+        errors.push(m.replace(/; ignored\.$/, '.')),
+      );
   }
   return errors;
 }
@@ -259,7 +268,7 @@ export function entryFromForm(
   const edited: RawEntry = {
     displayName: form.displayName.trim() || undefined,
     command: form.command.trim() || undefined,
-    args: form.args.length ? [...form.args] : undefined,
+    args: form.args ? [...form.args] : undefined,
     env: form.env.length
       ? Object.fromEntries(form.env.map(({ name, value }) => [name.trim(), value]))
       : undefined,

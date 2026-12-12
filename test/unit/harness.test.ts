@@ -5,7 +5,9 @@ import path from 'node:path';
 import { ensureBinaryInstalled, resolveInside, sha256Hex } from '../../src/harness/binaryInstaller';
 import { BUILTIN_HARNESSES } from '../../src/harness/builtins';
 import { detectLocalCommands, findExecutable, probeCommand } from '../../src/harness/localCli';
+import { registryCatalog } from '../../src/harness/harnessCatalog';
 import {
+  parseRegistryDocument,
   REGISTRY_MAX_AGE_MS,
   RegistryCache,
   type FetchLike,
@@ -244,7 +246,7 @@ suite('harness resolution', () => {
     const defs = buildHarnessDefinitions(
       registry,
       [
-        { id: 'opencode', registryId: 'opencode' },
+        { id: 'opencode', registryId: 'opencode', cwdPolicy: 'home' },
         {
           id: 'gem',
           registryId: ' gemini ',
@@ -268,11 +270,16 @@ suite('harness resolution', () => {
     );
     const byId = new Map(defs.map((d) => [d.id, d]));
     const oc = byId.get('opencode')!;
-    assert.equal(oc.source, 'registry');
+    assert.equal(oc.source, 'settings', 'cwdPolicy is a partial override');
     assert.equal(oc.displayName, 'OpenCode', 'the registry name');
     assert.equal(oc.builtin, undefined);
     assert.equal(oc.install?.cmd, './opencode', 'a registry binary, installed on first use');
     assert.deepEqual(oc.install.args, ['acp']);
+    assert.equal(
+      oc.install.cwdPolicy,
+      'home',
+      'the working folder reaches the binary (#160 review)',
+    );
     assert.equal(
       oc.registry?.iconUrl,
       'https://example.invalid/opencode.svg',
@@ -284,7 +291,11 @@ suite('harness resolution', () => {
     const gem = byId.get('gem')!;
     assert.equal(gem.displayName, 'Gemini', 'the settings name wins');
     assert.equal(gem.source, 'settings', 'a partial override, as for a built-in');
-    assert.deepEqual(gem.launch?.args, ['--acp', '--yolo'], 'args replace the registry args');
+    assert.deepEqual(
+      gem.launch?.args,
+      ['--yes', '@google/gemini-cli@1', '--acp', '--yolo'],
+      'args replace the agent args; the npx package stays (#160 review)',
+    );
     assert.deepEqual(gem.launch.env, { GEMINI_API_KEY: '${env:GEMINI_API_KEY}' });
     assert.equal(gem.registry?.agentId, 'gemini', 'the id is trimmed');
     assert.deepEqual(
@@ -661,6 +672,54 @@ function fakeFetch(body: string | (() => never), status = 200): FetchLike & { ca
   return fn;
 }
 
+suite('registry document (#160 review)', () => {
+  test('records without a string id or name are left out and counted; malformed kinds dropped', () => {
+    const doc = parseRegistryDocument(
+      JSON.stringify({
+        version: '1',
+        agents: [
+          { id: 'ok', name: 'OK', distribution: { npx: { package: 'ok@1', args: ['--acp'] } } },
+          { id: 'no-name' },
+          { id: 42, name: 'Number id' },
+          { name: 'No id' },
+          'junk',
+          {
+            id: 'mixed',
+            name: 'Mixed',
+            version: 3,
+            distribution: {
+              npx: { args: ['--x'] },
+              binary: {
+                'darwin-aarch64': { archive: 'https://x.invalid/a.zip', cmd: './a' },
+                'linux-x86_64': { archive: 5 },
+              },
+              docker: { image: 'x' },
+            },
+          },
+          { id: 'bad-dist', name: 'Bad', distribution: 'npx' },
+        ],
+      }),
+    );
+    assert.deepEqual(
+      doc.agents.map((a) => a.id),
+      ['ok', 'mixed', 'bad-dist'],
+    );
+    assert.equal(doc.skipped, 4);
+    const mixed = doc.agents[1]!;
+    assert.equal(mixed.version, undefined, 'a non-string version is dropped');
+    assert.equal(mixed.distribution?.npx, undefined, 'npx without a package is dropped');
+    assert.deepEqual(Object.keys(mixed.distribution?.binary ?? {}), ['darwin-aarch64']);
+    assert.deepEqual(mixed.distribution?.['docker'], { image: 'x' }, 'unknown kinds are kept');
+    assert.deepEqual(doc.agents[2]!.distribution, {});
+    assert.equal(
+      resolveRegistryLaunch(doc.agents[2]!, 'darwin-aarch64').error,
+      'Bad has no distribution in the ACP Registry.',
+    );
+    // The catalog sorts these by name without throwing.
+    assert.equal(registryCatalog(doc, 'darwin-aarch64', []).length, 3);
+  });
+});
+
 suite('registry cache', () => {
   let dir: string;
   setup(async () => (dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-reg-'))));
@@ -763,7 +822,19 @@ suite('binary installer', () => {
     assert.equal(spec.command, path.join(storage, 'agents', 'agent', '1.0', 'agent'));
     assert.deepEqual(spec.args, ['acp']);
     await fs.access(spec.command);
-    await ensureBinaryInstalled(storage, 'agent', '1.0', install, fetch);
+    assert.equal(spec.cwdPolicy, 'session');
+    const home = await ensureBinaryInstalled(
+      storage,
+      'agent',
+      '1.0',
+      { ...install, cwdPolicy: 'home' },
+      fetch,
+    );
+    assert.equal(
+      home.cwdPolicy,
+      'home',
+      'the launch keeps the working folder setting (#160 review)',
+    );
     assert.equal(calls, 1, 'second call uses the installed copy');
   });
 });

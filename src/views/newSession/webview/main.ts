@@ -261,9 +261,11 @@ function render(v: FormView): void {
     const f = v.fields[field];
     ui.row.hidden = !f.visible;
     renderChoices(ui, field, f);
-    // Never overwrite what the user is typing.
-    if (ui.control && document.activeElement !== ui.control && ui.control.value !== f.value)
-      ui.control.value = f.value;
+    // Never overwrite what the user is typing. A select always shows the host's value: rebuilding its options
+    // may select another one without a change event, even while it has focus (#160 review).
+    const typing =
+      !(ui.control instanceof HTMLSelectElement) && document.activeElement === ui.control;
+    if (ui.control && !typing && ui.control.value !== f.value) ui.control.value = f.value;
     if (ui.radios)
       for (const radio of ui.radios.querySelectorAll('input'))
         radio.checked = radio.value === f.value;

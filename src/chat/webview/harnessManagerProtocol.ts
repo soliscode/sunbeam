@@ -7,7 +7,8 @@
 export interface ManagerForm {
   displayName: string;
   command: string;
-  args: string[];
+  /** Exactly as typed; null keeps the default arguments. */
+  args: string[] | null;
   env: { name: string; value: string }[];
   cwdPolicy: '' | 'session' | 'workspace' | 'home';
   instructionsMode: 'global' | 'custom' | 'off';

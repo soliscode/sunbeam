@@ -50,6 +50,7 @@ export function resolveRegistryLaunch(
         args: ['--yes', dist.npx.package, ...(dist.npx.args ?? [])],
         env: dist.npx.env,
         cwdPolicy: 'session',
+        runnerArgCount: 2,
       },
     };
   }
@@ -74,6 +75,7 @@ export function resolveRegistryLaunch(
         args: [dist.uvx.package, ...(dist.uvx.args ?? [])],
         env: dist.uvx.env,
         cwdPolicy: 'session',
+        runnerArgCount: 1,
       },
     };
   }
@@ -200,15 +202,20 @@ function mergeEnv(
   return Object.keys(merged).length ? merged : undefined;
 }
 
-/** A settings entry's `args`/`env`/`cwdPolicy` over a launch option (no `command`). */
+/**
+ * A settings entry's `args`/`env`/`cwdPolicy` over a launch option (no `command`). `args` replace the agent's
+ * arguments: a registry package runner keeps its `--yes <package>` / `<package>` prefix, and a local CLI keeps its
+ * ACP subcommand (`appendArgs`).
+ */
 function applyPartial(option: LaunchOption, s: HarnessSetting, appendArgs: boolean): LaunchOption {
   const { launch, install } = option;
   if (launch) {
+    const kept = appendArgs ? launch.args : launch.args.slice(0, launch.runnerArgCount ?? 0);
     return {
       ...option,
       launch: {
         ...launch,
-        args: s.args ? (appendArgs ? [...launch.args, ...s.args] : s.args) : launch.args,
+        args: s.args ? [...kept, ...s.args] : launch.args,
         env: s.env ? { ...launch.env, ...s.env } : launch.env,
         cwdPolicy: s.cwdPolicy ?? launch.cwdPolicy,
       },
@@ -221,6 +228,7 @@ function applyPartial(option: LaunchOption, s: HarnessSetting, appendArgs: boole
         ...install,
         args: s.args ?? install.args,
         env: s.env ? { ...install.env, ...s.env } : install.env,
+        cwdPolicy: s.cwdPolicy ?? install.cwdPolicy,
       },
     };
   }

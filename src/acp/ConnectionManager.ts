@@ -2,7 +2,7 @@ import os from 'node:os';
 import * as vscode from 'vscode';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
 import { withLaunchVariant } from '../harness/resolve';
-import { type HarnessDefinition, type LaunchVariant } from '../harness/types';
+import { type LaunchSpec, type LaunchVariant } from '../harness/types';
 import { Emitter } from '../util/emitter';
 import { type Logger } from '../util/logger';
 import { AcpConnection, type AuthHandler } from './AcpConnection';
@@ -30,8 +30,9 @@ class WorkspaceTrustError extends Error {
   }
 }
 
-function processCwdFor(def: HarnessDefinition, sessionCwd: string): string {
-  switch (def.launch?.cwdPolicy ?? 'session') {
+/** Where the agent process runs: the prepared launch's policy (a binary install carries it too, #160 review). */
+function processCwdFor(launch: LaunchSpec, sessionCwd: string): string {
+  switch (launch.cwdPolicy) {
     case 'home':
       return os.homedir();
     case 'workspace':
@@ -112,7 +113,7 @@ export class ConnectionManager implements vscode.Disposable {
       harnessName: def.displayName,
       launch,
       launchVariant: def.launchVariant,
-      processCwd: processCwdFor(def, sessionCwd),
+      processCwd: processCwdFor(launch, sessionCwd),
       preferV2,
       clientInfo: this.options.clientInfo,
       trafficLog,

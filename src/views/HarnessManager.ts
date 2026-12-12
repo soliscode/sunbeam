@@ -58,7 +58,7 @@ function parseForm(raw: unknown): ManagerForm | undefined {
   if (
     !isString(f['displayName']) ||
     !isString(f['command']) ||
-    !Array.isArray(f['args']) ||
+    (f['args'] !== null && !Array.isArray(f['args'])) ||
     !Array.isArray(env) ||
     !isString(f['agentInstructions']) ||
     !isString(f['presets']) ||
@@ -77,7 +77,7 @@ function parseForm(raw: unknown): ManagerForm | undefined {
   return {
     displayName: f['displayName'],
     command: f['command'],
-    args: strings(f['args']),
+    args: f['args'] === null ? null : strings(f['args']),
     env: envRows,
     cwdPolicy: cwd,
     instructionsMode: mode,
@@ -183,6 +183,8 @@ export class HarnessManager implements vscode.Disposable {
   private readonly testMessages = new Map<number, ManagerHostMessage>();
   private testSeq = 0;
   private readonly disposables: vscode.Disposable[] = [];
+  /** The user-list changes, one at a time (`mutate`). */
+  private writes: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: HarnessManagerDeps) {
     this.disposables.push(
@@ -270,9 +272,17 @@ export class HarnessManager implements vscode.Disposable {
     return `${status.doc?.agents.length ?? 0} agents · updated ${when ?? 'now'}`;
   }
 
+  /**
+   * The harnesses of the user list (#160 review): the rows and Add checks follow what the panel edits, also when a
+   * workspace list replaces it here (the banner says so).
+   */
+  private userDefs(list: readonly RawEntry[] = this.userList()): HarnessDefinition[] {
+    return this.deps.registry.definitionsFor(list);
+  }
+
   private state(): ManagerState {
-    const defs = this.deps.registry.getAll();
     const list = this.userList();
+    const defs = this.userDefs(list);
     const harnesses = defs.map((def): ManagerHarness => {
       const entry = findEntry(list, def.id);
       return {
@@ -291,103 +301,61 @@ export class HarnessManager implements vscode.Disposable {
     });
     return {
       harnesses,
-      agents: registryCatalog(
-        this.deps.registry.registryStatus?.doc,
-        platformKey(process.platform, process.arch),
-        defs,
-      ),
+      agents: this.catalog(defs),
       registryStatus: this.registryStatus(),
       shadowed: this.shadowed(),
     };
   }
 
-  /** Every id a new harness must not take: configured harnesses and user entries. */
+  private catalog(defs: readonly HarnessDefinition[]) {
+    return registryCatalog(
+      this.deps.registry.registryStatus?.doc,
+      platformKey(process.platform, process.arch),
+      defs,
+    );
+  }
+
+  /** Every id a new harness must not take: the user list's harnesses and entries. */
   private takenIds(list: readonly RawEntry[]): Set<string> {
     return new Set([
-      ...this.deps.registry.getAll().map((d) => d.id),
+      ...this.userDefs(list).map((d) => d.id),
       ...list.map((e) => (isString(e['id']) ? e['id'].trim() : '')),
     ]);
   }
 
+  /**
+   * Runs one change to the user list after the previous ones (#160 review): each reads the list when it runs, so
+   * two quick actions never start from the same copy and the last write cannot drop the first.
+   */
+  private mutate(change: () => Promise<void>): Promise<void> {
+    const run = this.writes.then(change);
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+
   private async handle(msg: ManagerWebviewMessage): Promise<void> {
-    const { registry } = this.deps;
     switch (msg.type) {
       case 'ready':
         this.ready = true;
         this.postState();
         for (const m of this.testMessages.values()) this.post(m);
         return;
-      case 'save': {
-        const list = this.userList();
-        const isNew = msg.newId !== undefined;
-        const id = isNew ? (msg.newId ?? '').trim() : msg.id;
-        const def = isNew ? undefined : registry.get(id);
-        if (!isNew && !def) {
-          this.post({ type: 'error', id: msg.id, message: 'That harness no longer exists.' });
-          return;
-        }
-        const errors = formErrors(msg.form, {
-          newId: isNew ? id : undefined,
-          taken: this.takenIds(list),
-          needsCommand: isNew || (!def?.builtin && !def?.registry),
-        });
-        if (errors.length) {
-          this.post({ type: 'error', id: msg.id, message: errors.join('\n') });
-          return;
-        }
-        const entry = entryFromForm(id, findEntry(list, id), msg.form);
-        // A built-in without overrides needs no entry.
-        const next = Object.keys(entry).every((k) => k === 'id')
-          ? removeEntry(list, id)
-          : putEntry(list, entry);
-        await this.writeUserList(next);
-        this.post({ type: 'saved', id: msg.id });
+      case 'save':
+        await this.mutate(() => this.save(msg));
         return;
-      }
       case 'setEnabled':
-        await this.writeUserList(setEnabledEntry(this.userList(), msg.id, msg.enabled));
+        await this.mutate(() =>
+          this.writeUserList(setEnabledEntry(this.userList(), msg.id, msg.enabled)),
+        );
         return;
-      case 'remove': {
-        const list = this.userList();
-        const def = registry.get(msg.id);
-        if (!findEntry(list, msg.id)) return;
-        const name = def?.displayName ?? msg.id;
-        const builtin = def?.builtin === true;
-        const ok = await this.deps
-          .prompter()
-          .confirm(
-            builtin ? `Reset "${name}" to its defaults?` : `Remove the harness "${name}"?`,
-            builtin
-              ? 'Its entry in your user settings is removed: command, args, env, presets, MCP servers and agent ' +
-                  'instructions set there.'
-              : 'Its entry is removed from your user settings. Its sessions stay listed but cannot reconnect ' +
-                  'until you add it again.',
-            builtin ? 'Reset' : 'Remove',
-          );
-        if (!ok) return;
-        await this.writeUserList(removeEntry(list, msg.id));
+      case 'remove':
+        await this.remove(msg.id);
         return;
-      }
-      case 'add': {
-        const agent = registry.registryStatus?.doc?.agents.find((a) => a.id === msg.agentId);
-        const entry = registryCatalog(
-          registry.registryStatus?.doc,
-          platformKey(process.platform, process.arch),
-          registry.getAll(),
-        ).find((e) => e.agentId === msg.agentId);
-        if (!agent || !entry) {
-          this.post({ type: 'error', message: `"${msg.agentId}" is not in the ACP Registry.` });
-          return;
-        }
-        if (!entry.addable || entry.addedAs) return;
-        const list = this.userList();
-        const added = addRegistryEntry(list, agent.id, this.takenIds(list));
-        await this.writeUserList(added.list);
-        this.deps.log.info(`Added the ACP Registry agent ${agent.id} as harness "${added.id}"`);
+      case 'add':
+        await this.mutate(() => this.add(msg.agentId));
         return;
-      }
       case 'refresh':
-        await registry.refresh(true);
+        await this.deps.registry.refresh(true);
         return;
       case 'openSettingsJson':
         await vscode.commands.executeCommand('workbench.action.openSettingsJson');
@@ -402,6 +370,86 @@ export class HarnessManager implements vscode.Disposable {
         }
         return;
     }
+  }
+
+  private async save(msg: Extract<ManagerWebviewMessage, { type: 'save' }>): Promise<void> {
+    const list = this.userList();
+    const isNew = msg.newId !== undefined;
+    const id = isNew ? (msg.newId ?? '').trim() : msg.id;
+    const def = isNew ? undefined : this.userDefs(list).find((d) => d.id === id);
+    if (!isNew && !def) {
+      this.post({ type: 'error', id: msg.id, message: 'That harness no longer exists.' });
+      return;
+    }
+    const errors = formErrors(msg.form, {
+      newId: isNew ? id : undefined,
+      taken: this.takenIds(list),
+      needsCommand: isNew || (!def?.builtin && !def?.registry),
+    });
+    if (errors.length) {
+      this.post({ type: 'error', id: msg.id, message: errors.join('\n') });
+      return;
+    }
+    const entry = entryFromForm(id, findEntry(list, id), msg.form);
+    // A built-in without overrides needs no entry.
+    const next = Object.keys(entry).every((k) => k === 'id')
+      ? removeEntry(list, id)
+      : putEntry(list, entry);
+    await this.writeUserList(next);
+    this.post({ type: 'saved', id: msg.id });
+  }
+
+  private async add(agentId: string): Promise<void> {
+    const list = this.userList();
+    const entry = this.catalog(this.userDefs(list)).find((e) => e.agentId === agentId);
+    if (!entry) {
+      this.post({ type: 'error', message: `"${agentId}" is not in the ACP Registry.` });
+      return;
+    }
+    // Checked against the list as it is now: a second click on Add adds nothing.
+    if (!entry.addable || entry.addedAs) return;
+    const added = addRegistryEntry(list, agentId, this.takenIds(list));
+    await this.writeUserList(added.list);
+    this.deps.log.info(`Added the ACP Registry agent ${agentId} as harness "${added.id}"`);
+  }
+
+  /**
+   * Reset (a built-in) or Remove, after a confirmation. The entry is read again afterwards and removed only when it
+   * is still the one the user confirmed (#160 review: an edit made meanwhile is never lost).
+   */
+  private async remove(id: string): Promise<void> {
+    await this.writes;
+    const list = this.userList();
+    const confirmed = findEntry(list, id);
+    if (!confirmed) return;
+    const def = this.userDefs(list).find((d) => d.id === id);
+    const name = def?.displayName ?? id;
+    const builtin = def?.builtin === true;
+    const ok = await this.deps
+      .prompter()
+      .confirm(
+        builtin ? `Reset "${name}" to its defaults?` : `Remove the harness "${name}"?`,
+        builtin
+          ? 'Its entry in your user settings is removed: command, args, env, presets, MCP servers and agent ' +
+              'instructions set there.'
+          : 'Its entry is removed from your user settings. Its sessions stay listed but cannot reconnect ' +
+              'until you add it again.',
+        builtin ? 'Reset' : 'Remove',
+      );
+    if (!ok) return;
+    await this.mutate(async () => {
+      const fresh = this.userList();
+      const current = findEntry(fresh, id);
+      if (!current) return;
+      if (JSON.stringify(current) !== JSON.stringify(confirmed)) {
+        this.post({
+          type: 'error',
+          message: `"${name}" changed while you were confirming, so nothing was removed. Try again.`,
+        });
+        return;
+      }
+      await this.writeUserList(removeEntry(fresh, id));
+    });
   }
 
   // ---------------- test seams ----------------

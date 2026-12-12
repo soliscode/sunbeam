@@ -158,6 +158,16 @@ suite('Manage Harnesses: settings list edits (#160)', () => {
       { name: 'DEBUG', value: '1' },
     ]);
     assert.deepEqual(entryFromForm('oc', entry, f), entry);
+    // Arguments survive exactly: empty and space-padded ones too (#160 review).
+    const odd = { id: 'x', command: 'x', args: ['', '  two words  ', '--flag'] };
+    assert.deepEqual(entryFromForm('x', odd, formFromEntry(odd)), odd);
+    // An explicit empty list (no arguments) differs from none set (the defaults).
+    assert.deepEqual(formFromEntry({ id: 'codex', args: [] }).args, []);
+    assert.equal(formFromEntry({ id: 'codex' }).args, null);
+    assert.deepEqual(entryFromForm('codex', { id: 'codex', args: [] }, form({ args: [] })), {
+      id: 'codex',
+      args: [],
+    });
     assert.deepEqual(formErrors(f, { taken: new Set(), needsCommand: false }), []);
   });
 
@@ -226,5 +236,19 @@ suite('Manage Harnesses: settings list edits (#160)', () => {
     assert.equal(presetWarnings.length, 2);
     assert.match(presetWarnings[0]!, /^Presets\[0\]/);
     assert.equal(presetWarnings[1], 'MCP servers: expected a JSON object of servers by name.');
+    // The session parser's checks (#160 review): an entry sessions would leave out is an error.
+    assert.deepEqual(
+      formErrors(
+        form({ mcpServers: '{"broken": {}, "ok": {"command": "x"}, "odd": {"type": "ftp"}}' }),
+        {
+          taken,
+          needsCommand: false,
+        },
+      ),
+      [
+        'MCP servers["broken"]: needs a "command" (stdio) or a "url" (http, sse).',
+        'MCP servers["odd"]: unknown type "ftp" (expected stdio, http or sse).',
+      ],
+    );
   });
 });

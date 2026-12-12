@@ -473,6 +473,25 @@ servers; `enabled: false`; user settings only; env values masked).
     added again; the confirmation says so.
   - The panel refreshes the registry when it opens (the daily cache applies); the refresh button forces a fetch.
   - `HarnessRegistry.useRegistryForTests` pins a registry for the integration tests (no network).
+- **Review fixes (2026-12-11, 9 findings):**
+  - Panel writes run one at a time and read the user list when they run; Add checks "already added" then, so a
+    double click adds once. Reset/Remove read the entry again after the confirmation and remove it only if it is
+    still what the user confirmed, else say it changed.
+  - The rows, "Added as" and the id checks come from the **user** list (`HarnessRegistry.definitionsFor`), so a
+    workspace list no longer hides what the panel edits; the banner stays.
+  - Arguments: one field per argument, kept exactly (empty and space-padded ones too). For a built-in or registry
+    harness "Replace the default arguments" decides between `args` and none; an explicit `[]` survives.
+  - Settings `args` replace only the agent's arguments: an `npx`/`uvx` registry launch keeps `--yes <package>` /
+    `<package>` (`LaunchSpec.runnerArgCount`). This applies to the built-ins too (Codex's `args` used to drop its
+    package).
+  - `cwdPolicy` reaches a registry binary (`BinaryInstall.cwdPolicy`), and the connection takes the working folder
+    from the prepared launch spec.
+  - Create mode is a flag of its own, so a harness with the id `new` is edited, not created again.
+  - New Session: a select always shows the host's value after its options are rebuilt (the focus guard is for text
+    fields only).
+  - Registry records without a string id or name are left out (`parseRegistryDocument`, counted in `skipped` and
+    logged); malformed `npx`/`uvx`/`binary` parts are dropped.
+  - MCP servers in the form go through `parseMcpServers`: an entry sessions would leave out is a Save error.
 - **Not verified by eye:** the panel's look in Light+, Dark+ and high contrast in the Extension Development Host.
 - **Tests:** unit `harness.test.ts` (registry entries with overrides, a missing agent, no registry, no build for the
   platform, `enabled` on every kind and its warnings), `harnessCatalog.test.ts` (catalog order and states, ids,

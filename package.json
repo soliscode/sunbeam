@@ -1383,7 +1383,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "markdownDescription": "Arguments. With `command`, all of them. Without it they replace the agent's own arguments: an ACP Registry `npx`/`uvx` launch keeps its package (`--yes <package>`), and a local CLI keeps its ACP subcommand."
               },
               "env": {
                 "type": "object",

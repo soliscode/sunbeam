@@ -27,11 +27,12 @@ const post = (message: ManagerWebviewMessage) => {
   vscode.postMessage(message);
 };
 
-const NEW = 'new';
+/** `RenderedManager.editing` while a new custom harness is being created (no harness id contains "+"). */
+const CREATING = '+new';
 const EMPTY_FORM: ManagerForm = {
   displayName: '',
   command: '',
-  args: [],
+  args: null,
   env: [],
   cwdPolicy: '',
   instructionsMode: 'global',
@@ -49,7 +50,9 @@ let search = '';
 
 /** The open form: kept across state updates, so typing is never lost to a re-render. */
 interface OpenForm {
-  /** The harness id, or `new`. */
+  /** A new custom harness (#160 review: tracked apart from the id, since `new` is a valid harness id). */
+  creating: boolean;
+  /** The harness id; empty while creating. */
   id: string;
   root: HTMLElement;
   read(): { form: ManagerForm; newId?: string | undefined };
@@ -168,8 +171,74 @@ function envRow(name: string, value: string, list: HTMLElement): HTMLElement {
   return el;
 }
 
+/** One argument, exactly as typed (#160 review: empty and space-padded arguments survive a Save). */
+function argRow(value: string, list: HTMLElement): HTMLElement {
+  const el = h('div', { class: 'env-row arg-row' });
+  const field = input('arg', value, 'argument');
+  field.classList.add('arg-value');
+  el.append(
+    field,
+    iconButton('close', 'Remove this argument', 'remove-arg', () => {
+      el.remove();
+      scheduleReport();
+    }),
+  );
+  list.append(el);
+  return el;
+}
+
+/**
+ * The arguments: one field per argument. A built-in or registry harness keeps its default arguments until
+ * "Replace the default arguments" is ticked; they then replace only the agent's arguments (the package runner's
+ * stay).
+ */
+function argsEditor(
+  initial: string[] | null,
+  overridable: boolean,
+): { root: HTMLElement; read(): string[] | null } {
+  const list = h('div', { class: 'env-list arg-list' });
+  for (const a of initial ?? []) argRow(a, list);
+  const add = button('Add Argument', 'Add an argument', 'add-arg', () => {
+    argRow('', list).querySelector('input')?.focus();
+    scheduleReport();
+  });
+  const replace = h('input', {
+    type: 'checkbox',
+    name: 'replace-args',
+    'aria-label': 'Replace the default arguments',
+  });
+  replace.checked = initial !== null;
+  const body = h('span', { class: 'stack' }, list, h('span', {}, add));
+  const sync = () => {
+    body.hidden = overridable && !replace.checked;
+  };
+  replace.addEventListener('change', () => {
+    sync();
+    scheduleReport();
+  });
+  sync();
+  const values = () =>
+    [...list.querySelectorAll<HTMLInputElement>('.arg-value')].map((i) => i.value);
+  return {
+    root: h(
+      'span',
+      { class: 'stack' },
+      overridable
+        ? h('label', { class: 'check' }, replace, ' Replace the default arguments')
+        : null,
+      body,
+    ),
+    read: () => {
+      if (overridable) return replace.checked ? values() : null;
+      const v = values();
+      return v.length ? v : null;
+    },
+  };
+}
+
 function buildForm(harness: ManagerHarness | undefined): OpenForm {
-  const id = harness?.id ?? NEW;
+  const creating = harness === undefined;
+  const id = harness?.id ?? '';
   const form = harness?.form ?? EMPTY_FORM;
   const idInput = input('id', '', 'my-agent');
   const displayName = input('displayName', form.displayName, harness?.name ?? 'My Agent');
@@ -178,7 +247,7 @@ function buildForm(harness: ManagerHarness | undefined): OpenForm {
     form.command,
     harness && !harness.needsCommand ? 'Default: the ACP Registry launch' : 'Executable (required)',
   );
-  const args = textarea('args', form.args.join('\n'), 3, 'One argument per line');
+  const args = argsEditor(form.args, harness !== undefined && !harness.needsCommand);
   const envList = h('div', { class: 'env-list' });
   for (const e of form.env) envList.append(envRow(e.name, e.value, envList));
   if (!form.env.length) envList.append(h('div', { class: 'muted env-empty' }, 'No variables.'));
@@ -217,10 +286,7 @@ function buildForm(harness: ManagerHarness | undefined): OpenForm {
     form: {
       displayName: displayName.value,
       command: command.value,
-      args: args.value
-        .split('\n')
-        .map((a) => a.trim())
-        .filter(Boolean),
+      args: args.read(),
       env: [...envList.querySelectorAll('.env-row')].map((r) => ({
         name: r.querySelector<HTMLInputElement>('.env-name')?.value ?? '',
         value: r.querySelector<HTMLInputElement>('.env-value')?.value ?? '',
@@ -231,22 +297,27 @@ function buildForm(harness: ManagerHarness | undefined): OpenForm {
       presets: presets.value,
       mcpServers: mcpServers.value,
     },
-    ...(id === NEW ? { newId: idInput.value } : {}),
+    ...(creating ? { newId: idInput.value } : {}),
   });
   const root = h(
     'div',
-    { class: 'edit-form', 'data-form': id },
-    id === NEW ? row('Id', idInput, 'Letters, digits, ".", "_" or "-"') : null,
+    {
+      class: 'edit-form',
+      'data-form': creating ? undefined : id,
+      'data-form-mode': creating ? 'create' : 'edit',
+    },
+    creating ? row('Id', idInput, 'Letters, digits, ".", "_" or "-"') : null,
     row('Name', displayName),
     row(
       'Command',
       command,
       harness && !harness.needsCommand ? 'Replaces the usual launch when set.' : undefined,
     ),
-    row(
-      'Arguments',
-      args,
-      harness && !harness.needsCommand ? 'Replace the usual arguments when set.' : undefined,
+    h(
+      'div',
+      { class: 'form-row' },
+      h('span', { class: 'form-label' }, 'Arguments'),
+      h('span', { class: 'form-control' }, args.root),
     ),
     h(
       'div',
@@ -275,7 +346,7 @@ function buildForm(harness: ManagerHarness | undefined): OpenForm {
       ),
     ),
   );
-  return { id, root, read, errorLine };
+  return { creating, id, root, read, errorLine };
 }
 
 function openEditor(harness: ManagerHarness | undefined): void {
@@ -498,9 +569,9 @@ function render(): void {
   harnessList.replaceChildren(...rows);
   if (openForm) {
     const formId = openForm.id;
-    const at = rows.find((r) => r.dataset['harness'] === formId);
+    const at = openForm.creating ? undefined : rows.find((r) => r.dataset['harness'] === formId);
     if (at) at.append(openForm.root);
-    else if (formId === NEW) harnessList.prepend(openForm.root);
+    else if (openForm.creating) harnessList.prepend(openForm.root);
     // The harness is gone (removed elsewhere): its form goes too.
     else openForm = undefined;
   }
@@ -537,7 +608,7 @@ function report(): void {
         note: el.querySelector('.note')?.textContent ?? '',
       };
     }),
-    editing: openForm?.id ?? '',
+    editing: openForm ? (openForm.creating ? CREATING : openForm.id) : '',
     envMasked: openForm
       ? [...openForm.root.querySelectorAll<HTMLInputElement>('.env-value')].map(
           (i) => i.type === 'password',

@@ -199,15 +199,18 @@ suite('Manage Harnesses (integration, #160)', function () {
     assert.equal(api.registry.get('gemini')?.source, 'settings', 'a partial override');
   });
 
-  test('a custom harness needs a command; Remove asks first', async () => {
+  test('a custom harness needs a command; arguments are kept exactly; Remove asks first', async () => {
+    const create = '[data-form-mode="create"]';
     click('button[data-action="add-custom"]');
-    await until((x) => x.editing === 'new', 'new form');
-    type('[data-form="new"] input[name="id"]', 'mine');
-    click('[data-form="new"] button[data-action="save"]');
+    await until((x) => x.editing === '+new', 'new form');
+    type(`${create} input[name="id"]`, 'mine');
+    click(`${create} button[data-action="save"]`);
     await until((x) => x.error === 'Enter the command to launch.', 'command required');
-    type('[data-form="new"] input[name="command"]', 'mine-acp');
-    type('[data-form="new"] textarea[name="args"]', '--acp\n--verbose');
-    click('[data-form="new"] button[data-action="save"]');
+    type(`${create} input[name="command"]`, 'mine-acp');
+    for (let i = 0; i < 3; i++) click(`${create} button[data-action="add-arg"]`);
+    type(`${create} .arg-row:nth-child(1) .arg-value`, '--acp');
+    type(`${create} .arg-row:nth-child(2) .arg-value`, '  two words  ');
+    click(`${create} button[data-action="save"]`);
     await until(
       (x) => x.editing === '' && x.harnesses.some((h) => h.id === 'mine'),
       'custom saved',
@@ -215,7 +218,7 @@ suite('Manage Harnesses (integration, #160)', function () {
     assert.deepEqual((userList() ?? []).at(-1), {
       id: 'mine',
       command: 'mine-acp',
-      args: ['--acp', '--verbose'],
+      args: ['--acp', '  two words  ', ''],
     });
     assert.equal(
       manager()
@@ -236,6 +239,110 @@ suite('Manage Harnesses (integration, #160)', function () {
     click('[data-harness="mine"] button[data-action="remove"]');
     await until((x) => !x.harnesses.some((h) => h.id === 'mine'), 'removed');
     assert.equal((userList() ?? []).length, 1);
+  });
+
+  test('a harness with the id "new" is edited, not created again (#160 review)', async () => {
+    await config().update(
+      'harnesses',
+      [...(userList() ?? []), { id: 'new', command: 'new-acp', args: ['', ' x '] }],
+      vscode.ConfigurationTarget.Global,
+    );
+    await until((x) => x.harnesses.some((h) => h.id === 'new'), 'listed');
+    click('[data-harness="new"] button[data-action="edit"]');
+    await until((x) => x.editing === 'new', 'edit form');
+    type('[data-form="new"] input[name="displayName"]', 'Renamed');
+    click('[data-form="new"] button[data-action="save"]');
+    await until((x) => x.editing === '' && x.harnesses.some((h) => h.name === 'Renamed'), 'saved');
+    assert.deepEqual(
+      (userList() ?? []).filter((e) => (e as { id: string }).id === 'new'),
+      [{ id: 'new', command: 'new-acp', args: ['', ' x '], displayName: 'Renamed' }],
+      'one entry; only the name changed (empty and padded arguments kept)',
+    );
+  });
+
+  test('quick actions run one at a time: two Adds both land, a double click adds once (#160 review)', async () => {
+    const before = (userList() ?? []).length;
+    click('[data-agent="zed-thing"] button[data-action="add"]');
+    click('[data-agent="zed-thing"] button[data-action="add"]');
+    click('[data-agent="kimi"] button[data-action="add"]');
+    await until(
+      (x) => agentState(x, 'zed-thing') === 'added' && agentState(x, 'kimi') === 'added',
+      'both added',
+    );
+    const ids = (userList() ?? []).map((e) => (e as { id: string }).id);
+    assert.equal(ids.length, before + 2);
+    assert.deepEqual(ids.slice(-2), ['zed-thing', 'kimi']);
+  });
+
+  test('Remove keeps an edit made while the dialog was open (#160 review)', async () => {
+    const original = prompter.confirm.bind(prompter);
+    prompter.confirm = async (message, detail) => {
+      // The entry changes while the user reads the dialog.
+      await config().update(
+        'harnesses',
+        (userList() ?? []).map((e) =>
+          (e as { id: string }).id === 'kimi' ? { ...(e as object), displayName: 'Kimi!' } : e,
+        ),
+        vscode.ConfigurationTarget.Global,
+      );
+      return original(message, detail);
+    };
+    try {
+      click('[data-harness="kimi"] button[data-action="remove"]');
+      const r = await until(
+        (x) => x.error.includes('changed while you were confirming'),
+        'refused',
+      );
+      assert.ok(r.harnesses.some((h) => h.id === 'kimi'));
+      assert.ok(
+        (userList() ?? []).some(
+          (e) => (e as { id: string; displayName?: string }).displayName === 'Kimi!',
+        ),
+        'the edit is kept',
+      );
+    } finally {
+      prompter.confirm = original;
+    }
+  });
+
+  test('a workspace list: rows and Add follow the user list; the banner shows (#160 review)', async () => {
+    await config().update(
+      'harnesses',
+      [{ id: 'ws-only', command: 'ws-acp' }],
+      vscode.ConfigurationTarget.Workspace,
+    );
+    try {
+      const r = await until((x) => x.shadowed, 'banner');
+      assert.ok(
+        !r.harnesses.some((h) => h.id === 'ws-only'),
+        'workspace entries are not edited here',
+      );
+      assert.ok(
+        r.harnesses.some((h) => h.id === 'gemini'),
+        'user harnesses stay listed',
+      );
+      assert.equal(agentState(r, 'gemini'), 'added', 'Added follows the user list');
+      const before = (userList() ?? []).length;
+      click('[data-agent="gemini"] button[data-action="add"]');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal((userList() ?? []).length, before, 'no duplicate entry');
+    } finally {
+      await config().update('harnesses', undefined, vscode.ConfigurationTarget.Workspace);
+    }
+    await until((x) => !x.shadowed, 'banner gone');
+  });
+
+  test('New Session shows the harness it would launch after the list changes (#160 review)', async () => {
+    const form = new FormDriver(api);
+    await form.open();
+    await form.set('harness', 'gemini');
+    click('[data-harness="gemini"] button[data-action="disable"]');
+    const f = await form.until((x) => !x.fields.harness.choices.includes('gemini'), 'gemini gone');
+    assert.notEqual(f.fields.harness.value, 'gemini');
+    assert.ok(f.fields.harness.choices.includes(f.fields.harness.value), 'a harness still offered');
+    click('[data-harness="gemini"] button[data-action="enable"]');
+    await until((x) => x.harnesses.find((h) => h.id === 'gemini')?.disabled === false, 'enabled');
+    api.sessionsPanel.newSessionForms.dispose();
   });
 
   test("the New Session form's gear opens the panel", async () => {

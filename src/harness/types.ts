@@ -12,6 +12,11 @@ export interface LaunchSpec {
   args: string[];
   env?: Record<string, string> | undefined;
   cwdPolicy: CwdPolicy;
+  /**
+   * A registry `npx`/`uvx` launch: how many leading `args` start the package runner (`--yes <package>`,
+   * `<package>`). Settings `args` replace only the agent's arguments after them (#160 review).
+   */
+  runnerArgCount?: number | undefined;
 }
 
 /** A registry `binary` distribution that must be downloaded before it can be launched. */
@@ -22,6 +27,8 @@ export interface BinaryInstall {
   cmd: string;
   args: string[];
   env?: Record<string, string> | undefined;
+  /** Where the installed binary runs; default `session` (#160 review: settings `cwdPolicy` applies to it). */
+  cwdPolicy?: CwdPolicy | undefined;
 }
 
 export type DistributionKind = 'npx' | 'uvx' | 'binary';
@@ -155,4 +162,6 @@ export interface RegistryAgent {
 export interface RegistryDocument {
   version?: string | undefined;
   agents: RegistryAgent[];
+  /** Records left out because they lack a string id or name (#160 review). */
+  skipped?: number | undefined;
 }

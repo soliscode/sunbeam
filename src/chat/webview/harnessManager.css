@@ -208,3 +208,14 @@ select.field-input {
   justify-content: flex-end;
   gap: 8px;
 }
+
+.stack[hidden] {
+  display: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 4px;
+}

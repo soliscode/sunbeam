@@ -81,6 +81,10 @@ export class HarnessRegistry implements vscode.Disposable {
       this.logger.info(
         `ACP Registry loaded${result.fromCache ? ' from cache' : ''} (${result.doc?.agents.length} agents)`,
       );
+    if (result.doc?.skipped)
+      this.logger.warn(
+        `ACP Registry: ${result.doc.skipped} record(s) without a string id or name were left out`,
+      );
     this.registry = result;
     this.rebuild();
     return result;
@@ -138,6 +142,20 @@ export class HarnessRegistry implements vscode.Disposable {
       this.localCommands,
     );
     this.emitter.fire();
+  }
+
+  /**
+   * The harnesses `settings` would give (#160 review: Manage Harnesses edits the user list, which a workspace list
+   * may replace): same registry, platform and local CLIs, no warnings logged.
+   */
+  definitionsFor(settings: readonly unknown[]): HarnessDefinition[] {
+    return buildHarnessDefinitions(
+      this.registry?.doc,
+      settings,
+      platformKey(process.platform, process.arch),
+      () => undefined,
+      this.localCommands,
+    );
   }
 
   getAll(): readonly HarnessDefinition[] {
