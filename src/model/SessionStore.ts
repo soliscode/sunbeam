@@ -513,6 +513,14 @@ export class SessionStore {
     return draft;
   }
 
+  /** #178, #180: see `SessionLive.replacing`. */
+  setReplacing(id: string, replacing: boolean): void {
+    const s = this.getSession(id);
+    if (!s || (s.replacing === true) === replacing) return;
+    s.replacing = replacing || undefined;
+    this.changed(id, 'state');
+  }
+
   setPromptInFlight(id: string, inFlight: boolean): void {
     const s = this.getSession(id);
     if (!s) return;

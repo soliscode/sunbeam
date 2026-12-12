@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AcpConnection } from '../../src/acp/AcpConnection';
 import { TrafficLog } from '../../src/acp/TrafficLog';
+import { chatView, composerDisabledReason } from '../../src/chat/chatPresentation';
 import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
 import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
 import { dumpStore } from '../../src/model/serialize';
@@ -314,9 +315,18 @@ suite('SessionService against the mock agent', function () {
     );
     assert.equal(node().transcript.length, 0, 'nothing reached the old session');
     assert.deepEqual(calls, ['first']);
+    // #180: the composer is disabled meanwhile (what is typed would be lost with the tab).
+    assert.equal(node().replacing, true);
+    assert.equal(composerDisabledReason(node()), 'Starting a new session in place of this one…');
+    const composer = () =>
+      chatView({ store: r!.store, harnessDisplayName: () => undefined }, node()).composer;
+    assert.equal(composer().enabled, false);
     // The hook did not replace the session (as when the launch fails): its queue drains normally.
     finish();
     await clearing;
+    assert.equal(node().replacing, undefined);
+    assert.equal(composerDisabledReason(node()), undefined);
+    assert.equal(composer().enabled, true);
     await waitFor(() => node().queuedPrompts.length === 0, 5000, 'queue drained');
   });
 
@@ -332,6 +342,39 @@ suite('SessionService against the mock agent', function () {
       ['one', 'two'],
     );
     assert.equal(r.store.getSession(session.id)?.queuedPrompts.length, 0);
+  });
+
+  test('#180: handOff moves the queue and later input to the replacement, held until released', async () => {
+    r = rig(dir, 'clear-refused');
+    const old = await r.service.startSession('mock', dir);
+    const fresh = await r.service.startSession('mock', dir);
+    let finish!: () => void;
+    const replacing = r.service.whileReplacing(old.id, () => {
+      r!.store.enqueuePrompt(old.id, 'queued before', []);
+      r!.service.handOff(old.id, fresh.id);
+      return new Promise<void>((res) => {
+        finish = res;
+      });
+    });
+    // As a prompt editor still open on the old session would, while it closes.
+    await r.service.submit(old.id, 'sent while closing');
+    await r.service.steer(old.id, 'steered while closing');
+    await r.service.submit(old.id, '/clear');
+    r.store.flush();
+    const queued = (id: string) => r!.store.getSession(id)!.queuedPrompts.map((q) => q.text);
+    assert.deepEqual(queued(old.id), [], 'nothing left on the old session');
+    assert.deepEqual(
+      queued(fresh.id),
+      ['queued before', 'sent while closing', 'steered while closing'],
+      'all on the replacement, in order; the /clear dropped',
+    );
+    assert.equal(r.store.getSession(fresh.id)!.transcript.length, 0, 'held: nothing sent yet');
+    finish();
+    await replacing;
+    // The old session no longer redirects once the replacement ended; the new one is still held.
+    assert.equal(r.store.getSession(fresh.id)!.queuedPrompts.length, 3);
+    r.service.releaseHandOff(fresh.id);
+    await waitFor(() => queued(fresh.id).length === 0, 5000, 'drained after the release');
   });
 
   test('#178: a steered /clear during a turn is queued, not steered', async () => {

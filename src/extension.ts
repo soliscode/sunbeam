@@ -312,6 +312,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const links = new DefaultLinkService(store, gitService, log);
   // The chat's "Show in Session Info" needs the Sessions panel, which needs the chat: bound late.
   let focusInfo: (id: string) => void = () => undefined;
+  // #180: the composer's Reset button needs the Sessions panel too.
+  let resetSession: (id: string) => Promise<string | undefined> = () => Promise.resolve(undefined);
   const icons = new HarnessIconCache(
     vscode.Uri.joinPath(context.globalStorageUri, 'icons').fsPath,
     (message) => {
@@ -352,6 +354,13 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     editPrompt: (id, text): Promise<void> => promptEditors.openEditor(id, text),
     dictate: (): Promise<void> => dictation.start(),
     review: (id): Promise<void> => review.run(id),
+    resetSession: async (id, draft) => {
+      const newId = await resetSession(id);
+      if (!newId) return;
+      // The old tab now shows the new session (`onDidReplaceSession`): the draft goes to its composer.
+      if (draft.text) chat.setInput(newId, draft.text);
+      for (const attachment of draft.attachments()) chat.attach(newId, attachment);
+    },
     prompts: () => composerPrompts(promptLibrary.current()),
     onDidChangePrompts: promptLibrary.onDidChange,
     usePrompt: async (id, promptId) => {
@@ -511,6 +520,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     links,
     log,
   });
+  resetSession = (id) => sessionsPanel.resetSession(id);
   focusInfo = (id) => {
     if (!store.get(id)) return;
     // Selects the session or subagent row (#103), which points the Info Panel at it.

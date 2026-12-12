@@ -440,6 +440,12 @@ suite('chat webview messages (untrusted input)', () => {
       id: 'q1',
     });
     assert.equal(parseWebviewMessage({ type: 'removeQueued', id: 2 }), undefined);
+    // #180: the Reset button carries the composer's draft.
+    assert.deepEqual(parseWebviewMessage({ type: 'resetSession', draft: 'keep me' }), {
+      type: 'resetSession',
+      draft: 'keep me',
+    });
+    assert.equal(parseWebviewMessage({ type: 'resetSession' }), undefined);
     assert.equal(parseWebviewMessage({ type: 'openDiff', toolCallId: 'c', index: 1.5 }), undefined);
     assert.deepEqual(parseWebviewMessage({ type: 'changeSetting', optionId: 'model' }), {
       type: 'changeSetting',

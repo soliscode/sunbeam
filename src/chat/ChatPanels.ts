@@ -165,6 +165,15 @@ export interface ChatPanelDeps {
   dictate?(): Promise<void>;
   /** The composer's Review button (#82): asks which review to run on this session. */
   review?(sessionId: string): Promise<void>;
+  /**
+   * The composer's Reset button (#180): a new session takes this one's place; the draft (text and attachments)
+   * goes to the new session's composer. `attachments` is read once the new session is up: IDE actions may add some
+   * while it starts (the composer itself is disabled meanwhile).
+   */
+  resetSession?(
+    sessionId: string,
+    draft: { text: string; attachments: () => PromptAttachment[] },
+  ): Promise<void>;
   /** The Prompt Library prompts the composer offers after `//` (#131), and when they change. */
   prompts?(): ComposerPrompt[];
   onDidChangePrompts?: vscode.Event<void> | undefined;
@@ -187,6 +196,7 @@ const USER_DRIVEN_ONLY: ReadonlySet<WebviewMessage['type']> = new Set<WebviewMes
   'usePrompt',
   'editPrompt',
   'review',
+  'resetSession',
   'fixFinding',
   'fixFindings',
   'applySetting',
@@ -292,6 +302,8 @@ class ChatPanel implements vscode.Disposable {
   private readonly testMessages = new Map<number, HostMessage>();
   private testSeq = 0;
   private readonly disposables: { dispose(): void }[] = [];
+  /** Closed, or replaced by a tab for another session (#178): nothing is posted any more. */
+  private disposed = false;
 
   constructor(
     readonly sessionId: string,
@@ -383,7 +395,7 @@ class ChatPanel implements vscode.Disposable {
   }
 
   scheduleUpdate(): void {
-    if (!this.ready || this.timer) return;
+    if (!this.ready || this.timer || this.disposed) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.sendUpdate();
@@ -636,6 +648,8 @@ class ChatPanel implements vscode.Disposable {
       deps.log.warn(`Chat ${this.sessionId}: ${msg.type} ignored, the session is read-only`);
       return;
     }
+    // #180: the queue moves to the session taking this one's place; it can't be edited meanwhile.
+    if ((msg.type === 'editQueued' || msg.type === 'removeQueued') && session?.replacing) return;
     switch (msg.type) {
       case 'ready':
         this.ready = true;
@@ -654,6 +668,18 @@ class ChatPanel implements vscode.Disposable {
         return;
       case 'review':
         if (deps.store.getSession(this.sessionId) && deps.review) await deps.review(this.sessionId);
+        return;
+      case 'resetSession':
+        try {
+          if (deps.store.getSession(this.sessionId) && deps.resetSession)
+            await deps.resetSession(this.sessionId, {
+              text: msg.draft,
+              attachments: () => [...this.attachments.values()].map((a) => a.attachment),
+            });
+        } finally {
+          // The webview froze its composer on the click: no reset (or a failed one) must leave it frozen.
+          this.scheduleUpdate();
+        }
         return;
       case 'usePrompt': {
         if (!deps.store.getSession(this.sessionId) || !deps.usePrompt) return;
@@ -992,6 +1018,7 @@ class ChatPanel implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     for (const d of this.disposables) d.dispose();
     this.disposables.length = 0;

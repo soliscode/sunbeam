@@ -15,6 +15,7 @@ import { type KeyValueStore } from '../model/persistence';
 import { getConfig, getOtherConfig, LEGACY_MODE_OPTION_ID, type ConfigView } from '../model/config';
 import { type SessionService } from '../model/SessionService';
 import { type SessionStore } from '../model/SessionStore';
+import { turnActive } from '../model/stateDeriver';
 import { delegateOf, type SessionLive, temporaryOf, userDriven } from '../model/types';
 import { errorMessage } from '../util/logger';
 import { ClickRouter } from './ClickRouter';
@@ -796,14 +797,40 @@ export class SessionsPanel implements vscode.Disposable {
       'Start New Session',
     );
     if (choice !== 'Start New Session') return;
-    await this.deps.sessions.whileReplacing(oldId, () => this.replaceInPlace(oldId, firstPrompt));
+    await this.deps.sessions.whileReplacing(oldId, async () => {
+      await this.replaceInPlace(oldId, firstPrompt);
+    });
   }
 
-  /** #178: the replacement itself; prompts still queued for the old session follow the new one's first prompt. */
-  private async replaceInPlace(oldId: string, firstPrompt: string): Promise<void> {
+  /**
+   * #180: the composer's Reset button, for any agent: a new session takes this one's place at once. A running turn
+   * is stopped once the new session is up (until then it goes on; a failed launch changes nothing). Returns the new
+   * session's id, undefined when it did not start (or a replacement was already starting).
+   */
+  async resetSession(oldId: string): Promise<string | undefined> {
+    const old = this.deps.store.getSession(oldId);
+    if (!old?.connected || !userDriven(old.record)) return undefined;
+    let newId: string | undefined;
+    await this.deps.sessions.whileReplacing(oldId, async () => {
+      newId = await this.replaceInPlace(oldId, '', { reset: true });
+    });
+    return newId;
+  }
+
+  /**
+   * #178: the replacement itself. Once the new session is up, it takes the old one's input (`handOff`): the queued
+   * prompts, and whatever is submitted to the old session while it closes; they follow the new one's startup.
+   * `reset` (#180): a running turn is cancelled before the old session closes, and no startup commands or first
+   * prompt are sent. Returns the new session's id.
+   */
+  private async replaceInPlace(
+    oldId: string,
+    firstPrompt: string,
+    options: { reset?: boolean } = {},
+  ): Promise<string | undefined> {
     const { sessions, store, log } = this.deps;
     const old = store.getSession(oldId);
-    if (!old?.connected || old.record.archived) return;
+    if (!old?.connected || old.record.archived) return undefined;
     const { record } = old;
     const inherited = inheritedOrigin(record, record.cwd, false);
     let newId: string;
@@ -826,17 +853,31 @@ export class SessionsPanel implements vscode.Disposable {
     } catch (err) {
       log.error(`Starting a new session in place of ${oldId} failed: ${errorMessage(err)}`);
       await showLaunchError(err);
-      return;
+      return undefined;
     }
     await this.run('Copying the session settings', () => sessions.copySettings(old, newId));
-    // Taken before the old session closes (closing hands its queue back to its composer).
-    const queued = sessions.takeQueuedPrompts(oldId);
-    await this.run('Replacing the session', () =>
-      sessions.replaceSession(oldId, newId, !!inherited?.createdWorktree, true),
-    );
-    await this.select(newId);
-    // The old session's chat tab already shows the new session (`onDidReplaceSession`).
-    if (!this.deps.chat.isOpen(newId)) this.deps.chat.open(newId);
+    // Before the old session closes (cancelling or closing hands its queue back to its composer); from here on,
+    // prompts sent to the old session go to the new one, held until its startup is over.
+    sessions.handOff(oldId, newId);
+    try {
+      const current = store.getSession(oldId);
+      if (options.reset && current && turnActive(current))
+        await this.run('Stopping the turn', () => sessions.cancel(oldId));
+      await this.run('Replacing the session', () =>
+        sessions.replaceSession(oldId, newId, !!inherited?.createdWorktree, true),
+      );
+      await this.select(newId);
+      // The old session's chat tab already shows the new session (`onDidReplaceSession`).
+      if (!this.deps.chat.isOpen(newId)) this.deps.chat.open(newId);
+    } catch (err) {
+      sessions.releaseHandOff(newId);
+      throw err;
+    }
+    // A reset sends nothing on its own (#180); `/clear` runs the startup, then its trailing text.
+    if (options.reset) {
+      sessions.releaseHandOff(newId);
+      return newId;
+    }
     void sessions
       .runStartup(newId, { initialPrompt: firstPrompt || undefined })
       .catch((err: unknown) => {
@@ -844,9 +885,9 @@ export class SessionsPanel implements vscode.Disposable {
         void vscode.window.showErrorMessage(`The initial prompt failed: ${errorMessage(err)}`);
       })
       .finally(() => {
-        if (queued.length && store.getSession(newId)?.connected)
-          sessions.enqueuePrompts(newId, queued);
+        sessions.releaseHandOff(newId);
       });
+    return newId;
   }
 
   /** The session did not start: offer to remove the worktree that was just created for it. */
