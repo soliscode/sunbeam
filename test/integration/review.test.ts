@@ -255,8 +255,7 @@ suite('Code review (integration, #82)', function () {
       'The `<=` condition reads `xs[xs.length]`, so `avg` returns `NaN`. Stop at `i < xs.length`.';
     assert.equal(userPrompts(id)[1], fixOne);
 
-    // Fix Selected: only the ticked finding; the selection clears once sent. A double click sends it once: the
-    // button waits for the host's answer, so the second click cannot become Fix All.
+    // Fix Selected: only the ticked finding; the selection clears once sent.
     api.chat.testClick(id, '[data-finding="1"] .finding-select');
     await waitFor(
       () => agent()?.findings?.batch === 'Fix Selected (1)',
@@ -264,19 +263,27 @@ suite('Code review (integration, #82)', function () {
       'Fix Selected label',
     );
     assert.deepEqual(agent()!.findings!.selected, [1]);
-    api.chat.testClick(id, '[data-action="fix-findings"]');
-    api.chat.testClick(id, '[data-action="fix-findings"]');
+    // A double click whose first click the host answers before the second arrives: by then the button reads
+    // Fix All and is enabled again, so only the gesture check keeps the second click from sending every finding.
+    api.chat.testClick(id, '[data-action="fix-findings"]', 1);
+    await waitFor(() => agent()?.findings?.answers === 1, 10_000, 'host answered the first click');
+    assert.equal(agent()!.findings!.batch, 'Fix All', 'selection cleared');
+    assert.deepEqual(agent()!.findings!.selected, []);
+    assert.equal(agent()!.findings!.pending, undefined, 'enabled again');
+    api.chat.testClick(id, '[data-action="fix-findings"]', 2);
+    // A later click in the same webview: anything the second click posted reaches the host before its report.
+    api.chat.testClick(id, '[data-finding="0"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix Selected (1)', 10_000, 'later click');
     await agentDone(id, 3);
     assert.equal(
       userPrompts(id)[2],
       'Fix this review finding:\n\n[P3] Name the accumulator — missing.ts:1\n`s` is terse.',
     );
-    await waitFor(() => agent()?.findings?.answers === 1, 10_000, 'host answered');
-    assert.equal(agent()!.findings!.batch, 'Fix All', 'selection cleared');
-    assert.deepEqual(agent()!.findings!.selected, []);
-    assert.equal(agent()!.findings!.pending, undefined);
-    assert.equal(userPrompts(id).length, 3, 'no second prompt from the double click');
+    assert.equal(userPrompts(id).length, 3, 'the second click sent nothing');
     assert.deepEqual(api.store.getSession(id)!.queuedPrompts, []);
+    assert.equal(agent()!.findings!.answers, 1);
+    api.chat.testClick(id, '[data-finding="0"] .finding-select');
+    await waitFor(() => agent()?.findings?.batch === 'Fix All', 10_000, 'tick removed');
 
     // Fix All: every finding in one prompt.
     api.chat.testClick(id, '[data-action="fix-findings"]');

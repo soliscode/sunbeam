@@ -584,7 +584,8 @@ export type HostMessage =
   | { type: 'promptNotUsed' }
   | { type: 'gone'; reason: string }
   /** Test mode only: click the first element matching `selector`, or type into the composer. */
-  | { type: 'testClick'; seq: number; selector: string }
+  /** `detail`: a click of a multi-click gesture (2 = the second click of a double click); else `element.click()`. */
+  | { type: 'testClick'; seq: number; selector: string; detail?: number | undefined }
   | { type: 'testInput'; seq: number; text: string }
   /** Test mode only: scroll the transcript like a user would. */
   | { type: 'testScroll'; seq: number; to: 'top' | 'bottom' }

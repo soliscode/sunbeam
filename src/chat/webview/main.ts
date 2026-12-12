@@ -1823,8 +1823,14 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       if (!view?.testMode) return;
       const target = document.querySelector(msg.selector);
       if (!(target instanceof HTMLElement)) return; // not rendered yet: the host re-sends it
-      target.click();
+      if (msg.detail === undefined) target.click();
+      else
+        target.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, detail: msg.detail }),
+        );
       post({ type: 'testAck', seq: msg.seq });
+      // A click may change only state (a ticked checkbox, #164) that no update or resize reports.
+      requestAnimationFrame(reportRendered);
       return;
     }
     case 'testInput':

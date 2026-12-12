@@ -130,7 +130,7 @@ function link(label: string, onClick: () => void, title?: string): HTMLElement {
 
 function button(
   label: Node | string,
-  onClick: () => void,
+  onClick: (event: MouseEvent) => void,
   options: { class?: string; title?: string; disabled?: boolean } = {},
 ): HTMLButtonElement {
   const b = h('button', {
@@ -795,7 +795,8 @@ function reviewPart(
     { class: 'icon-button finding-fix', title: FIX_ONE, 'aria-label': FIX_ONE },
     icon('lightbulb-sparkle'),
   );
-  fix.addEventListener('click', () => {
+  fix.addEventListener('click', (event) => {
+    if (event.detail > 1) return; // a double click asks once
     ctx.post({ type: 'fixFinding', itemId, index: part.index });
   });
   head.append(fix);
@@ -854,8 +855,10 @@ function reviewParts(ctx: RenderContext, itemId: string, parts: ReviewPart[]): H
   const label = h('span', { class: 'fix-findings-label' });
   const footer = button(
     h('span', { class: 'fix-findings-content' }, icon('lightbulb-sparkle'), label),
-    () => {
-      if (ctx.fixPending.has(itemId)) return;
+    (event) => {
+      // Only the first click of a gesture: the host may answer the first before the second arrives, and by then
+      // the cleared selection would turn a double click's second click into Fix All.
+      if (event.detail > 1 || ctx.fixPending.has(itemId)) return;
       const indices = [...keys.keys()].filter(isSelected);
       ctx.fixPending.add(itemId);
       update();

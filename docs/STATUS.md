@@ -446,9 +446,13 @@ finding only its own fix button (no checkbox, no footer); icon-only title button
   that no longer match a finding are dropped.
 - **Host answer** (own review on PR #174): the host answers every `fixFindings` with `findingsSent` (`sent`
   true/false), before the prompt runs (`submit` lasts the whole turn). Until then the footer and checkboxes are
-  disabled (`ctx.fixPending`), so a double click on Fix Selected no longer sends Fix All as its second click. The
-  selection clears only when `sent`; a refusal (unknown index, not a review, disconnected session) keeps it. A
-  submit that fails after `sent` (the agent drops mid-call) still clears it: the error shows as usual.
+  disabled (`ctx.fixPending`). The selection clears only when `sent`; a refusal (unknown index, not a review,
+  disconnected session) keeps it. A submit that fails after `sent` (the agent drops mid-call) still clears it: the
+  error shows as usual.
+- **One send per gesture** (review finding P1 on PR #174): the host can answer the first click of a double click
+  before the second arrives; the button is then enabled and reads Fix All again. The footer and the per-card fix
+  button ignore clicks with `event.detail > 1`. Test mode: `testClick` takes an optional click `detail`, and every
+  test click reports the rendered state (a ticked checkbox changes nothing an update or resize would report).
 - **Message** `fixFindings` (`itemId`, optional `indices`: none = all). Validation: 1–1000 non-negative integers.
   The host (`ChatPanels`) resolves the item's findings again (`reviewFindings`), dedupes and sorts the indices into
   card order, refuses the whole request on an unknown index or a disconnected session, and submits
@@ -457,7 +461,8 @@ finding only its own fix button (no checkbox, no footer); icon-only title button
 - **Prompt:** one finding → the existing "Fix this review finding:" prompt; several → "Fix these N review findings:"
   with a numbered list, each body indented under its headline.
 - **Tests:** unit `review.test.ts` (prompt, `reviewFindings`, message validation); integration `review.test.ts`
-  (fix button, Fix Selected with one ticked card, a double click sending once and the selection clearing, Fix All,
+  (fix button, Fix Selected with one ticked card and the selection clearing, a double click whose first click is
+  answered before the second sending once, Fix All,
   an unknown index refused, a refusal on a closed session keeping the selection, one-finding review without
   checkbox or footer, native command cards) and `temporarySessions.test.ts` (delegated card controls and fix to the
   original agent; the temporary chat's own cards have no fix actions). Test mode reports each item's `findings`

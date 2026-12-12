@@ -335,7 +335,7 @@ class ChatPanel implements vscode.Disposable {
   /** Test mode: a click or input, delivered once the webview has the element (re-sent after reloads). */
   sendTest(
     message:
-      | { type: 'testClick'; selector: string }
+      | { type: 'testClick'; selector: string; detail?: number | undefined }
       | { type: 'testInput'; text: string }
       | { type: 'testScroll'; to: 'top' | 'bottom' }
       | {
@@ -1253,8 +1253,10 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
   }
 
   /** Test mode: click an element in the node's webview, or type into its composer. */
-  testClick(sessionId: string, selector: string): void {
-    this.panels.get(sessionId)?.sendTest({ type: 'testClick', selector });
+  testClick(sessionId: string, selector: string, detail?: number): void {
+    this.panels
+      .get(sessionId)
+      ?.sendTest({ type: 'testClick', selector, ...(detail === undefined ? {} : { detail }) });
   }
 
   /** Test mode: a raw message as if the node's webview had sent it. */
