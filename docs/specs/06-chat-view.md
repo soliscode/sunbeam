@@ -264,10 +264,16 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     card per finding: Codex's `- [P0–P3] <title> — <path>:<line>[-<end>]` with an indented body, and Claude's
     `<path>:<line> — important|pre_existing|nit — <text>` (first sentence as the title). A card has a severity badge and
     left edge (P0/P1/Important: error color; P2/Pre-existing: warning; P3/Nit: muted), the location (a link when it is
-    an existing file in the session's roots; opens at the line), the body and **Ask agent to fix** (top-level sessions
-    only), which submits "Fix this review finding:" with the finding. Fenced code is never parsed; answers without a
-    recognized finding stay plain Markdown. The host resolves clicks from the item id and finding index and re-checks
-    the path.
+    an existing file in the session's roots; opens at the line) and the body. In top-level sessions (#164) a
+    `lightbulb-sparkle` icon button ends the title row (tooltip "Ask agent to fix this finding") and submits "Fix this
+    review finding:" with the finding. From two findings, each card also starts its title row with a checkbox (a
+    ticked card is highlighted) and a button with the same icon follows the cards: **Fix All** with nothing ticked,
+    **Fix Selected (N)** otherwise. It submits the chosen findings in one prompt (one finding: the single-finding
+    prompt; several: "Fix these N review findings:" and a numbered list) and clears the selection. The selection is
+    kept while the transcript re-renders, not across a reload. Subagent, temporary and delegate chats show no fix
+    actions. Fenced code is never parsed; answers without a recognized finding stay plain Markdown. The host resolves
+    clicks from the item id and finding indices (each once, in card order; an unknown index refuses the request) and
+    re-checks the path.
 - Prompt Library (#131, §4a): `//` as the first non-space characters of the input, or the **Prompt library** button
   (codicon `book`, after the slash button), opens the library in the completion popup: names on the left, the
   description (or the start of the body) and its source on the right, matched like slash commands. Enter sends the
@@ -337,8 +343,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     (Open · Cancel); "\<harness> is waiting for you" with Answer when the temporary session has a pending request;
     errors (harness not installed, login needed, untrusted workspace, agent stopped, missing marker, …) with the
     message and Open when the session exists; cancelled; interrupted (window reload). A finished review shows
-    "Review from \<harness>" with the finding cards of §4 (plain Markdown when the answer has none); Ask agent to fix
-    submits to the original agent. A transform shows its outcome ("Prompt replaced").
+    "Review from \<harness>" with the finding cards of §4 (plain Markdown when the answer has none); their fix
+    buttons and Fix All / Fix Selected submit to the original agent. A transform shows its outcome ("Prompt replaced").
   - **Transform (Improve):** Sunbeam appends an instruction to answer inside `<result>…</result>` and takes the last
     such block; without one the run fails and the text is left. While it runs the editor is read-only with a
     progress label and Cancel; on success the text is replaced as one undoable change. Several transform prompts:
@@ -354,7 +360,7 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
   Uncommitted Changes, Review Branch Changes vs Base, Review File, Run Review With…: `code-review`; Review Commit:
   `git-commit`), Improve With… (`wand`) and the Review QuickPick choices (`diff`, `git-compare`, `git-commit`,
   `file-code`). Prompt Library management (Add, Edit, Delete, Open Prompt File, the `//` picker, the library
-  editor), Ask agent to fix and the IDE actions keep plain codicons. Tooltips are unchanged. VS Code draws command
+  editor), the finding fix buttons and the IDE actions keep plain codicons. Tooltips are unchanged. VS Code draws command
   icons only in toolbars and inline actions, so natively the badge shows on Session Info's inline review buttons;
   context menus and the Command Palette show text.
 - **Prompt Library view** (`sunbeam.prompts`, under AI Sessions): every prompt with its source (lock icon for

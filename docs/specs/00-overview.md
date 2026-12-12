@@ -370,13 +370,14 @@ pops one level. Selecting a session in the Sessions Panel resets the drill stack
   in the harness's normal mode or the preset's (never auto-approved), for **one turn**: then Sunbeam deletes the
   agent's copy (`session/delete` where supported, else `session/close`) and keeps the transcript. The original chat
   gets one card per run (chat-only): progress with Open and Cancel, a link to a pending permission request, errors,
-  and for a review "Review from \<harness>" with finding cards whose Ask agent to fix goes to the original agent.
-  Closing or deleting the original cancels its runs; a window reload marks running ones interrupted.
+  and for a review "Review from \<harness>" with finding cards whose fix buttons (one finding, Fix All, Fix
+  Selected; #164) go to the original agent. Closing or deleting the original cancels its runs; a window reload marks
+  running ones interrupted.
 - Delegate sessions (#29): a session hands a task to another configured harness through the built-in MCP server's
   delegation tools. The delegate runs in the caller's folders (or a worktree created for it), one turn per caller
   prompt; each turn's answer, stop reason, changed files, cost and duration go back to the caller. Its chat shows
   "Delegate of \<caller> — \<last turn>, read-only · Open caller chat" and no composer: the user watches, answers its
-  permission requests and can cancel, but only the caller prompts it (no Ask agent to fix, header settings read-only;
+  permission requests and can cancel, but only the caller prompts it (no finding fix actions, header settings read-only;
   the host refuses such webview messages). Cancel Turn or Close Session from anywhere ends the turn as cancelled,
   also while the preset's startup commands run. Between turns the agent process ends (the
   next turn resumes the session) unless the harness cannot resume. Closing or archiving the caller cancels a running

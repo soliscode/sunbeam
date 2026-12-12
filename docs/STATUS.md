@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-11 — Finding fix buttons, selection, Fix All / Fix Selected (overview §6.3; chat spec §4, §4a; #164)
+
+- "Ask agent to fix" under each finding card became a `lightbulb-sparkle` icon button at the end of the title row.
+  From two fixable findings each card gets a checkbox and a Fix All / Fix Selected (N) button follows the cards.
+
 ### 2026-12-11 — Delegate sessions (overview §5, §6.1, §6.3; #29)
 
 - New record field `delegate` (`callerId`, last `turn`). Delegates show in a Delegates node under their caller with
@@ -425,6 +430,29 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #164 — Review cards: fix buttons, finding selection, Fix All / Fix Selected ✅
+
+Branch: `feature/164-finding-fix-buttons`. Decisions (user, 2026-12-11) recorded in #164: same layout on delegated
+reviews and same-session review answers; a checkbox in the title row, cleared once Fix Selected is sent; with one
+finding only its own fix button (no checkbox, no footer); icon-only title button, footer "Fix All" /
+"Fix Selected (N)"; plain-text reviews get neither.
+
+- **Webview** (`render.ts`): `reviewParts` renders an item's review; with ≥ 2 fixable findings it adds the
+  checkboxes and the footer. The selection is kept per item in `RenderContext.selectedFindings`, so in-place
+  re-renders (e.g. a file-existence check turning a location into a link) keep it; a new webview (the chat tab was
+  hidden, or a reload) starts empty. Indices that are no longer fixable findings are dropped on re-render.
+- **Message** `fixFindings` (`itemId`, optional `indices`: none = all). Validation: 1–1000 non-negative integers.
+  The host (`ChatPanels`) resolves the item's findings again (`reviewFindings`), dedupes and sorts the indices into
+  card order, refuses the whole request on an unknown index, and submits `fixFindingsPrompt` (queued while a turn
+  runs). `fixFindings` is user-driven only: refused for temporary and delegate chats like `fixFinding`.
+- **Prompt:** one finding → the existing "Fix this review finding:" prompt; several → "Fix these N review findings:"
+  with a numbered list, each body indented under its headline.
+- **Tests:** unit `review.test.ts` (prompt, `reviewFindings`, message validation); integration `review.test.ts`
+  (fix button, Fix Selected with one ticked card and the selection clearing, Fix All, one-finding review without
+  checkbox or footer, native command cards) and `temporarySessions.test.ts` (delegated card controls and fix to the
+  original agent; the temporary chat's own cards have no fix actions). Test mode reports each item's `findings`
+  controls.
 
 ## #29 — Cross-harness delegation (PR B of 2: delegation tools) 🚧
 
