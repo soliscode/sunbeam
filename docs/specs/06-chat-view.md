@@ -41,7 +41,8 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     collapsed card is one line: the title is cut off with an ellipsis, and its tooltip shows the full title. An
     open card shows the full title (#48).
     Tool call cards have the chat's background (`editor.background`) and a 1px outline in the theme's
-    `panel.border` color. Other cards (permission, elicitation, plan) keep the widget background (#57).
+    `panel.border` color, and so do answered permission cards (#162). Other cards (pending permission,
+    elicitation, plan) keep the widget background (#57).
   - Shell tool calls (#112): an `execute` tool call with a command (`rawInput.command`, a string or a Codex argv) is
     titled with the agent's description (Claude Agent's `description` / `command_description`), else the command's
     first line (`…` when it has more). Its body starts with the command as highlighted bash with a Copy button; a
@@ -57,12 +58,14 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     between is credited to the command; when another command ran in the same repository or folder at the same time,
     the card adds "may include changes from another command". The files join Modified Files (source `shell`) and the
     turn's walkthrough.
-  - Hidden tool calls (#81): with `sunbeam.chat.showToolCalls` off, each run of consecutive tool calls (any other
-    item ends a run, except walkthroughs and plan cards hidden by their toggle, #122) is one line before the run
-    instead of its cards. While one of them runs, the line shows its title, cut to fit with an ellipsis, and the next
-    one replaces it. When none runs, the line shows the count, including failures: "5 tool calls, 1 failure"
-    ("1 tool call", "2 failures"; no suffix when none failed). Failed tool calls keep their card. The setting
-    applies at once to the whole history of every open chat.
+  - Hidden tool calls (#81): with `sunbeam.chat.showToolCalls` off, each run of consecutive tool calls and
+    permission requests (#162; any other item ends a run, except walkthroughs and plan cards hidden by their
+    toggle, #122) is one line before the run instead of its cards. While a tool call runs, the line shows its
+    title, cut to fit with an ellipsis, and the next one replaces it; a permission request waiting for an answer
+    with no tool call under way shows its title instead. When none runs, the line shows the counts: "5 tool calls,
+    2 permissions, 1 failure" ("1 tool call", "1 permission", "2 failures"; parts that are zero are left out).
+    Failed tool calls and pending permission requests keep their card; answered permission requests (any outcome)
+    fold like tool calls. The setting applies at once to the whole history of every open chat.
   - Expandable tool call groups (#118): each group line is a toggle with a chevron (▸ collapsed, ▾ expanded),
     focusable, Enter (keydown) and Space (keyup) toggle it once as on a native button, `aria-expanded` set.
     Expanded, the run's cards show under it in order, each compact (collapsed) and individually openable; a failed
@@ -392,6 +395,10 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
 - Permission request → card in the requesting session's transcript showing tool call title/kind,
   rawInput summary, and one button per option (`allow_once`, `allow_always`, `reject_once`,
   `reject_always` with distinct styling). Card resolves to the chosen option label.
+- Answered permission cards (#162) are treated like tool call cards: compact, collapsed by default to one line
+  (shield, title cut to fit with the full title on hover, outcome), expanding to the tool title, description and
+  input summary; a plain row without a chevron when there are no details. Their open state survives updates. With
+  tool calls hidden they join the surrounding run (see Hidden tool calls).
 - If the chat tab isn't open: the request still shows in the transcript, the session goes
   `requires_action`, and the attention system (phase 7) notifies; notification "Open" opens the tab
   scrolled to the card. Provide a fallback command "Respond to Pending Request…" (QuickPick) for
