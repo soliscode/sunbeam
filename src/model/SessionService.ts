@@ -263,6 +263,8 @@ export class SessionService {
   /** #152: a reconnect started a new session in place of one that never ran a prompt (chat tabs follow it). */
   readonly onDidReplaceSession = this.replaceEmitter.event;
   private readonly stopEmitter = new Emitter<string>();
+  /** #183: the last turn end seen per top-level session, to refresh the quota once per turn. */
+  private readonly turnEnds = new Map<string, string>();
   /** #180: old session → the session taking its place, from the hand-off until the replacement ends. */
   private readonly handOffs = new Map<string, string>();
   /** #180: replacements whose queue waits for their startup (first prompt) before it drains. */
@@ -284,8 +286,22 @@ export class SessionService {
           this.scheduleCache(c.sessionId);
         if (c.keys.some((k) => k === 'state' || k === 'queue' || k === 'connection'))
           this.drainQueue(c.sessionId);
+        if (c.keys.includes('state')) this.noteTurn(c.sessionId);
       }),
     );
+  }
+
+  /**
+   * #183: a turn of a top-level session ended: ask its agent for a fresh quota snapshot (the agent also pushes
+   * updates, but not every agent after every turn).
+   */
+  private noteTurn(id: string): void {
+    const node = this.options.store.getSession(id);
+    // The end time, not the running state: change events are batched, so a short turn may never show as running.
+    const ended = node?.lastTurnEndedAt;
+    if (!node || !ended || this.turnEnds.get(id) === ended) return;
+    this.turnEnds.set(id, ended);
+    if (node.connected && node.capabilities?.quota) void this.refreshQuota(id);
   }
 
   /** Busy: a turn is running or waits for the user; a prompt sent now is queued instead. */

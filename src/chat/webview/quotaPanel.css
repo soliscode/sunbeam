@@ -1,0 +1,145 @@
+/* Quota panel (#183): a side bar view; theme colors only. */
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  color: var(--vscode-foreground);
+}
+
+.quota {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 12px 12px 20px;
+}
+
+.empty {
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.harness h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.harness-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.harness-icon img {
+  width: 16px;
+  height: 16px;
+}
+
+/* Light-theme image by default; the dark one in dark and high-contrast themes. */
+.harness-icon img.dark,
+body.vscode-dark .harness-icon img.light,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .harness-icon img.light {
+  display: none;
+}
+
+body.vscode-dark .harness-icon img.dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .harness-icon img.dark {
+  display: inline;
+}
+
+.muted {
+  font-weight: normal;
+  color: var(--vscode-descriptionForeground);
+}
+
+.harness.disconnected {
+  opacity: 0.55;
+}
+
+.pool {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.pool h3 {
+  margin: 4px 0 0;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pool-note {
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.meter-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meter-percent {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--vscode-progressBar-background);
+  background: color-mix(in srgb, var(--vscode-progressBar-background) 20%, transparent);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  background: var(--vscode-progressBar-background);
+}
+
+.meter.warning .fill {
+  background: var(--vscode-charts-yellow);
+}
+
+.meter.warning .meter-percent {
+  color: var(--vscode-charts-yellow);
+}
+
+.meter.exceeded .fill {
+  background: var(--vscode-errorForeground);
+}
+
+.meter.exceeded .meter-percent {
+  color: var(--vscode-errorForeground);
+}
+
+.meter.stale .meter-percent {
+  color: var(--vscode-descriptionForeground);
+}
+
+.meter-reset {
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground);
+}

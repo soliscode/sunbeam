@@ -393,14 +393,6 @@ export class SessionsPanel implements vscode.Disposable {
     register(CHANGE_SETTING, (sessionId: string, optionId: string) =>
       this.changeSetting(sessionId, optionId),
     );
-    register('sunbeam.refreshQuota', async (arg: SessionArg) => {
-      const session = this.session(arg);
-      if (!session) return;
-      if (!(await sessions.refreshQuota(session.id)))
-        void vscode.window.showWarningMessage(
-          'The agent did not report account limits. See the Sunbeam log for details.',
-        );
-    });
     register(COPY_SESSION_ID, async (arg: SessionArg) => {
       const id = this.nodeId(arg);
       if (!id) return;

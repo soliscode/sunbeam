@@ -209,8 +209,8 @@
         "category": "Sunbeam"
       },
       {
-        "command": "sunbeam.refreshQuota",
-        "title": "Refresh Account Limits",
+        "command": "sunbeam.quota.refresh",
+        "title": "Refresh Quota",
         "category": "Sunbeam",
         "icon": "$(refresh)"
       },
@@ -899,6 +899,11 @@
           "command": "sunbeam.prompts.showAsList",
           "when": "view == sunbeam.prompts && sunbeam.prompts.grouped",
           "group": "navigation@2"
+        },
+        {
+          "command": "sunbeam.quota.refresh",
+          "when": "view == sunbeam.quota",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
@@ -1026,11 +1031,6 @@
           "command": "sunbeam.changeEffort",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.field\\.model\\b.*\\beffort\\b/",
           "group": "1_change@1"
-        },
-        {
-          "command": "sunbeam.refreshQuota",
-          "when": "view == sunbeam.sessions && viewItem == sunbeam.field.limits",
-          "group": "inline"
         },
         {
           "command": "sunbeam.revealWorkingDirectory",
@@ -1871,6 +1871,13 @@
         {
           "id": "sunbeam.info",
           "name": "Session Info",
+          "icon": "media/info.svg",
+          "contextualTitle": "Sunbeam"
+        },
+        {
+          "type": "webview",
+          "id": "sunbeam.quota",
+          "name": "Quota",
           "icon": "media/info.svg",
           "contextualTitle": "Sunbeam"
         }

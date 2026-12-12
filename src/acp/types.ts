@@ -160,6 +160,11 @@ export interface QuotaSnapshot {
   pools: QuotaPoolInfo[];
   /** Epoch ms when the client received it. */
   receivedAt: number;
+  /**
+   * The agent sent no `pools` list, or none of its pools was valid (#183 review): not a report that the limits are
+   * gone (that is an explicit `pools: []`), so it never clears what was shown.
+   */
+  malformed?: true | undefined;
 }
 
 export interface SessionRoots {

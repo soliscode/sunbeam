@@ -18,6 +18,7 @@ import { VscodeUiControl } from './mcp/ui/VscodeUiControl';
 import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
 import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
+import { QuotaTracker } from './model/QuotaTracker';
 import { SessionService } from './model/SessionService';
 import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
 import { TrackingBroker } from './model/TrackingBroker';
@@ -45,6 +46,7 @@ import { composerPrompts } from './prompts/presentation';
 import { transformPrompts } from './prompts/libraryModel';
 import { PromptLibraryEditors } from './views/PromptLibraryEditors';
 import { HarnessManager } from './views/HarnessManager';
+import { QuotaView } from './views/QuotaView';
 import { PromptLibraryPanel } from './views/PromptLibraryPanel';
 import { type ConnectionIssue } from './model/types';
 import { DEFAULT_TEMPORARY_KEEP, TemporarySessions } from './model/TemporarySessions';
@@ -87,6 +89,9 @@ export interface SunbeamApi {
   promptLibraryPanel: PromptLibraryPanel;
   /** Manage Harnesses (#160). */
   harnessManager: HarnessManager;
+  /** Quota panel and status bar items (#183). */
+  quota: QuotaView;
+  quotaTracker: QuotaTracker;
   /** Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts (#61). */
   ideActions: IdeActions;
   /** Replaces the QuickPick/InputBox/confirm prompts used by panel commands (tests). */
@@ -462,6 +467,29 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     testMode: context.extensionMode === vscode.ExtensionMode.Test,
   });
   context.subscriptions.push(harnessManager);
+  // #183: account quota per harness; disabled or removed harnesses drop out.
+  const quotaTracker = new QuotaTracker(store, (id) => {
+    const def = registry.get(id);
+    return def !== undefined && !def.disabled;
+  });
+  const quota = new QuotaView({
+    tracker: quotaTracker,
+    harness: (id) => registry.get(id),
+    icon: (def) => icons.forHarness(def),
+    iconDir: vscode.Uri.joinPath(context.globalStorageUri, 'icons'),
+    refresh: (id) => sessionService.refreshQuota(id),
+    extensionUri: context.extensionUri,
+    log,
+    testMode: context.extensionMode === vscode.ExtensionMode.Test,
+  });
+  context.subscriptions.push(
+    quotaTracker,
+    quota,
+    registry.onDidChange(() => {
+      quotaTracker.harnessesChanged();
+      quota.harnessesChanged();
+    }),
+  );
   const worktrees = new WorktreeService(gitService, log);
   late.delegation = new VscodeDelegation({
     store,
@@ -616,6 +644,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     promptLibraryEditors,
     promptLibraryPanel,
     harnessManager,
+    quota,
+    quotaTracker,
     ideActions,
     setPrompter: (p) => {
       prompter = p;
