@@ -462,6 +462,27 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #192 — Icon cache: no copies per reinstall, pruning ✅
+
+Branch: `feature/icon-cache-dedupe`. Decisions by the user on 2026-12-12; recorded on #192.
+
+- **Keying:** local icon files (the bundled fallback `media/sessions.svg` and harness `icon` paths) are keyed by a
+  hash of their content, not path and mtime, so a reinstall or rebuild reuses the existing entry and an edited file
+  gets a new one. Downloaded icons stay keyed by URL (offline after the first fetch).
+- **Pruning:** `HarnessIconCache.prune` runs once per activation after the registry has loaded (`extension.ts`). It
+  keeps the icons of all harnesses (`registry.getAll()`) and the fallback, and deletes every other file in the
+  icon folder, stale `*.tmp` files included. It is skipped when no registry document loaded, so the registry icons'
+  offline copies stay.
+- Implementation choice: VS Code windows share the icon folder and a workspace may configure harnesses other windows
+  do not know, so prune also keeps icons handed out in this session and files used in the last 24 hours (a cache hit
+  refreshes the file's mtime). The stale copies from earlier installs are removed on the first activation that is
+  at least a day after their last use.
+- Review fixes: a window marks the files of every icon it handed out as used every 6 hours (`keepAlive`), so another
+  window's prune keeps icons still shown in open tabs or the Quota panel. A successful download is no longer held in
+  memory for the session: each request checks the disk again and fetches the icon again if another window removed it.
+  The Quota panel asks for its icons again when its webview (re)loads. Temporary file names are unique per write, since
+  two local files with the same content now share a key and may be stored at the same time.
+
 ## #191 — Quota panel logos, green bars ✅
 
 Branch: `feature/quota-green-icons`. Reported and decided by the user on 2026-12-12; recorded on #191.
@@ -475,7 +496,7 @@ Branch: `feature/quota-green-icons`. Reported and decided by the user on 2026-12
   integration test loads a local SVG logo through the cache into the webview (it failed with `broken` before the fix).
 - Normal bars are green (`charts.green`); the track is a neutral 15% tint of the text color for every state.
 - Seen while debugging, not changed: the icon cache keeps a new copy of the bundled fallback icon each time the
-  extension is reinstalled (keyed by path and mtime; 33 copies of 500 bytes on the user's machine) → #192.
+  extension is reinstalled (keyed by path and mtime; 33 copies of 500 bytes on the user's machine) → #192 (fixed).
 
 ## #186 — Compact Quota meters ✅
 

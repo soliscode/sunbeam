@@ -7,6 +7,13 @@ import { type HarnessDefinition } from './types';
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_ICON_BYTES = 512 * 1024;
+/**
+ * `prune` keeps files used this recently: windows share the cache folder, and another window's workspace may
+ * configure harnesses this one does not know (#192).
+ */
+const PRUNE_GRACE_MS = 24 * 60 * 60 * 1000;
+/** How often a window marks the icons it shows as used, well within `PRUNE_GRACE_MS`. */
+export const ICON_KEEP_ALIVE_MS = 6 * 60 * 60 * 1000;
 /** VS Code's default icon foregrounds, for SVGs drawn in `currentColor` (the ACP Registry's icons are). */
 const LIGHT_FOREGROUND = '#424242';
 const DARK_FOREGROUND = '#C5C5C5';
@@ -64,11 +71,14 @@ export function themedSvg(svg: string): { light: string; dark: string } | undefi
 /**
  * Harness icons as local files for chat tabs (#24, overview §6.3 "icon = harness icon"). Downloaded icons are
  * cached in the extension's global storage by URL, so they work offline once fetched; local files are
- * re-read when they change. Never throws: a failure means "no icon".
+ * re-read on each use and cached by content, so identical files (the bundled fallback after a reinstall, #192)
+ * share one entry. `prune` removes the files no harness uses any more. Never throws: a failure means "no icon".
  */
 export class HarnessIconCache {
   private readonly inFlight = new Map<string, Promise<ThemedIconFiles | undefined>>();
   private readonly warned = new Set<string>();
+  /** Keys handed out in this session: `prune` keeps them, since a caller may still show their files. */
+  private readonly used = new Set<string>();
 
   constructor(
     private readonly dir: string,
@@ -97,24 +107,81 @@ export class HarnessIconCache {
         return undefined;
       });
       this.inFlight.set(id, pending);
-      // Local files may change; downloads are cached on disk, so only a failure is retried.
-      void pending.then((files) => {
-        if (source.kind === 'file' || !files) this.inFlight.delete(id);
+      // Each later call checks the disk again: a local file may change, and another window's `prune` may have removed
+      // a cached download (#192 review), which is then fetched again. A download already on disk is not.
+      void pending.then(() => {
+        this.inFlight.delete(id);
       });
     }
     return pending;
   }
 
+  /**
+   * Deletes every cache file that is not the icon of one of `sources`, handed out in this session or used
+   * within `graceMs` (by any window), including temporary files left by a crash (#192). Call it once the
+   * harness list is complete. Returns the number of files removed. Never throws.
+   */
+  async prune(sources: readonly IconSource[], graceMs = PRUNE_GRACE_MS): Promise<number> {
+    const keep = new Set(this.used);
+    for (const source of sources) {
+      const key = await this.keyOf(source).catch(() => undefined);
+      if (key) keep.add(key);
+    }
+    let names: string[];
+    try {
+      names = await fs.readdir(this.dir);
+    } catch {
+      return 0;
+    }
+    const cutoff = Date.now() - graceMs;
+    let removed = 0;
+    for (const name of names) {
+      const key = /^([0-9a-f]{24})(?:-light|-dark)?\.(?:svg|png)$/.exec(name)?.[1];
+      if (key && keep.has(key)) continue;
+      const file = path.join(this.dir, name);
+      try {
+        // Also spares a write in progress (its temporary file is new).
+        if ((await fs.stat(file)).mtimeMs > cutoff) continue;
+        await fs.rm(file, { force: true, recursive: true });
+        removed++;
+      } catch (err) {
+        this.warn(
+          `Harness icon cache: ${name} not removed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return removed;
+  }
+
+  /**
+   * Marks the files of every icon handed out in this session as used now, so other windows' `prune` keeps them while
+   * this window may still show them (#192 review). Call it every `ICON_KEEP_ALIVE_MS`. Never throws.
+   */
+  async keepAlive(): Promise<void> {
+    await Promise.all(
+      [...this.used].flatMap((key) =>
+        [`${key}-light.svg`, `${key}-dark.svg`, `${key}.svg`, `${key}.png`].map((name) =>
+          touch(path.join(this.dir, name)),
+        ),
+      ),
+    );
+  }
+
   private async load(source: IconSource): Promise<ThemedIconFiles> {
     if (source.kind === 'url') {
       const key = hash(source.url);
+      this.used.add(key);
       return (await this.existing(key)) ?? this.store(key, await this.download(source.url));
     }
-    const stat = await fs.stat(source.path);
-    if (!stat.isFile()) throw new Error('not a file');
-    if (stat.size > MAX_ICON_BYTES) throw new Error('larger than 512 KiB');
-    const key = hash(`${source.path}\0${stat.mtimeMs}\0${stat.size}`);
-    return (await this.existing(key)) ?? this.store(key, await fs.readFile(source.path));
+    const bytes = await readLocalIcon(source.path);
+    const key = hash(bytes);
+    this.used.add(key);
+    return (await this.existing(key)) ?? this.store(key, bytes);
+  }
+
+  /** The cache key of a source: its URL, or the content of a local file (#192). */
+  private async keyOf(source: IconSource): Promise<string> {
+    return hash(source.kind === 'url' ? source.url : await readLocalIcon(source.path));
   }
 
   private async download(url: string): Promise<Uint8Array> {
@@ -141,12 +208,16 @@ export class HarnessIconCache {
         () => true,
         () => false,
       );
+    let files: ThemedIconFiles | undefined;
     if ((await has(`${key}-light.svg`)) && (await has(`${key}-dark.svg`)))
-      return { light: at(`${key}-light.svg`), dark: at(`${key}-dark.svg`) };
-    for (const ext of ['svg', 'png'])
-      if (await has(`${key}.${ext}`))
-        return { light: at(`${key}.${ext}`), dark: at(`${key}.${ext}`) };
-    return undefined;
+      files = { light: at(`${key}-light.svg`), dark: at(`${key}-dark.svg`) };
+    else
+      for (const ext of ['svg', 'png'])
+        if (!files && (await has(`${key}.${ext}`)))
+          files = { light: at(`${key}.${ext}`), dark: at(`${key}.${ext}`) };
+    // Marks the files as used for `prune` in other windows.
+    if (files) await Promise.all([...new Set([files.light, files.dark])].map((f) => touch(f)));
+    return files;
   }
 
   private async store(key: string, bytes: Uint8Array): Promise<ThemedIconFiles> {
@@ -171,13 +242,30 @@ export class HarnessIconCache {
   }
 }
 
-function hash(text: string): string {
-  return createHash('sha256').update(text).digest('hex').slice(0, 24);
+function hash(data: string | Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex').slice(0, 24);
 }
 
-/** Writes via a temporary file, so a crash never leaves a half-written icon under its final name. */
+async function touch(file: string): Promise<void> {
+  const now = new Date();
+  await fs.utimes(file, now, now).catch(() => undefined);
+}
+
+async function readLocalIcon(file: string): Promise<Uint8Array> {
+  const stat = await fs.stat(file);
+  if (!stat.isFile()) throw new Error('not a file');
+  if (stat.size > MAX_ICON_BYTES) throw new Error('larger than 512 KiB');
+  return fs.readFile(file);
+}
+
+let tmpCounter = 0;
+
+/**
+ * Writes via a temporary file, so a crash never leaves a half-written icon under its final name. The temporary name
+ * is unique per write: two local files with the same content share a key and may be stored at once (#192 review).
+ */
 async function writeAtomic(file: string, data: string | Uint8Array): Promise<void> {
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${++tmpCounter}.tmp`;
   await fs.writeFile(tmp, data);
   await fs.rename(tmp, file);
 }

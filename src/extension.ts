@@ -4,7 +4,12 @@ import { ConnectionManager } from './acp/ConnectionManager';
 import { QuickPickInteractionBroker } from './acp/QuickPickInteractionBroker';
 import { VscodeFileAccess } from './acp/VscodeFileAccess';
 import { registerDevCommands } from './devCommands';
-import { HarnessIconCache } from './harness/harnessIcons';
+import {
+  HarnessIconCache,
+  ICON_KEEP_ALIVE_MS,
+  iconSource,
+  type IconSource,
+} from './harness/harnessIcons';
 import { HarnessRegistry } from './harness/HarnessRegistry';
 import { resolveStartOptions } from './harness/startOptions';
 import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/agentInstructions';
@@ -121,7 +126,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
 
   const registry = new HarnessRegistry(context.globalStorageUri.fsPath, log);
   context.subscriptions.push(registry);
-  void registry.refresh();
+  const registryLoaded = registry.refresh();
 
   // The store asks git whether a subagent's cwd is a worktree root, and git needs the store: the probe
   // closure refers to `gitService`, which exists before the store can call it.
@@ -325,6 +330,31 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const icons = new HarnessIconCache(iconDir.fsPath, (message) => {
     log.warn(message);
   });
+  // The default chat tab icon: drawn in `currentColor`, so it goes through the cache to be themed.
+  const fallbackIcon: IconSource = {
+    kind: 'file',
+    path: vscode.Uri.joinPath(context.extensionUri, 'media', 'sessions.svg').fsPath,
+  };
+  // #192: drop icons no harness uses any more, once the harness list is known. Without a registry document the
+  // registry's icon URLs are unknown, and their offline copies must stay.
+  void registryLoaded.then(async (result) => {
+    if (!result.doc) return;
+    const sources = registry.getAll().map((h) => iconSource(h));
+    const removed = await icons.prune([
+      fallbackIcon,
+      ...sources.filter((s): s is IconSource => s !== undefined),
+    ]);
+    if (removed) log.info(`Harness icon cache: removed ${removed} unused file(s)`);
+  });
+  // Icons shown in this window stay marked as used, so other windows' prune keeps them (#192 review).
+  const iconKeepAlive = setInterval(() => {
+    void icons.keepAlive();
+  }, ICON_KEEP_ALIVE_MS);
+  context.subscriptions.push({
+    dispose: () => {
+      clearInterval(iconKeepAlive);
+    },
+  });
   const chat = new ChatPanelManager({
     store,
     sessions,
@@ -336,11 +366,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     tabIcon: async (id) => {
       // The default icon is themed too: it is drawn in `currentColor`, which is black in a tab icon.
       const files =
-        (await icons.forHarness(registry.get(id))) ??
-        (await icons.forSource({
-          kind: 'file',
-          path: vscode.Uri.joinPath(context.extensionUri, 'media', 'sessions.svg').fsPath,
-        }));
+        (await icons.forHarness(registry.get(id))) ?? (await icons.forSource(fallbackIcon));
       return files && { light: vscode.Uri.file(files.light), dark: vscode.Uri.file(files.dark) };
     },
     onDidChangeHarnesses: registry.onDidChange,
