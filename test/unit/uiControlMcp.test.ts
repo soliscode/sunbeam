@@ -231,8 +231,30 @@ suite('built-in MCP (#158): UI control tools', function () {
   });
 
   teardown(async () => {
+    // The listener goes even when closing the client fails, or it keeps mocha from exiting (#196).
+    try {
+      await client.close();
+    } finally {
+      await loopback.dispose();
+    }
+  });
+
+  test('closing the test client ends a tool call that never answers (#196)', async () => {
+    let started: () => void = () => undefined;
+    const called = new Promise<void>((r) => {
+      started = r;
+    });
+    port.prompts = () => {
+      started();
+      return new Promise(() => undefined);
+    };
+    const call = client.call('list_prompts').then(
+      () => 'answered',
+      (err: unknown) => String(err),
+    );
+    await called;
     await client.close();
-    await loopback.dispose();
+    assert.match(await call, /unreachable/, 'the call fails at once instead of waiting');
   });
 
   test('only the groups that are on are listed', async () => {

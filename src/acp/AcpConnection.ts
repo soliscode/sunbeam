@@ -485,15 +485,23 @@ export class AcpConnection {
   /** Graceful shutdown: `session/close` for each top-level session when supported, then kill the process. */
   async shutdown(): Promise<void> {
     if (this.isConnected && this.capabilities.closeSession) {
+      const timers: ReturnType<typeof setTimeout>[] = [];
       const closes = this.sessionIds.map((id) =>
         Promise.race([
           this.driver()
             .closeSession(id)
             .catch(() => undefined),
-          new Promise((r) => setTimeout(r, CLOSE_TIMEOUT_MS)),
+          new Promise((r) => {
+            timers.push(setTimeout(r, CLOSE_TIMEOUT_MS));
+          }),
         ]),
       );
-      await Promise.all(closes);
+      try {
+        await Promise.all(closes);
+      } finally {
+        // An answered close must not leave its timeout armed (it kept the process alive for 2 s; #196).
+        for (const t of timers) clearTimeout(t);
+      }
     }
     this.dispose();
   }
