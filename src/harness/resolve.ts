@@ -274,6 +274,7 @@ function applySetting(
     next.source = 'settings';
     next.launchVariant = undefined;
     next.registryFallback = undefined;
+    next.quotaCommand = undefined;
   } else if (s.args || s.env || s.cwdPolicy) {
     // Partial override: args replace, env merges. A local CLI keeps its ACP subcommand and gets the args
     // appended (`agy acp --sandbox`, #150); the registry fallback gets the same override as a registry launch.
@@ -345,6 +346,15 @@ export function buildHarnessDefinitions(
         launchError: undefined,
         registry: def.registry && { ...def.registry, distributionKind: undefined },
         ...(b.localCli.probeLeftovers ? { probeLeftovers: b.localCli.probeLeftovers } : {}),
+        ...(b.localCli.quota
+          ? {
+              quotaCommand: {
+                command: localCommand,
+                args: [...b.localCli.quota.args],
+                parser: b.localCli.quota.parser,
+              },
+            }
+          : {}),
       };
     }
     const s = settingsById.get(b.id);

@@ -144,6 +144,7 @@ function quotaPools(entry: HarnessQuota, locale?: string): QuotaPoolView[] {
         poolId: pool.poolId,
         label: pool.label ?? pool.poolId,
         ...(note ? { note } : {}),
+        ...(pool.hint ? { hint: pool.hint } : {}),
         severity: meterSeverity(pool),
         meters,
       },

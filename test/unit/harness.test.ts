@@ -480,6 +480,12 @@ suite('harness resolution', () => {
       (d) => d.id === 'antigravity',
     );
     assert.equal(registryAgy?.probeLeftovers, undefined, 'only for the local CLI');
+    assert.deepEqual(
+      agy.quotaCommand,
+      { command: '/home/u/.local/bin/agy', args: ['usage', '--json'], parser: 'antigravity' },
+      "#252: the local CLI's quota command",
+    );
+    assert.equal(registryAgy?.quotaCommand, undefined, '#252: not for the registry binary');
 
     const windows = buildHarnessDefinitions(REGISTRY, [], 'windows-x86_64', undefined, local);
     assert.equal(windows[2]!.launchError, undefined, 'local CLI works where no binary exists');
@@ -513,6 +519,9 @@ suite('harness resolution', () => {
     assert.deepEqual(partial[2]!.launch?.args, ['acp', '--sandbox']);
     assert.deepEqual(partial[2]!.launch.env, { A: '1' });
     assert.equal(partial[2]!.install, undefined);
+    // #252: the quota command follows the local CLI: kept with partial args (not appended), dropped by a command.
+    assert.deepEqual(partial[2]!.quotaCommand?.args, ['usage', '--json']);
+    assert.equal(command[2]!.quotaCommand, undefined);
   });
 
   test('the registry launch stays as a fallback for the sessions it created (#150)', () => {

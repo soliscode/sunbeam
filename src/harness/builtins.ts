@@ -1,3 +1,4 @@
+import { type QuotaParserId } from './quotaCommand';
 import { type StartPreset } from './startOptions';
 
 /** A locally installed CLI that a built-in harness prefers over its registry distribution (#150). */
@@ -15,6 +16,11 @@ export interface LocalCli {
    * user's home; `{sessionId}` stands for the session. A harness probe deletes them for its own session.
    */
   probeLeftovers?: readonly string[];
+  /**
+   * #252: the CLI reports the account quota itself (its ACP server does not): run with these arguments, its output
+   * read by the named parser. Only while this local CLI is the harness's launch.
+   */
+  quota?: { args: readonly string[]; parser: QuotaParserId };
 }
 
 export interface BuiltinHarness {
@@ -69,6 +75,8 @@ export const BUILTIN_HARNESSES: readonly BuiltinHarness[] = [
         '.gemini/antigravity-cli/conversations/{sessionId}.db-wal',
         '.gemini/antigravity-cli/conversations/{sessionId}.db-shm',
       ],
+      // #252: `agy acp` 1.5.29 has no ACP `quota`; `agy usage --json` (no model call) reports it.
+      quota: { args: ['usage', '--json'], parser: 'antigravity' },
     },
   },
 ];

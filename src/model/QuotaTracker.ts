@@ -6,7 +6,10 @@ import { type QuotaSnapshot } from './types';
 export interface HarnessQuota {
   harnessId: string;
   snapshot: QuotaSnapshot;
-  /** A session of the harness that advertises `quota` is connected now. */
+  /**
+   * A session of the harness that advertises `quota` is connected now; for a snapshot from a quota command (#252),
+   * any connected session of the harness.
+   */
   connected: boolean;
 }
 
@@ -26,6 +29,8 @@ export interface HarnessQuota {
  */
 export class QuotaTracker implements Disposable {
   private readonly latest = new Map<string, QuotaSnapshot>();
+  /** Harnesses whose latest snapshot came from a quota command (#252), not from a session. */
+  private readonly fromCommand = new Set<string>();
   /** Sessions that sent a non-empty snapshot on their current connection. */
   private readonly reporting = new Set<string>();
   private readonly emitter = new Emitter<void>();
@@ -72,6 +77,7 @@ export class QuotaTracker implements Disposable {
     if (snapshot.malformed) return false;
     if (!snapshot.pools.length) {
       if (!this.reporting.delete(sessionId)) return false;
+      this.fromCommand.delete(harnessId);
       return this.latest.delete(harnessId);
     }
     this.reporting.add(sessionId);
@@ -79,7 +85,26 @@ export class QuotaTracker implements Disposable {
     if (known && known.receivedAt > snapshot.receivedAt) return false;
     if (known === snapshot) return false;
     this.latest.set(harnessId, snapshot);
+    this.fromCommand.delete(harnessId);
     return true;
+  }
+
+  /**
+   * #252: a snapshot from the harness's quota command (no session involved). A malformed one is ignored; an empty one
+   * means the limits are gone and removes the entry; an older one than shown is ignored.
+   */
+  setHarnessSnapshot(harnessId: string, snapshot: QuotaSnapshot): void {
+    if (snapshot.malformed) return;
+    if (!snapshot.pools.length) {
+      this.fromCommand.delete(harnessId);
+      if (this.latest.delete(harnessId)) this.schedule();
+      return;
+    }
+    const known = this.latest.get(harnessId);
+    if (known && known.receivedAt > snapshot.receivedAt) return;
+    this.latest.set(harnessId, snapshot);
+    this.fromCommand.add(harnessId);
+    this.schedule();
   }
 
   private schedule(): void {
@@ -93,7 +118,11 @@ export class QuotaTracker implements Disposable {
 
   /** The registry changed (a harness disabled or removed): listeners read the list again. */
   harnessesChanged(): void {
-    for (const id of [...this.latest.keys()]) if (!this.isEnabled(id)) this.latest.delete(id);
+    for (const id of [...this.latest.keys()])
+      if (!this.isEnabled(id)) {
+        this.latest.delete(id);
+        this.fromCommand.delete(id);
+      }
     this.schedule();
   }
 
@@ -102,9 +131,17 @@ export class QuotaTracker implements Disposable {
     const out: HarnessQuota[] = [];
     for (const [harnessId, snapshot] of this.latest) {
       if (!this.isEnabled(harnessId)) continue;
-      out.push({ harnessId, snapshot, connected: this.connectedSession(harnessId) !== undefined });
+      const connected = this.fromCommand.has(harnessId)
+        ? this.anyConnected(harnessId)
+        : this.connectedSession(harnessId) !== undefined;
+      out.push({ harnessId, snapshot, connected });
     }
     return out;
+  }
+
+  /** #252: a top-level session of the harness is connected (quota-capable or not). */
+  private anyConnected(harnessId: string): boolean {
+    return this.store.topLevel().some((s) => s.record.harnessId === harnessId && s.connected);
   }
 
   /** A connected session of the harness whose agent reports quota (to ask it for a fresh snapshot). */
