@@ -1,3 +1,4 @@
+import { type QuotaCommand } from './quotaCommand';
 import { type StartOptionsSpec, type StartPreset } from './startOptions';
 
 /** Where the harness process runs. `session` = the session's cwd (default). */
@@ -79,6 +80,11 @@ export interface HarnessDefinition {
   registryFallback?: LaunchOption | undefined;
   /** #213: the local CLI's `probeLeftovers` (relative to home, `{sessionId}`), deleted after a harness probe. */
   probeLeftovers?: readonly string[] | undefined;
+  /**
+   * #252: a command that reports the account quota (the local CLI's `quota`), for agents whose ACP server does not.
+   * Only while the local CLI is the launch: a settings `command` drops it.
+   */
+  quotaCommand?: QuotaCommand | undefined;
   protocolPreference?: 1 | 2 | undefined;
   modelProvider?: ModelProviderDescriptor | undefined;
   registry?: RegistryInfo | undefined;

@@ -184,4 +184,93 @@ suite('Quota panel and status bar (integration, #183)', function () {
       await fs.rm(dir, { recursive: true, force: true });
     }
   });
+  test('#252 Antigravity quota from a fake `agy usage --json`: greyed out without a session, hint, Refresh', async function () {
+    if (process.platform === 'win32') this.skip();
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-fake-agy-'));
+    const report = path.join(dir, 'usage.json');
+    const usage = (fraction: number) =>
+      JSON.stringify({
+        status: 'SUCCESS',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                description: 'Models within this group: Gemini 4 Neon',
+                buckets: [
+                  {
+                    id: 'gemini-5h',
+                    name: 'Five Hour Limit Remaining',
+                    window: '5h',
+                    remaining_fraction: fraction,
+                    reset_time: new Date(Date.now() + 3 * 3600_000).toISOString(),
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    await fs.writeFile(report, usage(0.75));
+    const agy = path.join(dir, 'agy');
+    // The detection probe (`agy acp --help`) passes; `agy usage --json` prints the report.
+    await fs.writeFile(
+      agy,
+      `#!/bin/sh\nif [ "$1" = acp ] && [ "$2" = --help ]; then exit 0; fi\nif [ "$1" = usage ] && [ "$2" = --json ]; then cat "${report}"; exit 0; fi\nexit 2\n`,
+      { mode: 0o755 },
+    );
+    const pathBefore = process.env['PATH'];
+    process.env['PATH'] = `${dir}${path.delimiter}${pathBefore ?? ''}`;
+    const mine = () => rendered()?.harnesses.find((h) => h.harnessId === 'antigravity');
+    try {
+      api.quotaCommands.setEnabledForTests(true);
+      void api.registry.refresh();
+      await waitFor(
+        () => api.registry.get('antigravity')?.quotaCommand?.command === agy,
+        10_000,
+        'the fake agy detected',
+      );
+      await vscode.commands.executeCommand('sunbeam.quota.focus');
+      await waitFor(() => mine() !== undefined, 10_000, 'Antigravity in the panel');
+      assert.equal(mine()?.connected, false, 'greyed out until an Antigravity session connects');
+      assert.deepEqual(
+        mine()?.pools.map((p) => [
+          p.label,
+          p.hint,
+          p.meters.map((m) => [m.label, m.percent, m.bar]),
+        ]),
+        [
+          [
+            'Gemini Models',
+            'Models within this group: Gemini 4 Neon',
+            [['Five Hour Limit Remaining', '75% left', 25]],
+          ],
+        ],
+      );
+      assert.ok(
+        !statusTexts().some((t) => t.includes('$(rocket)')),
+        'no status bar items without a session',
+      );
+
+      await fs.writeFile(report, usage(0.4));
+      await vscode.commands.executeCommand('sunbeam.quota.refresh');
+      await waitFor(
+        () => mine()?.pools[0]?.meters[0]?.percent === '40% left',
+        10_000,
+        'Refresh ran the command again',
+      );
+    } finally {
+      api.quotaCommands.setEnabledForTests(false);
+      process.env['PATH'] = pathBefore;
+      api.quotaTracker.setHarnessSnapshot('antigravity', { pools: [], receivedAt: Date.now() });
+      void api.registry.refresh();
+      await waitFor(
+        () => api.registry.get('antigravity')?.quotaCommand?.command !== agy,
+        10_000,
+        'the fake agy gone',
+      );
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
 });

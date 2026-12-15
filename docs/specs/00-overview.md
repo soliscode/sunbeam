@@ -364,6 +364,18 @@ account, so per harness: the newest snapshot of any of the harness's sessions st
 are ignored). Fetched after setup, after **every turn**, on each push, and by the view's **Refresh Quota** title
 action.
 
+- **Quota command** (#252): for an agent whose ACP server reports no quota, Sunbeam runs the harness's own usage
+  command. Built-in Antigravity, only while the local `agy` is its launch (#150; not the registry binary, not a
+  settings `command`): `agy usage --json`, no shell, home directory, 15 s timeout. Each group becomes a pool (its
+  description is the pool name's hover text only, not shown inline); each bucket a meter (`remaining_fraction` →
+  percent, `reset_time`, window `5h` / `weekly` → `PT5H` / `P7D`). Run when the command becomes known (startup,
+  local CLI detection, workspace trust), after every turn of one of the harness's sessions, and on **Refresh Quota**;
+  never two at once, and at least 60 s apart except Refresh (a run asked for sooner runs once when the gap ends).
+  Not run while a connected session of the harness advertises the ACP `quota` capability (ACP wins), nor in an
+  untrusted workspace. A failure or unreadable output is logged and keeps what is shown; a report without metered
+  groups removes the entry. Such a harness counts as connected while any of its sessions is connected, so its data
+  from startup is greyed out (no status bar items) until one connects (user decisions, #252).
+
 - **View** (user decision, #183: an allowed webview; in the Session Info container, below Session Info, movable like
   any view): per harness (its icon image, else its codicon, and name) its pools, and under each pool its meters:
   a bar of what is used, the **percent left**, and the time until the reset (`2d 4h`, `3h 12m`, `45m`; ticks while

@@ -150,6 +150,11 @@ export interface QuotaPoolInfo {
   poolId: string;
   label?: string | undefined;
   description?: string | undefined;
+  /**
+   * Hover text for the pool name, not shown inline (#252: Antigravity's "Models within this group: …"). Not part of
+   * ACP; only Sunbeam's own quota sources set it.
+   */
+  hint?: string | undefined;
   /** `available` | `exhausted` | `unavailable` | unknown. */
   state?: string | undefined;
   meters: QuotaMeterInfo[];

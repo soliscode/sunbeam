@@ -22,6 +22,8 @@ export interface QuotaPoolView {
   label: string;
   /** Pool state (when not usable) and description. */
   note?: string | undefined;
+  /** Hover text for the pool name (#252: Antigravity's group description). */
+  hint?: string | undefined;
   severity: QuotaSeverity;
   meters: QuotaMeterView[];
 }
@@ -53,6 +55,7 @@ export interface RenderedQuota {
     icon: 'codicon' | 'loading' | 'loaded' | 'broken';
     pools: {
       label: string;
+      hint?: string | undefined;
       meters: { label: string; percent: string; reset: string; bar: number | null }[];
     }[];
   }[];

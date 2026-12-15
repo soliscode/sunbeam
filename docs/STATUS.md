@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-15 — Antigravity quota from `agy usage --json` (overview §6.2a; #252)
+
+- §6.2a: new **Quota command** item: quota for agents without ACP `quota`, from the harness's own usage command
+  (built-in Antigravity with the local `agy`); when it runs, ACP precedence, and when the harness counts as connected.
+
 ### 2026-12-15 — Review button runs Review branch; Review Branch Committee (overview §6.3, §6.6; chat spec §4, §4a; #248)
 
 - Chat spec §4: the composer's Review button sends Review branch at once; the kind QuickPick stays on the palette's
@@ -629,6 +634,38 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #252 — Antigravity quota from `agy usage --json` ✅
+
+Branch: `feat/252-antigravity-quota`. Designed with the user on 2026-12-15; decisions recorded on #252.
+
+- **Reality (checked 2026-12-15, agy 1.5.29):** `agy acp` advertises no ACP `quota` (only
+  `_meta.antigravity.tier`). `agy usage --json` (about 1.5 s, no model call) prints
+  `command.data.groups[].buckets[]` with `remaining_fraction`, `reset_time`, `window` (`5h`, `weekly`) and optional
+  `remaining_amount`. Rejected: the `/usage` ACP slash command (answers in the chat) and the Antigravity IDE
+  language server's private endpoint (undocumented, IDE only).
+- **User decisions:** run at startup, after turns and on Refresh (no timer); connected only while an Antigravity
+  session is connected (startup data greyed out); built-in Antigravity only (no setting for custom harnesses); ACP
+  wins if `agy acp` ever reports quota; the group description is hover text on the pool name only.
+- **Implementation:**
+  - `harness/agyUsage.ts` (pure parser): groups → pools (`poolId` from the name, unique), the description as the new
+    Sunbeam-only `QuotaPoolInfo.hint`; buckets → meters. Groups without buckets are left out; output that is not the
+    expected JSON is a malformed snapshot. `usedPercentFrom` rounds to 6 decimals (`1 − 0.97` would show 96% left).
+  - `harness/quotaCommand.ts`: `QuotaCommand` (`command`, `args`, `parser`), `runQuotaCommand` (`execFile`, no
+    shell, home directory, 15 s timeout, 1 MiB output, redacted stderr in the error) and `parseQuotaOutput`.
+  - `LocalCli.quota` on the Antigravity built-in; `resolve.ts` sets `HarnessDefinition.quotaCommand` with the
+    detected `agy` path; a settings `command` drops it, partial `args` do not reach it.
+  - `model/QuotaCommands.ts`: when to run (see overview §6.2a), per-harness state (running promise, last run, one
+    trailing timer), turn ends from `onDidChangeSession` like `SessionService.noteTurn`. Off in test mode until a
+    test calls `setEnabledForTests(true)` (the integration host would otherwise run the developer's real `agy`).
+  - `QuotaTracker.setHarnessSnapshot`: same newest / empty / malformed rules; an entry from a command is
+    connected while any session of the harness is connected. `QuotaView`: Refresh and the after-reset refresh also
+    reach command harnesses; the panel sets the pool hint as the pool name's `title`.
+- **Tests:** unit `agyQuota.test.ts` (parser: real-output sample, counts, missing fraction, informational groups,
+  colliding names, malformed output, windows; runner: startup run, turn gap and trailing run, Refresh, no overlap,
+  failures keep the snapshot, empty report clears, ACP precedence, trust, disabled, test mode; panel hint),
+  `harness.test.ts` (quota command only for the local CLI). Integration `quotaPanel.test.ts`: a fake `agy` on
+  `PATH` is detected, its report shows greyed out with the hint, Refresh reads a new report.
 
 ## #133 — Prompt Library: small follow-ups from the #131 review ✅
 

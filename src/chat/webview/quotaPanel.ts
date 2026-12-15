@@ -93,7 +93,12 @@ function meterText(meter: QuotaMeterView, now: number): MeterText {
  * One meter in two compact lines around its bar (#186): the pool name and the percent left above it, the limit label
  * and the reset countdown below it.
  */
-function renderMeter(poolLabel: string, meter: QuotaMeterView, text: MeterText): HTMLElement {
+function renderMeter(
+  poolLabel: string,
+  poolHint: string | undefined,
+  meter: QuotaMeterView,
+  text: MeterText,
+): HTMLElement {
   const severity = text.stale ? 'stale' : SEVERITY_CLASS[meter.severity];
   const fill = h('div', { class: 'fill' });
   // Through the CSSOM: the CSP blocks inline `style` attributes.
@@ -104,7 +109,12 @@ function renderMeter(poolLabel: string, meter: QuotaMeterView, text: MeterText):
     h(
       'div',
       { class: 'meter-line' },
-      h('span', { class: 'meter-pool' }, poolLabel),
+      // #252: the pool's hint (Antigravity's "Models within this group: …") shows on hover only.
+      h(
+        'span',
+        poolHint ? { class: 'meter-pool', title: poolHint } : { class: 'meter-pool' },
+        poolLabel,
+      ),
       h('span', { class: 'meter-percent' }, text.percent),
     ),
     text.bar === null
@@ -168,6 +178,7 @@ function render(): void {
           ...harness.pools.map((pool) => {
             const poolOut: RenderedQuota['harnesses'][number]['pools'][number] = {
               label: pool.label,
+              ...(pool.hint ? { hint: pool.hint } : {}),
               meters: [],
             };
             out.pools.push(poolOut);
@@ -183,7 +194,7 @@ function render(): void {
                   reset: text.reset,
                   bar: text.bar,
                 });
-                return renderMeter(pool.label, meter, text);
+                return renderMeter(pool.label, pool.hint, meter, text);
               }),
             );
           }),

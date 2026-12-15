@@ -29,7 +29,9 @@ import { VscodeUiControl } from './mcp/ui/VscodeUiControl';
 import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
 import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
+import { QuotaCommands } from './model/QuotaCommands';
 import { QuotaTracker } from './model/QuotaTracker';
+import { runQuotaCommand } from './harness/quotaCommand';
 import { type ReconnectOutcome, SessionService } from './model/SessionService';
 import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
 import { TrackingBroker } from './model/TrackingBroker';
@@ -111,6 +113,8 @@ export interface SunbeamApi {
   /** Quota panel and status bar items (#183). */
   quota: QuotaView;
   quotaTracker: QuotaTracker;
+  /** #252: quota commands (off in test mode until a test turns them on). */
+  quotaCommands: QuotaCommands;
   /** Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts (#61). */
   ideActions: IdeActions;
   /** #212: harness probes (tests run them; automatic probing is off in test mode). */
@@ -680,8 +684,21 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     const def = registry.get(id);
     return def !== undefined && !def.disabled;
   });
+  // #252: quota from a command for agents whose ACP server does not report it (Antigravity's `agy usage --json`).
+  const quotaCommands = new QuotaCommands({
+    store,
+    harnesses: () => registry.getAll(),
+    trusted: () => vscode.workspace.isTrusted,
+    run: (cmd) => runQuotaCommand(cmd),
+    publish: (id, snapshot) => {
+      quotaTracker.setHarnessSnapshot(id, snapshot);
+    },
+    log,
+    testMode: context.extensionMode === vscode.ExtensionMode.Test,
+  });
   const quota = new QuotaView({
     tracker: quotaTracker,
+    commands: quotaCommands,
     harness: (id) => registry.get(id),
     icon: (def) => icons.forHarness(def),
     iconDir,
@@ -692,9 +709,11 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   });
   context.subscriptions.push(
     quotaTracker,
+    quotaCommands,
     quota,
     registry.onDidChange(() => {
       quotaTracker.harnessesChanged();
+      quotaCommands.harnessesChanged();
       quota.harnessesChanged();
     }),
   );
@@ -860,6 +879,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     presetManager,
     quota,
     quotaTracker,
+    quotaCommands,
     ideActions,
     setPrompter: (p) => {
       prompter = p;

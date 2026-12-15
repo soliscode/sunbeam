@@ -14,6 +14,7 @@ import {
 } from '../chat/webview/quotaProtocol';
 import { type ThemedIconFiles } from '../harness/harnessIcons';
 import { type HarnessDefinition } from '../harness/types';
+import { type QuotaCommands } from '../model/QuotaCommands';
 import { type QuotaTracker } from '../model/QuotaTracker';
 import { errorMessage, type Logger } from '../util/logger';
 import { resetPassed } from '../chat/webview/quotaFormat';
@@ -30,6 +31,8 @@ const TICK_MS = 60_000;
 
 export interface QuotaViewDeps {
   tracker: QuotaTracker;
+  /** #252: harnesses whose quota comes from a command (Antigravity), refreshed without a session. */
+  commands?: Pick<QuotaCommands, 'harnessIds' | 'refresh'> | undefined;
   harness(id: string): HarnessDefinition | undefined;
   /** The harness's icon files (downloaded once), for the panel. */
   icon(def: HarnessDefinition): Promise<ThemedIconFiles | undefined>;
@@ -159,15 +162,17 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
    */
   async refreshAll(): Promise<void> {
     const ids = this.deps.tracker.refreshTargets();
-    const results = await Promise.all(
-      ids.map((id) =>
-        this.deps.refresh(id).catch((err: unknown) => {
-          this.deps.log.warn(`Refreshing the quota failed: ${errorMessage(err)}`);
-          return false;
-        }),
-      ),
-    );
-    if (ids.length === 0)
+    // #252: harnesses with a quota command are refreshed without a session (forced: no minimum gap).
+    const commandIds = this.deps.commands?.harnessIds() ?? [];
+    const failed = (err: unknown): boolean => {
+      this.deps.log.warn(`Refreshing the quota failed: ${errorMessage(err)}`);
+      return false;
+    };
+    const results = await Promise.all([
+      ...ids.map((id) => this.deps.refresh(id).catch(failed)),
+      ...commandIds.map((id) => this.deps.commands?.refresh(id, true).catch(failed) ?? false),
+    ]);
+    if (ids.length + commandIds.length === 0)
       void vscode.window.showInformationMessage(
         'No connected session of an agent that reports quota, so there is nothing to refresh now.',
       );
@@ -205,9 +210,14 @@ export class QuotaView implements vscode.WebviewViewProvider, vscode.Disposable 
         .join(',');
       if (!passed || this.refreshedAfterReset.get(entry.harnessId) === passed) continue;
       const sessionId = this.deps.tracker.connectedSession(entry.harnessId);
-      if (!sessionId) continue;
+      const viaCommand =
+        !sessionId && (this.deps.commands?.harnessIds().includes(entry.harnessId) ?? false);
+      if (!sessionId && !viaCommand) continue;
       this.refreshedAfterReset.set(entry.harnessId, passed);
-      void this.deps.refresh(sessionId).catch((err: unknown) => {
+      const asked = sessionId
+        ? this.deps.refresh(sessionId)
+        : (this.deps.commands?.refresh(entry.harnessId) ?? Promise.resolve(false));
+      void asked.catch((err: unknown) => {
         this.deps.log.warn(`Refreshing the quota after a reset failed: ${errorMessage(err)}`);
       });
     }
