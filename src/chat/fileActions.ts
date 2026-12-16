@@ -2,7 +2,8 @@
  * File card actions (#187): Preview, Open, Open to the Side, Save As, Reveal in Explorer / the file manager, and
  * Copy Path. Local files outside the session's folders ask once per item and path (#210) before they are opened or
  * revealed, and before the file system is touched (#209); http(s) links open in the browser only on click; embedded
- * content is written to a temporary file to open it.
+ * content is written to a temporary file to open it. Video VS Code may not play (mov, m4v) also opens in the system's
+ * default app (#189), only for video file names.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -11,11 +12,18 @@ import * as vscode from 'vscode';
 import { type Logger } from '../util/logger';
 import { type Prompter } from '../views/Prompter';
 import { isAllowedPath, isWithinRoots } from '../util/roots';
-import { embeddedBytes, safeFileName, writeEmbedded, type FileSource } from './fileCards';
+import {
+  embeddedBytes,
+  safeFileName,
+  videoTypeForName,
+  writeEmbedded,
+  type FileSource,
+} from './fileCards';
 import { type FileCardAction } from './webview/protocol';
 
 /** Actions that open or show a local file, so a file outside the session's folders asks first. */
 const OPENING: ReadonlySet<FileCardAction> = new Set([
+  'openDefault',
   'preview',
   'open',
   'openSide',
@@ -41,7 +49,7 @@ export interface FileActionHost {
   logger: Logger;
   /** The session's folder, for Save As's default location. */
   cwd?: string | undefined;
-  /** The save dialog. */
+  /** The save dialog, and the system's default app (#189). */
   prompter: Prompter;
   /**
    * Asks whether a file outside the session's folders may be opened; the panel remembers a yes for the item and
@@ -87,6 +95,7 @@ function actionVerb(action: FileCardAction): string {
   switch (action) {
     case 'preview':
       return 'preview';
+    case 'openDefault':
     case 'open':
     case 'openSide':
       return 'open';
@@ -138,6 +147,10 @@ async function fileAction(
     !(await host.confirmOutside(file))
   )
     return;
+  if (action === 'openDefault') {
+    await openInDefaultApp(host, file);
+    return;
+  }
   const uri = vscode.Uri.file(file);
   if (action === 'saveAs') {
     const target = await saveTarget(host, source.name);
@@ -167,7 +180,18 @@ async function embeddedAction(
     return;
   }
   const file = await writeEmbedded(bytes, source.name);
-  await show(vscode.Uri.file(file), source.name, source.mimeType, action);
+  if (action === 'openDefault') await openInDefaultApp(host, file);
+  else await show(vscode.Uri.file(file), source.name, source.mimeType, action);
+}
+
+/**
+ * Opens a video in the system's default app (#189). Only video file names (mp4, webm, mov, m4v) are handed to the
+ * system, whatever the webview asked: another name could run as a program.
+ */
+async function openInDefaultApp(host: FileActionHost, file: string): Promise<void> {
+  if (!videoTypeForName(path.basename(file)))
+    throw new Error('only video files open in the default app');
+  await host.prompter.openInDefaultApp(file);
 }
 
 /** Save As: VS Code's save dialog, starting in the session's folder; it confirms before replacing a file. */
@@ -220,6 +244,7 @@ async function show(
     case 'revealOs':
       await vscode.commands.executeCommand('revealFileInOS', uri);
       return;
+    case 'openDefault':
     case 'saveAs':
     case 'copyPath':
       return;

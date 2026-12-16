@@ -11,6 +11,7 @@ import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 const HARNESS = 'mock-files';
+const VIDEO_HARNESS = 'mock-files-video';
 
 /**
  * #187: files an agent returns are file cards in its message, at their place in the text, and `send_file` posts
@@ -61,6 +62,7 @@ suite('Chat file cards (integration, #187)', function () {
     await fs.mkdir(fixture, { recursive: true });
     await fs.writeFile(path.join(fixture, 'report.md'), '# Report\n');
     const launch = mockLaunch('files-v1');
+    const video = mockLaunch('files-video-v1');
     await config().update(
       'harnesses',
       [
@@ -71,10 +73,21 @@ suite('Chat file cards (integration, #187)', function () {
           args: launch.args,
           env: launch.env,
         },
+        {
+          id: VIDEO_HARNESS,
+          displayName: 'Mock video files',
+          command: video.command,
+          args: video.args,
+          env: video.env,
+        },
       ],
       vscode.ConfigurationTarget.Global,
     );
-    await waitFor(() => !!api.registry.get(HARNESS), 5000, 'harness');
+    await waitFor(
+      () => !!api.registry.get(HARNESS) && !!api.registry.get(VIDEO_HARNESS),
+      5000,
+      'harnesses',
+    );
   });
 
   suiteTeardown(async () => {
@@ -343,5 +356,102 @@ html { contain: none !important; overflow: visible !important; position: fixed !
       (v) => !/^style-src-(attr|elem) inline /.test(v),
     );
     assert.deepEqual(violations, []);
+  });
+
+  test('video and recordings: cards that play, open in the default app, and save (#189)', async () => {
+    prompter.reset();
+    const demo = path.join(fixture, 'demo.mp4');
+    const clip = path.join(fixture, 'clip.mov');
+    await fs.writeFile(demo, 'not really mp4');
+    await fs.writeFile(clip, 'not really mov');
+    const id = (await api.sessions.startSession(VIDEO_HARNESS, workspace)).id;
+    api.chat.open(id);
+    await waitFor(() => rendered(id)?.composerEnabled === true, 10_000, 'composer ready');
+    await api.sessions.prompt(id, 'show the recording');
+    await waitFor(() => cards(id).length === 3, 10_000, 'three video cards');
+    assert.deepEqual(
+      cards(id).map((c) => [c.name, c.source]),
+      [
+        ['demo.mp4', 'file'],
+        ['clip.mov', 'file'],
+        ['recording.webm', 'embedded'],
+      ],
+    );
+    const all = ['file-revealExplorer', 'file-revealOs', 'file-copyPath'];
+    assert.deepEqual(card(id, 'demo.mp4')?.actions, [
+      'file-preview',
+      'file-open',
+      'file-openSide',
+      'file-saveAs',
+      ...all,
+    ]);
+    assert.deepEqual(card(id, 'clip.mov')?.actions, [
+      'file-openDefault',
+      'file-preview',
+      'file-open',
+      'file-openSide',
+      'file-saveAs',
+      ...all,
+    ]);
+    assert.deepEqual(card(id, 'recording.webm')?.actions, [
+      'file-preview',
+      'file-open',
+      'file-openSide',
+      'file-saveAs',
+    ]);
+    assert.equal(card(id, 'demo.mp4')?.thumbnail, false);
+    assert.deepEqual(card(id, 'demo.mp4')?.flags, []);
+
+    // Open plays mp4 in VS Code's built-in video preview.
+    const videoTab = (file: string) =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .some(
+          (t) =>
+            t.input instanceof vscode.TabInputCustom &&
+            t.input.viewType === 'vscode.videoPreview' &&
+            t.input.uri.fsPath === file,
+        );
+    await click(id, 'demo.mp4', 'open');
+    await waitFor(() => videoTab(demo), 10_000, 'mp4 in the video preview');
+
+    // Embedded video is written to a temporary .webm file that the video preview plays.
+    await click(id, 'recording.webm', 'preview');
+    await waitFor(
+      () =>
+        vscode.window.tabGroups.all
+          .flatMap((g) => g.tabs)
+          .some(
+            (t) =>
+              t.input instanceof vscode.TabInputCustom &&
+              t.input.viewType === 'vscode.videoPreview' &&
+              path.basename(t.input.uri.fsPath) === 'recording.webm',
+          ),
+      10_000,
+      'embedded webm in the video preview',
+    );
+
+    // mov goes to the system's default app (scripted: nothing is launched).
+    await click(id, 'clip.mov', 'openDefault');
+    await waitFor(() => prompter.openedInDefaultApp.length === 1, 10_000, 'default app');
+    assert.deepEqual(prompter.openedInDefaultApp, [clip]);
+
+    // Save As: the local file and the embedded recording.
+    const savedDemo = path.join(tmp, 'saved-demo.mp4');
+    prompter.saveFileValue = savedDemo;
+    await click(id, 'demo.mp4', 'saveAs');
+    await waitForAsync(
+      async () => (await fs.readFile(savedDemo, 'utf8').catch(() => '')) === 'not really mp4',
+      'mp4 saved',
+    );
+    const savedRec = path.join(tmp, 'saved-recording.webm');
+    prompter.saveFileValue = savedRec;
+    await click(id, 'recording.webm', 'saveAs');
+    await waitForAsync(
+      async () => (await fs.readFile(savedRec, 'utf8').catch(() => '')) === 'fake-webm-recording',
+      'recording saved',
+    );
+    assert.equal(prompter.saveDialogs[1]?.defaultPath, path.join(workspace, 'recording.webm'));
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   });
 });

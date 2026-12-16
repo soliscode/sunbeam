@@ -1,0 +1,58 @@
+{
+  "protocolVersions": [1],
+  "agentInfo": {
+    "name": "mock-files-video",
+    "title": "Mock video file cards v1",
+    "version": "1.0.0"
+  },
+  "prompt": {
+    "v1": [
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "Evidence of work:\n\n" }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "resource_link",
+            "uri": "${cwdUri}/files-fixture/demo.mp4",
+            "name": "demo.mp4",
+            "mimeType": "video/mp4"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "resource_link",
+            "uri": "${cwdUri}/files-fixture/clip.mov",
+            "name": "clip.mov"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "resource",
+            "resource": {
+              "uri": "file:///virtual/recording",
+              "mimeType": "video/webm",
+              "blob": "ZmFrZS13ZWJtLXJlY29yZGluZw=="
+            }
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": { "type": "text", "text": "\n\nRecorded." }
+        }
+      }
+    ]
+  }
+}

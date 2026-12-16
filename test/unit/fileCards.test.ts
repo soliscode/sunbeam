@@ -564,6 +564,84 @@ suite('File cards (#187)', () => {
       assert.equal(parseWebviewMessage(bad), undefined);
   });
 
+  test('video cards (#189): icon, type by name, where they play; embedded video gets its extension', () => {
+    const ctx = { roots: ['/repo'], limitBytes: 1000, facts: facts({ '/repo/demo.mp4': 50_000 }) };
+    const link = (name: string, mimeType?: string) =>
+      fileSource({
+        type: 'resource_link',
+        uri: `file:///repo/${name}`,
+        name,
+        ...(mimeType ? { mimeType } : {}),
+      })!;
+    const mp4 = fileCard(ctx, link('demo.mp4'), 0);
+    assert.equal(mp4.icon, 'device-camera-video');
+    assert.equal(mp4.mimeType, 'video/mp4', 'the type from the name when the agent sent none');
+    assert.equal(mp4.video, 'vscode');
+    assert.equal(mp4.tooLarge, undefined, 'video is never shown inline, so never "Too large"');
+    assert.equal(mp4.image, undefined);
+    assert.equal(mp4.preview, undefined);
+    assert.equal(fileCard(ctx, link('rec.webm'), 0).video, 'vscode');
+    assert.equal(fileCard(ctx, link('Clip.MOV'), 0).video, 'external');
+    assert.equal(fileCard(ctx, link('clip.m4v'), 0).mimeType, 'video/x-m4v');
+    // A video MIME type gives the icon; the default app is only for video names.
+    const avi = fileCard(ctx, link('old.avi', 'video/x-msvideo'), 0);
+    assert.equal(avi.icon, 'device-camera-video');
+    assert.equal(avi.video, undefined);
+    const disguised = fileCard(ctx, link('run.command', 'video/quicktime'), 0);
+    assert.equal(
+      disguised.video,
+      undefined,
+      'a video MIME type does not make a program name playable',
+    );
+    // Animated images stay images.
+    assert.equal(fileCard(ctx, link('anim.gif'), 0).video, undefined);
+    assert.equal(fileCard(ctx, link('anim.webp'), 0).icon, 'file-media');
+    // http(s) video is a link.
+    const remote = fileCard(
+      ctx,
+      fileSource({ type: 'resource_link', uri: 'https://example.com/a.mp4', name: 'a.mp4' })!,
+      0,
+    );
+    assert.equal(remote.video, undefined);
+    assert.equal(remote.icon, 'link-external');
+
+    // Embedded video: the name gets the MIME type's extension, so it opens as video; Save As keeps the bytes.
+    const blob = Buffer.from('fake-webm').toString('base64');
+    const embedded = (uri: string | undefined, mimeType: string) =>
+      fileSource({ type: 'resource', resource: { ...(uri ? { uri } : {}), mimeType, blob } })!;
+    const rec = embedded('file:///virtual/recording', 'video/webm');
+    assert.equal(rec.name, 'recording.webm');
+    assert.equal(rec.kind === 'embedded' && embeddedBytes(rec)?.toString(), 'fake-webm');
+    const recCard = fileCard(ctx, rec, 0);
+    assert.equal(recCard.video, 'vscode');
+    assert.equal(recCard.icon, 'device-camera-video');
+    assert.equal(embedded(undefined, 'video/quicktime').name, 'resource.mov');
+    assert.equal(fileCard(ctx, embedded(undefined, 'video/quicktime'), 0).video, 'external');
+    assert.equal(embedded('file:///v/run.command', 'video/quicktime').name, 'run.command.mov');
+    assert.equal(
+      embedded('file:///v/clip.mp4', 'video/mp4').name,
+      'clip.mp4',
+      'no second extension',
+    );
+    assert.equal(
+      embedded('file:///v/clip.mov', 'video/mp4').name,
+      'clip.mov',
+      'a video name is kept',
+    );
+
+    // The webview may ask for the new action.
+    assert.equal(
+      parseWebviewMessage({
+        type: 'fileAction',
+        itemId: 'i',
+        index: 0,
+        ref: 'r',
+        action: 'openDefault',
+      })?.type,
+      'fileAction',
+    );
+  });
+
   test('safe file names for temporary copies and Save As', () => {
     assert.equal(safeFileName('../../etc/passwd'), 'passwd');
     assert.equal(safeFileName('a:b?.png'), 'a_b_.png');

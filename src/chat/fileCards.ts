@@ -183,7 +183,7 @@ export function fileSource(block: unknown): FileSource | undefined {
       const resMime = str(res['mimeType']) ?? mimeType;
       return {
         kind: 'embedded',
-        name: (uri && baseName(uri)) || 'resource',
+        name: embeddedVideoName((uri && baseName(uri)) || 'resource', resMime),
         mimeType: resMime,
         text,
         data: blob,
@@ -264,6 +264,52 @@ const PLAIN_TEXT = /\.(txt|text|log|csv|tsv|diff|patch|ini|cfg|conf|properties)$
 const HTML = /\.html?$/i;
 /** SVG is not previewed as text or rendered (left out of #243). */
 const NOT_PREVIEWED = /\.svg$/i;
+
+/**
+ * Video and recordings (#189), by extension: VS Code's built-in video preview plays mp4 and webm; mov and m4v often
+ * use codecs it cannot play, so their cards also open in the system's default app.
+ */
+const VIDEO_TYPES: Readonly<Record<string, { mimeType: string; player: VideoPlayer }>> = {
+  mp4: { mimeType: 'video/mp4', player: 'vscode' },
+  webm: { mimeType: 'video/webm', player: 'vscode' },
+  mov: { mimeType: 'video/quicktime', player: 'external' },
+  m4v: { mimeType: 'video/x-m4v', player: 'external' },
+};
+
+/** Where a video plays (#189): VS Code's built-in preview, or the system's default app. */
+export type VideoPlayer = 'vscode' | 'external';
+
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
+}
+
+/** The video extension for a MIME type (#189), e.g. `video/quicktime` → `mov`; undefined for others. */
+function videoExtensionForMime(mimeType: string | undefined): string | undefined {
+  const mime = mimeType?.toLowerCase();
+  return Object.keys(VIDEO_TYPES).find((ext) => VIDEO_TYPES[ext]?.mimeType === mime);
+}
+
+/** The video type of a file name (#189): mp4, webm, mov, m4v; undefined for other names. */
+export function videoTypeForName(
+  name: string,
+): { mimeType: string; player: VideoPlayer } | undefined {
+  return VIDEO_TYPES[extensionOf(name)];
+}
+
+/** Whether a source is a video (#189): a video extension, or any `video/*` MIME type. */
+function isVideo(name: string, mimeType: string | undefined): boolean {
+  return videoTypeForName(name) !== undefined || !!mimeType?.toLowerCase().startsWith('video/');
+}
+
+/**
+ * The name embedded video is written under (#189): a known video MIME type adds its extension when the name has no
+ * video extension, so VS Code picks its video preview and the default app is only ever offered for real video names.
+ */
+function embeddedVideoName(name: string, mimeType: string | undefined): string {
+  const ext = videoExtensionForMime(mimeType);
+  return ext && !videoTypeForName(name) ? `${name}.${ext}` : name;
+}
 /**
  * Files that usually hold secrets keep only the card, so nothing shows on screen without a click (#241 review):
  * `.env` and `*.env*`, `.envrc`, package-manager and netrc credentials, `credentials*`, keys and certificates.
@@ -356,6 +402,7 @@ function iconFor(source: FileSource): string {
   if (source.kind === 'remote' || source.kind === 'link') return 'link-external';
   const { name, mimeType } = source;
   if (imageType(name, mimeType) || mimeType?.startsWith('image/')) return 'file-media';
+  if (isVideo(name, mimeType)) return 'device-camera-video';
   if (isMarkdown(name, mimeType)) return 'markdown';
   if (mimeType === 'application/pdf' || /\.pdf$/i.test(name)) return 'file-pdf';
   if (CODE.test(name)) return 'file-code';
@@ -452,13 +499,20 @@ export function fileSourceRef(source: FileSource): string {
 
 /** The card for a file block (#187); `index` is its position among its item's cards. */
 export function fileCard(ctx: FileCardContext, source: FileSource, index: number): FileCardView {
+  // A local or embedded video (#189) shows its type even when the agent sent none, and says where it plays.
+  const video =
+    source.kind === 'file' || source.kind === 'embedded'
+      ? videoTypeForName(source.name)
+      : undefined;
+  const mimeType = source.mimeType ?? video?.mimeType;
   const base = {
     index,
     ref: fileSourceRef(source),
     name: source.name,
     source: source.kind,
     icon: iconFor(source),
-    ...(source.mimeType ? { mimeType: source.mimeType } : {}),
+    ...(mimeType ? { mimeType } : {}),
+    ...(video ? { video: video.player } : {}),
   };
   const markdown =
     source.kind !== 'remote' && source.kind !== 'link' && isMarkdown(source.name, source.mimeType);

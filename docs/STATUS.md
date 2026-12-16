@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-15 — Video file cards (chat spec §2; #189)
+
+- Chat spec §2 file cards: new "Video and recordings" bullet (video icon and type, VS Code's video preview for mp4
+  and webm, Open in Default App for mov and m4v, an extension added to embedded video names).
+
 ### 2026-12-15 — Speed in the header and row; prompt suggestions (overview §3.1, §3.3, §6.1, §6.3; chat spec §2; #88)
 
 - Verified 2026-12-15: `@agentclientprotocol/codex-acp` 2.16.0 exposes speed as `fast-mode` (select `off` / `fast` /
@@ -662,6 +667,32 @@ above are deliberate policy, not suppressions.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #189 — Chat: file cards for video and screen/browser recordings ✅
+
+Branch: `feat/189-video-cards`. Decisions (user, recorded in #189 on 2026-12-15): unblocked and designed generically
+(Antigravity's real recording format is still unverified: the #9 probe could not run its browser subagent); card
+only, no player in the chat; `.mp4`, `.webm`, `.mov`, `.m4v` and `video/*`; embedded video opens from a temporary
+file, and mov/m4v also open in the system's default app.
+
+- **Cards (`src/chat/fileCards.ts`):** `videoTypeForName` maps the four extensions to a MIME type and where they play
+  (`vscode`: mp4, webm, the ones VS Code's `vscode.videoPreview` editor claims; `external`: mov, m4v). Local and
+  embedded video cards get the `device-camera-video` icon, the MIME type from the name when the agent sent none, and
+  `FileCardView.video`. Any `video/*` MIME type gets the icon, but only a video name gets `video` (and so the default
+  app). Video is never inline, so it is never flagged "Too large to show". Embedded `resource` blobs with a known
+  video MIME type and no video extension get one (`embeddedVideoName`), so the temporary file opens as video.
+- **Actions:** new `openDefault` ("Open in Default App", `play` icon), first on `external` cards and run by the name.
+  The host (`src/chat/fileActions.ts`) treats it like Open (outside-folder confirmation, symlink re-check) and hands
+  the file to the system only when its name has a video extension, whatever the webview asked; embedded video is
+  written to the private temporary folder first.
+- **Implementation choice:** the system hand-off is `Prompter.openInDefaultApp` (`vscode.env.openExternal` on a
+  `file:` URI), so tests script it like the save dialog and never launch a player.
+- **Not done:** a `resource_link` with a video MIME type but no video extension in its name gets the icon only;
+  Open then shows VS Code's binary-file editor (VS Code picks the video preview by file name).
+- **Tests:** unit (`test/unit/fileCards.test.ts`: icon, type, player, disguised names, animated images, remote
+  links, embedded names, the new action message); integration (`test/integration/chatFiles.test.ts`, mock scenario
+  `files-video-v1`: mp4 opens in `vscode.videoPreview`, an embedded webm recording previews from its temporary file,
+  mov goes to the (scripted) default app, Save As for the file and the recording).
 
 ## #133 — Prompt Library: small follow-ups from the #131 review ✅
 

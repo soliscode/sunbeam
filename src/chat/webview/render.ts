@@ -65,6 +65,7 @@ function imageElement(ctx: RenderContext, view: ImageView): HTMLElement {
 
 /** A file card's actions (#187), by source: label and codicon, in toolbar order. */
 const FILE_ACTIONS: Record<FileCardAction, { icon: string; label: string }> = {
+  openDefault: { icon: 'play', label: 'Open in Default App' },
   preview: { icon: 'open-preview', label: 'Preview' },
   open: { icon: 'go-to-file', label: 'Open in Editor' },
   openSide: { icon: 'split-horizontal', label: 'Open to the Side' },
@@ -80,13 +81,24 @@ function fileActions(
 ): { action: FileCardAction; label: string; icon: string }[] {
   const pick = (...actions: FileCardAction[]) =>
     actions.map((a) => ({ action: a, ...FILE_ACTIONS[a] }));
+  // Video VS Code may not play (mov, m4v) opens in the system's default app first (#189).
+  const external: FileCardAction[] = card.video === 'external' ? ['openDefault'] : [];
   switch (card.source) {
     case 'file':
       return card.missing
         ? pick('copyPath')
-        : pick('preview', 'open', 'openSide', 'saveAs', 'revealExplorer', 'revealOs', 'copyPath');
+        : pick(
+            ...external,
+            'preview',
+            'open',
+            'openSide',
+            'saveAs',
+            'revealExplorer',
+            'revealOs',
+            'copyPath',
+          );
     case 'embedded':
-      return card.unavailable ? [] : pick('preview', 'open', 'openSide', 'saveAs');
+      return card.unavailable ? [] : pick(...external, 'preview', 'open', 'openSide', 'saveAs');
     case 'remote':
       return [
         { action: 'open', icon: 'link-external', label: 'Open in Browser' },
@@ -99,14 +111,17 @@ function fileActions(
 
 /**
  * A file the agent returned (#187): icon, name, size and type, a thumbnail for images, inline text for small
- * embedded text, and its actions. The name runs the first action (Preview, or Open for links).
+ * embedded text, and its actions. The name runs the first action (Open in Default App for mov/m4v video, #189;
+ * else Preview, or Open for links).
  */
 function fileCardElement(ctx: RenderContext, itemId: string, card: FileCardView): HTMLElement {
   const post = (action: FileCardAction) => {
     ctx.post({ type: 'fileAction', itemId, index: card.index, ref: card.ref, action });
   };
   const actions = fileActions(card);
-  const first = actions.find((a) => a.action === 'preview' || a.action === 'open');
+  const first = actions.find(
+    (a) => a.action === 'openDefault' || a.action === 'preview' || a.action === 'open',
+  );
   const facts = [
     card.bytes === undefined ? '' : formatBytes(card.bytes),
     card.mimeType ?? '',

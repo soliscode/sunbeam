@@ -268,6 +268,11 @@ export interface FileCardView {
   bytes?: number | undefined;
   /** Markdown: Preview opens the Markdown preview. */
   markdown?: boolean | undefined;
+  /**
+   * A video (#189, by its name): `vscode` plays in VS Code's video preview (mp4, webm); `external` also offers Open in
+   * Default App (mov, m4v), which is then the card's first action.
+   */
+  video?: 'vscode' | 'external' | undefined;
   /** A local file outside the session's folders: opening it asks first, and no thumbnail is read. */
   outside?: boolean | undefined;
   /** A local file that is gone (moved or deleted). */
@@ -306,7 +311,14 @@ export interface MessageFile {
 }
 
 export type FileCardAction =
-  'preview' | 'open' | 'openSide' | 'saveAs' | 'revealExplorer' | 'revealOs' | 'copyPath';
+  | 'openDefault'
+  | 'preview'
+  | 'open'
+  | 'openSide'
+  | 'saveAs'
+  | 'revealExplorer'
+  | 'revealOs'
+  | 'copyPath';
 
 export type ChatItem = { id: string } &
   /** `steered`: sent into the running turn (#84). */

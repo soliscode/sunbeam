@@ -51,6 +51,7 @@ markdownlint
 mathml
 mfrac
 modelcontextprotocol
+msvideo
 netrc
 nohup
 nounsanitized
@@ -66,6 +67,7 @@ pgpass
 pipenv
 prec
 pypirc
+quicktime
 qwen
 reparent
 reparenting
