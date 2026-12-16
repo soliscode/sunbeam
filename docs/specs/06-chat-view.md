@@ -209,6 +209,16 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     on it (confirms opening it, or Save As); from then on (per path, for the window) it is checked like a file
     inside. Opening asks before the file system is touched; a path inside the roots is re-checked with symlinks
     resolved before opening.
+  - Video and recordings (#189): a video icon on local and embedded files with a video extension (`.mp4`, `.webm`,
+    `.mov`, `.m4v`; the MIME type is shown from the name when the agent sent none) or a `video/*` MIME type. No
+    player in the chat: Preview and Open play mp4 and webm in VS Code's built-in video preview. `.mov` and `.m4v`
+    cards also offer Open in Default App (the system's player; the name runs it), which the host allows only for
+    regular files whose own name and symlink-resolved name both have one of the four video extensions, hands the
+    resolved path to the system, and refuses in remote windows (where cards do not offer it). A local file's type is
+    judged by its own file name, not the agent's title; a file sent as `audio/*` is not video; MIME parameters
+    (`; codecs=…`) are ignored. Embedded video with a known video MIME type but no video extension in its name gets
+    one (`recording` + `video/webm` → `recording.webm`) so its temporary file opens as video. Animated GIF and WebP
+    stay images.
   - Inline limit: `sunbeam.chat.inlineContentLimit` (MB, default 5, the #59 image limit, measured as base64). Larger
     images get no thumbnail and larger embedded text is not shown inline; the card is flagged "Too large to show" and
     keeps its actions. Only such cards are flagged: an image inside the session's folders, embedded image data or

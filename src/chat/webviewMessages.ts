@@ -22,6 +22,7 @@ import {
 } from './webview/promptEditorProtocol';
 
 const FILE_CARD_ACTIONS: ReadonlySet<FileCardAction> = new Set<FileCardAction>([
+  'openDefault',
   'preview',
   'open',
   'openSide',
