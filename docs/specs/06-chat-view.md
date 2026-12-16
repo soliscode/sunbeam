@@ -84,7 +84,18 @@ transcript items link out to files, per-edit diffs and other sessions' chats.
     to the whole history of every open chat.
   - Plan snapshot cards when plans change (collapsed by default; latest expanded). Hidden with the plan toggle (#122).
   - `session_message` items: "↘ from \<sender title>" / "↗ to \<recipient title>" with a link to the
-    other session's chat; subagent announcements: "Started subagent \<title>" with link.
+    other session's chat. Messages between the session and one of its subagents go in that subagent's card instead.
+  - Subagent cards (#260), one per subagent the session announced, built on the same collapsible as tool calls and
+    **collapsed by default**. Summary: the subagent's state icon (as in the Sessions panel), "Subagent \<title>" (the
+    title links to its chat), and its state, tool-call count and changed-file count. Expanded: its role
+    (`description`), its prompt (the first message the session sent it, collapsed), the files it changed, and its
+    result (the last message it sent the session, else its last agent message). No transcript inline. Open state is
+    kept like a card's (across re-renders, reset on reopen). While the subagent or a subagent of it waits for input,
+    the card opens, unless the user toggled it by hand.
+  - Claude Agent `Agent`/`Task` tool cards (#260): when the adapter shows the launching call instead of an ACP
+    subagent, tool calls with `_meta.claudeCode.parentToolUseId` naming a shown call nest inside its card (to any
+    depth, collapsed like any card), and its summary counts them. A call whose parent is not shown, or whose
+    parents form a cycle, stays at the top.
   - Notices and compaction status lines; errors and stop reasons (`max_tokens`, `refusal`, …).
   - Walkthrough card (#73) after the last item of each turn that changed files, ran commands or completed plan
     steps, built only from what the session recorded (nothing is asked of the agent). It also shows for cancelled or

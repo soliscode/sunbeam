@@ -396,7 +396,8 @@ action.
   archived, including on its subagent tabs, #200); one panel per session id; reused if open.
 - Renders: user messages, agent messages (markdown, sanitized), collapsible thoughts, tool calls
   (title, kind icon, status, collapsible content incl. diffs and terminal output), plan snapshots,
-  `session_message` (parent↔child) as distinct "message from \<title>" items, notices/compaction.
+  `session_message` (parent↔child) as distinct "message from \<title>" items, notices/compaction. Subagents show as
+  collapsible cards, collapsed by default, that hold the messages between parent and child (#260; chat spec §2).
 - **Links out:** tool-call `locations` → open file at line; diff content → diff of that single edit
   (`oldText`/`newText` as virtual docs); subagent spawn/message → that subagent's chat tab.
   Links post a message to the extension, which calls `LinkService` (never open URIs from the webview).

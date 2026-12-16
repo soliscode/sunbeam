@@ -67,6 +67,25 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-16 — Collapsible subagent cards (overview §6.3; chat spec §2; #260)
+
+- Decisions (user, on #260): the expanded card shows a summary (role, state, tool-call count, changed files, prompt,
+  result), not the child's transcript; it covers ACP subagents and Claude Agent's `Agent`/`Task` cards; its open state
+  lasts for the webview only; it opens while the subagent waits for input unless the user toggled it.
+- Verified 2026-12-16 in `@agentclientprotocol/claude-agent-acp` 0.118.0: with the client's `subagents` capability
+  (Sunbeam advertises it), the adapter hides the `Agent`/`Task` call and sends `subagent_update` plus two
+  `session_message`s in the parent (the prompt and the child's reply). Those messages took the room in the parent
+  chat; they now go in the subagent's card. The `Agent`/`Task` call is shown only as a fallback (a child never
+  announced, a forked skill's call) or by older adapters, whose children's calls carry
+  `_meta.claudeCode.parentToolUseId`; those nest in the card.
+- `ToolCall.parentToolCallId` keeps the first reported parent (progress updates without `_meta` keep it). The parent
+  chat now re-renders on a subagent's tool-call, file and transcript changes too (and on a nested subagent's state).
+- Implementation choices: the card's changed files are labels with the path on hover, not links (the child's chat
+  has the links). Once the card opens for a waiting subagent it stays open after the wait ends, until the user
+  closes it.
+- Tests: unit `subagentCards.test.ts`; integration `chat.test.ts` (collapsed default, toggle across re-renders,
+  auto-open while waiting, the user's choice wins); mock `chat-v1` sends the prompt as a `session_message`.
+
 ### 2026-12-16 — Browser tools: the VS Code settings that withhold them (overview §8; #268)
 
 - Verified 2026-12-16 in VS Code 1.151 (`workbench.desktop.main.js`): `browserView.chatAgentTools` registers the
