@@ -894,6 +894,9 @@ export class SessionStore {
         const tc = mergeToolCall(e.replace ? undefined : existing, e.toolCallId, e.patch);
         // Measured by the client, not reported by the agent: a full replacement keeps it.
         if (existing?.shellChanges && !tc.shellChanges) tc.shellChanges = existing.shellChanges;
+        // #260: an update can lose its parent (a progress update without `_meta`); the first one names it.
+        if (existing?.parentToolCallId && !tc.parentToolCallId)
+          tc.parentToolCallId = existing.parentToolCallId;
         node.toolCalls.set(e.toolCallId, tc);
         if (!existing) this.pushTranscript(node, { kind: 'toolCall', toolCallId: e.toolCallId });
         const filesChanged = this.tracker(id)?.onToolCall(tc) ?? false;
@@ -1560,6 +1563,7 @@ function mergeToolCall(prev: ToolCall | undefined, toolCallId: string, p: ToolCa
     content: p.content === undefined ? base.content : (p.content ?? []),
     locations: p.locations === undefined ? base.locations : (p.locations ?? []),
     canCancel: applyPatch(base.canCancel, p.canCancel),
+    parentToolCallId: p.parentToolCallId ?? base.parentToolCallId,
   };
   if ('rawInput' in p) tc.rawInput = p.rawInput ?? undefined;
   if ('rawOutput' in p) tc.rawOutput = p.rawOutput ?? undefined;

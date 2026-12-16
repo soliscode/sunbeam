@@ -292,6 +292,11 @@ export interface ToolCall {
   canCancel?: boolean | undefined;
   /** Files a shell command changed (#112), measured by the client around an `execute` tool call. */
   shellChanges?: ShellChanges | undefined;
+  /**
+   * The tool call this call was made in (#260): Claude Agent's `_meta.claudeCode.parentToolUseId`, the `Agent`/`Task`
+   * call of the subagent that made it, when the adapter shows that call instead of an ACP subagent.
+   */
+  parentToolCallId?: string | undefined;
 }
 
 /** A file an `execute` tool call changed (#112). */

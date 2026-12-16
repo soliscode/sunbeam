@@ -52,7 +52,16 @@ function toolCallPatch(u: Raw): ToolCallPatch {
   };
   if ('rawInput' in u) patch.rawInput = u['rawInput'];
   if ('rawOutput' in u) patch.rawOutput = u['rawOutput'];
+  const parent = parentToolUseId(u['_meta']);
+  if (parent) patch.parentToolCallId = parent;
   return patch;
+}
+
+/** Claude Agent (#260): `_meta.claudeCode.parentToolUseId`, the `Agent`/`Task` call a subagent's update belongs to. */
+function parentToolUseId(meta: unknown): string | undefined {
+  const claude = isRecord(meta) ? meta['claudeCode'] : undefined;
+  const id = isRecord(claude) ? claude['parentToolUseId'] : undefined;
+  return typeof id === 'string' && id !== '' ? id : undefined;
 }
 
 /**

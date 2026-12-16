@@ -25,6 +25,8 @@ export interface ToolCallPatch {
   rawInput?: unknown;
   rawOutput?: unknown;
   canCancel?: Patch<boolean> | undefined;
+  /** Set once (#260): a later update without it keeps it. */
+  parentToolCallId?: string | undefined;
 }
 
 export interface SubagentPatch {
