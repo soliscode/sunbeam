@@ -693,6 +693,19 @@ file, and mov/m4v also open in the system's default app.
   links, embedded names, the new action message); integration (`test/integration/chatFiles.test.ts`, mock scenario
   `files-video-v1`: mp4 opens in `vscode.videoPreview`, an embedded webm recording previews from its temporary file,
   mov goes to the (scripted) default app, Save As for the file and the recording).
+- **Review committee fixes (Claude, Antigravity, Codex reviewers):**
+  - Open in Default App resolved symlinks: a `clip.mov` link to `run.command` was handed to the system, which opens
+    the target by its type. The host now requires a video name on both the link and `fs.realpath`, a regular file,
+    and passes the resolved path.
+  - `VIDEO_TYPES` is a `Map`: `x.constructor` / `x.__proto__` found `Object` members and passed the host's check.
+  - A local file's type comes from its own name (`path.basename`), not the agent's `title`.
+  - MIME parameters (`video/webm; codecs=vp9`) are dropped before matching; dotfiles (`.mov`) have no extension;
+    embedded names are made safe (`safeFileName`) before the extension is added.
+  - `audio/*` files are not video (`voice.webm`; audio cards are #188).
+  - Remote windows (`vscode.env.remoteName`): cards offer no Open in Default App (`ChatContext.remoteWindow`) and the
+    host refuses it, since the system would open a path on the local machine.
+  - Tests: a unit test for each case; the integration test adds a `trap.mov` symlink to a script, which never reaches
+    the (scripted) default app.
 
 ## #133 — Prompt Library: small follow-ups from the #131 review ✅
 

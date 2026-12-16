@@ -364,16 +364,23 @@ html { contain: none !important; overflow: visible !important; position: fixed !
     const clip = path.join(fixture, 'clip.mov');
     await fs.writeFile(demo, 'not really mp4');
     await fs.writeFile(clip, 'not really mov');
+    // Review: a video-named symlink to a program must never reach the system's opener.
+    const program = path.join(fixture, 'run.command');
+    const trap = path.join(fixture, 'trap.mov');
+    await fs.writeFile(program, '#!/bin/sh\necho should not run\n', { mode: 0o755 });
+    await fs.rm(trap, { force: true });
+    await fs.symlink(program, trap);
     const id = (await api.sessions.startSession(VIDEO_HARNESS, workspace)).id;
     api.chat.open(id);
     await waitFor(() => rendered(id)?.composerEnabled === true, 10_000, 'composer ready');
     await api.sessions.prompt(id, 'show the recording');
-    await waitFor(() => cards(id).length === 3, 10_000, 'three video cards');
+    await waitFor(() => cards(id).length === 4, 10_000, 'four video cards');
     assert.deepEqual(
       cards(id).map((c) => [c.name, c.source]),
       [
         ['demo.mp4', 'file'],
         ['clip.mov', 'file'],
+        ['trap.mov', 'file'],
         ['recording.webm', 'embedded'],
       ],
     );
@@ -432,9 +439,12 @@ html { contain: none !important; overflow: visible !important; position: fixed !
     );
 
     // mov goes to the system's default app (scripted: nothing is launched).
+    // The symlink is refused (its target is no video); the real mov goes by its resolved path.
+    await click(id, 'trap.mov', 'openDefault');
     await click(id, 'clip.mov', 'openDefault');
     await waitFor(() => prompter.openedInDefaultApp.length === 1, 10_000, 'default app');
-    assert.deepEqual(prompter.openedInDefaultApp, [clip]);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(prompter.openedInDefaultApp, [await fs.realpath(clip)]);
 
     // Save As: the local file and the embedded recording.
     const savedDemo = path.join(tmp, 'saved-demo.mp4');

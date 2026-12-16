@@ -25,6 +25,7 @@ import {
   PreviewBudget,
   previewKind,
   safeFileName,
+  videoTypeForName,
   writeEmbedded,
 } from '../../src/chat/fileCards';
 import { blockBoundary } from '../../src/chat/webview/textSplit';
@@ -640,6 +641,57 @@ suite('File cards (#187)', () => {
       })?.type,
       'fileAction',
     );
+  });
+
+  test('video cards (#189 review): own names, prototype keys, MIME parameters, dotfiles, audio, remote', () => {
+    const ctx = { roots: ['/repo'], limitBytes: 1000, facts: facts({}) };
+    const titled = (file: string, title: string, mimeType?: string) =>
+      fileSource({
+        type: 'resource_link',
+        uri: `file:///repo/${file}`,
+        name: file,
+        title,
+        ...(mimeType ? { mimeType } : {}),
+      })!;
+    // A local file is judged by its own name, not the agent's title.
+    const rec = fileCard(ctx, titled('clip.mov', 'Screen recording'), 0);
+    assert.equal(rec.name, 'Screen recording');
+    assert.equal(rec.video, 'external');
+    assert.equal(rec.icon, 'device-camera-video');
+    assert.equal(rec.mimeType, 'video/quicktime');
+    const fake = fileCard(ctx, titled('notes.bin', 'demo.mov'), 0);
+    assert.equal(fake.video, undefined);
+    assert.equal(fake.icon, 'file');
+    // Names that are object keys are not video types.
+    for (const name of ['x.constructor', 'x.__proto__', 'x.toString', 'x.hasOwnProperty'])
+      assert.equal(videoTypeForName(name), undefined, name);
+    // Dotfiles have no extension.
+    assert.equal(videoTypeForName('.mov'), undefined);
+    assert.equal(videoTypeForName('a.mov')?.player, 'external');
+    // MIME parameters are ignored; embedded names are made safe before the extension is added.
+    const blob = Buffer.from('x').toString('base64');
+    const embedded = (uri: string | undefined, mimeType: string) =>
+      fileSource({ type: 'resource', resource: { ...(uri ? { uri } : {}), mimeType, blob } })!;
+    assert.equal(embedded('file:///v/recording', 'video/webm; codecs=vp9').name, 'recording.webm');
+    assert.equal(embedded('file:///v/rec', ' Video/MP4 ;codecs="avc1"').name, 'rec.mp4');
+    assert.equal(embedded('file:///v/.mov', 'video/quicktime').name, 'mov.mov');
+    assert.equal(fileCard(ctx, embedded('file:///v/.mov', 'video/quicktime'), 0).video, 'external');
+    assert.equal(
+      fileCard(ctx, embedded('file:///v/x.constructor', 'video/quicktime'), 0).name,
+      'x.constructor.mov',
+    );
+    // Audio sent as audio is not video (#188).
+    const voice = fileCard(ctx, titled('voice.webm', 'voice.webm', 'audio/webm'), 0);
+    assert.equal(voice.video, undefined);
+    assert.notEqual(voice.icon, 'device-camera-video');
+    assert.equal(
+      fileCard(ctx, titled('v.webm', 'v.webm', 'video/webm; codecs=vp9'), 0).video,
+      'vscode',
+    );
+    // A remote window offers no default app.
+    const remote = fileCard({ ...ctx, remoteWindow: true }, titled('clip.mov', 'clip.mov'), 0);
+    assert.equal(remote.video, 'vscode');
+    assert.equal(remote.icon, 'device-camera-video');
   });
 
   test('safe file names for temporary copies and Save As', () => {

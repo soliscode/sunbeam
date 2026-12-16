@@ -1258,6 +1258,7 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
         },
       images,
       fileFacts,
+      remoteWindow: vscode.env.remoteName !== undefined,
       get inlineLimitMb() {
         return vscode.workspace
           .getConfiguration('sunbeam')

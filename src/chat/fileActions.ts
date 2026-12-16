@@ -185,13 +185,20 @@ async function embeddedAction(
 }
 
 /**
- * Opens a video in the system's default app (#189). Only video file names (mp4, webm, mov, m4v) are handed to the
- * system, whatever the webview asked: another name could run as a program.
+ * Opens a video in the system's default app (#189). Only regular files whose own name and resolved name are video
+ * names (mp4, webm, mov, m4v) are handed to the system, whatever the webview asked, and by the resolved path: the
+ * system follows a symlink and would open or run its target by the target's type (`clip.mov` → `run.command`,
+ * review). Refused in remote windows, where the system would open a path on the local machine.
  */
 async function openInDefaultApp(host: FileActionHost, file: string): Promise<void> {
+  if (vscode.env.remoteName !== undefined)
+    throw new Error('the default app is not available in a remote window');
   if (!videoTypeForName(path.basename(file)))
     throw new Error('only video files open in the default app');
-  await host.prompter.openInDefaultApp(file);
+  const real = await fs.realpath(file);
+  if (!videoTypeForName(path.basename(real)) || !(await fs.stat(real)).isFile())
+    throw new Error('only video files open in the default app');
+  await host.prompter.openInDefaultApp(real);
 }
 
 /** Save As: VS Code's save dialog, starting in the session's folder; it confirms before replacing a file. */

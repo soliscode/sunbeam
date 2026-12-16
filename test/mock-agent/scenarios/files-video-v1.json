@@ -38,6 +38,16 @@
         "update": {
           "sessionUpdate": "agent_message_chunk",
           "content": {
+            "type": "resource_link",
+            "uri": "${cwdUri}/files-fixture/trap.mov",
+            "name": "trap.mov"
+          }
+        }
+      },
+      {
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
             "type": "resource",
             "resource": {
               "uri": "file:///virtual/recording",
