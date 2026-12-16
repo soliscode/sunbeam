@@ -2025,7 +2025,8 @@ function reportRendered(): void {
               expanded:
                 el.dataset['kind'] === 'tool' ||
                 el.dataset['kind'] === 'walkthrough' ||
-                el.dataset['kind'] === 'plan'
+                el.dataset['kind'] === 'plan' ||
+                el.dataset['kind'] === 'subagent'
                   ? (el.querySelector<HTMLDetailsElement>(':scope > .card > details')?.open ??
                     false)
                   : el.dataset['kind'] === 'elicitation'

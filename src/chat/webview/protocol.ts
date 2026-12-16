@@ -349,6 +349,11 @@ export type ChatItem = { id: string } &
         blocks: ToolBlock[];
         locations: ChatLocation[];
         canCancel: boolean;
+        /**
+         * Claude Agent's `Agent`/`Task` call (#260): the tool calls its subagent made, shown inside this card. Absent
+         * when it has none.
+         */
+        nested?: Extract<ChatItem, { kind: 'tool' }>[] | undefined;
       }
     | {
         kind: 'plan';
@@ -366,7 +371,27 @@ export type ChatItem = { id: string } &
         otherTitle: string;
         text: string;
       }
-    | { kind: 'subagent'; childId: string; title: string }
+    | {
+        /**
+         * A subagent of this node (#260): a card, collapsed by default, that opens while the subagent waits for input.
+         * It holds the messages between this node and the subagent (its prompt and its result), not the chat.
+         */
+        kind: 'subagent';
+        childId: string;
+        title: string;
+        /** The subagent's state, as the Sessions panel shows it. */
+        status: { icon: string; color: string; label: string };
+        /** It or a subagent of it waits for the user's input. */
+        waiting: boolean;
+        description?: string | undefined;
+        toolCalls: number;
+        /** Files the subagent changed, relative to the working directory. */
+        files: { label: string; path: string }[];
+        /** The first message this node sent it. */
+        prompt?: string | undefined;
+        /** The last message it sent this node, else its last agent message. */
+        result?: string | undefined;
+      }
     | { kind: 'notice'; severity: string; title: string; description?: string | undefined }
     | {
         kind: 'compaction';

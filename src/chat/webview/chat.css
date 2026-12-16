@@ -361,6 +361,20 @@ code {
   margin-top: 2px;
 }
 
+/* A subagent (#260): collapsed like a tool call; a yellow left edge while it waits for input. */
+.card.subagent.waiting {
+  border-left: 3px solid var(--vscode-charts-yellow);
+}
+
+.card.subagent > .collapsible > summary > .subagent-state {
+  margin-right: 2px;
+}
+
+/* The calls an Agent/Task call's subagent made (#260), inside its card. */
+.nested-tools > .card {
+  margin: 4px 0 0;
+}
+
 /* Review findings (#82): a card per finding, its severity on a colored badge and left edge. */
 .card.finding {
   margin: 6px 0;
@@ -452,6 +466,7 @@ code {
 /* Tool calls blend with the chat: its background, outlined in the theme's panel border (#57). Answered
    permission requests look the same (#162). */
 .card.tool,
+.card.subagent,
 .card.permission.answered {
   background: var(--vscode-editor-background);
   border-color: var(

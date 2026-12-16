@@ -628,11 +628,86 @@ function toolCard(ctx: RenderContext, item: Extract<ChatItem, { kind: 'tool' }>)
     body.push(locs);
   }
   for (const block of item.blocks) body.push(toolBlock(ctx, item.id, item.toolCallId, block));
+  // #260: an `Agent`/`Task` call holds the calls its subagent made, each collapsed in turn.
+  if (item.nested?.length) {
+    summary.splice(
+      3,
+      0,
+      h('span', { class: 'muted nested-count' }, ` · ${plural(item.nested.length, 'tool call')}`),
+    );
+    body.push(h('div', { class: 'nested-tools' }, ...item.nested.map((n) => toolCard(ctx, n))));
+  }
   // Collapsed by default (#30): the summary shows kind, title and status; the user opens what they want to see.
   return h(
     'div',
     { class: `card tool tool-${item.status}` },
     collapsible(ctx, `${item.id}/body`, false, summary, body),
+  );
+}
+
+function plural(n: number, one: string): string {
+  return `${n} ${n === 1 ? one : `${one}s`}`;
+}
+
+/**
+ * A subagent (#260): collapsed by default to its state, title (the link to its chat) and tool-call count; open, its
+ * role, prompt, changed files and result. It opens while the subagent waits for input, unless the user toggled it.
+ */
+function subagentCard(
+  ctx: RenderContext,
+  item: Extract<ChatItem, { kind: 'subagent' }>,
+): HTMLElement {
+  const a = link(
+    item.title,
+    () => {
+      ctx.post({ type: 'openChat', sessionId: item.childId });
+    },
+    "Open the subagent's chat",
+  );
+  a.setAttribute('data-action', 'open-subagent');
+  const state = icon(item.status.icon, 'subagent-state');
+  state.style.color = themeColor(item.status.color);
+  state.title = item.status.label;
+  const counts = [
+    item.status.label,
+    item.toolCalls ? plural(item.toolCalls, 'tool call') : '',
+    item.files.length ? `${plural(item.files.length, 'file')} changed` : '',
+  ].filter(Boolean);
+  const summary: (Node | string)[] = [
+    state,
+    ' ',
+    icon('hubot'),
+    ' Subagent ',
+    a,
+    h('span', { class: 'muted subagent-counts' }, ` · ${counts.join(' · ')}`),
+  ];
+  const body: (Node | string)[] = [];
+  if (item.description)
+    body.push(h('div', { class: 'muted subagent-description' }, item.description));
+  if (item.prompt)
+    body.push(
+      collapsible(
+        ctx,
+        `${item.id}/prompt`,
+        false,
+        [h('strong', {}, 'Prompt')],
+        [md(ctx, item.prompt)],
+      ),
+    );
+  if (item.files.length)
+    body.push(
+      walkthroughSection(
+        'Files changed',
+        item.files.map((f) => h('li', { title: f.path }, icon('diff'), ' ', f.label)),
+      ),
+    );
+  if (item.result)
+    body.push(h('div', { class: 'walkthrough-heading' }, 'Result'), md(ctx, item.result));
+  if (!body.length) body.push(h('div', { class: 'muted' }, 'Nothing reported yet.'));
+  return h(
+    'div',
+    { class: `card subagent${item.waiting ? ' waiting' : ''}` },
+    collapsible(ctx, `${item.id}/subagent`, item.waiting, summary, body),
   );
 }
 
@@ -1374,14 +1449,9 @@ export function renderItem(ctx: RenderContext, item: ChatItem): HTMLElement {
         md(ctx, item.text),
       );
       break;
-    case 'subagent': {
-      const a = link(item.title, () => {
-        ctx.post({ type: 'openChat', sessionId: item.childId });
-      });
-      a.setAttribute('data-action', 'open-subagent');
-      el = h('div', { class: 'status-line' }, icon('hubot'), ' Started subagent ', a);
+    case 'subagent':
+      el = subagentCard(ctx, item);
       break;
-    }
     case 'files':
       el = h(
         'div',

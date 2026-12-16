@@ -358,6 +358,64 @@ suite('Chat view (integration)', function () {
     }
   });
 
+  test('a subagent is a card, collapsed by default, that toggles and keeps its state (#260)', async () => {
+    api.chat.open(sessionId);
+    const card = () => items().find((i) => i.kind === 'subagent' && i.text.includes('Helper'));
+    await waitFor(() => card() !== undefined, 10_000, 'subagent card');
+    assert.equal(card()?.expanded, false, 'collapsed by default');
+    assert.ok(
+      !items().some((i) => i.kind === 'sessionMessage'),
+      'the prompt to the subagent is in its card, not the chat',
+    );
+    await click('[data-kind="subagent"] summary');
+    await waitFor(() => card()?.expanded === true, 5000, 'expanded');
+    assert.match(card()?.text ?? '', /Looks things up/);
+    assert.match(card()?.text ?? '', /Look up the docs/);
+    assert.match(card()?.text ?? '', /helper reporting/, 'its last message as the result');
+    // A transcript update re-renders the chat; the card stays open, then closes on a click.
+    api.store.apply(sessionId, [
+      { type: 'MessageUpsert', role: 'agent', messageId: 'after-260', text: 'After the subagent' },
+    ]);
+    await waitFor(() => text().includes('After the subagent'), 5000, 'transcript update');
+    assert.equal(card()?.expanded, true, 'still open after a re-render');
+    await click('[data-kind="subagent"] summary');
+    await waitFor(() => card()?.expanded === false, 5000, 'collapsed again');
+  });
+
+  test('a subagent waiting for input opens its card, unless the user closes it (#260)', async () => {
+    api.chat.open(sessionId);
+    const waiter = `waiter-260-${sessionId}`;
+    api.store.apply(sessionId, [
+      {
+        type: 'SubagentUpsert',
+        childId: waiter,
+        patch: { title: 'Waiter', state: { state: 'running' } },
+      },
+    ]);
+    const card = () => items().find((i) => i.kind === 'subagent' && i.text.includes('Waiter'));
+    await waitFor(() => card()?.expanded === false, 10_000, 'collapsed while it runs');
+    try {
+      api.store.apply(waiter, [{ type: 'StateChanged', state: { state: 'requires_action' } }]);
+      await waitFor(() => card()?.expanded === true, 5000, 'opens while it waits');
+      await click(`[data-id="${card()?.id ?? ''}"] summary`);
+      await waitFor(() => card()?.expanded === false, 5000, 'closed by the user');
+      api.store.apply(sessionId, [
+        {
+          type: 'MessageUpsert',
+          role: 'agent',
+          messageId: 'after-wait-260',
+          text: 'Still waiting',
+        },
+      ]);
+      await waitFor(() => text().includes('Still waiting'), 5000, 'transcript update');
+      assert.equal(card()?.expanded, false, 'the user’s choice wins while it still waits');
+    } finally {
+      api.store.apply(waiter, [
+        { type: 'StateChanged', state: { state: 'idle', stopReason: 'end_turn' } },
+      ]);
+    }
+  });
+
   test('the subagent link opens the child tab: read-only, no input', async () => {
     api.chat.open(sessionId);
     await click('[data-action="open-subagent"]');

@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import { type LinkService } from '../links/LinkService';
 import { getConfig, nextMode } from '../model/config';
 import { type SessionService } from '../model/SessionService';
-import { type SessionStore } from '../model/SessionStore';
+import { type ChangeKey, type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
 import {
   type PromptAttachment,
@@ -338,6 +338,15 @@ export function chatHtml(webview: vscode.Webview, dist: vscode.Uri, nonce: strin
 }
 
 const UPDATE_DELAY_MS = 30;
+
+/** Changes of a subagent that its card in the parent chat shows (#260). */
+const SUBAGENT_CARD_KEYS = new Set<ChangeKey>([
+  'title',
+  'state',
+  'toolCalls',
+  'files',
+  'transcript',
+]);
 
 /** One chat tab. Sends a snapshot when the webview (re)loads, then only changed items. */
 class ChatPanel implements vscode.Disposable {
@@ -1313,8 +1322,16 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
         // Titles and states of related nodes appear in links and headers.
         if (c.keys.includes('title') || c.keys.includes('state')) {
           const node = deps.store.get(c.sessionId);
-          if (node?.kind === 'subagent') this.panels.get(node.parentId)?.scheduleUpdate();
           for (const child of node?.children ?? []) this.panels.get(child)?.scheduleUpdate();
+        }
+        // #260: a subagent's card shows its state (a nested subagent's too), tool calls, files and last message.
+        if (c.keys.some((k) => SUBAGENT_CARD_KEYS.has(k))) {
+          let node = deps.store.get(c.sessionId);
+          while (node?.kind === 'subagent') {
+            this.panels.get(node.parentId)?.scheduleUpdate();
+            if (!c.keys.includes('state')) break;
+            node = deps.store.get(node.parentId);
+          }
         }
       }),
       // #152: a session replaced on reconnect (it never ran a prompt): its tab shows the new session instead.

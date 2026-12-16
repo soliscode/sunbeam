@@ -913,6 +913,69 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
       sentFileBlocks(t.files).map((f, index) => cardOf(ctx, roots, f, index, budget)),
     );
   }
+  // #260: the subagents shown here, each with the messages between it and this node, which its card holds.
+  const shownSubagents = new Map<string, SubagentMessage[]>();
+  for (const t of transcript) {
+    if (t.kind !== 'subagent') continue;
+    const child = store.get(t.childId);
+    if (child?.kind === 'subagent' && child.parentId === node.id) shownSubagents.set(t.childId, []);
+  }
+  // #260: Claude Agent's `Agent`/`Task` cards hold the tool calls their subagents made.
+  const shownToolCalls = new Map<string, string>();
+  for (const t of transcript) {
+    if (t.kind === 'toolCall' && node.toolCalls.has(t.toolCallId))
+      shownToolCalls.set(t.toolCallId, idOf(t));
+    if (t.kind !== 'sessionMessage') continue;
+    const outgoing = t.senderSessionId === node.id;
+    const otherId = outgoing ? t.recipientSessionId : t.senderSessionId;
+    if (otherId !== undefined) shownSubagents.get(otherId)?.push({ outgoing, text: t.text });
+  }
+  /** The shown call `tc` goes in: its parent, when the parents above it end at a top-level card (no cycle). */
+  const nestedIn = (tc: ToolCall): string | undefined => {
+    const parentOf = (id: string): string | undefined => {
+      const parent = node.toolCalls.get(id)?.parentToolCallId;
+      return parent !== undefined && shownToolCalls.has(parent) ? parent : undefined;
+    };
+    const seen = new Set([tc.toolCallId]);
+    for (let id = parentOf(tc.toolCallId); id !== undefined; id = parentOf(id)) {
+      if (seen.has(id)) return undefined;
+      seen.add(id);
+    }
+    return parentOf(tc.toolCallId);
+  };
+  const nestedCalls = new Map<string, ToolCall[]>();
+  for (const [toolCallId] of shownToolCalls) {
+    const tc = node.toolCalls.get(toolCallId);
+    const parent = tc && nestedIn(tc);
+    if (tc && parent !== undefined)
+      nestedCalls.set(parent, [...(nestedCalls.get(parent) ?? []), tc]);
+  }
+  /** `revealId`: the top-level card, the one a walkthrough's command reveals. */
+  const toolItem = (
+    tc: ToolCall,
+    id: string,
+    revealId: string,
+  ): Extract<ChatItem, { kind: 'tool' }> => {
+    const title = toolTitle(tc);
+    const parts = titleParts(title, roots, ctx.fileExists);
+    toolItemIds.set(tc.toolCallId, revealId);
+    const nested = (nestedCalls.get(tc.toolCallId) ?? []).map((child) =>
+      toolItem(child, shownToolCalls.get(child.toolCallId) ?? child.toolCallId, revealId),
+    );
+    return {
+      id,
+      kind: 'tool',
+      toolCallId: tc.toolCallId,
+      title,
+      ...(parts ? { titleParts: parts } : {}),
+      toolKind: tc.kind ?? 'other',
+      status: tc.status ?? 'pending',
+      blocks: toolBlocks(ctx, store, node, tc, roots),
+      locations: locations(tc, cwd),
+      canCancel: tc.canCancel === true,
+      ...(nested.length ? { nested } : {}),
+    };
+  };
   for (const t of transcript) {
     const id = idOf(t);
     switch (t.kind) {
@@ -956,22 +1019,8 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
       }
       case 'toolCall': {
         const tc = node.toolCalls.get(t.toolCallId);
-        if (!tc) break;
-        const title = toolTitle(tc);
-        const parts = titleParts(title, roots, ctx.fileExists);
-        toolItemIds.set(tc.toolCallId, id);
-        items.push({
-          id,
-          kind: 'tool',
-          toolCallId: tc.toolCallId,
-          title,
-          ...(parts ? { titleParts: parts } : {}),
-          toolKind: tc.kind ?? 'other',
-          status: tc.status ?? 'pending',
-          blocks: toolBlocks(ctx, store, node, tc, roots),
-          locations: locations(tc, cwd),
-          canCancel: tc.canCancel === true,
-        });
+        if (!tc || nestedIn(tc) !== undefined) break;
+        items.push(toolItem(tc, id, id));
         break;
       }
       case 'plan': {
@@ -1011,6 +1060,8 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
       case 'sessionMessage': {
         const outgoing = t.senderSessionId === node.id;
         const otherId = outgoing ? t.recipientSessionId : t.senderSessionId;
+        // #260: a message to or from a subagent shown here goes in the subagent's card.
+        if (otherId !== undefined && shownSubagents.has(otherId)) break;
         items.push({
           id,
           kind: 'sessionMessage',
@@ -1022,12 +1073,7 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
         break;
       }
       case 'subagent':
-        items.push({
-          id,
-          kind: 'subagent',
-          childId: t.childId,
-          title: nodeTitle(store, t.childId),
-        });
+        items.push({ id, ...subagentItem(store, t.childId, shownSubagents.get(t.childId)) });
         break;
       case 'notice':
         items.push({
@@ -1081,6 +1127,58 @@ export function chatItems(ctx: ChatContext, node: SessionNode): ChatItem[] {
     }
   }
   return items;
+}
+
+/** A message between a node and its subagent (#260), from the node's side. */
+interface SubagentMessage {
+  outgoing: boolean;
+  text: string;
+}
+
+/**
+ * A subagent's card (#260): its state, what it did and the messages between it and its parent. `messages`: those
+ * messages; undefined when the child is no subagent of the chat's node (the card then shows only its title).
+ */
+function subagentItem(
+  store: SessionStore,
+  childId: string,
+  messages: readonly SubagentMessage[] | undefined,
+): Omit<Extract<ChatItem, { kind: 'subagent' }>, 'id'> {
+  const child = store.get(childId);
+  const title = nodeTitle(store, childId);
+  if (child?.kind !== 'subagent' || !messages)
+    return {
+      kind: 'subagent',
+      childId,
+      title,
+      status: { icon: 'hubot', color: 'descriptionForeground', label: 'Subagent' },
+      waiting: false,
+      toolCalls: 0,
+      files: [],
+    };
+  const { icon, color, label } = statusOf(store, child);
+  const cwd = store.effectiveRoots(childId)?.cwd;
+  const prompt = messages.find((m) => m.outgoing)?.text;
+  const lastAgent = child.transcript.findLast(
+    (t): t is Extract<TranscriptItem, { kind: 'message' }> =>
+      t.kind === 'message' && t.role === 'agent' && t.text.trim() !== '',
+  );
+  const result = messages.findLast((m) => !m.outgoing)?.text ?? lastAgent?.text;
+  return {
+    kind: 'subagent',
+    childId,
+    title,
+    status: { icon, color, label },
+    waiting: store.aggregateState(childId) === 'requires_action',
+    ...(child.description ? { description: child.description } : {}),
+    toolCalls: child.toolCalls.size,
+    files: [...child.modifiedFiles.values()].map((f) => ({
+      label: relative(cwd, f.path),
+      path: f.path,
+    })),
+    ...(prompt ? { prompt } : {}),
+    ...(result ? { result } : {}),
+  };
 }
 
 /** The chat banner of a disconnected top-level session (phase 8). */
