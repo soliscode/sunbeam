@@ -663,6 +663,38 @@ above are deliberate policy, not suppressions.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #9 — Antigravity artifacts over ACP (items 12–14, partial) 🟡
+
+Scope (user, 2026-12-15): #9 reopened for its Antigravity items only, run as a headless probe of the local
+`agy acp` 1.5.31 (Gemini 4 Neon High, Google AI Pro tier) in a throwaway git repo under `/tmp`, with raw ACP
+messages logged. Prompt: in Plan mode, create `counter.html`, verify it in the browser (click three times), take a
+screenshot, record the session, write a walkthrough. The browser part could not run (see Blocked).
+
+- **Modes (item 13):** there is no Planning / Fast switch. `session/new` returns modes `default`, `accept-edits`,
+  `auto`, `plan` and the same values as config option `mode` (category `mode`), next to `model` (8 model families;
+  `models.availableModels` also lists 20 model × effort ids) and `thought_level` (low, medium, high, xhigh).
+  `session/set_mode` to `plan` works and is echoed by `current_mode_update` and `config_option_update`.
+- **Implementation plan (item 12):** not a `plan` update. It arrives as an `edit` tool call writing
+  `~/.gemini/antigravity-cli/brain/<sessionId>/implementation_plan.md` (a `diff` content block, the location outside
+  the session's cwd), `rawInput.ArtifactMetadata` `{ RequestFeedback: true, UserFacing: true, Summary }`. The agent
+  then asks in text for approval and mentions `/artifact`. The walkthrough would go to `walkthrough.md` next to it.
+- **Task list (item 12):** not a `plan` update. Each change is an `update_steps` tool call (kind `other`, title
+  `Run update_steps`) whose `rawInput.steps` carries `{ title, status }` with status `pending`, `in_progress`,
+  `done` or `failed`.
+- **Browser subagent (item 14):** off until `/browser` is sent (a slash command; others include `plan`, `goal`,
+  `teamwork`, `boost`, `swarm`, `usage`). The subagent starts as an `invoke_subagent` tool call (kind `other`,
+  `rawInput.Prompt`), later turns use `send_message` and `manage_task` (`kill`) tool calls; no `subagent_update` and
+  no `session/request_permission` for it. Shell commands and file writes do ask (options `allow_once`,
+  `reject_once` only). No `plan`, `subagent_update` or non-text message blocks were seen.
+- **Blocked: screenshots and recordings.** The browser subagent drives the user's own Chrome through a
+  `chrome_devtools` MCP server, which reads `~/Library/Application Support/Google/Chrome/DevToolsActivePort`
+  (Chrome → `chrome://inspect/#remote-debugging`). On macOS 27 Chrome's profile folder carries `com.apple.macl`
+  (app-data protection), so processes started from a host without access to it get `EPERM`, also outside Claude
+  Code's sandbox. Not pursued (user, 2026-12-15): granting the host Full Disk Access, or running `agy` from a
+  terminal that has it. The agent said it would record an `.mp4` screencast; unverified. #189 stays blocked.
+- **Gap for Sunbeam → #257:** plan and walkthrough artifacts and the `update_steps` task list show only as generic
+  tool calls; mapping them to plan cards or file cards needs a decision (Antigravity-specific, so in the adapter).
+
 ## #133 — Prompt Library: small follow-ups from the #131 review ✅
 
 Branch: `fix/133-prompt-library-followups`. Requirements recorded in #133.

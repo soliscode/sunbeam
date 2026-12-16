@@ -47,6 +47,7 @@ llms
 longdesc
 longhands
 lowsrc
+macl
 markdownlint
 mathml
 mfrac
