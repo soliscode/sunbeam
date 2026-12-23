@@ -135,11 +135,19 @@ suite('Speed and prompt suggestions (integration)', function () {
       api.chat.testInput(id, 'x');
       await shows('', 'typing replaces it');
       // Sending answers them: hidden at once (also through the attachments reset that follows Send), and the
-      // agent's next list shows again, from its first, even when it is the same (#88 review).
+      // agent's next list shows again, from its first, even when it is the same (#88 review). The scenario's turn
+      // starts with a 500 ms sleep, so the snapshot that cleared the input is read before the next list can
+      // replace it (#272); the seq check makes a lost race fail as such, not as "still shown".
       const seq = api.store.getSession(id)!.promptSuggestionsSeq;
       api.chat.testClick(id, '.send');
       await waitFor(() => rendered(id)?.input === '', 10_000, 'sent');
-      assert.equal(rendered(id)?.promptSuggestion, '', 'hidden after Send');
+      const afterSend = rendered(id)?.promptSuggestion;
+      assert.equal(
+        api.store.getSession(id)?.promptSuggestionsSeq,
+        seq,
+        'read before the next list arrived (the mock turn sleeps 500 ms)',
+      );
+      assert.equal(afterSend, '', 'hidden after Send');
       await waitFor(
         () =>
           (api.store.getSession(id)?.promptSuggestionsSeq ?? 0) > (seq ?? 0) &&

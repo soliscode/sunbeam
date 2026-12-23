@@ -868,6 +868,22 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #272 — Flaky prompt suggestions test: next list read as "still shown" after Send ✅
+
+Branch: `fix/272-suggestions-flake`. The suggestions test (since #291 "grey text in the empty input, Tab takes
+it …") sometimes failed at "hidden after Send". After the click it waits for the reported input to be empty, then
+checks the grey text. The host keeps only the webview's latest report, and the `speed-suggestions` turn had no
+steps worth waiting on, so the mock could finish it and send the same list again before the 20 ms poll read the
+report. The report then already showed the next turn's suggestion.
+
+- **Fix (`speed-suggestions.json`, `chatSpeedSuggestions.test.ts`):** each turn of the scenario starts with a
+  500 ms `sleep` (the issue's suggested hold), so the report that cleared the input is read before the next list
+  can arrive. The test also checks that `promptSuggestionsSeq` has not moved when it reads the report, so a lost
+  race fails as such instead of as "still shown". No product change. A signal-based hold (the test releasing the
+  mock) would need a new mock↔test channel; not worth it for one assertion.
+- **Gate (2026-12-23):** the suite alone (`MOCHA_GREP="Speed and prompt suggestions"`) passed 10 of 10 runs.
+  `npm run check:full` passed: 966 unit tests, 269 integration tests, the packaging gate and the VSIX smoke test.
+
 ## #206 — Flaky review test: cursor line checked before the finding link's selection ✅
 
 Branch: `fix/206-review-selection-flake`. The #164 test "findings render as cards; the link opens the file …" failed
