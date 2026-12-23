@@ -30,6 +30,11 @@ interface ShownTooltip {
 export interface Tooltips {
   /** The tooltip on screen, if any. */
   shown(): ShownTooltip | undefined;
+  /**
+   * Moves the titles set since the observer last ran, now rather than a microtask later, so a report sent in the
+   * same task sees no native `title` the user could never see either (#276).
+   */
+  flush(): void;
 }
 
 /** Takes over the `title` of every button under `root` and draws the tooltip; `onChange` runs on show and hide. */
@@ -155,7 +160,7 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
     true,
   );
 
-  new MutationObserver((records) => {
+  function handle(records: MutationRecord[]): void {
     for (const r of records) {
       if (r.type === 'attributes') adopt(r.target as Element);
       else for (const n of r.addedNodes) adoptTree(n);
@@ -165,7 +170,10 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
       clearTimeout(timer);
       pending = undefined;
     }
-  }).observe(root, {
+  }
+
+  const observer = new MutationObserver(handle);
+  observer.observe(root, {
     subtree: true,
     childList: true,
     attributes: true,
@@ -176,5 +184,8 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
   return {
     shown: () =>
       anchor ? { text: tip.textContent, anchor, box: tip.getBoundingClientRect() } : undefined,
+    flush: () => {
+      handle(observer.takeRecords());
+    },
   };
 }

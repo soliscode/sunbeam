@@ -1784,7 +1784,9 @@ function renderComposer(v: ChatView): void {
   reviewButton.disabled = !c.enabled;
   committeeButton.disabled = !c.enabled;
   committeeButton.setAttribute('aria-disabled', String(!c.committee.enabled));
-  if (committeeButton.title !== c.committee.title) {
+  // The drawn tooltip holds the title once the observer moved it (#125): comparing the native `title` would set it
+  // again on every update (#276).
+  if (tooltipOf(committeeButton) !== c.committee.title) {
     committeeButton.title = c.committee.title;
     committeeButton.setAttribute('aria-label', c.committee.title);
   }
@@ -2149,6 +2151,8 @@ function renderedThought(el: HTMLElement): RenderedItem['thought'] {
 /** Test mode: tell the host what is on screen. */
 function reportRendered(): void {
   if (!view?.testMode) return;
+  // A title set in this task is still native until the observer's microtask (#276): move it first.
+  tooltips.flush();
   post({
     type: 'rendered',
     items: order.flatMap((id) => {
