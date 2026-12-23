@@ -48,6 +48,9 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
     await fs.rm(base, { recursive: true, force: true });
   });
 
+  /** How often a wait found the session's chat tab hidden and showed it again (#137). */
+  const reopened = new Map<string, number>();
+
   /** Why a wait timed out: the session, its shell tool call, the chat tab and its rendered report (#137). */
   function diagnose(sessionId: string): string {
     const node = api.store.get(sessionId);
@@ -58,6 +61,7 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
       toolCall: node?.toolCalls.get('call-sh')?.status ?? 'none',
       chatOpen: api.chat.isOpen(sessionId),
       chatVisible: api.chat.isVisible(sessionId),
+      chatReopened: reopened.get(sessionId) ?? 0,
       renderedItems: r ? r.items.map((i) => i.kind) : 'none',
     });
   }
@@ -76,9 +80,33 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
   }
 
   /**
+   * Waits for the chat's rendered report. A hidden chat tab has none (its webview is destroyed and the report
+   * cleared), so the wait shows the tab again whenever it finds it hidden, and counts that for the diagnostics.
+   */
+  function waitForChat(
+    sessionId: string,
+    predicate: () => boolean,
+    timeoutMs: number,
+    what: string,
+  ): Promise<void> {
+    return waitOrExplain(
+      sessionId,
+      () => {
+        if (api.chat.isVisible(sessionId)) return predicate();
+        reopened.set(sessionId, (reopened.get(sessionId) ?? 0) + 1);
+        api.chat.open(sessionId);
+        return false;
+      },
+      timeoutMs,
+      what,
+    );
+  }
+
+  /**
    * Runs the scripted command in `cwd` and returns the chat's tool card once the turn ended. #137: the prompt goes
-   * through the API, not the composer. The tests check the tool card, and a hidden chat tab (destroyed webview, no
-   * rendered report) or a dropped test click made the turn-end wait time out in full runs (as in #143).
+   * through the API, not the composer. The tests check the tool card, and the turn-end wait timed out once in a
+   * full run, most likely for the same reasons as #143: a hidden chat tab (destroyed webview, no rendered report)
+   * or a dropped test click.
    */
   async function run(cwd: string): Promise<{ sessionId: string; text: () => string }> {
     const sessionId = (await api.sessions.startSession('mock-shell', cwd)).id;
@@ -102,7 +130,7 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
     );
     api.chat.open(sessionId);
     const rendered = () => api.chat.rendered(sessionId);
-    await waitOrExplain(
+    await waitForChat(
       sessionId,
       () => rendered()?.items.some((i) => i.kind === 'walkthrough') === true,
       10_000,
@@ -126,12 +154,7 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
     await fs.writeFile(path.join(repo, 'keep.txt'), 'edited by the user\n');
 
     const { sessionId, text } = await run(repo);
-    await waitOrExplain(
-      sessionId,
-      () => text().includes('Changed 1 file'),
-      10_000,
-      'changed files',
-    );
+    await waitForChat(sessionId, () => text().includes('Changed 1 file'), 10_000, 'changed files');
     assert.match(text(), /^\s*Write made\.py/);
     assert.match(text(), /python3 - <<'EOF'\s*open\('made\.py'/);
     assert.match(text(), /A\s*made\.py\s*Open diff/);
@@ -166,12 +189,7 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
     const plain = path.join(base, 'plain');
     await fs.mkdir(plain);
     const { sessionId, text } = await run(plain);
-    await waitOrExplain(
-      sessionId,
-      () => text().includes('Changed 1 file'),
-      10_000,
-      'changed files',
-    );
+    await waitForChat(sessionId, () => text().includes('Changed 1 file'), 10_000, 'changed files');
     assert.match(text(), /A\s*made\.py\s*Open\b/);
     assert.doesNotMatch(text(), /Open diff/);
   });
@@ -182,6 +200,8 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
     await fs.mkdir(off);
     const { sessionId, text } = await run(off);
     await new Promise((r) => setTimeout(r, 1000));
+    // The tab may have been hidden during the second: read the card from a shown chat.
+    await waitForChat(sessionId, () => /^\s*Write made\.py/.test(text()), 10_000, 'tool card');
     assert.match(text(), /^\s*Write made\.py/);
     assert.doesNotMatch(text(), /Changed/);
     assert.equal(api.store.get(sessionId)?.modifiedFiles.size, 0);
