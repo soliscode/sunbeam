@@ -265,17 +265,41 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
 
   test('buttons show drawn tooltips: below in the header, above at the bottom, following the button (#125)', async () => {
     const tooltip = () => rendered()?.tooltip;
+    // A window blur or a stray pointer event during the 500 ms delay drops a pending tooltip, as for a user (#276):
+    // hover again. Hovering a button that is pending or shown changes nothing.
+    const hover = async (selector: string, what: string) => {
+      for (let attempt = 1; ; attempt++) {
+        api.chat.testHover(sessionId, selector);
+        try {
+          await waitFor(() => tooltip() !== undefined, 2000, what);
+          return;
+        } catch (e) {
+          if (attempt === 3) throw e;
+        }
+      }
+    };
+    const noNativeTitles = (when: string) => {
+      assert.deepEqual(
+        buttons()
+          .filter((b) => b.nativeTitle)
+          .map((b) => b.name),
+        [],
+        `no native title left to double the drawn tooltip (${when})`,
+      );
+    };
     assert.ok(buttons().length > 0);
-    assert.deepEqual(
-      buttons()
-        .filter((b) => b.nativeTitle)
-        .map((b) => b.name),
-      [],
-      'no native title left to double the drawn tooltip',
-    );
+    noNativeTitles('at rest');
 
-    api.chat.testHover(sessionId, '[data-action="toggle-plans"]');
-    await waitFor(() => tooltip() !== undefined, 5000, 'tooltip shown');
+    // An update sets titles in the same task as its report, before the observer moves them (#276): the report
+    // still sees none, also with no tooltip shown to send a later one.
+    await config().update('chat.showPlans', false, vscode.ConfigurationTarget.Global);
+    await waitFor(() => rendered()?.planToggle?.title === 'Show plans', 5000, 'plans hidden');
+    noNativeTitles('after an update');
+    await config().update('chat.showPlans', undefined, vscode.ConfigurationTarget.Global);
+    await waitFor(() => rendered()?.planToggle?.title === 'Hide plans', 5000, 'plans shown');
+    noNativeTitles('after another update');
+
+    await hover('[data-action="toggle-plans"]', 'tooltip shown');
     assert.deepEqual(tooltip(), {
       text: 'Hide plans',
       anchor: 'toggle-plans',
@@ -295,8 +319,7 @@ suite('Chat view, turn walkthrough (integration, #73)', function () {
     await waitFor(() => tooltip() === undefined, 5000, 'hidden by Escape');
 
     // The composer's Send button sits at the bottom: the tooltip goes above it, inside the window.
-    api.chat.testHover(sessionId, '.send');
-    await waitFor(() => tooltip() !== undefined, 5000, 'send tooltip');
+    await hover('.send', 'send tooltip');
     assert.equal(tooltip()?.below, false, 'above the button near the bottom edge');
     assert.equal(tooltip()?.inView, true);
     assert.equal(tooltip()?.anchor, 'send');
