@@ -5,6 +5,12 @@ import { shiftFileOffsets } from './adapters/common';
 import { type InternalEvent, type Patch, type SubagentPatch, type ToolCallPatch } from './events';
 import { ModifiedFilesTracker } from './ModifiedFilesTracker';
 import { nextChecklistStart } from './plans';
+import {
+  type DelegationItem,
+  restoreCards,
+  setAsideCards,
+  type SetAsideCards,
+} from './replayCards';
 import { deriveState, mostUrgent } from './stateDeriver';
 import { buildTurnSummary, currentTurnItems, turnDidWork, turnStart } from './turnSummary';
 import {
@@ -194,6 +200,10 @@ export class SessionStore {
    * back after their tool call when it is replayed (or at the end).
    */
   private readonly sentFilesStash = new Map<string, SentFilesItem[]>();
+  /** Only the original chat owns these cards. ACP history cannot replay their findings. */
+  private readonly delegationStash = new Map<string, SetAsideCards>();
+  /** A v2 agent may not have echoed the user's clear command yet. */
+  private readonly clearedDelegations = new WeakSet<DelegationItem>();
   /** Subagent IDs already flagged as colliding with another session's node (#20), so it is noted once. */
   private readonly collisions = new Set<string>();
 
@@ -354,6 +364,9 @@ export class SessionStore {
       this.nodes.delete(n);
       this.trackers.delete(n);
       this.pendingKeys.delete(n);
+      this.replaying.delete(n);
+      this.sentFilesStash.delete(n);
+      this.delegationStash.delete(n);
     }
     this.schedule();
   }
@@ -457,6 +470,12 @@ export class SessionStore {
       const sent = s.transcript.filter((t): t is SentFilesItem => t.kind === 'files');
       if (sent.length) this.sentFilesStash.set(id, sent);
       else this.sentFilesStash.delete(id);
+      // A replay that starts over keeps the cards of the first one: the half-replayed transcript has none.
+      if (!this.delegationStash.has(id))
+        this.delegationStash.set(
+          id,
+          setAsideCards(s.transcript, (item) => this.clearedDelegations.has(item)),
+        );
       s.transcript = [];
       s.toolCalls.clear();
       s.plans.clear();
@@ -489,11 +508,19 @@ export class SessionStore {
     if (!s || !this.replaying.delete(id)) return;
     const sent = this.sentFilesStash.get(id) ?? [];
     this.sentFilesStash.delete(id);
+    const cards = this.delegationStash.get(id);
+    this.delegationStash.delete(id);
     if (completed) {
       s.history = 'replay';
       // Files whose tool call the replay did not bring back go at the end; browser screenshots are dropped (their
       // conversation is gone, e.g. after `/clear`, and the agent's history keeps its own copy; #265 review).
       for (const item of sent) if (!item.screenshot) this.pushTranscript(s, item);
+      const unplaced = cards ? restoreCards(s.transcript, cards) : 0;
+      if (unplaced)
+        this.options.logger.info(
+          `Session ${id}: the replay has no prompts; ${unplaced} run card(s) moved to the end`,
+        );
+      this.limitTranscript(s);
     } else {
       s.transcript = [];
       s.history = undefined;
@@ -514,6 +541,8 @@ export class SessionStore {
     for (const nodeId of this.subtree(id)) {
       const node = this.nodes.get(nodeId);
       if (!node) continue;
+      for (const t of node.transcript) if (t.kind === 'delegation') this.clearedDelegations.add(t);
+      this.delegationStash.delete(nodeId);
       if (node.modifiedFiles.size) {
         node.modifiedFiles.clear();
         this.changed(nodeId, 'files');
@@ -577,7 +606,10 @@ export class SessionStore {
   addDelegation(originId: string, card: DelegationCard): void {
     const node = this.getSession(originId);
     if (!node) return;
-    this.pushTranscript(node, { kind: 'delegation', ...card });
+    const item: DelegationItem = { kind: 'delegation', ...card };
+    const cards = this.delegationStash.get(originId);
+    if (cards) cards.cards.set(item.runId, { item, turn: undefined });
+    else this.pushTranscript(node, item);
     this.changed(originId, 'transcript');
   }
 
@@ -587,10 +619,11 @@ export class SessionStore {
    */
   updateDelegation(originId: string, runId: string, patch: Partial<DelegationCard>): void {
     const node = this.getSession(originId);
-    const item = node?.transcript.find(
-      (t): t is Extract<TranscriptItem, { kind: 'delegation' }> =>
-        t.kind === 'delegation' && t.runId === runId,
-    );
+    if (!node) return;
+    const item =
+      node.transcript.find(
+        (t): t is DelegationItem => t.kind === 'delegation' && t.runId === runId,
+      ) ?? this.delegationStash.get(originId)?.cards.get(runId)?.item;
     if (!item) return;
     Object.assign(item, patch);
     this.changed(originId, 'transcript');
@@ -1605,6 +1638,10 @@ export class SessionStore {
   private pushTranscript(node: SessionNode, item: TranscriptItem): void {
     node.transcript.push(item);
     if (item.kind === 'toolCall') this.restoreSentFiles(node, item.toolCallId);
+    this.limitTranscript(node);
+  }
+
+  private limitTranscript(node: SessionNode): void {
     if (node.transcript.length > this.maxTranscript)
       node.transcript.splice(0, node.transcript.length - this.maxTranscript);
   }

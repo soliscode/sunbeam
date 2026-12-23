@@ -868,6 +868,22 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #136 — Keep temporary run cards across history replay
+
+The original chat sets its visible run cards aside when a history replay begins and puts each back when the replay
+completes, at the end of the turn it was in (`src/model/replayCards.ts`).
+
+- **Placing**: the user prompts from before the replay are matched with the replayed ones, from the last `/clear`, by
+  message ID where the agent keeps it, else by text and order. A prompt the agent replays with another text is matched
+  by its position between its matched neighbors; one it does not replay leaves its cards at the nearest earlier turn, or
+  before the first prompt. A card whose own prompt fell out of the cache goes right before the next one.
+- **After the replay, not during it** (the issue suggests inserting while prompts arrive): prompts sent in chunks are
+  final by then, and prompts on both sides of a gap are known. Nothing new is stored.
+- Only a replay without any prompts puts the cards at the end; it is logged. Runs started during the replay go to the
+  end too. Updates during the replay still reach their card, and the transcript limit applies.
+- **Tests**: `replayCards.test.ts` (between, before and after prompts, repeated and missing prompts, chunks, two
+  reloads) and the mock agent reload in `temporarySessions.test.ts`, which checks the position over two reloads.
+
 ## #303 — Archiving a session mid-turn: cancelled turn end, no error ✅
 
 Branch: `archive-mid-turn-303`. Bug: Archive (or Close) during a running turn sent only `session/close`, waited up to
