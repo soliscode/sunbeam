@@ -888,7 +888,17 @@ moved, so it set the title again on every composer update.
   window blur or a stray pointer event during the 500 ms delay hides a pending tooltip by design, so the test
   hovers again instead of the webview changing.
 - **Gate (2026-12-23):** the walkthrough suite (`MOCHA_GREP="turn walkthrough"`) passed 10 of 11 runs with the fix
-  before the re-hover (the failure: the dropped hover above), then 3 of 3 with it. `npm run check:full` passed: 952 unit
+  before the re-hover (the failure: the dropped hover above), then 3 of 3 with it.
+- **Review fix (2026-12-23, review committee, all three reviewers):** `flush()` could start a second report in the
+  middle of its batch. A change to the shown button's title called `onChange()` → `reportRendered()` inside the loop,
+  and that report's `flush()` found the queue already taken, so the batch's later buttons still had native titles. It
+  happens when the hovered `toggle-plans` and `review-committee` change in one update. `handle()` now moves every
+  title first and settles the shown tooltip once afterwards: it hides it when the button is gone or has no tooltip,
+  otherwise it repositions it and calls `onChange()`. A removed button is no longer positioned before being hidden.
+  From `flush()` it never calls `onChange()`, because its caller reports next. Not covered by a test: the host keeps
+  only the last report, and the correct one replaces the extra report right away. After the fix, the walkthrough and
+  composer suites passed 3 of 3 runs, and `npm run check:full` passed again (952 unit, 269 integration, packaging
+  gate and VSIX smoke). `npm run check:full` passed: 952 unit
   tests, 269 integration tests, the packaging gate and the VSIX smoke test.
 
 ## #303 — Archiving a session mid-turn: cancelled turn end, no error ✅

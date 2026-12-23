@@ -50,8 +50,10 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
   let pending: HTMLElement | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function adopt(el: Element): void {
-    if (!(el instanceof HTMLElement) || !el.hasAttribute('title') || !el.matches(BUTTONS)) return;
+  /** Moves a button's `title` to its drawn tooltip; true when it is the shown one's, which must then follow. */
+  function adopt(el: Element): boolean {
+    if (!(el instanceof HTMLElement) || !el.hasAttribute('title') || !el.matches(BUTTONS))
+      return false;
     const text = el.getAttribute('title') ?? '';
     el.removeAttribute('title');
     if (text) el.dataset['tooltip'] = text;
@@ -64,19 +66,14 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
       el.dataset['tooltipLabel'] = 'true';
       el.setAttribute('aria-label', text);
     }
-    if (el === anchor) {
-      if (!text) hide();
-      else {
-        place(el);
-        onChange();
-      }
-    }
+    return el === anchor;
   }
 
-  function adoptTree(node: Node): void {
-    if (!(node instanceof Element)) return;
-    adopt(node);
-    for (const el of node.querySelectorAll('[title]')) adopt(el);
+  function adoptTree(node: Node): boolean {
+    if (!(node instanceof Element)) return false;
+    let shown = adopt(node);
+    for (const el of node.querySelectorAll('[title]')) shown = adopt(el) || shown;
+    return shown;
   }
 
   function place(el: HTMLElement): void {
@@ -103,13 +100,13 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
     onChange();
   }
 
-  function hide(): void {
+  function hide(notify = true): void {
     clearTimeout(timer);
     pending = undefined;
     if (!anchor) return;
     anchor = undefined;
     tip.hidden = true;
-    onChange();
+    if (notify) onChange();
   }
 
   function buttonAt(target: EventTarget | null): HTMLElement | undefined {
@@ -146,11 +143,19 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
     true,
   );
   for (const type of ['pointerdown', 'click', 'wheel'] as const)
-    document.addEventListener(type, hide, true);
+    document.addEventListener(
+      type,
+      () => {
+        hide();
+      },
+      true,
+    );
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') hide();
   });
-  window.addEventListener('blur', hide);
+  window.addEventListener('blur', () => {
+    hide();
+  });
   // The list scrolls under a card's button; header and composer buttons stay put (the list follows new content).
   document.addEventListener(
     'scroll',
@@ -160,19 +165,32 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
     true,
   );
 
-  function handle(records: MutationRecord[]): void {
+  /**
+   * Moves the titles of a batch of mutations, then settles the shown tooltip once (#276 review): `onChange` reports,
+   * and a report from inside the loop would show the titles not moved yet. `notify` is false from `flush`, whose
+   * caller reports next.
+   */
+  function handle(records: MutationRecord[], notify: boolean): void {
+    let shownChanged = false;
     for (const r of records) {
-      if (r.type === 'attributes') adopt(r.target as Element);
-      else for (const n of r.addedNodes) adoptTree(n);
+      if (r.type === 'attributes') shownChanged = adopt(r.target as Element) || shownChanged;
+      else for (const n of r.addedNodes) shownChanged = adoptTree(n) || shownChanged;
     }
-    if (anchor && !anchor.isConnected) hide();
     if (pending && !pending.isConnected) {
       clearTimeout(timer);
       pending = undefined;
     }
+    if (!anchor) return;
+    if (!anchor.isConnected || !anchor.dataset['tooltip']) hide(notify);
+    else if (shownChanged) {
+      place(anchor);
+      if (notify) onChange();
+    }
   }
 
-  const observer = new MutationObserver(handle);
+  const observer = new MutationObserver((records) => {
+    handle(records, true);
+  });
   observer.observe(root, {
     subtree: true,
     childList: true,
@@ -185,7 +203,7 @@ export function installTooltips(root: HTMLElement, onChange: () => void): Toolti
     shown: () =>
       anchor ? { text: tip.textContent, anchor, box: tip.getBoundingClientRect() } : undefined,
     flush: () => {
-      handle(observer.takeRecords());
+      handle(observer.takeRecords(), false);
     },
   };
 }
