@@ -371,12 +371,19 @@ suite('Code review (integration, #82)', function () {
     // missing.ts does not exist: its location is plain text, not a link.
     api.chat.testClick(id, '[data-finding="1"] .finding-location a');
     api.chat.testClick(id, '[data-finding="0"] .finding-location a');
+    // #206: wait for the file and the cursor together. The click reaches the host asynchronously, and
+    // math.ts can already be active (an earlier test) or become active before the selection is set.
     await waitFor(
-      () => vscode.window.activeTextEditor?.document.uri.fsPath === path.join(repo, 'math.ts'),
+      () => {
+        const editor = vscode.window.activeTextEditor;
+        return (
+          editor?.document.uri.fsPath === path.join(repo, 'math.ts') &&
+          editor.selection.active.line === 2
+        );
+      },
       10_000,
-      'math.ts opened',
+      'math.ts opened at line 3',
     );
-    assert.equal(vscode.window.activeTextEditor?.selection.active.line, 2);
     assert.ok(
       !vscode.workspace.textDocuments.some((d) => d.uri.fsPath.endsWith('missing.ts')),
       'no link for a missing file',

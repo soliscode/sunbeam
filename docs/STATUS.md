@@ -868,6 +868,21 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #206 — Flaky review test: cursor line checked before the finding link's selection ✅
+
+Branch: `fix/206-review-selection-flake`. The #164 test "findings render as cards; the link opens the file …" failed
+once under the full suite with `selection.active.line` 0 instead of 2. The test waited only until `math.ts` was the
+active editor, then checked the cursor at once. The click reaches the host asynchronously (webview message →
+`LinkService.openLocation` → `showTextDocument` with a selection), so the file can be active before the selection
+is applied, or already active from an earlier test (the suite does not close editors). The issue's other guess, the
+finding 1 click opening the file first, does not apply: finding 1 is `missing.ts`, which has no link.
+
+- **Fix (`test/integration/review.test.ts`):** one `waitFor` for the file and the cursor on line 3 together, instead
+  of an assertion straight after the file opens. No product change.
+- **Gate (2026-12-23):** the test alone (`MOCHA_GREP="findings render as cards"`) passed 20 of 20 runs, and the whole
+  review suite (`MOCHA_GREP="Code review \(integration"`) 5 of 5. `npm run check:full` passed: 966 unit
+  tests, 269 integration tests, the packaging gate and the VSIX smoke test.
+
 ## #276 — Flaky drawn tooltip test: native titles in the test report ✅
 
 Branch: `fix/276-tooltip-flake`. The #125 test "buttons show drawn tooltips" failed once under the full suite with
