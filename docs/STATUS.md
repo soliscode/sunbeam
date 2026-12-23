@@ -868,6 +868,29 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #276 — Flaky drawn tooltip test: native titles in the test report ✅
+
+Branch: `fix/276-tooltip-flake`. The #125 test "buttons show drawn tooltips" failed once under the full suite with
+`toggle-plans` and `review-committee` still having a native `title`. Root cause, not timing in the assertion: every
+`update` renders the header and composer and calls `reportRendered()` in the same task, while the tooltip observer
+moves a new `title` to `data-tooltip` a microtask later. The report then shows a native title that the user never
+sees (microtasks run before paint). Whether a later report (a click's animation frame, a resize) replaced it
+depended on message timing. The committee button made it worse: it compared its native `title`, which is empty once
+moved, so it set the title again on every composer update.
+
+- **Fix (`src/chat/webview/tooltip.ts`, `main.ts`):** `Tooltips.flush()` handles the observer's pending records
+  (`takeRecords()`) at once; `reportRendered()` calls it first, so a report never shows a title the observer has
+  not moved yet. The committee button compares `tooltipOf()`, like `setIconButton`.
+- **Test (`chatWalkthrough.test.ts`):** after two `chat.showPlans` updates with no tooltip shown (no later report
+  follows), the report has no native title. Against the old webview code this fails every time with the issue's
+  exact error. Hovers are sent again (up to 3 tries, 2 s each) when the pending tooltip was dropped: one of 11 runs
+  timed out waiting for the plan toggle's tooltip. A drop-reason probe in 8 further runs did not reproduce it; a
+  window blur or a stray pointer event during the 500 ms delay hides a pending tooltip by design, so the test
+  hovers again instead of the webview changing.
+- **Gate (2026-12-23):** the walkthrough suite (`MOCHA_GREP="turn walkthrough"`) passed 10 of 11 runs with the fix
+  before the re-hover (the failure: the dropped hover above), then 3 of 3 with it. `npm run check:full` passed: 952 unit
+  tests, 269 integration tests, the packaging gate and the VSIX smoke test.
+
 ## #303 — Archiving a session mid-turn: cancelled turn end, no error ✅
 
 Branch: `archive-mid-turn-303`. Bug: Archive (or Close) during a running turn sent only `session/close`, waited up to
