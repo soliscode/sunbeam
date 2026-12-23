@@ -878,8 +878,9 @@ report. The report then already showed the next turn's suggestion.
 
 - **Fix (`speed-suggestions.json`, `chatSpeedSuggestions.test.ts`):** each turn of the scenario starts with a
   500 ms `sleep` (the issue's suggested hold), so the report that cleared the input is read before the next list
-  can arrive. The test also checks that `promptSuggestionsSeq` has not moved when it reads the report, so a lost
-  race fails as such instead of as "still shown". No product change. A signal-based hold (the test releasing the
+  can arrive. The "hidden after Send" message also names the store's `promptSuggestionsSeq` then and at Send, so a
+  lost race shows as such. It is not asserted: the store moves before the report shows the new list, so a host
+  stall could fail a valid report (review). No product change. A signal-based hold (the test releasing the
   mock) would need a new mock↔test channel; not worth it for one assertion.
 - **Gate (2026-12-23):** the suite alone (`MOCHA_GREP="Speed and prompt suggestions"`) passed 10 of 10 runs.
   `npm run check:full` passed: 966 unit tests, 269 integration tests, the packaging gate and the VSIX smoke test.
