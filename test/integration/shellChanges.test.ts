@@ -48,18 +48,65 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
     await fs.rm(base, { recursive: true, force: true });
   });
 
-  /** Runs the scripted command in `cwd` and returns the chat's tool card once the turn ended. */
+  /** Why a wait timed out: the session, its shell tool call, the chat tab and its rendered report (#137). */
+  function diagnose(sessionId: string): string {
+    const node = api.store.get(sessionId);
+    const r = api.chat.rendered(sessionId);
+    return JSON.stringify({
+      state: node?.state,
+      transcriptItems: node?.transcript.length,
+      toolCall: node?.toolCalls.get('call-sh')?.status ?? 'none',
+      chatOpen: api.chat.isOpen(sessionId),
+      chatVisible: api.chat.isVisible(sessionId),
+      renderedItems: r ? r.items.map((i) => i.kind) : 'none',
+    });
+  }
+
+  async function waitOrExplain(
+    sessionId: string,
+    predicate: () => boolean,
+    timeoutMs: number,
+    what: string,
+  ): Promise<void> {
+    try {
+      await waitFor(predicate, timeoutMs, what);
+    } catch (e) {
+      throw new Error(`${(e as Error).message}: ${diagnose(sessionId)}`, { cause: e });
+    }
+  }
+
+  /**
+   * Runs the scripted command in `cwd` and returns the chat's tool card once the turn ended. #137: the prompt goes
+   * through the API, not the composer. The tests check the tool card, and a hidden chat tab (destroyed webview, no
+   * rendered report) or a dropped test click made the turn-end wait time out in full runs (as in #143).
+   */
   async function run(cwd: string): Promise<{ sessionId: string; text: () => string }> {
     const sessionId = (await api.sessions.startSession('mock-shell', cwd)).id;
+    // Bounded: a prompt that never gets its response fails here with the diagnostics, not at Mocha's timeout.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`Timed out waiting for the prompt: ${diagnose(sessionId)}`));
+      }, 15_000);
+    });
+    try {
+      await Promise.race([api.sessions.prompt(sessionId, 'write it'), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+    await waitOrExplain(
+      sessionId,
+      () => api.store.get(sessionId)?.state === 'idle',
+      10_000,
+      'idle',
+    );
     api.chat.open(sessionId);
     const rendered = () => api.chat.rendered(sessionId);
-    await waitFor(() => rendered()?.composerEnabled === true, 10_000, 'composer ready');
-    api.chat.testInput(sessionId, 'write it');
-    api.chat.testClick(sessionId, '.send');
-    await waitFor(
+    await waitOrExplain(
+      sessionId,
       () => rendered()?.items.some((i) => i.kind === 'walkthrough') === true,
-      15_000,
-      'turn end',
+      10_000,
+      'the chat shows the turn end',
     );
     const text = () => rendered()?.items.find((i) => i.kind === 'tool')?.text ?? '';
     return { sessionId, text };
@@ -79,7 +126,12 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
     await fs.writeFile(path.join(repo, 'keep.txt'), 'edited by the user\n');
 
     const { sessionId, text } = await run(repo);
-    await waitFor(() => text().includes('Changed 1 file'), 10_000, 'changed files');
+    await waitOrExplain(
+      sessionId,
+      () => text().includes('Changed 1 file'),
+      10_000,
+      'changed files',
+    );
     assert.match(text(), /^\s*Write made\.py/);
     assert.match(text(), /python3 - <<'EOF'\s*open\('made\.py'/);
     assert.match(text(), /A\s*made\.py\s*Open diff/);
@@ -113,8 +165,13 @@ suite('Chat view, shell tool calls (integration, #112)', function () {
   test('outside git: a file watcher lists the changed file, without a diff', async () => {
     const plain = path.join(base, 'plain');
     await fs.mkdir(plain);
-    const { text } = await run(plain);
-    await waitFor(() => text().includes('Changed 1 file'), 10_000, 'changed files');
+    const { sessionId, text } = await run(plain);
+    await waitOrExplain(
+      sessionId,
+      () => text().includes('Changed 1 file'),
+      10_000,
+      'changed files',
+    );
     assert.match(text(), /A\s*made\.py\s*Open\b/);
     assert.doesNotMatch(text(), /Open diff/);
   });
