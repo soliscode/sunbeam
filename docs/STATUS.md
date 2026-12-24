@@ -868,6 +868,27 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #137 — Flaky shell tool calls test: "setting off" timed out waiting for turn end ✅
+
+Branch: `fix/137-shell-changes-flake`. Requirements and decisions: #137 and its comment of 2026-12-23. In one full
+run (2026-12-10) "setting off" timed out after 15 s on "turn end". A `shell-changes` turn takes about 2 s (a
+1.5 s sleep and one `node` terminal), so the timeout was not the limit. The run left no diagnostics and the flake
+did not reproduce, so the cause is unconfirmed. Most likely it is one of the #143 causes (that suite failed in the
+same run): the chat tab was hidden after "composer ready" (`retainContextWhenHidden: false`, and `reloading()`
+clears the rendered report), or the Send `testClick` was dropped (it is acknowledged even when the click does
+nothing).
+
+- **Fix (`shellChanges.test.ts`, user decision: the #143 approach):** the suite tests the shell tool card, not the
+  composer. `run()`, shared by all three tests, sends the prompt with `api.sessions.prompt` (15 s deadline), waits
+  for `idle` in the store, then opens the chat and waits for the rendered walkthrough. The waits that read the
+  rendered report (walkthrough, "changed files", the "setting off" tool card) show the chat again whenever they
+  find its tab hidden (`waitForChat`), so a hidden tab no longer fails them. If a wait times out, the error adds the
+  session state, transcript size, the `call-sh` tool call's status, whether the chat is open and visible, how often
+  it was shown again, and the rendered item kinds. No product change.
+- **Gate (2026-12-23):** the suite alone (`MOCHA_GREP="shell tool calls"`) passed 10 of 10 runs with one `yes`
+  process per CPU running (load average up to ~14). `npm run check:full` passed: 966 unit tests, 269 integration
+  tests, the packaging gate and the VSIX smoke test.
+
 ## #272 — Flaky prompt suggestions test: next list read as "still shown" after Send ✅
 
 Branch: `fix/272-suggestions-flake`. The suggestions test (since #291 "grey text in the empty input, Tab takes
