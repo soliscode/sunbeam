@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
+// #39: a shell inside VS Code or another Electron app sets ELECTRON_RUN_AS_NODE=1. The test VS Code inherits this
+// environment and would start as plain Node ("Cannot find module …/sunbeam-it-…"), so drop it.
+delete process.env.ELECTRON_RUN_AS_NODE;
 // A throwaway workspace folder; tests never touch the developer's real files.
 const workspace = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'sunbeam-it-')));
 writeFileSync(path.join(workspace, 'a.txt'), 'line1\nline2\nline3\n');
