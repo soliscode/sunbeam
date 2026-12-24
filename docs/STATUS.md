@@ -868,6 +868,37 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #130 — Dictation: small follow-ups from the #128 review ✅
+
+Branch: `fix/130-dictation-follow-ups`. Decisions: #130 and its comment of 2026-12-24 (the issue fixed scope and
+acceptance; the two small choices below are mine).
+
+- **First-run consent (`src/chat/osDictation.ts`):** the macOS `osascript` run gets 60 s (was 15 s) to leave time
+  for the "control System Events" prompt, and a timeout (`execFile` killed the child, `err.killed`) now maps to
+  `permission` instead of `failed`. Windows keeps 15 s, and a timeout there stays `failed` (no consent prompt).
+- **Shortcut hint:** the notices and the README say "your Dictation shortcut (System Settings → Keyboard →
+  Dictation)" plus Edit → Start Dictation, not "press Fn or 🌐 twice" (not every Mac's default).
+- **Absolute tool paths:** `/usr/bin/osascript`; `windowsPowerShell()` joins `%SystemRoot%` (fallback
+  `C:\Windows`) with `System32\WindowsPowerShell\v1.0\powershell.exe`.
+- **Dead code:** removed `PromptEditors.reveal` (no callers since #128).
+- **Review fixes (PR #323, three reviewers):**
+  - The longer wait let a late consent start dictation in whatever app was in front. The AppleScript now takes VS
+    Code's process id (`process.ppid`: the extension host is a child of VS Code's main process, which owns the menu
+    bar; checked with `ps`) and acts only on that process, and only while it is frontmost. Otherwise it returns
+    `notFrontmost` (new failure: "another app came to the front … click the mic again") or `noApp` (`failed`, with
+    the manual steps). Dry-run by hand (click replaced by a return): VS Code → would click, Finder → `notFrontmost`,
+    an unused id → `noApp`.
+  - A second mic click during the wait started a second run, which found Stop Dictation and reported `noMenuItem`.
+    `Dictation.start()` now returns the start under way (shared by the chat and the prompt editor).
+  - The website's privacy page (`site/src/pages/docs/privacy/index.astro`) had the old Fn/🌐 hint.
+- **Tests:** unit (`osDictation.test.ts`): a timeout maps to `permission`, a non-timeout error still to `failed`;
+  `notFrontmost` and `noApp`; the PowerShell path; the macOS notices name the user's shortcut setting and no Fn/🌐
+  key. Integration (`dictation.test.ts`): a click while a start is pending joins it, a later click starts again. Not
+  exercised: a real first-run consent prompt, and Windows (no Windows machine).
+
+`npm run check:full` passed (2026-12-24, after the review fixes): 970 unit tests, 270 integration tests,
+the packaging gate and the VSIX smoke test.
+
 ## #137 — Flaky shell tool calls test: "setting off" timed out waiting for turn end ✅
 
 Branch: `fix/137-shell-changes-flake`. Requirements and decisions: #137 and its comment of 2026-12-23. In one full

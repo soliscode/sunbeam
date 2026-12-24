@@ -183,7 +183,8 @@ built-in **Remote Control** preset (`/remote-control`, sent again after a reconn
   Dictation, Windows voice typing), which types into the prompt. Audio goes wherever your system's dictation sends
   it (on the device for many languages on current macOS and Windows; see your system's settings). Sunbeam never
   sees the audio. On macOS the mic button needs VS Code to be allowed under Privacy & Security → Accessibility;
-  without it, start Dictation with its shortcut (by default, press Fn or 🌐 twice). Linux has no built-in dictation.
+  without it, press your Dictation shortcut (System Settings → Keyboard → Dictation) or use Edit → Start
+  Dictation. Linux has no built-in dictation.
 
 ## Development
 

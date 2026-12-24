@@ -523,13 +523,6 @@ export class PromptEditors implements vscode.Disposable {
     for (const panel of this.panels.values()) this.updateStatus(panel);
   }
 
-  /** Shows the session's prompt editor with focus; false when it is not open. */
-  reveal(sessionId: string): boolean {
-    const prompt = this.panels.get(sessionId);
-    prompt?.panel.reveal(undefined, false);
-    return prompt !== undefined;
-  }
-
   // ---------------- test seams ----------------
 
   panelFor(sessionId: string): vscode.WebviewPanel | undefined {
