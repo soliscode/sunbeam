@@ -868,6 +868,28 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #39 — Flaky chat scroll-follow tests on slow runs ✅
+
+Branch: `fix/39-chat-scroll-flake`. The main cause (a covered test window that stops rendering) was fixed in #50.
+Requirements (user, recorded in #39): fix the remaining test race, give the waits more room, and clear the
+environment variable in the runner.
+
+- **Race (`chatScroll.test.ts`):** `scroll()` waited for any new webview report, then the test read the pin state at
+  once. A report already on its way (a resize settling) could arrive first and still show the old position, giving
+  "scrolling up stops following". `scroll()` now waits for the target state: at the top and no longer following, or
+  at the bottom and following. The separate "following again" wait after it is gone.
+- **Waits:** turn settled, runs opened and the opened card get 15 s instead of 5 s. They still end as soon as the
+  condition holds. The suite timeout is 120 s, so every wait can use its whole deadline and a failure names the wait.
+- **Runners:** `scripts/run-integration.mjs` and `scripts/vsix-smoke.mjs` delete `ELECTRON_RUN_AS_NODE` before
+  starting VS Code, so the integration tests, the VSIX smoke test and `check:full` now run from a shell inside VS
+  Code or another Electron app. `env -u` is no longer needed. The smoke test's CLI install step sets the variable on
+  its own.
+- **Acceptance (2026-12-24):** the suite passed 10 consecutive runs alone with one `yes` process per CPU (load average
+  up to ~18), started with `ELECTRON_RUN_AS_NODE=1` set.
+- **Gate (2026-12-24, with `ELECTRON_RUN_AS_NODE=1` set):** `npm run check:full` passed 970 unit tests, 270
+  integration tests and the packaging gate. The VSIX smoke test then failed to start ("Cannot find module …/workspace").
+  After the same fix in `vsix-smoke.mjs`, `npm run package:smoke` passed.
+
 ## #309 — Open-handle report: false `Timeout` after `sessionService.test.ts` ✅
 
 Branch: `fix/309-session-service-test-timeout`. Running two or more tests of `sessionService.test.ts` sometimes
