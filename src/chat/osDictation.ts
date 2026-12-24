@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import path from 'node:path';
 import { errorMessage, type Logger } from '../util/logger';
 
 /**
@@ -54,19 +55,52 @@ $k::keybd_event(0x48, 0, 2, [UIntPtr]::Zero)
 $k::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
 `;
 
-function run(command: string, args: string[]): Promise<{ stdout: string; error?: string }> {
+/** How a run of the starter's tool ended; `timedOut` when it was killed for running too long. */
+interface RunResult {
+  stdout: string;
+  error?: string;
+  timedOut?: boolean;
+}
+
+/**
+ * The first `osascript` run blocks while macOS asks whether VS Code may control System Events; the generous macOS
+ * timeout leaves time to answer (#130). Windows has no such prompt.
+ */
+const MAC_TIMEOUT_MS = 60_000;
+const WINDOWS_TIMEOUT_MS = 15_000;
+
+/** Absolute tool paths, so a PATH entry cannot stand in for them (#130). */
+const OSASCRIPT = '/usr/bin/osascript';
+export function windowsPowerShell(systemRoot = process.env['SystemRoot']): string {
+  return path.win32.join(
+    systemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+}
+
+function run(command: string, args: string[], timeout: number): Promise<RunResult> {
   return new Promise((resolve) => {
-    execFile(command, args, { timeout: 15_000, windowsHide: true }, (err, stdout, stderr) => {
-      resolve(err ? { stdout, error: `${errorMessage(err)} ${stderr}`.trim() } : { stdout });
+    execFile(command, args, { timeout, windowsHide: true }, (err, stdout, stderr) => {
+      if (!err) {
+        resolve({ stdout });
+        return;
+      }
+      // execFile kills the child on timeout; nothing else here kills it.
+      const timedOut = err.killed === true;
+      resolve({ stdout, error: `${errorMessage(err)} ${stderr}`.trim(), timedOut });
     });
   });
 }
 
-/** macOS errors for "not allowed": assistive access (-1719, -25211) and Apple Events to System Events (-1743). */
-export function macFailure(result: {
-  stdout: string;
-  error?: string;
-}): DictationFailure | undefined {
+/**
+ * macOS errors for "not allowed": assistive access (-1719, -25211) and Apple Events to System Events (-1743). A
+ * timeout most likely means the consent prompt went unanswered, so it counts as `permission` too (#130).
+ */
+export function macFailure(result: RunResult): DictationFailure | undefined {
+  if (result.timedOut) return 'permission';
   if (result.error)
     return /-1719|-25211|-1743|assistive access|not allowed|not authorized/i.test(result.error)
       ? 'permission'
@@ -78,19 +112,16 @@ export function macFailure(result: {
 export function osStarter(log: Logger): DictationStarter {
   return async () => {
     if (process.platform === 'darwin') {
-      const result = await run('osascript', ['-e', MAC_SCRIPT]);
+      const result = await run(OSASCRIPT, ['-e', MAC_SCRIPT], MAC_TIMEOUT_MS);
       if (result.error) log.warn(`Start Dictation failed: ${result.error}`);
       return macFailure(result);
     }
     if (process.platform === 'win32') {
-      const result = await run('powershell.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-Command',
-        WINDOWS_SCRIPT,
-      ]);
+      const result = await run(
+        windowsPowerShell(),
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WINDOWS_SCRIPT],
+        WINDOWS_TIMEOUT_MS,
+      );
       if (!result.error) return undefined;
       log.warn(`Starting voice typing failed: ${result.error}`);
       return 'failed';
@@ -109,8 +140,8 @@ export function failureMessage(
   platform: NodeJS.Platform = process.platform,
 ): { text: string; action?: { label: string; url: string } } {
   const manual =
-    'Meanwhile, click into the prompt and press your Dictation shortcut (by default, press Fn or 🌐 twice), ' +
-    'or use Edit → Start Dictation.';
+    'Meanwhile, click into the prompt and press your Dictation shortcut (System Settings → Keyboard → ' +
+    'Dictation), or use Edit → Start Dictation.';
   switch (failure) {
     case 'permission':
       return {
