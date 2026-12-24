@@ -885,6 +885,9 @@ acceptance; the two small choices below are mine).
   the PowerShell path; the macOS notices name the user's shortcut setting and no Fn/🌐 key. Not exercised: a
   real first-run consent prompt, and Windows (no Windows machine).
 
+`npm run check:full` passed (2026-12-24): 969 unit tests, 269 integration tests, the packaging gate and the VSIX
+smoke test.
+
 ## #137 — Flaky shell tool calls test: "setting off" timed out waiting for turn end ✅
 
 Branch: `fix/137-shell-changes-flake`. Requirements and decisions: #137 and its comment of 2026-12-23. In one full
