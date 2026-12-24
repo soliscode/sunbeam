@@ -32,6 +32,16 @@ suite('OS dictation (#128)', () => {
     );
   });
 
+  test('macOS: the script acts only on VS Code, and only while it is in front (#130 review)', () => {
+    assert.equal(macFailure({ stdout: 'notFrontmost\n' }), 'notFrontmost');
+    // VS Code's process id is not an app process: nothing was clicked, the manual steps are shown.
+    assert.equal(macFailure({ stdout: 'noApp\n' }), 'failed');
+    const notFront = failureMessage('notFrontmost', 'darwin');
+    assert.match(notFront.text, /another app came to the front/);
+    assert.match(notFront.text, /click the mic again/);
+    assert.equal(notFront.action, undefined);
+  });
+
   test('Windows PowerShell is found under SystemRoot, not through PATH (#130)', () => {
     assert.equal(
       windowsPowerShell('D:\\Win'),

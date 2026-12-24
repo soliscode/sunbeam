@@ -17,6 +17,8 @@ export type DictationFailure =
   | 'permission'
   /** macOS: no Start Dictation menu item (Dictation off, or a macOS language other than English). */
   | 'noMenuItem'
+  /** macOS: another app came to the front before the script ran (e.g. during the consent prompt, #130). */
+  | 'notFrontmost'
   /** Linux and others: no built-in dictation. */
   | 'unsupported'
   | 'failed';
@@ -25,24 +27,33 @@ export type DictationFailure =
 export type DictationStarter = () => Promise<DictationFailure | undefined>;
 
 /**
- * Clicks the frontmost app's Start Dictation menu item (AppKit adds it to the Edit menu), whatever the shortcut the
- * user has set. The macOS item is named in the system language; only English is matched.
+ * Clicks VS Code's Start Dictation menu item (AppKit adds it to the Edit menu), whatever the shortcut the user has
+ * set. Its argument is VS Code's process id: the script acts only on that process and only while it is frontmost, so a
+ * late answer to the consent prompt cannot start dictation in another app (#130). The macOS item is named in the
+ * system language; only English is matched.
  */
 const MAC_SCRIPT = `
-tell application "System Events"
-  tell (first application process whose frontmost is true)
-    repeat with m in menu bar items of menu bar 1
-      try
-        set found to (menu items of menu 1 of m whose name starts with "Start Dictation")
-        if (count of found) > 0 then
-          click item 1 of found
-          return "started"
-        end if
-      end try
-    end repeat
+on run argv
+  set appPid to (item 1 of argv) as integer
+  tell application "System Events"
+    set matches to (application processes whose unix id is appPid)
+    if (count of matches) is 0 then return "noApp"
+    set appProc to item 1 of matches
+    if not (frontmost of appProc) then return "notFrontmost"
+    tell appProc
+      repeat with m in menu bar items of menu bar 1
+        try
+          set found to (menu items of menu 1 of m whose name starts with "Start Dictation")
+          if (count of found) > 0 then
+            click item 1 of found
+            return "started"
+          end if
+        end try
+      end repeat
+    end tell
   end tell
-end tell
-return "noMenuItem"
+  return "noMenuItem"
+end run
 `;
 
 /** Presses Win+H (voice typing) for the focused window; PowerShell runs without a window of its own. */
@@ -105,15 +116,28 @@ export function macFailure(result: RunResult): DictationFailure | undefined {
     return /-1719|-25211|-1743|assistive access|not allowed|not authorized/i.test(result.error)
       ? 'permission'
       : 'failed';
-  return result.stdout.trim() === 'started' ? undefined : 'noMenuItem';
+  switch (result.stdout.trim()) {
+    case 'started':
+      return undefined;
+    case 'notFrontmost':
+      return 'notFrontmost';
+    // VS Code's process id is not an app process System Events knows: nothing to click safely.
+    case 'noApp':
+      return 'failed';
+    default:
+      return 'noMenuItem';
+  }
 }
 
 /** The real starter for this machine's operating system. */
 export function osStarter(log: Logger): DictationStarter {
   return async () => {
     if (process.platform === 'darwin') {
-      const result = await run(OSASCRIPT, ['-e', MAC_SCRIPT], MAC_TIMEOUT_MS);
+      // The extension host is a child of VS Code's main process, which owns the menu bar.
+      const result = await run(OSASCRIPT, ['-e', MAC_SCRIPT, String(process.ppid)], MAC_TIMEOUT_MS);
       if (result.error) log.warn(`Start Dictation failed: ${result.error}`);
+      else if (result.stdout.trim() === 'noApp')
+        log.warn(`Start Dictation: process ${process.ppid} is not an app System Events knows`);
       return macFailure(result);
     }
     if (process.platform === 'win32') {
@@ -156,6 +180,12 @@ export function failureMessage(
           'Could not find Start Dictation. Turn on Dictation in System Settings → Keyboard; then press its ' +
           'shortcut in the prompt (on a macOS language other than English the mic button cannot start it).',
         action: { label: 'Open Keyboard Settings', url: MAC_KEYBOARD },
+      };
+    case 'notFrontmost':
+      return {
+        text:
+          'Dictation was not started because another app came to the front. Return to VS Code and click the mic ' +
+          'again.',
       };
     case 'unsupported':
       return {
