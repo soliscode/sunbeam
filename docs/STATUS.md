@@ -868,6 +868,23 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #130 — Dictation: small follow-ups from the #128 review ✅
+
+Branch: `fix/130-dictation-follow-ups`. Decisions: #130 and its comment of 2026-12-24 (the issue fixed scope and
+acceptance; the two small choices below are mine).
+
+- **First-run consent (`src/chat/osDictation.ts`):** the macOS `osascript` run gets 60 s (was 15 s) to leave time
+  for the "control System Events" prompt, and a timeout (`execFile` killed the child, `err.killed`) now maps to
+  `permission` instead of `failed`. Windows keeps 15 s, and a timeout there stays `failed` (no consent prompt).
+- **Shortcut hint:** the notices and the README say "your Dictation shortcut (System Settings → Keyboard →
+  Dictation)" plus Edit → Start Dictation, not "press Fn or 🌐 twice" (not every Mac's default).
+- **Absolute tool paths:** `/usr/bin/osascript`; `windowsPowerShell()` joins `%SystemRoot%` (fallback
+  `C:\Windows`) with `System32\WindowsPowerShell\v1.0\powershell.exe`.
+- **Dead code:** removed `PromptEditors.reveal` (no callers since #128).
+- **Tests:** unit (`osDictation.test.ts`): a timeout maps to `permission`, a non-timeout error still to `failed`;
+  the PowerShell path; the macOS notices name the user's shortcut setting and no Fn/🌐 key. Not exercised: a
+  real first-run consent prompt, and Windows (no Windows machine).
+
 ## #137 — Flaky shell tool calls test: "setting off" timed out waiting for turn end ✅
 
 Branch: `fix/137-shell-changes-flake`. Requirements and decisions: #137 and its comment of 2026-12-23. In one full
