@@ -868,6 +868,27 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #309 — Open-handle report: false `Timeout` after `sessionService.test.ts` ✅
+
+Branch: `fix/309-session-service-test-timeout`. Running two or more tests of `sessionService.test.ts` sometimes
+printed "Open handles after the unit tests …: Timeout". No test left a timer: traced with `async_hooks`, the only
+ref'd `Timeout` left was mocha's own 5 s timeout timer for the report's `afterAll` hook. Mocha arms it once the hook
+returns its promise, so the first (synchronous) check does not see it, but every check after an `await` does. It
+showed up only when the first check found something still closing (the last test's agent pipes), which the settle
+loop then waited for; hence two tests and not every run. The #196 note that mocha's hook timer is not listed was
+wrong.
+
+- **Fix (`test/support/openHandles.ts`):** the report counts the hook's own timer (`this.runnable().timer`, while
+  ref'd) as its own, not as a leak. The handle list also leaves out the process's stdin/stdout/stderr
+  (`process.stdout`/`process.stderr`, and fds 0–2): when they are pipes or sockets they were listed as `Socket`
+  lines after every report. Only fds 0–2 are dropped, not every fd ≤ 2: on Windows stream handles report fd -1
+  (review). No product or test change.
+- **Checked by hand:** the two tests from the issue ran 8 times and the whole file 3 times with no report. A
+  throwaway test that leaves a 30 s timer and a listening server is still reported, as `TCPServerWrap, Timeout`
+  (one `Timeout`, not two) with only the server listed.
+- **Gate (2026-12-24):** `npm run check:full` passed with no open-handle report: 970 unit tests, 270 integration
+  tests, the packaging gate and the VSIX smoke test.
+
 ## #130 — Dictation: small follow-ups from the #128 review ✅
 
 Branch: `fix/130-dictation-follow-ups`. Decisions: #130 and its comment of 2026-12-24 (the issue fixed scope and
@@ -2418,8 +2439,8 @@ the same day (#172): name the leak, fix it, then add `--exit`.
   which kept the process alive for up to 2 s. The timers are now cleared.
 - **Open-handle report:** `test/support/openHandles.ts` is a mocha root hook (`--require`). After the run it waits up
   to 1 s for closing handles, then lists the resources opened since load (sockets with their peer, servers with
-  their address, child processes with their command) on stderr. A clean run prints nothing. Mocha's own hook timer
-  is not listed by `process.getActiveResourcesInfo()`, so every `Timeout` reported is a leak.
+  their address, child processes with their command) on stderr. A clean run prints nothing. Mocha's own timer for
+  the hook is not counted as a leak (#309).
 - **`--exit`:** `test:unit` runs mocha with `--exit`, so a future leak shows up in the report instead of hanging
   the gate. The hook is built as its own esbuild entry (`scripts/build.mjs`) and is a Knip entry.
 - **Tests:** a unit test checks that closing the client ends a tool call that never answers. Checked by hand: a
