@@ -879,8 +879,10 @@ loop then waited for; hence two tests and not every run. The #196 note that moch
 wrong.
 
 - **Fix (`test/support/openHandles.ts`):** the report counts the hook's own timer (`this.runnable().timer`, while
-  ref'd) as its own, not as a leak. The handle list also leaves out the process's stdin/stdout/stderr (fd 0–2):
-  when they are pipes or sockets they were listed as `Socket` lines after every report. No product or test change.
+  ref'd) as its own, not as a leak. The handle list also leaves out the process's stdin/stdout/stderr
+  (`process.stdout`/`process.stderr`, and fds 0–2): when they are pipes or sockets they were listed as `Socket`
+  lines after every report. Only fds 0–2 are dropped, not every fd ≤ 2: on Windows stream handles report fd -1
+  (review). No product or test change.
 - **Checked by hand:** the two tests from the issue ran 8 times and the whole file 3 times with no report. A
   throwaway test that leaves a 30 s timer and a listening server is still reported, as `TCPServerWrap, Timeout`
   (one `Timeout`, not two) with only the server listed.

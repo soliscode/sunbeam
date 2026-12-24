@@ -67,8 +67,13 @@ export const mochaHooks = {
     // `_getActiveHandles` is undocumented, but it is the only way to name a handle (types alone say little).
     const handles = (process as unknown as { _getActiveHandles?: () => unknown[] })
       ._getActiveHandles?.()
-      // The process's own stdin/stdout/stderr, not a test's: each is a `Socket` when it is a pipe or socket.
-      .filter((h) => ((h as { _handle?: { fd?: number } })._handle?.fd ?? 3) > 2)
+      // The process's own stdin/stdout/stderr, not a test's: each is a `Socket` when it is a pipe or socket. Only fds
+      // 0–2 are left out: on Windows every stream handle reports fd -1, so stdin can only be told apart elsewhere.
+      .filter((h) => {
+        if (h === process.stdout || h === process.stderr) return false;
+        const fd = (h as { _handle?: { fd?: number } })._handle?.fd;
+        return fd === undefined || fd < 0 || fd > 2;
+      })
       .map(describe)
       .filter((d) => !/^(WriteStream|ReadStream|Pipe|TTY)/.test(d));
     process.stderr.write(
