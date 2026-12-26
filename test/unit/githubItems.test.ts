@@ -13,7 +13,8 @@ import {
   titleSlug,
   type GitHubPullRequest,
 } from '../../src/links/githubItems';
-import { parseRemotes } from '../../src/git/worktrees';
+import { fetchFailure, parseRemotes } from '../../src/git/worktrees';
+import { FINDING_FORMAT_INTRO, FINDINGS_BLOCK } from '../../src/prompts/variables';
 
 /** Shaped like the GitHub Pull Requests extension's `IssueModel` (0.188.0). */
 function issueModel(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -66,7 +67,7 @@ suite('GitHub Pull Requests items (#154)', () => {
         title: 'GitHub Pull Requests integration',
         body: 'Add actions.',
         url: 'https://github.com/soliscode/sunbeam/issues/154',
-        repo: { owner: 'soliscode', name: 'sunbeam' },
+        repo: { owner: 'soliscode', name: 'sunbeam', host: 'github.com' },
       });
     });
 
@@ -74,12 +75,12 @@ suite('GitHub Pull Requests items (#154)', () => {
       const issue = issueFromElement({
         item: { number: 3, title: 'T', url: 'https://ghe.example.com/a/b/issues/3' },
       });
-      assert.deepEqual(issue?.repo, { owner: 'a', name: 'b' });
+      assert.deepEqual(issue?.repo, { owner: 'a', name: 'b', host: 'ghe.example.com' });
       assert.equal(issue.body, '');
       const viaRemote = issueFromElement(
         issueModel({ html_url: 'https://example.com/odd', item: undefined }),
       );
-      assert.deepEqual(viaRemote?.repo, { owner: 'soliscode', name: 'sunbeam' });
+      assert.deepEqual(viaRemote?.repo, { owner: 'soliscode', name: 'sunbeam' }, 'no host known');
     });
 
     test('gives undefined for folders, other shapes and throwing getters', () => {
@@ -108,8 +109,59 @@ suite('GitHub Pull Requests items (#154)', () => {
       const pr = pullRequestFromElement(prNode());
       assert.equal(pr?.number, 7);
       assert.equal(pr.baseRef, 'main');
-      assert.deepEqual(pr.head, { ref: 'fix/it', repo: { owner: 'soliscode', name: 'sunbeam' } });
-      assert.deepEqual(pr.repo, { owner: 'soliscode', name: 'sunbeam' });
+      assert.deepEqual(pr.head, {
+        ref: 'fix/it',
+        repo: { owner: 'soliscode', name: 'sunbeam', host: 'github.com' },
+      });
+      assert.deepEqual(pr.repo, { owner: 'soliscode', name: 'sunbeam', host: 'github.com' });
+    });
+
+    test("the extension's real GraphQL shape: name is the branch, the clone URL has the repository (review)", () => {
+      // 0.188.0 builds head/base as GitHubRef(ref, label, sha, cloneUrl, owner, name = the branch, …).
+      const graphRef = (branch: string) => ({
+        ref: branch,
+        owner: 'soliscode',
+        name: branch,
+        repositoryCloneUrl: { owner: 'soliscode', repositoryName: 'sunbeam', host: 'github.com' },
+      });
+      const pr = pullRequestFromElement(
+        prNode({
+          base: graphRef('main'),
+          head: graphRef('fix/it'),
+          item: { head: { ref: 'fix/it', repo: { owner: 'soliscode', name: 'fix/it' } } },
+        }),
+      );
+      assert.deepEqual(pr?.head, {
+        ref: 'fix/it',
+        repo: { owner: 'soliscode', name: 'sunbeam', host: 'github.com' },
+      });
+      // The raw item alone: its clone URL wins over repo.name (also the branch there).
+      const raw = pullRequestFromElement(
+        prNode({
+          head: undefined,
+          item: {
+            head: {
+              ref: 'fix/it',
+              repo: {
+                owner: 'soliscode',
+                name: 'fix/it',
+                cloneUrl: 'https://github.com/soliscode/sunbeam.git',
+              },
+            },
+          },
+        }),
+      );
+      assert.deepEqual(raw?.head, {
+        ref: 'fix/it',
+        repo: { owner: 'soliscode', name: 'sunbeam', host: 'github.com' },
+      });
+    });
+
+    test('a deleted head branch (isRemoteHeadDeleted) is left out: only pull/<N>/head has it (review)', () => {
+      assert.equal(pullRequestFromElement(prNode({ isRemoteHeadDeleted: true }))?.head, undefined);
+      const viaItem = pullRequestFromElement(prNode({ item: { isRemoteHeadDeleted: true } }));
+      assert.equal(viaItem?.head, undefined);
+      assert.ok(viaItem);
     });
 
     test('reads the raw item when the refs are missing', () => {
@@ -124,7 +176,10 @@ suite('GitHub Pull Requests items (#154)', () => {
         }),
       );
       assert.equal(pr?.baseRef, 'dev');
-      assert.deepEqual(pr.head, { ref: 'feature', repo: { owner: 'someone', name: 'sunbeam' } });
+      assert.deepEqual(pr.head, {
+        ref: 'feature',
+        repo: { owner: 'someone', name: 'sunbeam', host: 'github.com' },
+      });
     });
 
     test('a head without a repository (deleted fork) is left out', () => {
@@ -139,18 +194,38 @@ suite('GitHub Pull Requests items (#154)', () => {
     });
   });
 
-  test('URLs', () => {
-    assert.deepEqual(repoOfWebUrl('https://github.com/o/n/pull/3'), { owner: 'o', name: 'n' });
+  test('URLs, with their host', () => {
+    const gh = { owner: 'o', name: 'n', host: 'github.com' };
+    assert.deepEqual(repoOfWebUrl('https://github.com/o/n/pull/3'), gh);
+    assert.deepEqual(repoOfWebUrl('https://GHE.Example.com/o/n/issues/1')?.host, 'ghe.example.com');
     assert.equal(repoOfWebUrl('https://github.com/o/n'), undefined);
     for (const url of [
       'https://github.com/o/n.git',
       'https://github.com/o/n',
       'https://user@github.com/o/n/',
+      'https://www.github.com/o/n',
       'git@github.com:o/n.git',
+      'git@github.com:o/n.GIT',
+      'git@github.com:/o/n.git',
       'ssh://git@github.com/o/n.git',
+      'ssh://git@ssh.github.com:443/o/n.git',
     ])
-      assert.deepEqual(repoOfRemoteUrl(url), { owner: 'o', name: 'n' }, url);
+      assert.deepEqual(repoOfRemoteUrl(url), gh, url);
+    assert.deepEqual(repoOfRemoteUrl('git@github-work:o/n.git'), { ...gh, host: 'github-work' });
     assert.equal(repoOfRemoteUrl('/local/path'), undefined);
+  });
+
+  test('fetchFailure names the sign-in cause (review)', () => {
+    assert.equal(
+      fetchFailure('origin', 'fatal: bad ref'),
+      'Fetching from origin failed: fatal: bad ref',
+    );
+    const auth = fetchFailure(
+      'origin',
+      "Command failed\nfatal: could not read Username for 'https://github.com': terminal prompts disabled",
+    );
+    assert.match(auth, /^Fetching from origin needs a sign-in/);
+    assert.match(auth, /gh auth setup-git/);
   });
 
   test('branch names', () => {
@@ -173,6 +248,10 @@ suite('GitHub Pull Requests items (#154)', () => {
       '#154: GitHub Pull Requests integration\nhttps://github.com/soliscode/sunbeam/issues/154\n\nLine 1\nLine 2',
     );
     assert.match(itemBlock({ ...issue, body: ' ' }), /\(No description\.\)$/);
+    // A quoted findings format would make the prompt a review turn (review).
+    const quoted = itemBlock({ ...issue, body: `Example:\n${FINDINGS_BLOCK}\nend` });
+    assert.ok(!quoted.includes(FINDING_FORMAT_INTRO), quoted);
+    assert.match(quoted, /\[the findings format\]/);
     const long = itemBlock({ ...issue, body: 'a'.repeat(MAX_BODY + 10) });
     assert.match(long, /Description shortened/);
     assert.ok(long.length < MAX_BODY + 200);
@@ -193,7 +272,7 @@ suite('GitHub Pull Requests items (#154)', () => {
       title: 'Fix it',
       body: '',
       url: 'https://github.com/soliscode/sunbeam/pull/7',
-      repo: { owner: 'soliscode', name: 'sunbeam' },
+      repo: { owner: 'soliscode', name: 'sunbeam', host: 'github.com' },
       baseRef: 'main',
       head,
     });
@@ -205,6 +284,39 @@ suite('GitHub Pull Requests items (#154)', () => {
       ]);
       assert.equal(remoteFor(remotes, { owner: 'SolisCode', name: 'Sunbeam' }), 'upstream');
       assert.equal(remoteFor(remotes, { owner: 'other', name: 'sunbeam' }), undefined);
+    });
+
+    test('remoteFor compares hosts: another server never matches, an SSH alias does (review)', () => {
+      const wanted = { owner: 'soliscode', name: 'sunbeam', host: 'github.com' };
+      const gitlab = [{ name: 'origin', url: 'git@gitlab.com:soliscode/sunbeam.git' }];
+      assert.equal(remoteFor(gitlab, wanted), undefined);
+      assert.equal(
+        remoteFor([{ name: 'origin', url: 'https://ghe.example.com/soliscode/sunbeam' }], wanted),
+        undefined,
+      );
+      assert.equal(
+        remoteFor([{ name: 'work', url: 'git@github-work:soliscode/sunbeam.git' }], wanted),
+        'work',
+      );
+      // The same host wins over an alias, even when the alias is origin.
+      assert.equal(
+        remoteFor(
+          [
+            { name: 'origin', url: 'git@github-work:soliscode/sunbeam.git' },
+            { name: 'gh', url: 'https://github.com/soliscode/sunbeam.git' },
+          ],
+          wanted,
+        ),
+        'gh',
+      );
+      // A GitHub Enterprise pull request does not match the github.com clone.
+      assert.equal(
+        remoteFor([{ name: 'origin', url: 'https://github.com/soliscode/sunbeam' }], {
+          ...wanted,
+          host: 'ghe.example.com',
+        }),
+        undefined,
+      );
     });
 
     test('a head on a local remote is tracked', () => {
@@ -221,6 +333,7 @@ suite('GitHub Pull Requests items (#154)', () => {
         ],
         startPoint: 'origin/fix/it',
         upstream: 'origin/fix/it',
+        push: { remote: 'origin', ref: 'fix/it' },
         baseRef: 'upstream/main',
       });
     });
@@ -236,18 +349,19 @@ suite('GitHub Pull Requests items (#154)', () => {
       assert.equal(checkout.startPoint, 'origin/fix/it');
     });
 
-    test('a fork head (or none) is fetched as pull/<N>/head into pr-<N>-<slug>', () => {
+    test('a fork head (or none) is fetched as pull/<N>/head into a named ref, then pr-<N>-<slug>', () => {
       for (const head of [
         { ref: 'main', repo: { owner: 'stranger', name: 'sunbeam' } },
         undefined,
       ]) {
         const checkout = pullRequestCheckout(pr(head), remotes);
         assert.equal(checkout?.branch, 'pr-7-fix-it');
-        assert.equal(checkout.startPoint, 'FETCH_HEAD');
+        assert.equal(checkout.startPoint, 'upstream/pr/7');
         assert.equal(checkout.upstream, undefined);
+        assert.equal(checkout.push, undefined);
         assert.deepEqual(checkout.fetches.at(-1), {
           remote: 'upstream',
-          refspec: 'refs/pull/7/head',
+          refspec: '+refs/pull/7/head:refs/remotes/upstream/pr/7',
         });
       }
     });

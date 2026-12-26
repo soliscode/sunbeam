@@ -9,10 +9,14 @@
  * shape that no longer fits gives undefined, never an exception.
  */
 
-/** A GitHub repository: `owner/name`. */
+import { withoutFindingsFormat } from '../prompts/variables';
+
+/** A GitHub repository: `owner/name` on `host`. */
 export interface GitHubRepo {
   owner: string;
   name: string;
+  /** Lowercase, without port (`ssh.github.com` is `github.com`); undefined when unknown. */
+  host?: string | undefined;
 }
 
 export interface GitHubIssue {
@@ -27,7 +31,10 @@ export interface GitHubIssue {
 export interface GitHubPullRequest extends GitHubIssue {
   /** The branch the pull request merges into, in `repo`. */
   baseRef: string;
-  /** The pull request's branch and the repository it lives in; undefined when GitHub no longer knows them. */
+  /**
+   * The pull request's branch and the repository it lives in; undefined when GitHub no longer knows them or the
+   * branch was deleted (`isRemoteHeadDeleted`): then only `pull/<N>/head` of the base repository has it.
+   */
   head?: { ref: string; repo: GitHubRepo } | undefined;
 }
 
@@ -69,25 +76,51 @@ function positiveInt(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
-/** `owner/name` of a GitHub web URL (`https://github.com/owner/name/issues/1`); undefined for other URLs. */
+/** A host as `GitHubRepo.host` keeps it: lowercase, no port, no `www.`; `ssh.github.com` (SSH over 443) is `github.com`. */
+function normalizeHost(host: string | undefined): string | undefined {
+  const h = host
+    ?.trim()
+    .toLowerCase()
+    .replace(/:\d+$/, '')
+    .replace(/^www\./, '');
+  if (!h) return undefined;
+  return h === 'ssh.github.com' ? 'github.com' : h;
+}
+
+function repo(owner: string, name: string, host: string | undefined): GitHubRepo {
+  const h = normalizeHost(host);
+  return h ? { owner, name, host: h } : { owner, name };
+}
+
+/** `owner/name` and host of a GitHub web URL (`https://github.com/owner/name/issues/1`); undefined for others. */
 export function repoOfWebUrl(url: string): GitHubRepo | undefined {
-  const m = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+/.exec(url);
-  return m?.[1] && m[2] ? { owner: m[1], name: m[2] } : undefined;
+  const m = /^https?:\/\/(?:[^@/]+@)?([^/]+)\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+/i.exec(url);
+  return m?.[1] && m[2] && m[3] ? repo(m[2], m[3], m[1]) : undefined;
 }
 
 /**
- * `owner/name` of a git remote URL on any GitHub host: `https://github.com/o/n(.git)`, `git@github.com:o/n.git`,
- * `ssh://git@github.com/o/n.git`. Undefined when the URL has no `owner/name` path.
+ * `owner/name` and host of a git remote URL: `https://github.com/o/n(.git)`, `git@github.com:o/n.git` (also
+ * `:/o/n`), `ssh://git@github.com:22/o/n.git`. Undefined when the URL has no `owner/name` path.
  */
 export function repoOfRemoteUrl(url: string): GitHubRepo | undefined {
   const trimmed = url.trim().replace(/\/+$/, '');
-  const scp = /^[^@/]+@[^:/]+:([^/]+)\/([^/]+?)(?:\.git)?$/.exec(trimmed);
-  const full = /^[a-z+]+:\/\/[^/]+\/([^/]+)\/([^/]+?)(?:\.git)?$/i.exec(trimmed);
+  const scp = /^[^@/]+@([^:/]+):\/?([^/]+)\/([^/]+?)(?:\.git)?$/i.exec(trimmed);
+  const full = /^[a-z+]+:\/\/(?:[^@/]+@)?([^/]+)\/([^/]+)\/([^/]+?)(?:\.git)?$/i.exec(trimmed);
   const m = scp ?? full;
-  return m?.[1] && m[2] ? { owner: m[1], name: m[2] } : undefined;
+  return m?.[1] && m[2] && m[3] ? repo(m[2], m[3], m[1]) : undefined;
 }
 
-function sameRepo(a: GitHubRepo, b: GitHubRepo): boolean {
+/**
+ * How well a remote's host fits the wanted one: 2 the same, 1 unknown on either side or an SSH alias (a host
+ * without a dot, from `~/.ssh/config`, e.g. `github-work`), 0 another server (GitLab, GitHub Enterprise…).
+ */
+function hostFit(remote: string | undefined, wanted: string | undefined): number {
+  if (!remote || !wanted) return 1;
+  if (remote === wanted) return 2;
+  return remote.includes('.') ? 0 : 1;
+}
+
+function sameName(a: GitHubRepo, b: GitHubRepo): boolean {
   return (
     a.owner.toLowerCase() === b.owner.toLowerCase() && a.name.toLowerCase() === b.name.toLowerCase()
   );
@@ -98,7 +131,7 @@ function modelRepo(model: unknown): GitHubRepo | undefined {
   for (const remote of [prop(model, 'remote'), prop(prop(model, 'githubRepository'), 'remote')]) {
     const owner = str(prop(remote, 'owner'));
     const name = str(prop(remote, 'repositoryName'));
-    if (owner && name) return { owner, name };
+    if (owner && name) return repo(owner, name, str(prop(remote, 'host')));
   }
   return undefined;
 }
@@ -121,23 +154,35 @@ export function issueFromElement(element: unknown): GitHubIssue | undefined {
   return issueFields(element);
 }
 
-/** `ref` and repository of a `GitHubRef` (`head` / `base` of a `PullRequestModel`), or of the raw `item.head`. */
+/**
+ * `ref` and repository of a `GitHubRef` (`head` / `base` of a `PullRequestModel`), or of the raw `item.head`.
+ *
+ * The clone URL comes first: for GraphQL results the extension (0.188.0) fills `GitHubRef.name` and
+ * `item.head.repo.name` with the branch name, not the repository's (#154 review), so those are the last resort.
+ */
 function refOf(ref: unknown): { ref: string; repo: GitHubRepo | undefined } | undefined {
   const name = str(prop(ref, 'ref'));
   if (!name) return undefined;
+  const cloneUrl = prop(ref, 'repositoryCloneUrl');
   const repoInfo = prop(ref, 'repo');
+  const fromUrl = repoOfRemoteUrl(
+    firstStr(prop(repoInfo, 'cloneUrl'), prop(repoInfo, 'clone_url')) ?? '',
+  );
   const owner = firstStr(
+    prop(cloneUrl, 'owner'),
+    fromUrl?.owner,
     prop(ref, 'owner'),
-    prop(prop(ref, 'repositoryCloneUrl'), 'owner'),
     prop(repoInfo, 'owner'),
     prop(prop(repoInfo, 'owner'), 'login'),
   );
   const repoName = firstStr(
-    prop(ref, 'name'),
-    prop(prop(ref, 'repositoryCloneUrl'), 'repositoryName'),
+    prop(cloneUrl, 'repositoryName'),
+    fromUrl?.name,
     prop(repoInfo, 'name'),
+    prop(ref, 'name'),
   );
-  return { ref: name, repo: owner && repoName ? { owner, name: repoName } : undefined };
+  const host = firstStr(prop(cloneUrl, 'host')) ?? fromUrl?.host;
+  return { ref: name, repo: owner && repoName ? repo(owner, repoName, host) : undefined };
 }
 
 /**
@@ -152,10 +197,16 @@ export function pullRequestFromElement(element: unknown): GitHubPullRequest | un
   const base = refOf(prop(model, 'base')) ?? refOf(prop(item, 'base'));
   if (!base) return undefined;
   const head = refOf(prop(model, 'head')) ?? refOf(prop(item, 'head'));
+  const headDeleted =
+    prop(model, 'isRemoteHeadDeleted') === true || prop(item, 'isRemoteHeadDeleted') === true;
   return {
     ...fields,
     baseRef: base.ref,
-    head: head?.repo ? { ref: head.ref, repo: head.repo } : undefined,
+    head:
+      head?.repo && !headDeleted
+        ? // A pull request's head is on the same server as the pull request.
+          { ref: head.ref, repo: { ...head.repo, host: head.repo.host ?? fields.repo.host } }
+        : undefined,
   };
 }
 
@@ -188,8 +239,12 @@ export function pullRequestBranchName(pr: Pick<GitHubIssue, 'number' | 'title'>)
   return numbered('pr', pr.number, pr.title);
 }
 
+/**
+ * The description as a prompt quotes it. Without Sunbeam's findings format (#154 review): a quoted
+ * `FINDING_FORMAT_INTRO` would make the first prompt look like a review (`isReviewPrompt`).
+ */
 function quotedBody(body: string): string {
-  const text = body.replace(/\r\n/g, '\n').trim();
+  const text = withoutFindingsFormat(body.replace(/\r\n/g, '\n')).trim();
   if (!text) return '(No description.)';
   return text.length > MAX_BODY
     ? `${text.slice(0, MAX_BODY).trimEnd()}\n\n(Description shortened; read the rest at the URL.)`
@@ -201,16 +256,24 @@ export function itemBlock(item: GitHubIssue): string {
   return `#${item.number}: ${item.title}\n${item.url}\n\n${quotedBody(item.body)}`;
 }
 
-/** The first remote that is `repo`; `origin` wins when several are. */
+/**
+ * The remote that is `repo` (same `owner/name`, on its host or an SSH alias); a remote on the same host wins, then
+ * `origin`, then the first.
+ */
 export function remoteFor(
   remotes: readonly { name: string; url: string }[],
-  repo: GitHubRepo,
+  wanted: GitHubRepo,
 ): string | undefined {
-  const matching = remotes.filter((r) => {
+  let best: { name: string; score: number } | undefined;
+  for (const r of remotes) {
     const of = repoOfRemoteUrl(r.url);
-    return of !== undefined && sameRepo(of, repo);
-  });
-  return (matching.find((r) => r.name === 'origin') ?? matching[0])?.name;
+    if (!of || !sameName(of, wanted)) continue;
+    const fit = hostFit(of.host, wanted.host);
+    if (!fit) continue;
+    const score = fit * 2 + (r.name === 'origin' ? 1 : 0);
+    if (!best || score > best.score) best = { name: r.name, score };
+  }
+  return best?.name;
 }
 
 /** How a pull request is checked out into a new worktree (New Session form, #154). */
@@ -219,12 +282,17 @@ export interface PullRequestCheckout {
   label: string;
   /** The local branch to create. */
   branch: string;
-  /** Fetched first (in order); the last one's tip is the new branch's start. */
+  /** Fetched first, in order (the base branch, then the pull request's head into `startPoint`). */
   fetches: { remote: string; refspec: string }[];
-  /** The new branch's start: a ref, or `FETCH_HEAD` (the last fetch). */
+  /** The new branch's start: the fetched head (a remote-tracking ref). */
   startPoint: string;
   /** Set as the new branch's upstream (`<remote>/<branch>`), so commits can be pushed to the pull request. */
   upstream?: string | undefined;
+  /**
+   * Where commits go to reach the pull request (with `upstream`): `git push <remote> HEAD:<ref>`. A plain
+   * `git push` refuses (`push.default=simple`) when the local branch is named differently.
+   */
+  push?: { remote: string; ref: string } | undefined;
   /** The session's base (the pull request's base branch on its remote), e.g. `upstream/main`. */
   baseRef: string;
 }
@@ -233,8 +301,9 @@ export interface PullRequestCheckout {
  * How to check `pr` out in a repository with `remotes` and `localBranches`. The head branch is tracked when a remote
  * is its repository (a same-repository pull request, or one from a fork the user added as a remote): a new local
  * branch of the same name, or `pr-<N>-<slug>` when that name is taken (the author's own branch). Otherwise
- * `pull/<N>/head` of the base repository goes into a new `pr-<N>-<slug>` branch. Undefined when no remote is the
- * base repository.
+ * `pull/<N>/head` of the base repository is fetched into `refs/remotes/<remote>/pr/<N>` (a named ref, not
+ * `FETCH_HEAD`, which an autofetch can move) and goes into a new `pr-<N>-<slug>` branch. Undefined when no remote is
+ * the base repository.
  */
 export function pullRequestCheckout(
   pr: GitHubPullRequest,
@@ -260,14 +329,19 @@ export function pullRequestCheckout(
       ],
       startPoint: upstream,
       upstream,
+      push: { remote: headRemote, ref: pr.head.ref },
       baseRef,
     };
   }
+  const pulled = `${baseRemote}/pr/${pr.number}`;
   return {
     label: `Pull request #${pr.number} (${baseRemote} pull/${pr.number}/head)`,
     branch: pullRequestBranchName(pr),
-    fetches: [baseFetch, { remote: baseRemote, refspec: `refs/pull/${pr.number}/head` }],
-    startPoint: 'FETCH_HEAD',
+    fetches: [
+      baseFetch,
+      { remote: baseRemote, refspec: `+refs/pull/${pr.number}/head:refs/remotes/${pulled}` },
+    ],
+    startPoint: pulled,
     baseRef,
   };
 }
