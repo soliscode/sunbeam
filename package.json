@@ -414,6 +414,26 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "sunbeam.github.startSessionForIssue",
+        "title": "Start Sunbeam Session for Issue…",
+        "category": "Sunbeam"
+      },
+      {
+        "command": "sunbeam.github.addIssueToChat",
+        "title": "Add Issue to Sunbeam Chat",
+        "category": "Sunbeam"
+      },
+      {
+        "command": "sunbeam.github.reviewPullRequest",
+        "title": "Review Pull Request with Sunbeam…",
+        "category": "Sunbeam"
+      },
+      {
+        "command": "sunbeam.github.startSessionForPullRequest",
+        "title": "Start Sunbeam Session for Pull Request…",
+        "category": "Sunbeam"
+      },
+      {
         "command": "sunbeam.scm.resolveConflicts",
         "title": "Resolve Merge Conflicts with Sunbeam",
         "category": "Sunbeam",
@@ -855,6 +875,22 @@
         },
         {
           "command": "sunbeam.scm.addToChat",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.github.startSessionForIssue",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.github.addIssueToChat",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.github.reviewPullRequest",
+          "when": "false"
+        },
+        {
+          "command": "sunbeam.github.startSessionForPullRequest",
           "when": "false"
         },
         {
@@ -1370,6 +1406,26 @@
           "command": "sunbeam.openSessionProtocolLog",
           "when": "view == sunbeam.sessions && viewItem =~ /^sunbeam\\.delegateSession\\b/",
           "group": "4_info@3"
+        },
+        {
+          "command": "sunbeam.github.startSessionForIssue",
+          "when": "view == issues:github && viewItem =~ /^(link)?(current|continue)?issue/",
+          "group": "sunbeam@1"
+        },
+        {
+          "command": "sunbeam.github.addIssueToChat",
+          "when": "view == issues:github && viewItem =~ /^(link)?(current|continue)?issue/",
+          "group": "sunbeam@2"
+        },
+        {
+          "command": "sunbeam.github.reviewPullRequest",
+          "when": "view == pr:github && viewItem =~ /pullrequest/",
+          "group": "sunbeam@1"
+        },
+        {
+          "command": "sunbeam.github.startSessionForPullRequest",
+          "when": "view == pr:github && viewItem =~ /pullrequest/",
+          "group": "sunbeam@2"
         }
       ],
       "editor/context": [
