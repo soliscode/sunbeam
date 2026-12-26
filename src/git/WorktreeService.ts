@@ -58,6 +58,9 @@ interface WorktreeApi {
   deleteWorktree?(path: string, options?: { force?: boolean }): Promise<void>;
 }
 
+/** #154: how long one `git fetch` of a pull request's base or head may take. */
+const FETCH_TIMEOUT_MS = 5 * 60_000;
+
 async function realpath(p: string): Promise<string> {
   try {
     return await fs.realpath(p);
@@ -180,7 +183,8 @@ export class WorktreeService {
       throw new Error(`A branch named "${branch}" already exists.`);
     for (const f of options.fetches ?? []) {
       this.logger.info(`Fetching ${f.refspec} from ${f.remote}`);
-      await cli.run(repoRoot, ['fetch', '--no-tags', '--', f.remote, f.refspec]);
+      // A first fetch of a large repository can take minutes; git never prompts (GIT_TERMINAL_PROMPT=0).
+      await cli.run(repoRoot, ['fetch', '--no-tags', '--', f.remote, f.refspec], FETCH_TIMEOUT_MS);
     }
     // FETCH_HEAD changes with the next fetch (a background autofetch, too): start from its commit now.
     if (source === 'FETCH_HEAD')

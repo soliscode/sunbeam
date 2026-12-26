@@ -197,7 +197,7 @@ export class GitHubActions implements vscode.Disposable {
     const folders =
       this.deps.workspaceFolders?.() ??
       (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
-    const dirs = [...folders, ...this.deps.store.topLevel().map((s) => s.record.cwd)];
+    const dirs = new Set([...folders, ...this.deps.store.topLevel().map((s) => s.record.cwd)]);
     const seen = new Set<string>();
     for (const dir of dirs) {
       const info = await this.deps.worktrees.repoInfo(dir);
