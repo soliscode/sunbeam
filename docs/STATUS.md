@@ -917,6 +917,10 @@ remote has it, else `pull/<N>/head`); Review PR opens the prefilled form too.
   the chat chip, and real fetches from a bare repository with `refs/pull/7/head`).
 - **Not checked by hand:** clicking the entries in a real GitHub Pull Requests view (needs a GitHub sign-in); the
   tests pass objects of the verified shapes to the commands instead.
+- **Gate (2026-12-26):** `npm run check:full` passed: 988 unit tests, 276 integration tests, the packaging gate and the
+  VSIX smoke test. Two small changes after it (a 5-minute timeout for the fetches instead of git's 30 s default, and
+  each folder looked up once in the clone search) passed `npm run check` and the GitHub and Phase 7 integration
+  suites.
 
 ## #39 — Flaky chat scroll-follow tests on slow runs ✅
 
