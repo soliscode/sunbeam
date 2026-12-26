@@ -946,7 +946,8 @@ remote has it, else `pull/<N>/head`); Review PR opens the prefilled form too.
   "review" above). New tests: the extension's real GraphQL ref shape, a deleted head, hosts and SSH aliases, SCP URLs
   with `:/` and `.GIT`, the quoted findings format, the fetch error, the push hint, rollback of an unchanged pull
   request branch (kept once committed on), the named `pr/<N>` ref, a session in a linked worktree, and a delegate chat
-  in use (checked to fail without the fix).
+  in use (checked to fail without the fix). `npm run check:full` then passed: 992 unit tests, 278 integration tests, the
+  packaging gate and the VSIX smoke test.
 
 ## #39 — Flaky chat scroll-follow tests on slow runs ✅
 
