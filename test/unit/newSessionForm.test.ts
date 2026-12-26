@@ -335,6 +335,7 @@ suite('New Session form model (#32)', () => {
       ],
       startPoint: 'origin/fix/it',
       upstream: 'origin/fix/it',
+      push: { remote: 'origin', ref: 'fix/it' },
       baseRef: 'origin/main',
     };
     const m = await model({
@@ -349,6 +350,7 @@ suite('New Session form model (#32)', () => {
     );
     assert.equal(v.fields.source.choices[0]?.label, 'Pull request #7 (origin/fix/it)');
     assert.match(v.fields.source.hint ?? '', /origin\/main/);
+    assert.doesNotMatch(v.fields.source.hint ?? '', /git push/, 'same name: a plain push works');
     assert.equal(await m.validate(), true);
     assert.deepEqual(m.toPlan().worktree, {
       repoRoot: '/repo',
@@ -359,6 +361,11 @@ suite('New Session form model (#32)', () => {
       upstream: 'origin/fix/it',
       baseRef: 'origin/main',
     });
+
+    // A renamed branch needs an explicit push target (review).
+    await m.change('branch', 'pr-7-fix-it');
+    assert.match(m.view().fields.source.hint ?? '', /git push origin HEAD:fix\/it/);
+    await m.change('branch', 'fix/it');
 
     // Another source: a plain worktree from that branch.
     await m.change('source', 'main');

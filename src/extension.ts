@@ -841,6 +841,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     store,
     chat,
     worktrees,
+    promptsReady: () => promptLibrary.ready(),
     promptForBuiltin: (id) => promptLibrary.forBuiltin(id),
     openForm: (prefill, what) => sessionsPanel.newSessionWithPrefill(prefill, what),
     prompter: () => prompter,

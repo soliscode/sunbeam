@@ -1,7 +1,9 @@
+import path from 'node:path';
 import * as vscode from 'vscode';
 import { type ChatPanelManager } from '../chat/ChatPanels';
 import { type RepoInfo } from '../git/WorktreeService';
 import { type SessionStore } from '../model/SessionStore';
+import { type SessionLive, userDriven } from '../model/types';
 import { GITHUB_PROMPT_IDS } from '../prompts/builtins';
 import { type LibraryPrompt } from '../prompts/types';
 import { dropEmptyParameterLines } from '../prompts/slashFallback';
@@ -34,7 +36,11 @@ export interface GitHubActionsDeps {
   worktrees: {
     repoInfo(dir: string): Promise<RepoInfo | undefined>;
     remotes(dir: string): Promise<{ name: string; url: string }[]>;
+    /** The common git directory (resolved), shared by a repository's main and linked worktrees. */
+    commonDir(dir: string): Promise<string | undefined>;
   };
+  /** Resolves once the Prompt Library has read the repository prompts (`PromptLibrary.ready`). */
+  promptsReady(): Promise<void>;
   /** The prompt that stands for a built-in now (edited, or a repository replacement). */
   promptForBuiltin(builtinId: string): LibraryPrompt | undefined;
   /** Opens the New Session form filled in (asks before replacing an open one). */
@@ -88,7 +94,7 @@ export class GitHubActions implements vscode.Disposable {
     const clone = await this.findClone(issue.repo);
     const prefill: FormPrefill = {
       title: issue.title,
-      prompt: this.firstPrompt(GITHUB_PROMPT_IDS.issue, { issue: itemBlock(issue) }),
+      prompt: await this.firstPrompt(GITHUB_PROMPT_IDS.issue, { issue: itemBlock(issue) }),
       ...(clone
         ? {
             folder: clone.info.root,
@@ -117,10 +123,14 @@ export class GitHubActions implements vscode.Disposable {
       );
       return;
     }
-    const prompt = this.firstPrompt(
+    let prompt = await this.firstPrompt(
       review ? GITHUB_PROMPT_IDS.review : GITHUB_PROMPT_IDS.pullRequest,
       { pullRequest: itemBlock(pr), base: checkout.baseRef },
     );
+    const push = checkout.push;
+    // #154 review: a plain `git push` refuses when the local branch is named differently (push.default=simple).
+    if (prompt && !review && push && push.ref !== checkout.branch)
+      prompt += `\n\nTo push to the pull request, use \`git push ${push.remote} HEAD:${push.ref}\`: the local branch \`${checkout.branch}\` has another name.`;
     await this.deps.openForm(
       {
         folder: clone.info.root,
@@ -151,7 +161,8 @@ export class GitHubActions implements vscode.Disposable {
   /** Like Add Selection to Chat: the chat in use (its session for a subagent tab), the one connected session, else a pick. */
   private async chatTarget(issue: GitHubIssue): Promise<string | undefined> {
     const { store, chat } = this.deps;
-    const sessions = store.topLevel().filter((s) => s.connected);
+    // Not temporary or delegate sessions (#154 review): their chats are read-only.
+    const sessions = store.topLevel().filter((s) => s.connected && userDriven(s.record));
     if (sessions.length === 0) {
       void vscode.window.showInformationMessage(
         `No connected session to add issue #${issue.number} to.`,
@@ -177,10 +188,12 @@ export class GitHubActions implements vscode.Disposable {
    * A built-in's text for the form's prompt field, its GitHub variables (and `{{base}}` for a pull request)
    * filled. The default body: the harness is chosen in the form. Other variables stay as typed.
    */
-  private firstPrompt(
+  private async firstPrompt(
     builtinId: string,
     values: Partial<Record<PromptVariable, string>>,
-  ): string | undefined {
+  ): Promise<string | undefined> {
+    // Right after activation the repository prompts may still be loading (#154 review).
+    await this.deps.promptsReady();
     const prompt = this.deps.promptForBuiltin(builtinId);
     if (!prompt) return undefined;
     return expandVariables(dropEmptyParameterLines(prompt.body), {
@@ -190,23 +203,41 @@ export class GitHubActions implements vscode.Disposable {
   }
 
   /**
-   * The first clone of `repo` among the workspace folders, then the folders of the sessions: a repository with a
-   * remote for it.
+   * The first clone of `repo` among the workspace folders, then the folders of the sessions (connected ones first,
+   * archived ones last): a repository with a remote for it. Always its main worktree (#154 review): a new worktree
+   * made from a linked one would be placed and recorded under it, and break once that one is removed.
    */
   private async findClone(repo: GitHubRepo): Promise<Clone | undefined> {
     const folders =
       this.deps.workspaceFolders?.() ??
       (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
-    const dirs = new Set([...folders, ...this.deps.store.topLevel().map((s) => s.record.cwd)]);
+    const rank = (s: SessionLive) => (s.connected ? 0 : s.record.archived ? 2 : 1);
+    const sessions = [...this.deps.store.topLevel()].sort((a, b) => rank(a) - rank(b));
+    const dirs = new Set([
+      ...folders,
+      ...sessions.map((s) => s.record.worktreeRepo ?? s.record.cwd),
+    ]);
     const seen = new Set<string>();
     for (const dir of dirs) {
-      const info = await this.deps.worktrees.repoInfo(dir);
+      const info = await this.mainRepo(dir);
       if (!info || seen.has(info.root)) continue;
       seen.add(info.root);
       const remotes = await this.deps.worktrees.remotes(info.root);
       if (remoteFor(remotes, repo)) return { info, remotes };
     }
     return undefined;
+  }
+
+  /** The repository of `dir`, as its main worktree when `dir` is in a linked one. */
+  private async mainRepo(dir: string): Promise<RepoInfo | undefined> {
+    const info = await this.deps.worktrees.repoInfo(dir);
+    if (!info) return undefined;
+    const common = await this.deps.worktrees.commonDir(dir);
+    // `<main>/.git`; another layout (a bare repository's worktrees) keeps the folder's own root.
+    if (!common || path.basename(common) !== '.git') return info;
+    const main = path.dirname(common);
+    if (main === info.root) return info;
+    return (await this.deps.worktrees.repoInfo(main)) ?? info;
   }
 
   dispose(): void {

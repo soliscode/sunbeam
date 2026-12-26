@@ -767,7 +767,7 @@ export class NewSessionFormModel {
                 ],
                 hint:
                   pullRequest && this.source === PULL_REQUEST_SOURCE
-                    ? `Fetched on Create. The session's base is ${pullRequest.baseRef}.`
+                    ? pullRequestHint(pullRequest, this.branch)
                     : undefined,
               })
             : hidden(this.source),
@@ -791,6 +791,17 @@ export class NewSessionFormModel {
       },
     };
   }
+}
+
+/**
+ * #154: the Source hint of a pull request's checkout. A branch named unlike the pull request's head needs an explicit
+ * push target (#154 review): a plain `git push` refuses (`push.default=simple`).
+ */
+function pullRequestHint(pr: PullRequestCheckout, branch: string): string {
+  const hint = `Fetched on Create. The session's base is ${pr.baseRef}.`;
+  return pr.push && pr.push.ref !== branch
+    ? `${hint} Push to the pull request with git push ${pr.push.remote} HEAD:${pr.push.ref}.`
+    : hint;
 }
 
 /** #222: what the Remote Control checkbox does; notes when the harness defaults run the command. */
