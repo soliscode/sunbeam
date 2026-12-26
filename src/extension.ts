@@ -43,6 +43,7 @@ import { registerChatCommands } from './chat/chatCommands';
 import { Dictation } from './chat/dictation';
 import { ReviewActions } from './chat/reviewActions';
 import { IdeActions } from './chat/ideActions';
+import { GitHubActions } from './links/githubActions';
 import { PromptEditors } from './chat/promptEditor';
 import { PresetManager } from './views/PresetManager';
 import { McpManager } from './views/McpManager';
@@ -120,6 +121,8 @@ export interface SunbeamApi {
   quotaTracker: QuotaTracker;
   /** Fix with Sunbeam, Source Control Add to Chat, Fix Test, Resolve Merge Conflicts (#61). */
   ideActions: IdeActions;
+  /** #154: Sunbeam actions on the GitHub Pull Requests extension's Issues and Pull Requests rows. */
+  githubActions: GitHubActions;
   /** #212: harness probes (tests run them; automatic probing is off in test mode). */
   harnessProbes: HarnessProbes;
   /** #159: managed MCP servers (kept in `globalState`). */
@@ -833,8 +836,20 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       await vscode.commands.executeCommand('workbench.view.extension.sunbeamInfo');
     });
   };
+  // #154: actions on the GitHub Pull Requests extension's Issues and Pull Requests rows.
+  const githubActions = new GitHubActions({
+    store,
+    chat,
+    worktrees,
+    promptsReady: () => promptLibrary.ready(),
+    promptForBuiltin: (id) => promptLibrary.forBuiltin(id),
+    openForm: (prefill, what) => sessionsPanel.newSessionWithPrefill(prefill, what),
+    prompter: () => prompter,
+    selectedSession: () => selection.sessionId,
+  });
   context.subscriptions.push(
     sessionsPanel,
+    githubActions,
     attention,
     infoPanel,
     links,
@@ -937,6 +952,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     quota,
     quotaTracker,
     ideActions,
+    githubActions,
     setPrompter: (p) => {
       prompter = p;
     },

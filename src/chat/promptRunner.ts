@@ -91,6 +91,13 @@ export class PromptRunner implements vscode.Disposable {
     const used = usedVariables(full);
     const body = parameters ? full : dropEmptyParameterLines(full);
     const values: Partial<Record<PromptVariable, string>> = {};
+    // #154: filled only from a GitHub view's row (no session yet); checked before any git or commit question.
+    if (used.includes('issue') || used.includes('pullRequest')) {
+      void vscode.window.showInformationMessage(
+        `"${prompt.name}" is about a GitHub issue or pull request. Use it from the GitHub Pull Requests extension's Issues or Pull Requests view (right-click a row).`,
+      );
+      return undefined;
+    }
     if (used.includes('reviewPresets')) {
       // Checked first: no git or commit question for a prompt that cannot run here.
       if (ctx.temporary) {

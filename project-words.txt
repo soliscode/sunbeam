@@ -2,6 +2,7 @@ ACP
 activedescendant
 agentclientprotocol
 apos
+askpass
 backgrounding
 bsdtar
 bunx
@@ -71,6 +72,7 @@ pypi
 pypirc
 quicktime
 qwen
+refspec
 reparent
 reparenting
 rsvg

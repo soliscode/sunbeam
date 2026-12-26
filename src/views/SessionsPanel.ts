@@ -736,21 +736,29 @@ export class SessionsPanel implements vscode.Disposable {
    * (or one being built) is replaced only after the user agrees: it may hold a title, a prompt or a worktree.
    */
   async newSessionWithPreset(harnessId: string, presetId: string | undefined): Promise<void> {
+    await this.newSessionWithPrefill(
+      { harnessId, ...(presetId !== undefined ? { presetId } : {}) },
+      'this preset',
+    );
+  }
+
+  /**
+   * The New Session form filled in with `prefill` (#240 a preset, #154 a GitHub issue or pull request). An open
+   * form (or one being built) is replaced only after the user agrees; `what` names the new content in that question.
+   */
+  async newSessionWithPrefill(prefill: FormPrefill, what: string): Promise<void> {
     if (
       this.newSessionForms.isOpen &&
       !(await this.deps
         .prompter()
         .confirm(
           'Replace the open New Session form?',
-          'It is filled in with this preset instead; what you entered there is lost.',
+          `It is filled in with ${what} instead; what you entered there is lost.`,
           'Replace',
         ))
     )
       return;
-    await this.newSessionForms.open((plan) => this.submitPlan(plan), {
-      harnessId,
-      ...(presetId !== undefined ? { presetId } : {}),
-    });
+    await this.newSessionForms.open((plan) => this.submitPlan(plan), prefill);
   }
 
   /**
@@ -817,7 +825,7 @@ export class SessionsPanel implements vscode.Disposable {
         );
         cwd = created.path;
         origin = {
-          baseRef: wt.source,
+          baseRef: wt.baseRef ?? wt.source,
           startCommit: created.startCommit,
           createdWorktree: created.path,
           createdBranch: created.branch,
