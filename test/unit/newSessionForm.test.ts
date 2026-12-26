@@ -293,6 +293,88 @@ suite('New Session form model (#32)', () => {
     assert.equal(gone.toPlan().presetId, undefined, 'its preset too');
   });
 
+  test('prefilled worktree for an issue (#154): worktree, branch, title and prompt', async () => {
+    const m = await model({
+      folder: '/repo',
+      title: 'Fix it',
+      prompt: 'Work on #3',
+      worktree: { repoRoot: '/repo', branch: 'issue-3-fix-it' },
+    });
+    const v = m.view();
+    assert.equal(v.fields.isolation.value, 'worktree');
+    assert.equal(v.fields.branch.value, 'issue-3-fix-it');
+    assert.equal(v.fields.location.value, '/repo.worktrees/issue-3-fix-it');
+    assert.equal(v.fields.source.value, 'feature', 'the current branch');
+    assert.equal(v.fields.title.value, 'Fix it');
+    assert.equal(v.fields.prompt.value, 'Work on #3');
+    await m.change('harness', 'claude');
+    assert.equal(m.view().fields.branch.value, 'issue-3-fix-it', 'not re-derived');
+    assert.equal(await m.validate(), true);
+    assert.deepEqual(m.toPlan().worktree, {
+      repoRoot: '/repo',
+      branch: 'issue-3-fix-it',
+      source: 'feature',
+      path: '/repo.worktrees/issue-3-fix-it',
+    });
+
+    const plain = await model({
+      folder: '/plain',
+      worktree: { repoRoot: '/repo', branch: 'issue-3-fix-it' },
+    });
+    assert.equal(plain.view().fields.isolation.visible, false, 'no repository: current folder');
+    assert.equal(plain.toPlan().worktree, undefined);
+  });
+
+  test('prefilled pull request checkout (#154): a Source choice that fetches on Create', async () => {
+    const pullRequest = {
+      label: 'Pull request #7 (origin/fix/it)',
+      branch: 'fix/it',
+      fetches: [
+        { remote: 'origin', refspec: '+refs/heads/main:refs/remotes/origin/main' },
+        { remote: 'origin', refspec: '+refs/heads/fix/it:refs/remotes/origin/fix/it' },
+      ],
+      startPoint: 'origin/fix/it',
+      upstream: 'origin/fix/it',
+      baseRef: 'origin/main',
+    };
+    const m = await model({
+      folder: '/repo',
+      worktree: { repoRoot: '/repo', branch: 'fix/it', pullRequest },
+    });
+    let v = m.view();
+    assert.equal(v.fields.source.value, ':pull-request');
+    assert.deepEqual(
+      v.fields.source.choices?.map((c) => c.value),
+      [':pull-request', 'feature', 'main'],
+    );
+    assert.equal(v.fields.source.choices[0]?.label, 'Pull request #7 (origin/fix/it)');
+    assert.match(v.fields.source.hint ?? '', /origin\/main/);
+    assert.equal(await m.validate(), true);
+    assert.deepEqual(m.toPlan().worktree, {
+      repoRoot: '/repo',
+      branch: 'fix/it',
+      source: 'origin/fix/it',
+      path: '/repo.worktrees/fix-it',
+      fetches: pullRequest.fetches,
+      upstream: 'origin/fix/it',
+      baseRef: 'origin/main',
+    });
+
+    // Another source: a plain worktree from that branch.
+    await m.change('source', 'main');
+    assert.equal(m.toPlan().worktree?.fetches, undefined);
+    assert.equal(m.toPlan().worktree?.source, 'main');
+    await m.change('source', ':pull-request');
+
+    // Another folder: the pull request is not offered there; back in its repository it is again.
+    await m.change('folder', '/plain');
+    await m.change('folder', '/repo');
+    await m.change('isolation', 'worktree');
+    v = m.view();
+    assert.equal(v.fields.source.value, 'feature', 'a new folder starts from its current branch');
+    assert.equal(v.fields.source.choices?.[0]?.value, ':pull-request');
+  });
+
   test('settings (#212): from the probe, the preset fills them in, choices go into the plan', async () => {
     const select = (id: string, category: 'model' | 'mode', current: string, values: string[]) => ({
       id,

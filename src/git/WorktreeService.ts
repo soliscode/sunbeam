@@ -8,6 +8,7 @@ import { type Repository } from './vendor/git';
 import {
   countStatusLines,
   parseAheadBehind,
+  parseRemotes,
   parseWorktreeList,
   type WorktreeEntry,
 } from './worktrees';
@@ -144,22 +145,46 @@ export class WorktreeService {
     return (await this.cli()).succeeds(dir, ['rev-parse', '--verify', '-q', `refs/heads/${name}`]);
   }
 
+  /** The repository's remotes (fetch URLs); empty when git cannot tell. */
+  async remotes(dir: string): Promise<{ name: string; url: string }[]> {
+    const cli = await this.git.cli();
+    if (!cli) return [];
+    try {
+      return parseRemotes(await cli.run(dir, ['remote', '-v']));
+    } catch {
+      return [];
+    }
+  }
+
   /**
    * `git worktree add -b <branch> <path> <source>`. Opens the new worktree in Source Control (best effort:
    * VS Code 1.106 does not open repositories outside the workspace through the API).
+   *
+   * With `fetches` (#154: a pull request), those are fetched first and `source` may be `FETCH_HEAD` (the last
+   * fetch); `upstream` becomes the new branch's upstream, so its commits can be pushed to the pull request.
    */
   async create(options: {
     repoRoot: string;
     branch: string;
     source: string;
     path: string;
+    fetches?: readonly { remote: string; refspec: string }[] | undefined;
+    upstream?: string | undefined;
   }): Promise<CreatedWorktree> {
     const cli = await this.cli();
-    const { repoRoot, branch, source } = options;
+    const { repoRoot, branch } = options;
+    let { source } = options;
     const target = path.resolve(options.path);
     if (await exists(target)) throw new Error(`${target} already exists.`);
     if (await this.branchExists(repoRoot, branch))
       throw new Error(`A branch named "${branch}" already exists.`);
+    for (const f of options.fetches ?? []) {
+      this.logger.info(`Fetching ${f.refspec} from ${f.remote}`);
+      await cli.run(repoRoot, ['fetch', '--no-tags', '--', f.remote, f.refspec]);
+    }
+    // FETCH_HEAD changes with the next fetch (a background autofetch, too): start from its commit now.
+    if (source === 'FETCH_HEAD')
+      source = (await cli.run(repoRoot, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'])).trim();
     await fs.mkdir(path.dirname(target), { recursive: true });
     const repo = (await this.git.repository(repoRoot)) as (Repository & WorktreeApi) | undefined;
     if (typeof repo?.createWorktree === 'function') {
@@ -170,6 +195,15 @@ export class WorktreeService {
       await cli.run(repoRoot, ['worktree', 'add', '-b', branch, target, source]);
     }
     const startCommit = (await cli.run(target, ['rev-parse', 'HEAD'])).trim();
+    if (options.upstream) {
+      try {
+        await cli.run(target, ['branch', `--set-upstream-to=${options.upstream}`, branch]);
+      } catch (err) {
+        this.logger.warn(
+          `Setting the upstream of ${branch} to ${options.upstream} failed: ${errorMessage(err)}`,
+        );
+      }
+    }
     try {
       await this.git.repository(target);
     } catch (err) {

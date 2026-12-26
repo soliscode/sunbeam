@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { type RepoInfo } from '../../git/WorktreeService';
 import { branchNameProblem, defaultBranchName } from '../../git/worktrees';
+import { type PullRequestCheckout } from '../../links/githubItems';
 import {
   type DesignationHarness,
   harnessDefaultPreset,
@@ -51,7 +52,21 @@ export interface NewSessionPlan {
   harnessName: string;
   folder: string;
   /** Present when the user chose "New worktree". */
-  worktree?: { repoRoot: string; branch: string; source: string; path: string } | undefined;
+  worktree?:
+    | {
+        repoRoot: string;
+        branch: string;
+        /** A branch, a commit, or `FETCH_HEAD` after `fetches` (#154: a pull request). */
+        source: string;
+        path: string;
+        /** #154: fetched before the worktree is created (a pull request's base and head). */
+        fetches?: readonly { remote: string; refspec: string }[] | undefined;
+        /** #154: the new branch's upstream (a pull request's head branch on its remote). */
+        upstream?: string | undefined;
+        /** #154: the session's base when it is not `source` (a pull request's base branch). */
+        baseRef?: string | undefined;
+      }
+    | undefined;
   /** Empty = just create the session. */
   prompt: string;
   /** The session's title (#34): typed, or the default (the working directory's folder name). */
@@ -122,6 +137,12 @@ export interface FormPrefill {
   /** #158: a title and first prompt proposed by an agent through the Sunbeam MCP server. */
   title?: string | undefined;
   prompt?: string | undefined;
+  /**
+   * #154: start in a new worktree of `repoRoot` (the folder) on `branch`; with `pullRequest`, the worktree is that
+   * pull request's checkout (the Source choice), fetched on Create.
+   */
+  worktree?:
+    { repoRoot: string; branch: string; pullRequest?: PullRequestCheckout | undefined } | undefined;
 }
 
 export interface FormLookups {
@@ -137,6 +158,8 @@ export interface FormLookups {
 }
 
 const ISOLATION_CURRENT = 'current';
+/** #154: the Source choice of a pull request's checkout (`:` keeps it from ever being a branch name). */
+const PULL_REQUEST_SOURCE = ':pull-request';
 
 const choices = (items: readonly PickItem[]): Choice[] =>
   items.flatMap((i) =>
@@ -217,13 +240,30 @@ export class NewSessionFormModel {
       this.titleEdited = true;
     }
     if (this.prefill?.prompt) this.prompt = this.prefill.prompt;
+    const wt = this.prefill?.worktree;
+    if (wt) {
+      this.branch = wt.branch;
+      this.branchEdited = true;
+    }
     if (fromPrefill) {
       for (const o of this.prefill?.settings ?? []) this.settings.set(o.configId, String(o.value));
       this.remoteControl = this.prefill?.remoteControl;
       if (this.prefill?.mcpServers !== undefined) this.setMcp(this.prefill.mcpServers);
     }
     await this.folderChanged();
+    if (wt && this.repo) {
+      this.isolation = ISOLATION_WORKTREE;
+      if (this.pullRequest()) this.source = PULL_REQUEST_SOURCE;
+      this.deriveLocation();
+      await this.checkWorktree();
+    }
     this.deriveTitle();
+  }
+
+  /** #154: the prefilled pull request, offered as Source while the folder is its repository. */
+  private pullRequest(): PullRequestCheckout | undefined {
+    const wt = this.prefill?.worktree;
+    return wt && this.repo?.root === path.resolve(wt.repoRoot) ? wt.pullRequest : undefined;
   }
 
   /**
@@ -529,8 +569,11 @@ export class NewSessionFormModel {
       this.isolation = ISOLATION_CURRENT;
       return;
     }
-    if (reset || (!repo.branches.includes(this.source) && this.source !== repo.head))
-      this.source = repo.branch ?? repo.head ?? '';
+    const keep =
+      this.source === PULL_REQUEST_SOURCE
+        ? !!this.pullRequest()
+        : repo.branches.includes(this.source) || this.source === repo.head;
+    if (reset || !keep) this.source = repo.branch ?? repo.head ?? '';
     this.deriveLocation();
     if (this.worktree()) await this.checkWorktree();
   }
@@ -615,6 +658,7 @@ export class NewSessionFormModel {
     const harness = this.harnessDef();
     const input = this.settingsInput();
     const repo = this.repo;
+    const pr = this.source === PULL_REQUEST_SOURCE ? this.pullRequest() : undefined;
     return {
       harnessId: this.harness,
       harnessName: harness?.displayName ?? this.harness,
@@ -624,8 +668,9 @@ export class NewSessionFormModel {
           ? {
               repoRoot: repo.root,
               branch: this.branch,
-              source: this.source,
+              source: pr ? pr.startPoint : this.source,
               path: this.locationPath(),
+              ...(pr ? { fetches: pr.fetches, upstream: pr.upstream, baseRef: pr.baseRef } : {}),
             }
           : undefined,
       prompt: this.prompt.trim(),
@@ -652,6 +697,7 @@ export class NewSessionFormModel {
     const note = this.settingsNote();
     const draft = this.startOptionDraft();
     const command = harness?.remoteControlCommand;
+    const pullRequest = this.pullRequest();
     return {
       title: this.prefill?.replaces
         ? `New Session from "${this.prefill.replaces.title}"`
@@ -713,7 +759,16 @@ export class NewSessionFormModel {
             ? field('source', {
                 visible: true,
                 value: this.source,
-                choices: choices(sourceItems(repo.branches, repo.branch, repo.head, this.source)),
+                choices: [
+                  ...(pullRequest
+                    ? [{ value: PULL_REQUEST_SOURCE, label: pullRequest.label }]
+                    : []),
+                  ...choices(sourceItems(repo.branches, repo.branch, repo.head, this.source)),
+                ],
+                hint:
+                  pullRequest && this.source === PULL_REQUEST_SOURCE
+                    ? `Fetched on Create. The session's base is ${pullRequest.baseRef}.`
+                    : undefined,
               })
             : hidden(this.source),
         location: worktree
