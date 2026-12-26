@@ -679,6 +679,19 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   selected (open the repo via the Git API first if it is a worktree not yet open). Verify command
   IDs with `vscode.commands.getCommands(true)` at runtime and degrade gracefully (show a message +
   "Copy branch name").
+- **GitHub Pull Requests extension (#154):** right-click entries (no inline buttons) on the rows of
+  `GitHub.vscode-pull-request-github`'s views, contributed to `view/item/context` only, so nothing shows without that
+  extension. Issue rows (`issues:github`): **Start Sunbeam Session for Issue…** opens New Session on a new worktree
+  of the issue's clone, branch `issue-<N>-<slug>`, with the issue title and the "Work on issue" prompt;
+  **Add Issue to Sunbeam Chat** attaches the issue to the chat in use. Pull request rows (`pr:github`):
+  **Review Pull Request with Sunbeam…** and **Start Sunbeam Session for Pull Request…** open New Session on a new
+  worktree whose Source is the pull request, fetched on Create, with the "Review pull request" or "Work on pull
+  request" prompt. The head branch is checked out tracking its remote when a local remote is its repository
+  (`pr-<N>-<slug>` when that local branch name is taken); otherwise `pull/<N>/head` of the base repository goes into
+  `pr-<N>-<slug>`. The session's `baseRef` is the pull request's base branch on its remote. The clone is the first
+  workspace folder, then session folder, with a remote for the repository; a pull request without one gets a
+  message. Rows are the extension's internal objects, read defensively: a shape that no longer fits gives a
+  message, never an error.
 
 ## 8. Cross-cutting
 

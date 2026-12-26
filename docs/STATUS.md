@@ -67,6 +67,11 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-26 — GitHub Pull Requests extension actions (overview §7; #154)
+
+Added to §7: Sunbeam's right-click entries on the GitHub Pull Requests extension's issue and pull request rows, how a
+pull request is checked out into a new worktree, and the session's base for it.
+
 ### 2026-12-21 — Archiving or closing a working session ends its turn as cancelled (overview §6.1; #303)
 
 Added to §6.1: Archive and Close on a working session send `session/cancel`, wait up to 1 s for the turn to end, then
@@ -867,6 +872,51 @@ not an error.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #154 — GitHub Pull Requests extension: Sunbeam actions on issues and pull requests ✅
+
+Branch: `feat/154-github-pr-actions`. Decisions by the user on 2026-12-26, recorded on #154: all four actions ship;
+right-click menu only (the rows already carry the extension's own inline buttons); Start Session for Issue opens the
+prefilled form on a worktree; pull requests are checked out into a new worktree (their own branch when a local
+remote has it, else `pull/<N>/head`); Review PR opens the prefilled form too.
+
+- **Verified (2026-12-26, `GitHub.vscode-pull-request-github` 0.188.0, installed):** issue rows are
+  `view == issues:github && viewItem =~ /^(link)?(current|continue)?issue/` (query and group folders use `query`);
+  pull request rows are `view == pr:github && viewItem =~ /pullrequest/` (local or not, active or not; folders use
+  `query` / `copilot-query`). The row element is an `IssueModel` (`number`, `title`, `body`, `html_url`,
+  `remote.owner` / `remote.repositoryName`, raw `item`) or a `PRNode` whose `pullRequestModel` adds `base` / `head`
+  `GitHubRef`s (`ref`, `owner`, `name`). Neither extension sets `extensionKind`, so both run in the same extension
+  host and VS Code hands Sunbeam's command the element itself. `prStatus:github` (the checked-out pull request's
+  description, commits and files) is left out.
+- **Commands (`src/links/githubActions.ts`, hidden from the Command Palette):** `sunbeam.github.startSessionForIssue`,
+  `sunbeam.github.addIssueToChat`, `sunbeam.github.reviewPullRequest`, `sunbeam.github.startSessionForPullRequest`.
+  Extraction is pure and duck-typed (`src/links/githubItems.ts`): every field is read defensively (a throwing getter
+  counts as missing); anything unreadable shows "Sunbeam could not read this row…" and nothing else happens.
+- **Clone lookup:** the first workspace folder, then session folder, whose repository has a remote (`git remote -v`,
+  any GitHub host, HTTPS or SSH) for the issue's or pull request's repository; `origin` wins when several do. An issue
+  without a clone opens the form on its usual folder without a worktree; a pull request without one shows a message.
+- **New Session form:** `FormPrefill.worktree` preselects New worktree and the branch (not re-derived when the harness
+  changes). A pull request is an extra Source choice, "Pull request #N (…)", offered while the folder is its clone;
+  its hint names the session's base. On Create, `WorktreeService.create` runs the fetches (the base branch, then the
+  head), resolves `FETCH_HEAD` to its commit at once (an autofetch could move it), creates the branch and sets its
+  upstream. The session's `baseRef` is the pull request's base on its remote (e.g. `upstream/main`). A pull request
+  whose head branch name is already a local branch (the author's own) gets `pr-<N>-<slug>`, still tracking the head.
+- **Prompts:** three required built-ins, "Work on issue", "Work on pull request", "Review pull request" (a review
+  turn: `{{findings}}`), with new variables `{{issue}}` / `{{pullRequest}}` (number and title, URL, description up to
+  20,000 characters). The form shows the prompt filled in (its default body, as the harness is chosen in the form;
+  `{{base}}` is the pull request's base). Prompts using these variables are left out of the composer's `//` list; used
+  elsewhere (slash fallback, Run With…) they explain where to use them.
+- **Add Issue to Chat:** attaches `#N title` (the issue's URL, with its text) to the chat in use, else the one
+  connected session, else a pick, like Add Selection to Chat.
+- **Choices made:** the issue prompt does not name the branch and the pull request prompts say "this working tree"
+  (the branch can be renamed in the form after the prompt was filled); the form's existing "Replace the open New
+  Session form?" question (#240) is shared through `SessionsPanel.newSessionWithPrefill`.
+- **Tests:** unit (`githubItems.test.ts`: element shapes, URLs, names, blocks, remotes and checkout plans;
+  `newSessionForm.test.ts`: issue and pull request prefills; `promptLibrary.test.ts`: the new built-ins) and
+  integration (`githubActions.test.ts`: menu contributions, forms from fake rows, the Replace question, unreadable rows,
+  the chat chip, and real fetches from a bare repository with `refs/pull/7/head`).
+- **Not checked by hand:** clicking the entries in a real GitHub Pull Requests view (needs a GitHub sign-in); the
+  tests pass objects of the verified shapes to the commands instead.
 
 ## #39 — Flaky chat scroll-follow tests on slow runs ✅
 
