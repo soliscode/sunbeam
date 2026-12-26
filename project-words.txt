@@ -71,6 +71,7 @@ pypi
 pypirc
 quicktime
 qwen
+refspec
 reparent
 reparenting
 rsvg

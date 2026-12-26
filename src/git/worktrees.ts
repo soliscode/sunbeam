@@ -116,3 +116,14 @@ export function parseAheadBehind(output: string): { ahead: number; behind: numbe
   if (!match?.[1] || !match[2]) return undefined;
   return { behind: Number(match[1]), ahead: Number(match[2]) };
 }
+
+/** One `name url` per remote of `git remote -v` (fetch URLs), in order, each name once. */
+export function parseRemotes(output: string): { name: string; url: string }[] {
+  const remotes: { name: string; url: string }[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const m = /^(\S+)\s+(\S+)(?:\s+\((fetch|push)\))?\s*$/.exec(line);
+    if (!m?.[1] || !m[2] || m[3] === 'push') continue;
+    if (!remotes.some((r) => r.name === m[1])) remotes.push({ name: m[1], url: m[2] });
+  }
+  return remotes;
+}
