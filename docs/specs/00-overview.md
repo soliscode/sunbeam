@@ -687,11 +687,13 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   **Review Pull Request with Sunbeam…** and **Start Sunbeam Session for Pull Request…** open New Session on a new
   worktree whose Source is the pull request, fetched on Create, with the "Review pull request" or "Work on pull
   request" prompt. The head branch is checked out tracking its remote when a local remote is its repository
-  (`pr-<N>-<slug>` when that local branch name is taken); otherwise `pull/<N>/head` of the base repository goes into
-  `pr-<N>-<slug>`. The session's `baseRef` is the pull request's base branch on its remote. The clone is the first
-  workspace folder, then session folder, with a remote for the repository; a pull request without one gets a
-  message. Rows are the extension's internal objects, read defensively: a shape that no longer fits gives a
-  message, never an error.
+  (`pr-<N>-<slug>` when that local branch name is taken); otherwise (a fork, or a deleted head) `pull/<N>/head` of the
+  base repository is fetched into `refs/remotes/<remote>/pr/<N>` and goes into `pr-<N>-<slug>`. Fetches go through
+  the Git extension (its sign-in), the git CLI only as a fallback. The session's `baseRef` is the pull request's base
+  branch on its remote. The clone is the first workspace folder, then session folder, with a remote for the
+  repository on the same host (or an SSH alias), as its main worktree; a pull request without one gets a message.
+  Rows are the extension's internal objects, read defensively: a shape that no longer fits gives a message, never an
+  error.
 
 ## 8. Cross-cutting
 
