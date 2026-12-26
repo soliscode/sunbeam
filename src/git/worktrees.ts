@@ -127,3 +127,18 @@ export function parseRemotes(output: string): { name: string; url: string }[] {
   }
   return remotes;
 }
+
+/**
+ * The error for a failed `git fetch` from `remote` (#154). A sign-in failure gets its likely cause: the git CLI
+ * Sunbeam falls back to cannot use VS Code's GitHub sign-in (no askpass, `GIT_TERMINAL_PROMPT=0`).
+ */
+export function fetchFailure(remote: string, message: string): string {
+  const auth =
+    /terminal prompts disabled|could not read (username|password)|authentication failed|permission denied \(publickey\)|invalid username or password/i;
+  if (!auth.test(message)) return `Fetching from ${remote} failed: ${message}`;
+  const first = message.split(/\r?\n/).find((l) => l.trim()) ?? message;
+  return (
+    `Fetching from ${remote} needs a sign-in that git could not get on its own (${first.trim()}). ` +
+    'Give git credentials for it (a credential helper, e.g. `gh auth setup-git`, or an SSH remote), then try again.'
+  );
+}

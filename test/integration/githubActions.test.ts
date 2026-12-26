@@ -100,7 +100,10 @@ suite('GitHub Pull Requests actions (integration, #154)', function () {
     git(repo, 'remote', 'rename', 'origin', 'local');
     git(repo, 'remote', 'add', 'origin', GITHUB_URL);
 
-    sessionId = (await api.sessions.startSession('mock-gh', repo)).id;
+    // The session works in a linked worktree: the forms must still use the main clone (#154 review).
+    const linked = path.join(base, 'linked');
+    git(repo, 'worktree', 'add', '-q', '-b', 'session', linked);
+    sessionId = (await api.sessions.startSession('mock-gh', linked)).id;
     api.chat.open(sessionId);
     await waitFor(() => api.chat.rendered(sessionId)?.composerEnabled === true, 10_000, 'ready');
   });
@@ -180,6 +183,41 @@ suite('GitHub Pull Requests actions (integration, #154)', function () {
     assert.equal(forms().isOpen, false);
   });
 
+  test('Add Issue to Chat: never a read-only delegate chat, even the last one used (review)', async () => {
+    const at = new Date().toISOString();
+    const delegateId = `gh-delegate-${Date.now()}`;
+    api.store.addSession(
+      {
+        id: delegateId,
+        harnessId: 'mock-gh',
+        cwd: repo,
+        additionalDirectories: [],
+        archived: false,
+        createdAt: at,
+        lastSeenAt: at,
+        delegate: { callerId: sessionId },
+      },
+      { connected: true, protocolVersion: 1 },
+    );
+    try {
+      api.chat.open(delegateId);
+      await waitFor(() => api.chat.lastActiveChat() === delegateId, 10_000, 'delegate chat in use');
+      await vscode.commands.executeCommand(GITHUB_COMMANDS.addIssue, issueModel());
+      await waitFor(
+        () =>
+          !!api.chat
+            .rendered(sessionId)
+            ?.attachments.some((a) => a.includes('#154 GitHub Pull Requests integration')),
+        10_000,
+        `issue chip on the user's session: ${JSON.stringify(api.chat.rendered(sessionId)?.attachments)}`,
+      );
+      assert.equal(prompter.picks.length, 0, 'no session pick');
+    } finally {
+      api.store.removeSession(delegateId);
+      api.chat.open(sessionId);
+    }
+  });
+
   test('Add Issue to Chat: the issue as a chip in the chat in use', async () => {
     await vscode.commands.executeCommand(GITHUB_COMMANDS.addIssue, issueModel());
     await waitFor(
@@ -210,16 +248,63 @@ suite('GitHub Pull Requests actions (integration, #154)', function () {
     const fork = await api.worktrees.create({
       repoRoot: repo,
       branch: 'pr-7-fix-it',
-      source: 'FETCH_HEAD',
+      source: 'local/pr/7',
       path: path.join(base, 'wts', 'fork'),
       fetches: [
         { remote: 'local', refspec: '+refs/heads/main:refs/remotes/local/main' },
-        { remote: 'local', refspec: 'refs/pull/7/head' },
+        { remote: 'local', refspec: '+refs/pull/7/head:refs/remotes/local/pr/7' },
       ],
     });
     assert.equal(fork.startCommit, pullTip);
     assert.equal(git(fork.path, 'rev-parse', '--abbrev-ref', 'HEAD'), 'pr-7-fix-it');
     for (const p of [tracked.path, fork.path]) git(repo, 'worktree', 'remove', '--force', p);
+
+    // A fetch that fails names the remote.
+    await assert.rejects(
+      api.worktrees.create({
+        repoRoot: repo,
+        branch: 'pr-8',
+        source: 'local/pr/8',
+        path: path.join(base, 'wts', 'missing'),
+        fetches: [{ remote: 'local', refspec: '+refs/pull/8/head:refs/remotes/local/pr/8' }],
+      }),
+      /Fetching from local failed/,
+    );
+  });
+
+  test('rolling back a pull request worktree deletes its unmerged, unchanged branch (review)', async () => {
+    const created = await api.worktrees.create({
+      repoRoot: repo,
+      branch: 'rollback/it',
+      source: 'local/fix/it',
+      path: path.join(base, 'wts', 'rollback'),
+      fetches: [{ remote: 'local', refspec: '+refs/heads/fix/it:refs/remotes/local/fix/it' }],
+      upstream: 'local/fix/it',
+    });
+    await api.worktrees.rollBackNew({
+      createdWorktree: created.path,
+      createdBranch: created.branch,
+      worktreeRepo: created.repoRoot,
+      baseRef: 'local/main',
+      startCommit: created.startCommit,
+    });
+    assert.equal(await api.worktrees.branchExists(repo, 'rollback/it'), false);
+    // Committed on since: kept.
+    const kept = await api.worktrees.create({
+      repoRoot: repo,
+      branch: 'rollback/kept',
+      source: 'local/fix/it',
+      path: path.join(base, 'wts', 'kept'),
+    });
+    commitFile(kept.path, 'c.txt', 'work\n', 'work');
+    await api.worktrees.rollBackNew({
+      createdWorktree: kept.path,
+      createdBranch: kept.branch,
+      worktreeRepo: kept.repoRoot,
+      baseRef: 'local/main',
+      startCommit: kept.startCommit,
+    });
+    assert.equal(await api.worktrees.branchExists(repo, 'rollback/kept'), true);
   });
 
   function ext(): vscode.Extension<SunbeamApi> {

@@ -8,6 +8,7 @@ import { type Repository } from './vendor/git';
 import {
   countStatusLines,
   parseAheadBehind,
+  fetchFailure,
   parseRemotes,
   parseWorktreeList,
   type WorktreeEntry,
@@ -148,6 +149,37 @@ export class WorktreeService {
     return (await this.cli()).succeeds(dir, ['rev-parse', '--verify', '-q', `refs/heads/${name}`]);
   }
 
+  /**
+   * `git fetch <remote> <refspec>` (#154). Through the Git extension first: its askpass signs in with the user's
+   * VS Code GitHub account, which the git CLI here cannot (`GIT_TERMINAL_PROMPT=0`, no askpass). The CLI is the
+   * fallback (the repository is not open in Source Control, or the extension's fetch failed); a sign-in failure
+   * there says how to give git credentials.
+   */
+  private async fetch(
+    cli: GitCli,
+    repoRoot: string,
+    f: { remote: string; refspec: string },
+  ): Promise<void> {
+    this.logger.info(`Fetching ${f.refspec} from ${f.remote}`);
+    const repo = await this.git.repository(repoRoot).catch(() => undefined);
+    if (repo) {
+      try {
+        await repo.fetch({ remote: f.remote, ref: f.refspec });
+        return;
+      } catch (err) {
+        this.logger.warn(
+          `Fetching ${f.refspec} from ${f.remote} through the Git extension failed (${errorMessage(err)}); trying the git CLI`,
+        );
+      }
+    }
+    try {
+      // A first fetch of a large repository can take minutes.
+      await cli.run(repoRoot, ['fetch', '--no-tags', '--', f.remote, f.refspec], FETCH_TIMEOUT_MS);
+    } catch (err) {
+      throw new Error(fetchFailure(f.remote, errorMessage(err)), { cause: err });
+    }
+  }
+
   /** The repository's remotes (fetch URLs); empty when git cannot tell. */
   async remotes(dir: string): Promise<{ name: string; url: string }[]> {
     const cli = await this.git.cli();
@@ -163,8 +195,8 @@ export class WorktreeService {
    * `git worktree add -b <branch> <path> <source>`. Opens the new worktree in Source Control (best effort:
    * VS Code 1.106 does not open repositories outside the workspace through the API).
    *
-   * With `fetches` (#154: a pull request), those are fetched first and `source` may be `FETCH_HEAD` (the last
-   * fetch); `upstream` becomes the new branch's upstream, so its commits can be pushed to the pull request.
+   * With `fetches` (#154: a pull request), those are fetched first (`source` is then a ref they wrote);
+   * `upstream` becomes the new branch's upstream, so its commits can be pushed to the pull request.
    */
   async create(options: {
     repoRoot: string;
@@ -175,20 +207,12 @@ export class WorktreeService {
     upstream?: string | undefined;
   }): Promise<CreatedWorktree> {
     const cli = await this.cli();
-    const { repoRoot, branch } = options;
-    let { source } = options;
+    const { repoRoot, branch, source } = options;
     const target = path.resolve(options.path);
     if (await exists(target)) throw new Error(`${target} already exists.`);
     if (await this.branchExists(repoRoot, branch))
       throw new Error(`A branch named "${branch}" already exists.`);
-    for (const f of options.fetches ?? []) {
-      this.logger.info(`Fetching ${f.refspec} from ${f.remote}`);
-      // A first fetch of a large repository can take minutes; git never prompts (GIT_TERMINAL_PROMPT=0).
-      await cli.run(repoRoot, ['fetch', '--no-tags', '--', f.remote, f.refspec], FETCH_TIMEOUT_MS);
-    }
-    // FETCH_HEAD changes with the next fetch (a background autofetch, too): start from its commit now.
-    if (source === 'FETCH_HEAD')
-      source = (await cli.run(repoRoot, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'])).trim();
+    for (const f of options.fetches ?? []) await this.fetch(cli, repoRoot, f);
     await fs.mkdir(path.dirname(target), { recursive: true });
     const repo = (await this.git.repository(repoRoot)) as (Repository & WorktreeApi) | undefined;
     if (typeof repo?.createWorktree === 'function') {
@@ -332,7 +356,35 @@ export class WorktreeService {
       ...origin,
     };
     await this.remove(record, { force: false });
+    if ((await this.deleteUnchangedBranch(record)) === 'deleted') return;
     await this.deleteBranchIfMerged(record);
+  }
+
+  /**
+   * Rollback (#154 review): deletes the branch the extension just created while it still points at `startCommit`
+   * (nothing was committed on it). A pull request's branch is not merged into its base, so `deleteBranchIfMerged`
+   * would keep it and a second Create would fail on the existing branch.
+   */
+  private async deleteUnchangedBranch(record: SessionRecord): Promise<BranchDeletion> {
+    const branch = record.createdBranch;
+    if (!branch || !record.startCommit) return 'none';
+    const cli = await this.cli();
+    const repoRoot = await this.repoRootOf(record, cli);
+    if (!repoRoot) return 'missing';
+    const tip = (
+      await cli
+        .run(repoRoot, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`])
+        .catch(() => '')
+    ).trim();
+    if (!tip) return 'missing';
+    if (tip !== record.startCommit) return 'notMerged';
+    try {
+      await cli.run(repoRoot, ['branch', '-D', branch]);
+      return 'deleted';
+    } catch (err) {
+      this.logger.warn(`Deleting branch ${branch} failed: ${errorMessage(err)}`);
+      return 'failed';
+    }
   }
 
   /**

@@ -2,6 +2,7 @@ ACP
 activedescendant
 agentclientprotocol
 apos
+askpass
 backgrounding
 bsdtar
 bunx
