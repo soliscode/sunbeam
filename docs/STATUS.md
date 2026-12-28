@@ -972,6 +972,11 @@ the extension's.
 - **Checks**: `npm run check` and `npm run check:links` in `site/` pass (8 pages × 2 themes, 0 errors); root
   `npm run check` passes. Root `npm run check:full`: everything passes except one integration test, "drag and drop
   reorders user presets", which fails the same way on `main` (#345); 1004 unit and 277 of 278 integration tests pass.
+- **Deployed 2026-12-28** after merging #346: `npm run deploy` in `site/` on `main` ran the full gate and the external
+  link check (275 links, 3 redirects), then uploaded 8 changed files (Worker `soliscode-sunbeam`, version
+  `53abc65a-8e34-4243-a145-562b91ac9302`). Live checks: `/sunbeam` redirects (307) to `/sunbeam/`; the home page and
+  Features return 200, with the word-spacing fix live; a missing page gets the Sunbeam 404; <https://soliscode.com/> is
+  still the homepage.
 
 ## #339 — Coverage from the webview renderers ✅
 
