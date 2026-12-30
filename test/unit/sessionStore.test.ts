@@ -574,6 +574,29 @@ suite('Queued prompts across reloads (#316)', () => {
     }
   });
 
+  test('#375: a prompt being sent, handed back after the queue was restored, goes before that queue', () => {
+    const { store } = newStore();
+    store.addSession(record('s'), { connected: true });
+    store.restoreSavedPrompts('s', [{ text: 'older draft', attachments: [] }]);
+    for (const text of ['A', 'B', 'C']) store.enqueuePrompt('s', text, []);
+    store.takeQueuedPrompt('s', undefined, { sending: true });
+    store.sendingProgress('s', 'requested');
+    // Stop: the queue goes back now; the turn of A does not end in time and the agent dies.
+    store.restoreQueue('s');
+    store.enqueuePrompt('s', 'D', []);
+    store.restoreQueue('s');
+    store.setConnected('s', false);
+    assert.equal(store.takeRestoredDraft('s')?.text, 'older draft\n\nA\n\nB\n\nC\n\nD');
+    // Once a panel took the restored queue, the prompt is added after what the panel has.
+    store.enqueuePrompt('s', 'E', []);
+    const sending = store.takeQueuedPrompt('s', undefined, { sending: true })!;
+    store.enqueuePrompt('s', 'F', []);
+    store.restoreQueue('s');
+    store.takeRestoredDraft('s');
+    store.sentQueuedPrompt('s', sending.id, { to: 'composer', maybeSent: true });
+    assert.equal(store.getSession('s')?.restoredDraft?.text, 'E');
+  });
+
   test('#369: the sending stage only moves forward, and only for a prompt being sent', () => {
     const { store } = newStore();
     store.addSession(record('s'), { connected: true });

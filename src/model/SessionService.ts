@@ -44,7 +44,7 @@ import {
   type TranscriptCache,
 } from './persistence';
 import { type SessionStore } from './SessionStore';
-import { type QueuePersistence } from './queuePersistence';
+import { type QueuePersistence, showsTurn } from './queuePersistence';
 import { turnActive } from './stateDeriver';
 import { replacementPatches, type SessionOrigin } from './replaceSession';
 import {
@@ -338,6 +338,8 @@ export class SessionService {
   private readonly held = new Set<string>();
   /** #316: sessions whose next queued prompt waits for its "being sent" mark to be stored (they count as busy). */
   private readonly persisting = new Set<string>();
+  /** #375: new sessions whose record the queue persistence was asked to store before their prompts. */
+  private readonly recordAsked = new Set<string>();
   /** The user (or Sunbeam) asked a top-level session's turn to stop: Cancel or Close (#29 records it as cancelled). */
   readonly onDidRequestStop = this.stopEmitter.event;
   /** #303: connections shut down on purpose (Archive, Close, Delete, Forget): a prompt they cut off is no error. */
@@ -354,7 +356,18 @@ export class SessionService {
       }),
       store.onDidChangeQueue((id) => {
         const node = store.getSession(id);
-        if (node) queues?.save(node);
+        if (!node || !queues) return;
+        // #375: a new session's record is written after a debounce; its prompts are stored only after it, or a crash
+        // in between would leave prompts the next start drops as a removed session's.
+        if (!records.isStored(id) && !this.recordAsked.has(id)) {
+          this.recordAsked.add(id);
+          queues.after(() =>
+            records.flush().finally(() => {
+              this.recordAsked.delete(id);
+            }),
+          );
+        }
+        queues.save(node);
       }),
       store.onDidChangeSession((c) => {
         // A replay in progress must not overwrite the cache: if it fails, the cache is shown again.
@@ -542,8 +555,10 @@ export class SessionService {
         return;
       }
       // #369: without its mark saved, a crash during its turn would give no warning: the user sends it instead.
+      // #375: with the rest of the queue, so a later prompt is never sent before it.
       this.persisting.delete(id);
       store.sentQueuedPrompt(id, next.id, { to: 'composer', maybeSent: false });
+      store.restoreQueue(id);
     });
   }
 
@@ -954,8 +969,10 @@ export class SessionService {
         // Updates arrive under the id of the session they belong to (a child's under the child id).
         if (store.rootOf(e.sessionId)?.id === id || e.sessionId === id) {
           store.apply(e.sessionId, adapter.adapt(e.update));
-          // #369: an update after a queued prompt's request: the agent has it.
-          store.sendingProgress(id, 'received');
+          // #369: a turn update after a queued prompt's request: the agent has it. #375: only the session's own turn
+          // content counts; a command list, a mode or a child's update can come before the agent took the prompt.
+          if (e.sessionId === id && showsTurn(e.update.sessionUpdate))
+            store.sendingProgress(id, 'received');
         }
       }),
       connection.onDidWriteFile((e) => {
@@ -1464,7 +1481,7 @@ export class SessionService {
     }
     // #316: prompts waiting for the old session's composer (restored after a reload, queued) go to the new one. #369:
     // saved once the new record is, so a crash in between does not drop them as a removed session's.
-    this.options.queues?.after(records.flush());
+    this.options.queues?.after(() => records.flush());
     store.moveDrafts(old.id, fresh.id);
     store.removeSession(old.id);
     records.remove(old.id);
@@ -1701,7 +1718,18 @@ export class SessionService {
     this.requireTopLevel(newId, 'Replacing');
     // #316, #369: the new session's record is stored before its saved queue, so a crash right after does not drop the
     // queue as one without a record. The queue moves in one step, saved in one write (never neither queue).
-    this.options.queues?.after(this.options.records.flush());
+    this.options.queues?.after(() => this.options.records.flush());
+    const { store } = this.options;
+    const sending = store.getSession(oldId)?.sendingPrompt;
+    if (sending && this.persisting.has(oldId)) {
+      // #375: not sent yet (its mark is being saved): it moves with the queue, first; its pending send finds it gone.
+      this.persisting.delete(oldId);
+      store.sentQueuedPrompt(oldId, sending.id, { to: 'queue' });
+    } else if (sending) {
+      // #375: sent, and this replacement takes over from its turn (a queued `/clear` is the replacement itself): it
+      // is done with, not handed back to the replaced session's composer when that session closes.
+      store.sentQueuedPrompt(oldId, sending.id);
+    }
     const moved = this.takeQueuedPrompts(oldId);
     this.held.add(newId);
     this.handOffs.set(oldId, newId);

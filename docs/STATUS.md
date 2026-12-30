@@ -886,6 +886,37 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #375 — Queued prompts (#316, #369): second review committee follow-ups ✅
+
+Branch: `fix/375-queued-prompts-review`. The review committee on PR #374 (its base predated the #316/#369 merges, so it
+read that code too) found ten problems in queued-prompt persistence and recovery.
+
+- **Received only on a turn update:** the prompt being sent counts as taken by the agent (and is no longer saved for a
+  reload) only after an update of the session's own turn: its answer, thoughts, tool calls, plan, terminal output or
+  the echoed user message (`showsTurn`). A command list, a mode, config, usage, a title or a child's update can come
+  before the agent took the prompt.
+- **Records before queues:** `QueuePersistence.after` takes a function that stores the record. The writes wait for
+  every record asked for, also those asked for while a write waits (two replacements at once). A record that could
+  not be stored holds the writes: the stored queues stay as they were, under sessions that have records, and the next
+  write stores the record again first. A new session's first queue change asks for its record too (the record is
+  written after a 300 ms debounce): `RecordPersistence.isStored`. A failed record write no longer fails every later
+  one.
+- **Replacements:** at `handOff`, a queued prompt whose "being sent" mark is still being saved moves with the queue,
+  first (Reset no longer leaves it on the archived session); one already sent is done with. The replacement takes
+  over from its turn, and a queued `/clear` is the replacement itself, so it is no longer handed back to the replaced
+  session's composer when that session closes. Deviation: a prompt in flight when the user resets the session is no
+  longer given back with "may already have been sent"; its turn shows in the old session's chat.
+- **Order:** a failed save of the mark gives back the rest of the queue with the prompt, so a later prompt is never
+  sent before it. A prompt being sent that comes back after Stop restored the queue (its turn did not end in time, or
+  the agent died) goes before that queue, after the draft that was there first, while no panel took the draft.
+- **Chat:** the chips of a draft handed to the composer that the webview has not saved yet are removed when the draft
+  is handed again (a new webview) and are not carried to a session that replaces this one (`moveDrafts` carries the
+  draft with them), so attachments are never doubled. A prompt the host sends (prompt editor, Prompt Library) hides
+  the sticky restore notice, also for a session without a chat tab.
+- **Tests:** unit tests for each case (`queuePersistence`, `sessionStore`, `sessionService` with the mock agent) and two
+  integration tests (`chatImages`: chips once, notice hidden). Each fails without its fix (checked against the
+  previous `SessionService`, `SessionStore` and `ChatPanels`).
+
 ## #372 — Ref changes the Linux file watcher misses: a 5 s ref poll ✅
 
 Branch: `fix/372-linux-ref-watcher`. Found by the first release dry runs (#298): the Git integration merge-base test

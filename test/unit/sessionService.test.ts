@@ -827,6 +827,130 @@ suite('SessionService against the mock agent', function () {
     await r.service.setArchived(session.id, true);
   });
 
+  test('#375: a queued prompt whose mark could not be saved goes back with the rest of the queue', async () => {
+    let failures = 0;
+    let failNext = false;
+    const queues = new QueuePersistence({
+      get: () => undefined,
+      update: () => {
+        if (!failNext) return Promise.resolve();
+        // Storage fails once, for A's mark; it works again for the next write (B's mark).
+        failNext = false;
+        failures++;
+        return Promise.reject(new Error('disk full'));
+      },
+    });
+    r = rig(dir, 'basic-v1', false, undefined, { queues });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, 'A');
+    await r.service.submit(session.id, 'B');
+    await queues.flush();
+    failNext = true;
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(
+      () => r!.store.getSession(session.id)?.restoredDraft !== undefined,
+      5000,
+      'handed back',
+    );
+    await new Promise((res) => setTimeout(res, 200));
+    assert.equal(failures, 1);
+    assert.deepEqual(users(r, session.id), [], 'B not sent before A');
+    assert.equal(r.store.takeRestoredDraft(session.id)?.text, 'A\n\nB');
+  });
+
+  test('#375: Reset while the next queued prompt is being marked moves it with the queue, first', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((res) => (release = res));
+    const holding = new QueuePersistence({ get: () => undefined, update: () => held });
+    r = rig(dir, 'clear-refused', false, undefined, { queues: holding });
+    const a = await r.service.startSession('mock', dir);
+    const b = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(a.id, true);
+    await r.service.submit(a.id, 'A');
+    await r.service.submit(a.id, 'B');
+    r.store.setPromptInFlight(a.id, false);
+    await waitFor(() => r!.store.getSession(a.id)?.sendingPrompt !== undefined, 5000, 'taken');
+    await r.service.whileReplacing(a.id, () => {
+      r!.service.handOff(a.id, b.id);
+      return Promise.resolve();
+    });
+    release();
+    await holding.flush();
+    await new Promise((res) => setTimeout(res, 50));
+    assert.deepEqual(
+      r.store.getSession(b.id)?.queuedPrompts.map((q) => q.text),
+      ['A', 'B'],
+      'A first, on the replacement (held there until its startup ends)',
+    );
+    assert.equal(r.store.getSession(a.id)?.sendingPrompt, undefined);
+    assert.equal(
+      r.store.getSession(a.id)?.restoredDraft,
+      undefined,
+      'nothing left on the old session',
+    );
+    assert.deepEqual(users(r, a.id), [], 'not sent to the old session');
+  });
+
+  test('#375: a queued /clear is not handed back to the session it replaced', async () => {
+    let replaced: Promise<void> = Promise.resolve();
+    r = rig(dir, 'clear-refused', false, undefined, {
+      newConversation: (oldId) => {
+        replaced = (async () => {
+          const fresh = await r!.service.startSession('mock', dir);
+          // As the Sessions panel does (inside the replacement `prompt` already runs).
+          r!.service.handOff(oldId, fresh.id);
+          await r!.service.close(oldId);
+        })();
+        return replaced;
+      },
+    });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, '/clear fix the tests');
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(() => r!.store.getSession(session.id)?.connected === false, 5000, 'replaced');
+    await replaced;
+    const old = r.store.getSession(session.id)!;
+    assert.equal(old.sendingPrompt, undefined);
+    assert.equal(old.restoredDraft, undefined, 'the /clear ran: nothing to send again');
+  });
+
+  test('#375: a new session queue is stored only after its record', async () => {
+    const recordsKv = new Map<string, unknown>();
+    const records = new RecordPersistence(
+      {
+        get: (k) => recordsKv.get(k),
+        update: (k, v) => {
+          recordsKv.set(k, v);
+          return Promise.resolve();
+        },
+      },
+      60_000, // The debounce would write the record long after the queue.
+    );
+    const writes: { queued: string[]; records: string[] }[] = [];
+    const queues = new QueuePersistence({
+      get: () => undefined,
+      update: (_k, v) => {
+        const stored = (recordsKv.get(RECORDS_KEY) ?? []) as { id: string }[];
+        writes.push({
+          queued: Object.keys(v as object),
+          records: stored.map((x) => x.id),
+        });
+        return Promise.resolve();
+      },
+    });
+    r = rig(dir, 'basic-v1', false, undefined, { queues, records });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, 'queued at once');
+    await queues.flush();
+    const write = writes.find((w) => w.queued.includes(session.id));
+    assert.ok(write, 'the queue was stored');
+    assert.ok(write.records.includes(session.id), 'after its record');
+    r.store.setPromptInFlight(session.id, false);
+  });
+
   test('#303 review: Close on a session that crashed mid-turn keeps the crash state', async () => {
     r = rig(dir, 'crash-mid-turn');
     r.inner.permissionAnswer = 'wait';

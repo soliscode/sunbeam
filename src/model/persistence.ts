@@ -34,6 +34,8 @@ export class RecordPersistence {
   private records = new Map<string, SessionRecord>();
   private timer?: ReturnType<typeof setTimeout> | undefined;
   private writing: Promise<void> = Promise.resolve();
+  /** Ids in the last stored list (#375): a session missing here has no stored record yet. */
+  private stored = new Set<string>();
 
   constructor(
     private readonly kv: KeyValueStore,
@@ -51,6 +53,12 @@ export class RecordPersistence {
         this.records.set(record.id, record);
       }
     }
+    this.stored = new Set(this.records.keys());
+  }
+
+  /** Whether session `id`'s record is in the stored list, not only waiting for the debounced write (#375). */
+  isStored(id: string): boolean {
+    return this.stored.has(id);
   }
 
   load(): SessionRecord[] {
@@ -81,7 +89,13 @@ export class RecordPersistence {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     const snapshot = [...this.records.values()];
-    this.writing = this.writing.then(() => this.kv.update(RECORDS_KEY, snapshot));
+    // #375: a failed write does not fail every later one (it rejects only its own callers).
+    this.writing = this.writing
+      .catch(() => undefined)
+      .then(() => this.kv.update(RECORDS_KEY, snapshot))
+      .then(() => {
+        this.stored = new Set(snapshot.map((r) => r.id));
+      });
     await this.writing;
   }
 }

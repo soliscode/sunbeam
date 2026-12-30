@@ -19,6 +19,33 @@ export type SavedPrompt = Omit<QueuedPrompt, 'id' | 'turn' | 'title'>;
 export const MAYBE_SENT_NOTICE =
   'A queued prompt may already have been sent: check the chat before sending it again.';
 
+/**
+ * #375: `session/update` variants that only come from a turn (v1 and v2): the agent's answer, its tool calls and plan,
+ * or the user message it echoes. Not command lists, modes, config, usage or titles, which come at any time.
+ */
+const TURN_UPDATES: ReadonlySet<string> = new Set([
+  'user_message_chunk',
+  'user_message',
+  'agent_message_chunk',
+  'agent_message',
+  'agent_thought_chunk',
+  'agent_thought',
+  'tool_call',
+  'tool_call_update',
+  'tool_call_content_chunk',
+  'plan',
+  'plan_update',
+  'terminal_update',
+  'terminal_output_chunk',
+  'session_message',
+  'session_message_chunk',
+]);
+
+/** Whether an update of kind `kind` shows that the agent took the prompt being sent (#369, #375). */
+export function showsTurn(kind: string): boolean {
+  return TURN_UPDATES.has(kind);
+}
+
 /** Images named in a notice; the rest are counted. */
 const NAMED_IMAGES = 3;
 
@@ -85,13 +112,20 @@ function toSaved(prompt: QueuedPrompt, sending = false): SavedPrompt {
  *
  * #369: a write takes its snapshot when it runs, so the changes made together (a queue moving to another session) are
  * stored together, never half of them; `after` holds the writes until a session's record is stored.
+ *
+ * #375: a record that could not be stored holds the writes (the stored queues stay as they were, under sessions that
+ * have records) until a later write stores it; records asked for meanwhile are waited for too, however many come.
  */
 export class QueuePersistence {
   private saved: Map<string, SavedPrompt[]>;
   private writing: Promise<boolean> = Promise.resolve(true);
   /** A write is waiting to run; changes until it runs go with it. */
   private pending = false;
-  private gate: Promise<unknown> = Promise.resolve();
+  /** Records to store before the next write, oldest first; `done` is the running attempt. */
+  private readonly records: {
+    store: () => Promise<unknown>;
+    done?: Promise<boolean> | undefined;
+  }[] = [];
 
   constructor(
     private readonly kv: KeyValueStore,
@@ -139,21 +173,40 @@ export class QueuePersistence {
   }
 
   /**
-   * #369: the next writes wait for `stored` (a new session's record), so prompts saved under its id are never stored
-   * without it: the next start would drop them as a removed session's.
+   * #369: the next writes wait for `store` (it stores a new session's record, and starts now), so prompts saved under
+   * its id are never stored without it: the next start would drop them as a removed session's. #375: when it fails,
+   * the writes are held and the next one calls it again.
    */
-  after(stored: Promise<unknown>): void {
-    const gate = this.gate;
-    this.gate = Promise.all([gate, stored.catch(() => undefined)]);
+  after(store: () => Promise<unknown>): void {
+    this.records.push({ store, done: settled(store()) });
+  }
+
+  /** Waits for every record asked for, also those asked for meanwhile (#375); false when one is not stored. */
+  private async recordsStored(): Promise<boolean> {
+    for (let next = this.records[0]; next; next = this.records[0]) {
+      next.done ??= settled(next.store());
+      if (!(await next.done)) {
+        next.done = undefined; // Tried again by the next write.
+        return false;
+      }
+      this.records.shift();
+    }
+    return true;
   }
 
   private write(): void {
     if (this.pending) return;
     this.pending = true;
     this.writing = this.writing.then(async () => {
-      await this.gate;
+      const stored = await this.recordsStored();
       // The state when the write runs: later changes made meanwhile go with it.
       this.pending = false;
+      if (!stored) {
+        this.logger?.warn(
+          'Could not save queued prompts: a session record could not be stored first',
+        );
+        return false;
+      }
       const snapshot = Object.fromEntries(this.saved);
       try {
         await this.kv.update(QUEUED_PROMPTS_KEY, snapshot);
@@ -167,6 +220,14 @@ export class QueuePersistence {
       }
     });
   }
+}
+
+/** Whether `work` succeeded, never rejecting. */
+function settled(work: Promise<unknown>): Promise<boolean> {
+  return work.then(
+    () => true,
+    () => false,
+  );
 }
 
 /** Stored data is untrusted (older versions, manual edits): keeps well-formed prompts only. */
