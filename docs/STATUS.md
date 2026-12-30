@@ -895,8 +895,8 @@ not only `check:full`; it refuses a tag that does not match the `package.json` v
 - **Workflow** (`.github/workflows/release.yml`), three jobs:
   - `build` (every run): full-history checkout, Node 26, gitleaks and OSV-Scanner downloaded at pinned versions and
     SHA-256 checksums (the gates' versions on the developer Mac: gitleaks 8.30.1, OSV-Scanner 2.8.1), `npm ci`,
-    `xvfb-run -a npm run release`, and the VSIX and SBOM uploaded as a workflow artifact, kept 30 days. On a tag it first runs
-    `scripts/release-version.mjs <tag>` and checks that the tagged commit is on `main`.
+    `xvfb-run -a npm run release`, and the VSIX and SBOM uploaded as a workflow artifact, kept 30 days. On a tag it
+    first runs `scripts/release-version.mjs <tag>` and checks that the tagged commit is on `main`.
   - `marketplace` (tags only, `id-token: write`): `npm ci --ignore-scripts` (only for the locked `@vscode/vsce`
     4.1.1), then `vsce publish --oidc --packagePath` with the VSIX the build job checked, not a new build.
   - `github-release` (after `marketplace`, `contents: write`): `gh release create --verify-tag`, title
