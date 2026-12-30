@@ -56,6 +56,7 @@ export function parseWebviewMessage(raw: unknown): WebviewMessage | undefined {
   const m = raw as Record<string, unknown>;
   switch (m['type']) {
     case 'ready':
+    case 'noticeDismissed':
     case 'cancel':
     case 'cycleMode':
     case 'mentionFile':

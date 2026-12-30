@@ -292,6 +292,11 @@ interface ReconnectAttempt {
 export interface SessionReplacement {
   oldId: string;
   newId: string;
+  /**
+   * #369: the old chat's composer (its saved draft, attachments and notice) goes to the new one: a reconnect started
+   * the new session (#152), so nothing else passes it on.
+   */
+  carryComposer?: boolean;
 }
 
 /**
@@ -512,6 +517,7 @@ export class SessionService {
         turn: next.turn,
         onSent: () => {
           sent = true;
+          store.sendingProgress(id, 'requested');
         },
       }).then(
         () => {
@@ -530,7 +536,15 @@ export class SessionService {
       return;
     }
     this.persisting.add(id);
-    void queues.flush().then(send);
+    void queues.flush().then((stored) => {
+      if (stored) {
+        send();
+        return;
+      }
+      // #369: without its mark saved, a crash during its turn would give no warning: the user sends it instead.
+      this.persisting.delete(id);
+      store.sentQueuedPrompt(id, next.id, { to: 'composer', maybeSent: false });
+    });
   }
 
   /** `now`: write at once instead of at the end of the debounce window (#317). */
@@ -938,8 +952,11 @@ export class SessionService {
       }),
       connection.onSessionUpdate((e) => {
         // Updates arrive under the id of the session they belong to (a child's under the child id).
-        if (store.rootOf(e.sessionId)?.id === id || e.sessionId === id)
+        if (store.rootOf(e.sessionId)?.id === id || e.sessionId === id) {
           store.apply(e.sessionId, adapter.adapt(e.update));
+          // #369: an update after a queued prompt's request: the agent has it.
+          store.sendingProgress(id, 'received');
+        }
       }),
       connection.onDidWriteFile((e) => {
         store.recordFileWrite(e.sessionId, e.path);
@@ -1445,7 +1462,9 @@ export class SessionService {
       logger.info(`Session ${fresh.id} was archived while it started; closing it`);
       await this.close(fresh.id);
     }
-    // #316: prompts waiting for the old session's composer (restored after a reload, queued) go to the new one.
+    // #316: prompts waiting for the old session's composer (restored after a reload, queued) go to the new one. #369:
+    // saved once the new record is, so a crash in between does not drop them as a removed session's.
+    this.options.queues?.after(records.flush());
     store.moveDrafts(old.id, fresh.id);
     store.removeSession(old.id);
     records.remove(old.id);
@@ -1453,7 +1472,7 @@ export class SessionService {
     await transcripts?.remove(old.id);
     logger.info(`Session ${old.id} never ran a prompt; started ${fresh.id} in its place`);
     store.addDivider(fresh.id, 'New session — the previous one never ran a prompt');
-    this.replaceEmitter.fire({ oldId: old.id, newId: fresh.id });
+    this.replaceEmitter.fire({ oldId: old.id, newId: fresh.id, carryComposer: true });
     if (abandon) return 'startedFresh';
     // A delegate's runner sends them before its caller's prompt (#29).
     if (!delegateOf(old))
@@ -1680,9 +1699,9 @@ export class SessionService {
    */
   handOff(oldId: string, newId: string): void {
     this.requireTopLevel(newId, 'Replacing');
-    // #316: the new session's record is stored before its saved queue, so a crash right after does not drop the queue
-    // as one without a record.
-    void this.options.records.flush();
+    // #316, #369: the new session's record is stored before its saved queue, so a crash right after does not drop the
+    // queue as one without a record. The queue moves in one step, saved in one write (never neither queue).
+    this.options.queues?.after(this.options.records.flush());
     const moved = this.takeQueuedPrompts(oldId);
     this.held.add(newId);
     this.handOffs.set(oldId, newId);
@@ -1838,8 +1857,14 @@ export class SessionService {
   async cancel(id: string): Promise<void> {
     const node = this.options.store.get(id);
     if (!node) throw new Error(`Unknown session ${id}`);
-    // Stopping the turn must not start the queued ones: they go back to the composer to edit or send.
-    if (node.kind === 'session') this.options.store.restoreQueue(id);
+    // Stopping the turn must not start the queued ones: they go back to the composer to edit or send. #369: so does
+    // one whose request is not out yet (its mark is still being saved), first since it is the oldest.
+    if (node.kind === 'session') {
+      const sending = node.sendingPrompt;
+      if (sending && node.sendingStage === undefined)
+        this.options.store.sentQueuedPrompt(id, sending.id, { to: 'composer', maybeSent: false });
+      this.options.store.restoreQueue(id);
+    }
     if (node.kind === 'subagent' && !node.canCancel)
       throw new Error(`Subagent ${id} cannot be cancelled`);
     if (node.kind === 'session') this.stopEmitter.fire(id);

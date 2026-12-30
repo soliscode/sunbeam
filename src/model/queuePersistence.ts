@@ -15,8 +15,9 @@ export const QUEUED_PROMPTS_KEY = 'sunbeam.queuedPrompts';
  */
 export type SavedPrompt = Omit<QueuedPrompt, 'id' | 'turn' | 'title'>;
 
+/** Also after a failed send in an open window (#369), so it does not mention the window closing. */
 export const MAYBE_SENT_NOTICE =
-  'A queued prompt may already have been sent before the window closed: check the chat before sending it again.';
+  'A queued prompt may already have been sent: check the chat before sending it again.';
 
 /** Images named in a notice; the rest are counted. */
 const NAMED_IMAGES = 3;
@@ -45,13 +46,15 @@ export function restoreNotices(prompt: Omit<QueuedPrompt, 'id'>): string[] {
 /**
  * #316: what a session's composer would get back if the window closed now, oldest first: the draft a chat panel took
  * but has not saved yet, the restored draft no panel took, the prompt being sent (it may have been sent) and the
- * queue.
+ * queue. Not the prompt being sent once the agent answers it (#369): the agent has it, so a reload must not give it
+ * back.
  */
 export function savedPrompts(node: SessionLive): SavedPrompt[] {
   const saved: SavedPrompt[] = [];
   if (node.handedDraft) saved.push(toSaved(node.handedDraft));
   if (node.restoredDraft) saved.push(toSaved(node.restoredDraft));
-  if (node.sendingPrompt) saved.push(toSaved(node.sendingPrompt, true));
+  if (node.sendingPrompt && node.sendingStage !== 'received')
+    saved.push(toSaved(node.sendingPrompt, true));
   for (const q of node.queuedPrompts) saved.push(toSaved(q));
   return saved;
 }
@@ -79,10 +82,16 @@ function toSaved(prompt: QueuedPrompt, sending = false): SavedPrompt {
 /**
  * #316: queued prompts per top-level session in `workspaceState`, written at once on every change (no debounce: a
  * crash right after must not lose them). Removed with the session, not when the store unloads it.
+ *
+ * #369: a write takes its snapshot when it runs, so the changes made together (a queue moving to another session) are
+ * stored together, never half of them; `after` holds the writes until a session's record is stored.
  */
 export class QueuePersistence {
   private saved: Map<string, SavedPrompt[]>;
-  private writing: Promise<void> = Promise.resolve();
+  private writing: Promise<boolean> = Promise.resolve(true);
+  /** A write is waiting to run; changes until it runs go with it. */
+  private pending = false;
+  private gate: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly kv: KeyValueStore,
@@ -122,21 +131,39 @@ export class QueuePersistence {
     if (changed) this.write();
   }
 
-  /** Settles once the writes started so far are stored, or failed (logged, never thrown). */
-  flush(): Promise<void> {
+  /**
+   * Settles once the changes made so far are stored: true, or false when that write failed (logged, never thrown).
+   */
+  flush(): Promise<boolean> {
     return this.writing;
   }
 
+  /**
+   * #369: the next writes wait for `stored` (a new session's record), so prompts saved under its id are never stored
+   * without it: the next start would drop them as a removed session's.
+   */
+  after(stored: Promise<unknown>): void {
+    const gate = this.gate;
+    this.gate = Promise.all([gate, stored.catch(() => undefined)]);
+  }
+
   private write(): void {
-    const snapshot = Object.fromEntries(this.saved);
+    if (this.pending) return;
+    this.pending = true;
     this.writing = this.writing.then(async () => {
+      await this.gate;
+      // The state when the write runs: later changes made meanwhile go with it.
+      this.pending = false;
+      const snapshot = Object.fromEntries(this.saved);
       try {
         await this.kv.update(QUEUED_PROMPTS_KEY, snapshot);
+        return true;
       } catch (err) {
         // Never the prompts' text: only that saving failed.
         this.logger?.warn(
           `Could not save queued prompts: ${err instanceof Error ? err.message : String(err)}`,
         );
+        return false;
       }
     });
   }

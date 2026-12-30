@@ -77,6 +77,45 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
     await config().update('reconnectOnStartup', undefined, vscode.ConfigurationTarget.Global);
   });
 
+  test('#369: a never-prompted session started fresh keeps the composer draft and notice its chat had saved', async () => {
+    await config().update('reconnectOnStartup', false, vscode.ConfigurationTarget.Global);
+    const s = await api.sessions.startSession('mock-resume', workspace);
+    api.chat.open(s.id);
+    await waitFor(() => rendered(s.id)?.composerEnabled === true, 10_000, 'composer ready');
+    api.store.restoreSavedPrompts(s.id, [
+      { text: 'handed over', attachments: [], droppedImages: ['x.png'] },
+    ]);
+    // The chat took the prompts and its draft (#281) holds them: the store keeps no copy.
+    await waitFor(
+      () =>
+        rendered(s.id)?.input === 'handed over' &&
+        api.store.getSession(s.id)?.handedDraft === undefined,
+      10_000,
+      'composer saved the restored prompt',
+    );
+    // Other suites' sessions may be replaced too: this one's replacement comes from the event.
+    let freshId: string | undefined;
+    const replaced = api.sessions.onDidReplaceSession(({ oldId, newId }) => {
+      if (oldId === s.id) freshId = newId;
+    });
+    await (
+      await api.simulateReload()
+    ).reconnected;
+    // Opening the chat reconnects it: it never ran a prompt, so a new session takes its place (#152).
+    api.chat.open(s.id);
+    await waitFor(() => freshId !== undefined, 10_000, 'replaced');
+    replaced.dispose();
+    const fresh = api.store.getSession(freshId!)!;
+    assert.equal(api.store.getSession(s.id), undefined);
+    await waitFor(() => rendered(fresh.id)?.input === 'handed over', 10_000, 'draft carried over');
+    assert.equal(
+      rendered(fresh.id)?.composerNotice,
+      'x.png was not kept when the window closed: attach it again.',
+    );
+    await config().update('reconnectOnStartup', undefined, vscode.ConfigurationTarget.Global);
+    await api.sessions.close(fresh.id);
+  });
+
   test('reload: resume / load / neither / missing cwd — panel icons, chat banner and history', async () => {
     const missingDir = path.join(workspace, 'p8-missing');
     await fs.mkdir(missingDir, { recursive: true });

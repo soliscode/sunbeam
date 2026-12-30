@@ -11,7 +11,8 @@ import { AcpConnection } from '../../src/acp/AcpConnection';
 import { TrafficLog } from '../../src/acp/TrafficLog';
 import { chatView, composerDisabledReason } from '../../src/chat/chatPresentation';
 import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
-import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
+import { RECORDS_KEY, RecordPersistence, TranscriptCache } from '../../src/model/persistence';
+import { QUEUED_PROMPTS_KEY, QueuePersistence } from '../../src/model/queuePersistence';
 import { dumpStore } from '../../src/model/serialize';
 import { SessionService, type SessionServiceOptions } from '../../src/model/SessionService';
 import { SessionStore } from '../../src/model/SessionStore';
@@ -390,6 +391,36 @@ suite('SessionService against the mock agent', function () {
     await waitFor(() => queued(fresh.id).length === 0, 5000, 'drained after the release');
   });
 
+  test('#369: handOff stores the moved queue in one write, after the new record', async () => {
+    const writes: { queued: Record<string, unknown[]>; records: string[] }[] = [];
+    const queues = new QueuePersistence({
+      get: () => undefined,
+      update: (_k, v) => {
+        const records = (r!.kv.get(RECORDS_KEY) ?? []) as { id: string }[];
+        writes.push({ queued: v as Record<string, unknown[]>, records: records.map((x) => x.id) });
+        return Promise.resolve();
+      },
+    });
+    r = rig(dir, 'clear-refused', false, undefined, { queues });
+    const old = await r.service.startSession('mock', dir);
+    const fresh = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(old.id, true);
+    await r.service.submit(old.id, 'one');
+    await r.service.submit(old.id, 'two');
+    await queues.flush();
+    writes.length = 0;
+    await r.service.whileReplacing(old.id, async () => {
+      r!.service.handOff(old.id, fresh.id);
+      await queues.flush();
+    });
+    assert.equal(writes.length, 1, 'never a write with neither queue');
+    const [write] = writes;
+    assert.ok(write);
+    assert.equal(write.queued[fresh.id]?.length, 2);
+    assert.equal(old.id in write.queued, false);
+    assert.ok(write.records.includes(fresh.id), 'the new record was stored first');
+  });
+
   test('#178: a steered /clear during a turn is queued, not steered', async () => {
     const calls: string[] = [];
     r = rig(dir, 'clear-refused', false, undefined, {
@@ -705,6 +736,95 @@ suite('SessionService against the mock agent', function () {
     const draft = r.store.takeRestoredDraft(session.id);
     assert.equal(draft?.text, 'queued');
     assert.equal(draft.maybeSent, true, 'its request went out before the agent crashed');
+  });
+
+  /** #369: queue persistence whose writes wait for `release` (or fail with `fail`). */
+  function slowQueues() {
+    const kv = new Map<string, unknown>();
+    const gate: { release: () => void; fail: boolean } = { release: () => undefined, fail: false };
+    let held = new Promise<void>((res) => {
+      gate.release = res;
+    });
+    const queues = new QueuePersistence({
+      get: (k) => kv.get(k),
+      update: async (k, v) => {
+        await held;
+        if (gate.fail) throw new Error('disk full');
+        kv.set(k, v);
+      },
+    });
+    return {
+      kv,
+      queues,
+      gate,
+      open: () => {
+        gate.release();
+        held = Promise.resolve();
+      },
+    };
+  }
+
+  test('#369: Stop while the mark of the next queued prompt is being saved gives it back, unsent', async () => {
+    const saving = slowQueues();
+    r = rig(dir, 'basic-v1', false, undefined, { queues: saving.queues });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, 'A');
+    await r.service.submit(session.id, 'B');
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(
+      () => r!.store.getSession(session.id)?.sendingPrompt !== undefined,
+      5000,
+      'taken',
+    );
+    await r.service.cancel(session.id);
+    saving.open();
+    await saving.queues.flush();
+    await new Promise((res) => setTimeout(res, 50));
+    const draft = r.store.takeRestoredDraft(session.id);
+    assert.equal(draft?.text, 'A\n\nB', 'oldest first');
+    assert.equal(draft.maybeSent, undefined, 'its request never went out');
+    assert.deepEqual(users(r, session.id), [], 'nothing sent after Stop');
+  });
+
+  test('#369: a queued prompt whose mark could not be saved goes back to the composer, unsent', async () => {
+    const saving = slowQueues();
+    saving.gate.fail = true;
+    saving.open();
+    r = rig(dir, 'basic-v1', false, undefined, { queues: saving.queues });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, 'A');
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(
+      () => r!.store.getSession(session.id)?.restoredDraft !== undefined,
+      5000,
+      'handed back',
+    );
+    assert.equal(r.store.getSession(session.id)?.sendingPrompt, undefined);
+    assert.equal(r.store.takeRestoredDraft(session.id)?.text, 'A');
+    assert.deepEqual(users(r, session.id), []);
+  });
+
+  test('#369: once the agent answers a queued prompt, it is no longer saved for a reload', async () => {
+    const saving = slowQueues();
+    saving.open();
+    r = rig(dir, 'stop-mid-turn', false, undefined, { queues: saving.queues });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, 'go');
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(
+      () => r!.store.get(session.id)?.toolCalls.get('call-build')?.status === 'in_progress',
+      5000,
+      'the agent answers',
+    );
+    const node = r.store.getSession(session.id)!;
+    assert.equal(node.sendingPrompt?.text, 'go', 'still the prompt being sent');
+    assert.equal(node.sendingStage, 'received');
+    await saving.queues.flush();
+    assert.deepEqual(saving.kv.get(QUEUED_PROMPTS_KEY), {});
+    await r.service.setArchived(session.id, true);
   });
 
   test('#303 review: Close on a session that crashed mid-turn keeps the crash state', async () => {
