@@ -931,6 +931,26 @@ findings were fixed here (user decision):
   `showsTurn` cases, one `phase8` test (draft without a tab) and two `chatImages` tests (notice echo, repeated notice).
   Each fails without its fix.
 
+## #377 — Linux: two flaky chat integration tests (images notice, scroll) ✅
+
+Branch: `fix/377-linux-flaky-chat-tests`. Found by the release dry run for PR #374 on ubuntu-latest (#298).
+
+- **Images notice (test race):** Stop hands the queued prompts back; the host posts the chips, the text, then the
+  "not put back" notice, in that order. The webview reports the chips as soon as they render, so the test could read
+  the report before the notice was shown. The product shows the notice (non-sticky, 8 s). `chatImages` now waits for
+  the notice.
+- **Scroll (product race):** the transcript followed the bottom on any update while `ScrollPin` was pinned, but a scroll
+  up only unpins with its `scroll` event, which comes with the next frame. An update arriving in between (the turn's
+  idle state, 30 ms after the store's) scrolled the view back down, and the late event then found it at the bottom:
+  still pinned. A user could lose a scroll up the same way. Fix: `ScrollPin.follows(metrics)` counts the current
+  position first, as the scroll event would, then decides; `followBottom` uses it. Unit test in `chat.test.ts`.
+- **Checked in Docker** (`node:26-bookworm`, `xvfb-run` 1920×1080, full integration suite under c8 as the release
+  does): Chromium needs `--shm-size=2g` there; with Docker's 64 MB `/dev/shm` the test window's renderer crashed
+  (code 133) mid-run. Neither test failed in 5 runs of the two suites alone nor in 10 full runs (5 on `main`, 5 with
+  the fix): the scroll race did not show locally, so the fix follows from the code and the CI failure (the turn's idle
+  update lands right as the test scrolls up), not from a local repro. Both sides failed two Prompt Library tests in some
+  runs: filed as #379 (likely the Linux watcher gap of #372).
+
 ## #375 — Queued prompts (#316, #369): second review committee follow-ups ✅
 
 Branch: `fix/375-queued-prompts-review`. The review committee on PR #374 (its base predated the #316/#369 merges, so it

@@ -824,6 +824,20 @@ suite('transcript follows new content at the bottom (#30)', () => {
     pin.onScroll(at(1500));
     assert.equal(pin.pinned, true, 'the item was at the bottom');
   });
+
+  test('#377: an update before the scroll event of a scroll up does not follow the bottom', () => {
+    const pin = new ScrollPin();
+    pin.onScroll(at(1500));
+    assert.equal(pin.follows(at(1500, 2400)), true, 'pinned, content grew below: follow');
+    pin.onScroll(at(1900, 2400));
+    // Scrolled to the top; an update arrives before the scroll event.
+    assert.equal(pin.follows(at(0, 2400)), false, 'the scroll up counts');
+    assert.equal(pin.pinned, false);
+    pin.onScroll(at(0, 2400)); // the late scroll event
+    assert.equal(pin.pinned, false, 'still not following');
+    assert.equal(pin.follows(at(1900, 2400)), false, 'at the bottom already: nothing to do');
+    assert.equal(pin.pinned, true, 'the bottom re-pins');
+  });
 });
 
 suite('shell tool calls (#112)', () => {

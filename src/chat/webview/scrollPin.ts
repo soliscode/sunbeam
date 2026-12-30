@@ -49,6 +49,15 @@ export class ScrollPin {
     this.lastTop = m.scrollTop;
   }
 
+  /**
+   * Whether to scroll to the bottom to follow new content. #377: the position counts first, as a `scroll` event would:
+   * that event comes with the next frame, and an update before it must not undo a scroll up.
+   */
+  follows(m: ScrollMetrics): boolean {
+    this.onScroll(m);
+    return this.pinnedNow && distanceFromBottom(m) > 0;
+  }
+
   /** A new snapshot starts at the bottom. */
   pin(): void {
     this.pinnedNow = true;

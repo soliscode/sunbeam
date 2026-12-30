@@ -154,10 +154,11 @@ suite('Chat images (integration, #59)', function () {
     // Stop hands both queued prompts back as one draft: 12 images, only 10 fit.
     await api.sessions.cancel(id);
     await waitFor(() => rendered(id)?.images?.thumbnails === 10, 10_000, 'ten chips back');
-    assert.equal(
-      rendered(id)?.composerNotice,
-      '2 images were not put back: A prompt can carry at most 10 images.',
-    );
+    // #377: the host posts the chips before the notice, and the webview reports the chips as soon as they render:
+    // the notice comes in a later report.
+    const notice = '2 images were not put back: A prompt can carry at most 10 images.';
+    await waitFor(() => rendered(id)?.composerNotice === notice, 10_000, 'notice for the rest');
+    assert.equal(rendered(id)?.images?.thumbnails, 10, 'still ten chips');
   });
 
   test('#316: prompts saved by a closed window come back above the unsent draft, with their notices', async () => {
