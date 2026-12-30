@@ -91,6 +91,8 @@ jobs:
             sunbeam-${{ steps.version.outputs.version }}.vsix
             sunbeam-${{ steps.version.outputs.version }}.cdx.json
           if-no-files-found: error
+          # Kept for a manual upload if publishing fails; the GitHub release keeps the files for good.
+          retention-days: 30
 
   marketplace:
     name: Publish to the VS Code Marketplace
