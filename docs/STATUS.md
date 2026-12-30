@@ -905,8 +905,11 @@ not only `check:full`; it refuses a tag that does not match the `package.json` v
 - **Version check** (`scripts/release-version.mjs`): fails unless the tag is `v` + the `package.json` version and
   `CHANGELOG.md` has a non-empty `## [X.Y.Z]` section; `--notes <file>` writes that section for the release.
 - **Hardening:** actions pinned to commit SHAs, `contents: read` by default and wider permissions per job,
-  `persist-credentials: false`, no dependency cache in a workflow that publishes, one release at a time
-  (`concurrency`).
+  `persist-credentials: false`, no dependency cache in a workflow that publishes, one publishing run at a time
+  (`concurrency`; each dry run has its own group, since GitHub cancels a waiting run when a newer one joins its group).
+- **Review fixes:** only a pushed tag publishes (`github.event_name == 'push'`): "Run workflow" accepts a tag, and
+  such a run stays a dry run. `vsce publish --skip-duplicate`, so a re-run after the version reached the Marketplace
+  still creates the GitHub release.
 - **Verified, 2026-12-29:** the publishing page (dated 2026-12-15) documents Trusted Publishing: `vsce` 4.0.0 or later
   on Node 22 or later, `id-token: write`, `vsce publish --oidc`; the Marketplace credential lasts 15 minutes and
   each OIDC token is exchanged once. The local `vsce` 4.1.1 has `--oidc` and `--packagePath`. Azure DevOps global PATs

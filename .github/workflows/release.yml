@@ -16,8 +16,10 @@ on:
 permissions:
   contents: read
 
+# One publishing run at a time. GitHub keeps only one waiting run per group and cancels it when a newer one arrives,
+# so dry runs get a group each and can never cancel a waiting tag run.
 concurrency:
-  group: release
+  group: release-${{ github.event_name == 'push' && 'publish' || github.run_id }}
   cancel-in-progress: false
 
 env:
@@ -48,7 +50,8 @@ jobs:
       - name: Check the tag, the version and the changelog
         id: version
         env:
-          IS_TAG: ${{ github.ref_type == 'tag' }}
+          # A manual run on a tag is a dry run too: only a pushed tag publishes.
+          IS_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
           TAG: ${{ github.ref_name }}
         run: |
           if [ "$IS_TAG" = true ]; then
@@ -97,7 +100,8 @@ jobs:
   marketplace:
     name: Publish to the VS Code Marketplace
     needs: build
-    if: github.ref_type == 'tag'
+    # Not `ref_type` alone: "Run workflow" accepts a tag too, and a manual run never publishes.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -122,9 +126,11 @@ jobs:
         with:
           name: sunbeam-${{ needs.build.outputs.version }}
 
-      # Publishes the VSIX the build job checked, not a new build.
+      # Publishes the VSIX the build job checked, not a new build. `--skip-duplicate`: a re-run after the version
+      # reached the Marketplace (uploaded by hand, or published although the step failed) passes, so the GitHub
+      # release still gets created.
       - name: vsce publish --oidc
-        run: npx vsce publish --oidc --packagePath "sunbeam-${VERSION}.vsix"
+        run: npx vsce publish --oidc --skip-duplicate --packagePath "sunbeam-${VERSION}.vsix"
 
   github-release:
     name: Create the GitHub release
