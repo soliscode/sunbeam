@@ -22,6 +22,7 @@ import {
   type StatusLetter,
 } from './mergeBase';
 import { GitCli, GitCliError } from './cli/gitCli';
+import { RefPoller } from './refPoller';
 import { textAt } from './snapshots';
 import { type API, type GitExtension, type Repository } from './vendor/git';
 
@@ -156,6 +157,10 @@ export class VscodeGitService implements GitService, vscode.Disposable {
   private readonly refreshTimers = new Map<Repository, ReturnType<typeof setTimeout>>();
   private readonly refsEmitter = new vscode.EventEmitter<string>();
   readonly onDidChangeRefs = this.refsEmitter.event;
+  /** Catches the ref changes the file watcher misses (#372), for repositories with a session in them. */
+  private readonly refPoller = new RefPoller(undefined, (root, err) => {
+    this.logger.debug(`git ref poll of ${root} failed: ${errorMessage(err)}`);
+  });
 
   constructor(
     private readonly store: SessionStore,
@@ -330,10 +335,22 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     const pokeStatus = () => {
       poke(false);
     };
+    // #372: on Linux the watchers below can miss a new refs folder and everything in it afterwards. The baseline is
+    // read now, also before a session works in the repository (it may be opened just before its session is added).
+    const poll = this.refPoller.add({
+      label: root,
+      read: () => this.readRefs(root),
+      wanted: () => this.hasSessionIn(root),
+      changed: () => {
+        poke(true);
+      },
+    });
     const pokeRefs = () => {
+      poll.touched();
       poke(true);
     };
     own.push(
+      poll,
       watcher,
       watcher.onDidChange(pokeStatus),
       watcher.onDidCreate(pokeStatus),
@@ -352,6 +369,34 @@ export class VscodeGitService implements GitService, vscode.Disposable {
         },
       },
     );
+  }
+
+  /** The branch and remote refs of the repository at `root`, for the ref poll (#372); undefined when it is gone. */
+  private async readRefs(root: string): Promise<string | undefined> {
+    try {
+      await fs.stat(root);
+    } catch {
+      return undefined;
+    }
+    const cli = await this.cli();
+    return cli?.run(root, [
+      'for-each-ref',
+      '--format=%(objectname) %(refname)',
+      'refs/heads',
+      'refs/remotes',
+    ]);
+  }
+
+  /** Whether a session (or subagent) works in the repository at `repoRoot`: only then do the ref poll rounds read it. */
+  private async hasSessionIn(repoRoot: string): Promise<boolean> {
+    const root = await realpath(repoRoot);
+    for (const session of this.store.topLevel()) {
+      for (const id of this.store.subtree(session.id)) {
+        const cwd = this.store.effectiveRoots(id)?.cwd;
+        if (cwd && isInside(root, await realpath(cwd))) return true;
+      }
+    }
+    return false;
   }
 
   private async refreshRepo(repo: Repository): Promise<void> {
@@ -741,6 +786,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     for (const timer of this.refreshTimers.values()) clearTimeout(timer);
     for (const repo of [...this.watched.keys()]) this.unwatch(repo);
     for (const d of this.disposables) d.dispose();
+    this.refPoller.dispose();
     this.refsEmitter.dispose();
   }
 }
