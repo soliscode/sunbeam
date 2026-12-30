@@ -742,6 +742,11 @@ export interface SessionLive extends SessionData {
    * have been sent; a failed send gives it back at once.
    */
   sendingPrompt?: QueuedPrompt | undefined;
+  /**
+   * #369: how far `sendingPrompt` got: `requested` once its `session/prompt` request is out, `received` once the agent
+   * sent an update after it (it has the prompt: no longer saved for a reload). Unset while its mark is being saved.
+   */
+  sendingStage?: 'requested' | 'received' | undefined;
   /** Session operations the agent supports (known once connected). */
   capabilities?: SessionCapabilities | undefined;
   /**

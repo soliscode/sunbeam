@@ -115,11 +115,11 @@ suite('Queued prompts saved across reloads (#316)', () => {
       },
     );
     queues.save(session({ queuedPrompts: [{ id: 'q', text: 'secret', attachments: [] }] }));
-    await queues.flush();
+    assert.equal(await queues.flush(), false, '#369: flush says the write failed');
     assert.deepEqual(warnings, ['Could not save queued prompts: disk full']);
     fail = false;
     queues.save(session({ queuedPrompts: [{ id: 'q', text: 'later', attachments: [] }] }));
-    await queues.flush();
+    assert.equal(await queues.flush(), true);
     assert.deepEqual(kv.get(QUEUED_PROMPTS_KEY), { s: [{ text: 'later', attachments: [] }] });
   });
 
@@ -176,6 +176,59 @@ suite('Queued prompts saved across reloads (#316)', () => {
     assert.deepEqual(kv.get(QUEUED_PROMPTS_KEY), {});
     queues.remove('s');
     await queues.flush();
-    assert.equal(writes.length, 3, 'removing what is not saved writes nothing');
+    // #369: the prune and the save were made together: one write.
+    assert.equal(
+      writes.length,
+      2,
+      'changes made together are one write; removing nothing writes nothing',
+    );
+  });
+
+  test('#369: a prompt being sent is saved until the agent has it', () => {
+    const sending = { id: 'q', text: 'going', attachments: [] };
+    assert.deepEqual(savedPrompts(session({ sendingPrompt: sending })), [
+      { text: 'going', attachments: [], maybeSent: true },
+    ]);
+    assert.equal(
+      savedPrompts(session({ sendingPrompt: sending, sendingStage: 'requested' })).length,
+      1,
+      'its request is out, but the agent may not have it',
+    );
+    assert.deepEqual(
+      savedPrompts(session({ sendingPrompt: sending, sendingStage: 'received' })),
+      [],
+      'the agent answered: a reload must not give it back',
+    );
+  });
+
+  test('#369: a queue moving between sessions is one write, after the new record is stored', async () => {
+    const writes: Record<string, unknown>[] = [];
+    const queues = new QueuePersistence({
+      get: () => undefined,
+      update: (_k, v) => {
+        writes.push(v as Record<string, unknown>);
+        return Promise.resolve();
+      },
+    });
+    const prompt = { id: 'q', text: 'moving', attachments: [] };
+    const node = (id: string, queuedPrompts: (typeof prompt)[]) =>
+      session({ record: { ...session().record, id }, queuedPrompts });
+    queues.save(node('old', [prompt]));
+    await queues.flush();
+    let storeRecord: (value?: unknown) => void = () => undefined;
+    const recordStored = new Promise((res) => {
+      storeRecord = res;
+    });
+    queues.after(recordStored);
+    queues.save(node('old', []));
+    queues.save(node('new', [prompt]));
+    await new Promise((res) => setTimeout(res, 10));
+    assert.equal(writes.length, 1, 'held until the record is stored');
+    storeRecord();
+    await queues.flush();
+    assert.deepEqual(writes, [
+      { old: [{ text: 'moving', attachments: [] }] },
+      { new: [{ text: 'moving', attachments: [] }] },
+    ]);
   });
 });

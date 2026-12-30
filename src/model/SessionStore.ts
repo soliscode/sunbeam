@@ -694,6 +694,13 @@ export class SessionStore {
     if (connected) root.issue = undefined;
     if (!connected) {
       root.promptInFlight = false;
+      // #369: the prompt being sent goes back first, before the queue (it is older); its failing send finds it gone.
+      const sending = root.sendingPrompt;
+      if (sending)
+        this.sentQueuedPrompt(rootId, sending.id, {
+          to: 'composer',
+          maybeSent: root.sendingStage !== undefined,
+        });
       // Never send queued prompts to a reconnected agent unasked: hand them back to the composer.
       this.restoreQueue(rootId);
     }
@@ -746,7 +753,10 @@ export class SessionStore {
     const index = queuedId === undefined ? 0 : s.queuedPrompts.findIndex((q) => q.id === queuedId);
     if (index < 0 || index >= s.queuedPrompts.length) return undefined;
     const [taken] = s.queuedPrompts.splice(index, 1);
-    if (sending) s.sendingPrompt = taken;
+    if (sending) {
+      s.sendingPrompt = taken;
+      s.sendingStage = undefined;
+    }
     this.queueChanged(id);
     return taken;
   }
@@ -765,6 +775,7 @@ export class SessionStore {
     const sending = s?.sendingPrompt;
     if (!s || sending?.id !== queuedId) return;
     s.sendingPrompt = undefined;
+    s.sendingStage = undefined;
     if (handBack?.to === 'queue') s.queuedPrompts.unshift(sending);
     else if (handBack)
       s.restoredDraft = this.mergedDraft([
@@ -772,6 +783,18 @@ export class SessionStore {
         { ...sending, ...(handBack.maybeSent ? { maybeSent: true } : {}) },
       ]);
     this.queueChanged(id);
+  }
+
+  /**
+   * #369: the prompt being sent got further: `requested` (its request is out), `received` (the agent sent an update
+   * after it, so it has the prompt: it is no longer saved for a window reload).
+   */
+  sendingProgress(id: string, stage: 'requested' | 'received'): void {
+    const s = this.getSession(id);
+    if (!s?.sendingPrompt || s.sendingStage === stage) return;
+    if (stage === 'received' && s.sendingStage !== 'requested') return;
+    s.sendingStage = stage;
+    if (stage === 'received') this.queueChanged(id);
   }
 
   /** Moves every queued prompt into the restored draft (cancel, disconnect), so none is sent unasked. */
@@ -809,6 +832,19 @@ export class SessionStore {
     s.handedDraft = s.handedDraft ? this.mergedDraft([s.handedDraft, draft]) : draft;
     this.queueEmitter.fire(id);
     return s.handedDraft === draft ? draft : { ...draft, id: s.handedDraft.id };
+  }
+
+  /**
+   * #369: a chat panel's webview went away (tab hidden or closed) before it saved the handed draft: it is the restored
+   * draft again, first, for the next webview to take.
+   */
+  returnHandedDraft(id: string): void {
+    const s = this.getSession(id);
+    const handed = s?.handedDraft;
+    if (!s || !handed) return;
+    s.handedDraft = undefined;
+    s.restoredDraft = s.restoredDraft ? this.mergedDraft([handed, s.restoredDraft]) : handed;
+    this.queueEmitter.fire(id);
   }
 
   /** #316: the composer saved its draft after taking `handedId`: the saved copy may go. */

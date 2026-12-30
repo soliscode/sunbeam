@@ -1333,6 +1333,42 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     assert.equal(saved[fresh.id]?.length, 1, 'kept until the new composer saved it');
   });
 
+  test('#369: prompts moved to a session started fresh are stored only after its record', async () => {
+    const kv = new Map<string, unknown>();
+    const before = open(kv);
+    const s = await before.service.startSession('reconnect-resume', dir);
+    before.store.setPromptInFlight(s.id, true);
+    await before.service.submit(s.id, 'handed over');
+    await closeWindow(before);
+
+    // Every queue write must find the record of each session it saves prompts for: a crash right after it would
+    // otherwise drop them as a removed session's.
+    const orphans: string[] = [];
+    let watching = false;
+    const watched = new (class extends Map<string, unknown> {
+      override set(key: string, value: unknown): this {
+        // Not while the constructor copies the closed window's state in.
+        if (watching && key === QUEUED_PROMPTS_KEY) {
+          const records = ((this.get(RECORDS_KEY) ?? []) as { id: string }[]).map((r) => r.id);
+          for (const id of Object.keys(value as object))
+            if (!records.includes(id)) orphans.push(id);
+        }
+        return super.set(key, value);
+      }
+    })(kv);
+    watching = true;
+    const after = open(watched);
+    await after.service.restore();
+    assert.equal(await after.service.reconnect(s.id), 'startedFresh');
+    const fresh = after.store.topLevel().find((t) => t.id !== s.id)!;
+    await new Promise((res) => setTimeout(res, 20));
+    assert.equal(
+      (watched.get(QUEUED_PROMPTS_KEY) as Record<string, unknown[]>)[fresh.id]?.length,
+      1,
+    );
+    assert.deepEqual(orphans, []);
+  });
+
   test('#316: a window closing in order keeps a prompt not sent yet as queued, a sent one not at all', async () => {
     const kv = new Map<string, unknown>();
     const before = open(kv);
@@ -1365,6 +1401,7 @@ suite('phase 8: reconnect after reload (mock agent)', function () {
     await before.service.prompt(s.id, 'hello');
     before.store.setPromptInFlight(s.id, true);
     await before.service.submit(s.id, 'queued then sent');
+    await new Promise((res) => setTimeout(res, 0));
     assert.equal(
       (kv.get(QUEUED_PROMPTS_KEY) as Record<string, unknown[]>)[s.id]?.length,
       1,

@@ -94,6 +94,12 @@ export const CHAT_VIEW_TYPE = 'sunbeam.chat';
 export const OPEN_CHAT_TABS_KEY = 'sunbeam.openChatTabs';
 /** workspaceState key for unsent chat composer drafts mirrored from webviews (#281). */
 export const CHAT_DRAFTS_KEY = 'sunbeam.chatDrafts';
+
+/** #369: a chat's sticky composer notice, kept by `ChatPanels` across its webview's reloads. */
+interface StickyNotice {
+  get(): string | undefined;
+  set(text: string | undefined): void;
+}
 const SHOW_TOOL_CALLS = 'chat.showToolCalls';
 /** File cards' inline limit in MB (#187). */
 const INLINE_CONTENT_LIMIT = 'chat.inlineContentLimit';
@@ -401,6 +407,11 @@ class ChatPanel implements vscode.Disposable {
     private readonly confirmedOutside: Set<string> = new Set(),
     /** Mirrors unsent composer drafts to host workspaceState (#281). */
     private readonly onDraft: (text: string) => void = () => undefined,
+    /**
+     * #369: the composer's sticky notice, kept by the manager: the webview is destroyed when the tab hides, and the
+     * notice must show again with the draft until the user dismisses it, edits the text or sends.
+     */
+    private readonly stickyNotice: StickyNotice = { get: () => undefined, set: () => undefined },
   ) {
     const dist = vscode.Uri.joinPath(deps.extensionUri, 'dist');
     panel.webview.options = { enableScripts: true, localResourceRoots: [dist] };
@@ -514,6 +525,10 @@ class ChatPanel implements vscode.Disposable {
       this.post({ type: 'setInput', ...this.pendingInput });
       this.pendingInput = undefined;
     }
+    const sticky = this.stickyNotice.get();
+    if (sticky) this.post({ type: 'composerNotice', text: sticky, sticky: true });
+    // #369: a new webview: a draft handed to the one before that it never saved is handed again.
+    this.deps.store.returnHandedDraft(this.sessionId);
     this.takeRestoredDraft();
     // A new snapshot renders the chat afresh: scroll to the target again.
     if (this.pendingScroll?.kind === 'item') this.pendingScroll.scrolledTo = undefined;
@@ -717,10 +732,10 @@ class ChatPanel implements vscode.Disposable {
       }
       this.addAttachment(a);
     }
-    const restoreId = handed && prompt.text.trim() !== '' ? prompt.id : undefined;
+    // #369: also without text: the id stands for the whole handed draft (an earlier part may still be unsaved), so
+    // only the webview's draft confirms it.
+    const restoreId = handed ? prompt.id : undefined;
     this.post({ type: 'restoreInput', text: prompt.text, ...(restoreId ? { restoreId } : {}) });
-    // Nothing for the webview's draft to save: the saved copy may go now.
-    if (handed && !restoreId) this.deps.store.confirmHandedDraft(this.sessionId, prompt.id);
     // #316: what a window reload left out, or a prompt that may have been sent already: shown until dismissed.
     const restored = restoreNotices(prompt);
     const notices = [
@@ -841,6 +856,9 @@ class ChatPanel implements vscode.Disposable {
           // The webview froze its composer on the click: no reset (or a failed one) must leave it frozen.
           this.scheduleUpdate();
         }
+        return;
+      case 'noticeDismissed':
+        this.stickyNotice.set(undefined);
         return;
       case 'draft':
         this.onDraft(msg.text);
@@ -1136,10 +1154,28 @@ class ChatPanel implements vscode.Disposable {
     return [...this.attachments.values()].filter((a) => a.attachment.image).length;
   }
 
-  /** `sticky`: shown until the user dismisses it, edits the text or sends (#316). */
+  /**
+   * `sticky`: shown until the user dismisses it, edits the text or sends (#316); kept for the next webview (#369),
+   * added to a sticky notice already shown (once: a draft handed again brings its notice again).
+   */
   private notice(text: string, sticky = false): void {
+    if (sticky) {
+      const shown = this.stickyNotice.get();
+      text = !shown || shown.includes(text) ? (shown ?? text) : `${shown} ${text}`;
+      this.stickyNotice.set(text);
+    }
     if (this.ready)
       this.post({ type: 'composerNotice', text, ...(sticky ? { sticky: true } : {}) });
+  }
+
+  /** #369: a sticky notice carried over from the chat of the session this one replaced. */
+  showStickyNotice(text: string): void {
+    this.notice(text, true);
+  }
+
+  /** #369: the composer's attachments, carried to the chat of a session that replaces this one. */
+  composerAttachments(): PromptAttachment[] {
+    return [...this.attachments.values()].map((a) => a.attachment);
   }
 
   /** A pasted or dropped image from the webview (#59), checked again here: the webview is untrusted. */
@@ -1313,6 +1349,8 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
   private readonly tabs: VscodeSerializedTabs;
   /** Unsent composer drafts mirrored from live webviews to workspaceState (#281). */
   private savedDrafts = new Map<string, string>();
+  /** #369: sticky composer notices per session, kept while their tab is hidden or closed (not across reloads). */
+  private readonly stickyNotices = new Map<string, string>();
   /** See `ChatPanel.confirmedOutside` (#187). */
   private readonly confirmedOutside = new Set<string>();
   /** The newest tab icon request per tab (see `applyIcon`). */
@@ -1384,20 +1422,42 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
         }
       }),
       // #152: a session replaced on reconnect (it never ran a prompt): its tab shows the new session instead.
-      deps.sessions.onDidReplaceSession(({ oldId, newId }) => {
-        this.setDraft(oldId, '');
+      deps.sessions.onDidReplaceSession(({ oldId, newId, carryComposer }) => {
         const chat = this.panels.get(oldId);
+        // #369: a reconnect's new session (#152) gets what the old composer held, restored prompts included (its
+        // webview may have saved them already). Only into an empty composer.
+        const draft = carryComposer ? this.savedDrafts.get(oldId) : undefined;
+        const attachments = carryComposer ? (chat?.composerAttachments() ?? []) : [];
+        const notice = carryComposer ? this.stickyNotices.get(oldId) : undefined;
+        this.setDraft(oldId, '');
+        this.stickyNotices.delete(oldId);
+        const carried = !this.savedDrafts.get(newId) && !this.stickyNotices.get(newId);
+        if (carried && draft) this.setDraft(newId, draft);
+        const carry = () => {
+          if (!carried) return;
+          const next = this.panels.get(newId);
+          // A new tab does not read the saved draft (only a tab restored after a reload does): set it here.
+          if (draft) next?.setInput(draft, true);
+          if (notice) {
+            if (next) next.showStickyNotice(notice);
+            else this.stickyNotices.set(newId, notice);
+          }
+          for (const a of attachments) next?.addAttachment(a);
+        };
         if (chat) {
           const preserveFocus = !chat.panel.active;
           const viewColumn = chat.panel.viewColumn;
           chat.panel.dispose();
           this.open(newId, { preserveFocus, viewColumn });
+          carry();
           return;
         }
         const pending = this.tabs.takePending(oldId);
-        if (!pending) return;
-        this.open(newId, { preserveFocus: true, viewColumn: pending.viewColumn });
-        this.tabs.closePending(pending);
+        if (pending) {
+          this.open(newId, { preserveFocus: true, viewColumn: pending.viewColumn });
+          this.tabs.closePending(pending);
+        }
+        carry();
       }),
       deps.store.onDidChangeTree(() => {
         for (const [id, panel] of this.panels) {
@@ -1490,6 +1550,13 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
       this.confirmedOutside,
       (text) => {
         this.setDraft(sessionId, text);
+      },
+      {
+        get: () => this.stickyNotices.get(sessionId),
+        set: (text) => {
+          if (text) this.stickyNotices.set(sessionId, text);
+          else this.stickyNotices.delete(sessionId);
+        },
       },
     );
     this.panels.set(sessionId, chat);
