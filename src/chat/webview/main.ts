@@ -1593,9 +1593,10 @@ function showNotice(text: string, sticky = false): void {
   reportRendered();
 }
 
-function hideNotice(): void {
+/** `notify` false (#379 review): the host asked for it and already forgot the notice; an echo could clear a newer one. */
+function hideNotice(notify = true): void {
   // #369: the host keeps a sticky notice for the next time the tab shows, until it is dismissed here.
-  if (stickyNotice) post({ type: 'noticeDismissed' });
+  if (stickyNotice && notify) post({ type: 'noticeDismissed' });
   if (noticeTimer) clearTimeout(noticeTimer);
   noticeTimer = undefined;
   stickyNotice = false;
@@ -2522,7 +2523,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       showNotice(msg.text, msg.sticky === true);
       return;
     case 'hideStickyNotice':
-      if (stickyNotice) hideNotice();
+      if (stickyNotice) hideNotice(false);
       return;
     case 'restoreInput':
       restoreInput(msg.text, msg.restoreId);

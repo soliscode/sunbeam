@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ChangePoller } from '../util/changePoller';
+import { ChangePoller, type PollHandle } from '../util/changePoller';
 import { type Logger } from '../util/logger';
 import {
   deleteUserPrompt,
@@ -56,6 +56,8 @@ export class PromptLibrary implements vscode.Disposable {
   private loading: Promise<void> = Promise.resolve();
   /** Catches the prompt file changes the watchers miss (#379). */
   private readonly poller: ChangePoller;
+  /** The poll of each workspace folder's prompts folder (also in `watchers`, which disposes them). */
+  private polls: PollHandle[] = [];
 
   constructor(private readonly deps: PromptLibraryDeps) {
     this.library = this.compute();
@@ -121,7 +123,7 @@ export class PromptLibrary implements vscode.Disposable {
         vscode.Uri.file(file),
         new TextEncoder().encode(serializePromptFile(content)),
       );
-      await this.loadWorkspace();
+      await this.reloadWorkspace();
       return existing?.id ?? workspacePromptId(file);
     }
     const newId = existing?.id ?? `user:${randomUUID()}`;
@@ -136,7 +138,7 @@ export class PromptLibrary implements vscode.Disposable {
     if (prompt.required) throw new Error(`"${prompt.name}" is required and cannot be deleted.`);
     if (prompt.source === 'workspace' && prompt.file) {
       await vscode.workspace.fs.delete(vscode.Uri.file(prompt.file), { useTrash: true });
-      await this.loadWorkspace();
+      await this.reloadWorkspace();
       return;
     }
     await this.writeUser(deleteUserPrompt(this.user(), id));
@@ -152,8 +154,12 @@ export class PromptLibrary implements vscode.Disposable {
     await this.writeUser({ prompts: [], deletedBuiltins: [] });
   }
 
-  /** Re-reads the repository prompts (also done on file changes). */
+  /**
+   * Re-reads the repository prompts (also done on file changes). #379 review: the polls report the next change even
+   * when it moves the folder back to what they read last; they have not read what this reload reads.
+   */
   async reloadWorkspace(): Promise<void> {
+    for (const poll of this.polls) poll.touched();
     await this.loadWorkspace();
   }
 
@@ -207,6 +213,7 @@ export class PromptLibrary implements vscode.Disposable {
   private watch(): void {
     for (const w of this.watchers) w.dispose();
     this.watchers = [];
+    this.polls = [];
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
       const watcher = vscode.workspace.createFileSystemWatcher(
         new vscode.RelativePattern(folder, `${WORKSPACE_PROMPTS_DIR}/*.md`),
@@ -221,6 +228,7 @@ export class PromptLibrary implements vscode.Disposable {
           this.scheduleReload();
         },
       });
+      this.polls.push(poll);
       const reload = () => {
         poll.touched();
         this.scheduleReload();

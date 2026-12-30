@@ -907,6 +907,30 @@ back", "repository prompts read") timed out on Linux, on `main` too (4 of 8 runs
   container the Prompt Library suite passes 10 of 10 runs (4 of 8 failed before); 3 runs took ~12 s instead of ~5 s,
   the poll catching what the watcher missed.
 
+### #379 review committee (Claude, Antigravity; Codex hit its usage limit)
+
+The review ran on everything since `30fe03be8ece`, so it also read the queued-prompt code of #369 and #375. All seven
+findings were fixed here (user decision):
+
+- **Stop while the next prompt's mark is saved** (`SessionService.drainQueue`): a prompt queued meanwhile waited for
+  the mark, and nothing drained again. Now the queue drains once the save settles; a failed save no longer hands back
+  the prompts queued after the Stop.
+- **Record barriers** (`QueuePersistence.after`): one per session while it is waited for (`key`; replaces
+  `recordAsked`, which was cleared after a failed attempt and let entries pile up). After a failed record every
+  remaining one is tried again: a stale failure no longer fails writes once storage works again.
+- **Draft carried to a replacing session without a chat tab** (`ChatPanels`): kept in `pendingInputs` for the tab that
+  opens later; a new tab never read `savedDrafts`.
+- **Prompt Library saves, deletes and reloads** mark the folder polls `touched`, so a change back the watcher misses
+  is still reported. Not testable on macOS (its watcher misses nothing); the `touched` rule has `ChangePoller` tests.
+- **Sticky notices:** a hide the host asked for (`hideStickyNotice`) no longer echoes `noticeDismissed`, which could
+  clear a newer notice; combined notices show each part once.
+- **What shows the agent took a queued prompt** (`showsTurn`): no longer terminal output or session messages; a tool
+  call update only for a tool call the session did not have yet. A crash may now show "may already have been sent"
+  a little more often.
+- **Tests:** two `sessionService` tests (Stop during the save), one `queuePersistence` test (barriers), the
+  `showsTurn` cases, one `phase8` test (draft without a tab) and two `chatImages` tests (notice echo, repeated notice).
+  Each fails without its fix.
+
 ## #375 — Queued prompts (#316, #369): second review committee follow-ups ✅
 
 Branch: `fix/375-queued-prompts-review`. The review committee on PR #374 (its base predated the #316/#369 merges, so it
