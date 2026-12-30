@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { RefPoller } from '../../src/git/refPoller';
+import { ChangePoller } from '../../src/util/changePoller';
 
 /** A repository whose refs the test sets; counts the reads and the change reports. */
 function repo(initial: string | undefined, label = '/repo') {
@@ -31,9 +31,9 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Lets the baseline reading that `add` starts settle. */
 const settle = () => wait(0);
 
-suite('Ref poll (#372)', () => {
+suite('Change poll (#372, #379)', () => {
   test('the baseline is read at once; a change reports once; no change reports nothing', async () => {
-    const poller = new RefPoller(60_000);
+    const poller = new ChangePoller(60_000);
     const r = repo('a refs/heads/main');
     poller.add(r);
     await settle();
@@ -48,7 +48,7 @@ suite('Ref poll (#372)', () => {
   });
 
   test('review: the baseline is read before a session works in the repository; rounds wait for one', async () => {
-    const poller = new RefPoller(60_000);
+    const poller = new ChangePoller(60_000);
     const r = repo('a');
     r.wants = false; // Opened (startup, `capture`) before its session is added.
     poller.add(r);
@@ -69,7 +69,9 @@ suite('Ref poll (#372)', () => {
 
   test('a failed or missing reading keeps the last one; errors are reported', async () => {
     const errors: string[] = [];
-    const poller = new RefPoller(60_000, (label, err) => errors.push(`${label}: ${String(err)}`));
+    const poller = new ChangePoller(60_000, (label, err) =>
+      errors.push(`${label}: ${String(err)}`),
+    );
     const r = repo('a');
     poller.add(r);
     await settle();
@@ -89,7 +91,7 @@ suite('Ref poll (#372)', () => {
   });
 
   test('review: after a watcher report, the next round reports even when the refs moved back', async () => {
-    const poller = new RefPoller(60_000);
+    const poller = new ChangePoller(60_000);
     const r = repo('a');
     const handle = poller.add(r);
     await settle();
@@ -111,7 +113,7 @@ suite('Ref poll (#372)', () => {
 
   test('review: one repository is never read twice at once; a removed one reports nothing, not even errors', async () => {
     const errors: string[] = [];
-    const poller = new RefPoller(60_000, (label) => errors.push(label));
+    const poller = new ChangePoller(60_000, (label) => errors.push(label));
     let release: (v: string) => void = () => undefined;
     let fail: (e: Error) => void = () => undefined;
     let reads = 0;
@@ -150,7 +152,7 @@ suite('Ref poll (#372)', () => {
   });
 
   test('two handles for the same folder are independent', async () => {
-    const poller = new RefPoller(60_000);
+    const poller = new ChangePoller(60_000);
     const one = repo('a');
     const two = repo('a');
     const first = poller.add(one);
@@ -165,7 +167,7 @@ suite('Ref poll (#372)', () => {
   });
 
   test('rounds run on the timer, one at a time, and stop when nothing is polled or on dispose', async () => {
-    const poller = new RefPoller(5);
+    const poller = new ChangePoller(5);
     let inFlight = 0;
     let most = 0;
     let reads = 0;

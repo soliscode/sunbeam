@@ -21,7 +21,9 @@ export const MAYBE_SENT_NOTICE =
 
 /**
  * #375: `session/update` variants that only come from a turn (v1 and v2): the agent's answer, its tool calls and plan,
- * or the user message it echoes. Not command lists, modes, config, usage or titles, which come at any time.
+ * or the user message it echoes. Not command lists, modes, config, usage or titles, which come at any time. #379
+ * review: nor terminal output or session messages, which a background command of an earlier turn or another session
+ * can send at any time.
  */
 const TURN_UPDATES: ReadonlySet<string> = new Set([
   'user_message_chunk',
@@ -31,19 +33,28 @@ const TURN_UPDATES: ReadonlySet<string> = new Set([
   'agent_thought_chunk',
   'agent_thought',
   'tool_call',
-  'tool_call_update',
-  'tool_call_content_chunk',
   'plan',
   'plan_update',
-  'terminal_update',
-  'terminal_output_chunk',
-  'session_message',
-  'session_message_chunk',
 ]);
 
-/** Whether an update of kind `kind` shows that the agent took the prompt being sent (#369, #375). */
-export function showsTurn(kind: string): boolean {
-  return TURN_UPDATES.has(kind);
+/** Updates of a tool call: a turn's only for a tool call the session did not have yet (#379 review). */
+const TOOL_CALL_UPDATES: ReadonlySet<string> = new Set([
+  'tool_call_update',
+  'tool_call_content_chunk',
+]);
+
+/**
+ * Whether `update` shows that the agent took the prompt being sent (#369, #375). `knownToolCall`: whether the session
+ * already had that tool call before this update; an update of a tool call from an earlier turn (still running in the
+ * background) does not count, one first seen now does.
+ */
+export function showsTurn(
+  update: { sessionUpdate: string; toolCallId?: unknown },
+  knownToolCall: (toolCallId: string) => boolean,
+): boolean {
+  if (TURN_UPDATES.has(update.sessionUpdate)) return true;
+  if (!TOOL_CALL_UPDATES.has(update.sessionUpdate)) return false;
+  return typeof update.toolCallId === 'string' && !knownToolCall(update.toolCallId);
 }
 
 /** Images named in a notice; the rest are counted. */
@@ -124,6 +135,7 @@ export class QueuePersistence {
   /** Records to store before the next write, oldest first; `done` is the running attempt. */
   private readonly records: {
     store: () => Promise<unknown>;
+    key?: string | undefined;
     done?: Promise<boolean> | undefined;
   }[] = [];
 
@@ -175,10 +187,12 @@ export class QueuePersistence {
   /**
    * #369: the next writes wait for `store` (it stores a new session's record, and starts now), so prompts saved under
    * its id are never stored without it: the next start would drop them as a removed session's. #375: when it fails,
-   * the writes are held and the next one calls it again.
+   * the writes are held and the next one calls it again. `key` (#379 review): while a record with this key is still
+   * waited for, asking again adds nothing.
    */
-  after(store: () => Promise<unknown>): void {
-    this.records.push({ store, done: settled(store()) });
+  after(store: () => Promise<unknown>, key?: string): void {
+    if (key !== undefined && this.records.some((r) => r.key === key)) return;
+    this.records.push({ store, key, done: settled(store()) });
   }
 
   /** Waits for every record asked for, also those asked for meanwhile (#375); false when one is not stored. */
@@ -186,7 +200,9 @@ export class QueuePersistence {
     for (let next = this.records[0]; next; next = this.records[0]) {
       next.done ??= settled(next.store());
       if (!(await next.done)) {
-        next.done = undefined; // Tried again by the next write.
+        // Tried again by the next write. #379 review: the later ones too; their first attempts may have failed with
+        // this one, and a stale failure would fail a write after storage works again.
+        for (const r of this.records) r.done = undefined;
         return false;
       }
       this.records.shift();
