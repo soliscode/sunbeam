@@ -760,7 +760,7 @@ class ChatPanel implements vscode.Disposable {
       ...restored,
       ...(dropped.length ? [imagesNotRestoredNotice(dropped, reason)] : []),
     ];
-    if (notices.length) this.notice(notices.join(' '), restored.length > 0);
+    if (notices.length) this.notice(notices, restored.length > 0);
   }
 
   /** Queued prompts handed back by a cancel or a disconnect, once the webview can show them. */
@@ -1181,10 +1181,13 @@ class ChatPanel implements vscode.Disposable {
    * `sticky`: shown until the user dismisses it, edits the text or sends (#316); kept for the next webview (#369),
    * added to a sticky notice already shown (once: a draft handed again brings its notice again).
    */
-  private notice(text: string, sticky = false): void {
+  private notice(parts: string | readonly string[], sticky = false): void {
+    const list = typeof parts === 'string' ? [parts] : parts;
+    let text = list.join(' ');
     if (sticky) {
+      // #379 review: each part once, also when only some of them are shown already.
       const shown = this.stickyNotice.get();
-      text = !shown || shown.includes(text) ? (shown ?? text) : `${shown} ${text}`;
+      if (shown) text = [shown, ...list.filter((p) => !shown.includes(p))].join(' ');
       this.stickyNotice.set(text);
     }
     if (this.ready)
@@ -1465,13 +1468,17 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
         const notice = carryComposer ? this.stickyNotices.get(oldId) : undefined;
         this.setDraft(oldId, '');
         this.stickyNotices.delete(oldId);
-        const carried = !this.savedDrafts.get(newId) && !this.stickyNotices.get(newId);
+        const carried =
+          !this.savedDrafts.get(newId) &&
+          !this.stickyNotices.get(newId) &&
+          !this.pendingInputs.has(newId);
         if (carried && draft) this.setDraft(newId, draft);
         const carry = () => {
           if (!carried) return;
           const next = this.panels.get(newId);
-          // A new tab does not read the saved draft (only a tab restored after a reload does): set it here.
-          if (draft) next?.setInput(draft, true);
+          // A new tab does not read the saved draft (only a tab restored after a reload does): set it here, or
+          // (#379 review) keep it for the tab that opens later.
+          if (draft) this.setInput(newId, draft, { onlyIfEmpty: true });
           if (notice) {
             if (next) next.showStickyNotice(notice);
             else this.stickyNotices.set(newId, notice);

@@ -128,3 +128,24 @@ export function promptFileName(name: string, taken: readonly string[]): string {
   for (let n = 2; lower.has(file); n++) file = `${stem}-${n}.md`;
   return file;
 }
+
+/** A file in a repository prompts folder, as the poll (#379) reads it. */
+export interface PromptFolderEntry {
+  name: string;
+  /** Not a regular file (a folder, a link): ignored, as the library ignores it. */
+  file: boolean;
+  size: number;
+  mtime: number;
+}
+
+/**
+ * #379: a repository prompts folder as one comparable text: its `.md` files (the ones the library reads), each with
+ * its size and modification time, in name order. Another file, or the order of the listing, changes nothing.
+ */
+export function promptsFolderReading(entries: readonly PromptFolderEntry[]): string {
+  return entries
+    .filter((e) => e.file && e.name.toLowerCase().endsWith('.md'))
+    .map((e) => `${e.name}\t${e.size}\t${e.mtime}`)
+    .sort()
+    .join('\n');
+}

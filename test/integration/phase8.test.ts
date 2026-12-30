@@ -8,6 +8,7 @@ import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { CHAT_DRAFTS_KEY } from '../../src/chat/ChatPanels';
 import { type SunbeamApi } from '../../src/extension';
 import { platformKey } from '../../src/harness/resolve';
 import { type ImportResult } from '../../src/views/ImportSessions';
@@ -114,6 +115,41 @@ suite('Phase 8: reconnect and hardening (integration)', function () {
     );
     await config().update('reconnectOnStartup', undefined, vscode.ConfigurationTarget.Global);
     await api.sessions.close(fresh.id);
+  });
+
+  test('#379 review: replaced without a chat tab, the draft it had saved shows when the new chat opens', async () => {
+    await config().update('reconnectOnStartup', false, vscode.ConfigurationTarget.Global);
+    const s = await api.sessions.startSession('mock-resume', workspace);
+    api.chat.open(s.id);
+    await waitFor(() => rendered(s.id)?.composerEnabled === true, 10_000, 'composer ready');
+    api.chat.testInput(s.id, 'typed before the reload');
+    await waitFor(
+      () =>
+        api.workspaceState.get<Record<string, string>>(CHAT_DRAFTS_KEY)?.[s.id] ===
+        'typed before the reload',
+      10_000,
+      'draft saved',
+    );
+    let freshId: string | undefined;
+    const replaced = api.sessions.onDidReplaceSession(({ oldId, newId }) => {
+      if (oldId === s.id) freshId = newId;
+    });
+    await (
+      await api.simulateReload()
+    ).reconnected;
+    // No chat tab, open or waiting to be restored: reconnected from the Sessions view.
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await api.sessions.reconnect(s.id);
+    await waitFor(() => freshId !== undefined, 10_000, 'replaced');
+    replaced.dispose();
+    api.chat.open(freshId!);
+    await waitFor(
+      () => rendered(freshId!)?.input === 'typed before the reload',
+      10_000,
+      'draft carried over',
+    );
+    await config().update('reconnectOnStartup', undefined, vscode.ConfigurationTarget.Global);
+    await api.sessions.close(freshId!);
   });
 
   test('reload: resume / load / neither / missing cwd — panel icons, chat banner and history', async () => {

@@ -301,6 +301,36 @@ suite('Queued prompts saved across reloads (#316)', () => {
     assert.deepEqual(Object.keys(kv.get(QUEUED_PROMPTS_KEY) as object), ['new']);
   });
 
+  test('#379 review: records that failed together are tried again; one per key while waited for', async () => {
+    const kv = new Map<string, unknown>();
+    const queues = new QueuePersistence({
+      get: (k) => kv.get(k),
+      update: (k, v) => {
+        kv.set(k, v);
+        return Promise.resolve();
+      },
+    });
+    const prompt = { id: 'q', text: 'p', attachments: [] };
+    const node = (id: string) =>
+      session({ record: { ...session().record, id }, queuedPrompts: [prompt] });
+    let failing = true;
+    let attempts = 0;
+    const store = () => {
+      attempts++;
+      return failing ? Promise.reject(new Error('disk full')) : Promise.resolve();
+    };
+    queues.after(store, 'a');
+    queues.after(store, 'a'); // the same session again: nothing added
+    queues.after(store, 'b');
+    assert.equal(attempts, 2, 'one attempt per key');
+    queues.save(node('a'));
+    assert.equal(await queues.flush(), false);
+    failing = false;
+    queues.save(node('b'));
+    assert.equal(await queues.flush(), true, 'b failed with a: tried again, not a stale failure');
+    assert.deepEqual(Object.keys(kv.get(QUEUED_PROMPTS_KEY) as object).sort(), ['a', 'b']);
+  });
+
   test('#375: only turn updates show that the agent took the prompt being sent', () => {
     for (const kind of [
       'agent_message_chunk',
@@ -309,7 +339,11 @@ suite('Queued prompts saved across reloads (#316)', () => {
       'plan',
       'user_message_chunk',
     ])
-      assert.equal(showsTurn(kind), true, kind);
+      assert.equal(
+        showsTurn({ sessionUpdate: kind }, () => false),
+        true,
+        kind,
+      );
     for (const kind of [
       'available_commands_update',
       'current_mode_update',
@@ -317,7 +351,25 @@ suite('Queued prompts saved across reloads (#316)', () => {
       'session_info_update',
       'usage_update',
       'prompt_suggestions_update',
+      // #379 review: a background command of an earlier turn, or another session, sends these at any time.
+      'terminal_update',
+      'terminal_output_chunk',
+      'session_message',
+      'session_message_chunk',
     ])
-      assert.equal(showsTurn(kind), false, kind);
+      assert.equal(
+        showsTurn({ sessionUpdate: kind }, () => false),
+        false,
+        kind,
+      );
+  });
+
+  test('#379 review: a tool call update counts only for a tool call the session did not have', () => {
+    const known = (id: string) => id === 'old';
+    for (const sessionUpdate of ['tool_call_update', 'tool_call_content_chunk']) {
+      assert.equal(showsTurn({ sessionUpdate, toolCallId: 'old' }, known), false, 'earlier turn');
+      assert.equal(showsTurn({ sessionUpdate, toolCallId: 'new' }, known), true, 'first seen now');
+      assert.equal(showsTurn({ sessionUpdate }, known), false, 'no tool call id');
+    }
   });
 });

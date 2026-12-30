@@ -338,8 +338,6 @@ export class SessionService {
   private readonly held = new Set<string>();
   /** #316: sessions whose next queued prompt waits for its "being sent" mark to be stored (they count as busy). */
   private readonly persisting = new Set<string>();
-  /** #375: new sessions whose record the queue persistence was asked to store before their prompts. */
-  private readonly recordAsked = new Set<string>();
   /** The user (or Sunbeam) asked a top-level session's turn to stop: Cancel or Close (#29 records it as cancelled). */
   readonly onDidRequestStop = this.stopEmitter.event;
   /** #303: connections shut down on purpose (Archive, Close, Delete, Forget): a prompt they cut off is no error. */
@@ -359,14 +357,8 @@ export class SessionService {
         if (!node || !queues) return;
         // #375: a new session's record is written after a debounce; its prompts are stored only after it, or a crash
         // in between would leave prompts the next start drops as a removed session's.
-        if (!records.isStored(id) && !this.recordAsked.has(id)) {
-          this.recordAsked.add(id);
-          queues.after(() =>
-            records.flush().finally(() => {
-              this.recordAsked.delete(id);
-            }),
-          );
-        }
+        // #379 review: one barrier per session while it is waited for, also after a failed attempt.
+        if (!records.isStored(id)) queues.after(() => records.flush(), id);
         queues.save(node);
       }),
       store.onDidChangeSession((c) => {
@@ -506,10 +498,20 @@ export class SessionService {
     // been sent). The mark is stored before the prompt goes out; the session counts as busy until then.
     const next = store.takeQueuedPrompt(id, undefined, { sending: true });
     if (!next) return;
+    /**
+     * #379 review: Stop (or a hand-off) took the prompt while its mark was saved. A prompt queued meanwhile waited for
+     * the mark (the session counted as busy): it goes now, unless the session is still busy.
+     */
+    const takenMeanwhile = () => {
+      if (store.getSession(id)?.sendingPrompt?.id === next.id) return false;
+      this.drainQueue(id);
+      return true;
+    };
     const send = () => {
       this.persisting.delete(id);
+      if (takenMeanwhile()) return;
       const now = store.getSession(id);
-      if (!now || now.sendingPrompt?.id !== next.id) return;
+      if (!now) return;
       if (!now.connected || this.isStopping(id)) {
         store.sentQueuedPrompt(id, next.id, { to: 'composer', maybeSent: false });
         return;
@@ -557,6 +559,8 @@ export class SessionService {
       // #369: without its mark saved, a crash during its turn would give no warning: the user sends it instead.
       // #375: with the rest of the queue, so a later prompt is never sent before it.
       this.persisting.delete(id);
+      // Not the prompts queued after a Stop: they go on their own.
+      if (takenMeanwhile()) return;
       store.sentQueuedPrompt(id, next.id, { to: 'composer', maybeSent: false });
       store.restoreQueue(id);
     });
@@ -968,11 +972,14 @@ export class SessionService {
       connection.onSessionUpdate((e) => {
         // Updates arrive under the id of the session they belong to (a child's under the child id).
         if (store.rootOf(e.sessionId)?.id === id || e.sessionId === id) {
-          store.apply(e.sessionId, adapter.adapt(e.update));
           // #369: a turn update after a queued prompt's request: the agent has it. #375: only the session's own turn
           // content counts; a command list, a mode or a child's update can come before the agent took the prompt.
-          if (e.sessionId === id && showsTurn(e.update.sessionUpdate))
-            store.sendingProgress(id, 'received');
+          // Taken before the update applies: it may add the tool call it updates (#379 review).
+          const turn =
+            e.sessionId === id &&
+            showsTurn(e.update, (callId) => store.get(id)?.toolCalls.has(callId) === true);
+          store.apply(e.sessionId, adapter.adapt(e.update));
+          if (turn) store.sendingProgress(id, 'received');
         }
       }),
       connection.onDidWriteFile((e) => {

@@ -787,6 +787,54 @@ suite('SessionService against the mock agent', function () {
     assert.deepEqual(users(r, session.id), [], 'nothing sent after Stop');
   });
 
+  test('#379 review: a prompt sent after Stop while the mark was saved goes once the save settles', async () => {
+    const saving = slowQueues();
+    r = rig(dir, 'basic-v1', false, undefined, { queues: saving.queues });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, 'A');
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(
+      () => r!.store.getSession(session.id)?.sendingPrompt !== undefined,
+      5000,
+      'taken',
+    );
+    await r.service.cancel(session.id);
+    // The mark is still being saved: the session counts as busy, so C is queued.
+    await r.service.submit(session.id, 'C');
+    await new Promise((res) => setTimeout(res, 100));
+    assert.deepEqual(
+      r.store.getSession(session.id)?.queuedPrompts.map((q) => q.text),
+      ['C'],
+    );
+    saving.open();
+    await waitFor(() => users(r!, session.id).includes('C'), 5000, 'C sent');
+    assert.equal(r.store.takeRestoredDraft(session.id)?.text, 'A', 'A back in the composer');
+  });
+
+  test('#379 review: a failed mark after Stop does not hand back the prompts queued since', async () => {
+    const saving = slowQueues();
+    r = rig(dir, 'basic-v1', false, undefined, { queues: saving.queues });
+    const session = await r.service.startSession('mock', dir);
+    r.store.setPromptInFlight(session.id, true);
+    await r.service.submit(session.id, 'A');
+    r.store.setPromptInFlight(session.id, false);
+    await waitFor(
+      () => r!.store.getSession(session.id)?.sendingPrompt !== undefined,
+      5000,
+      'taken',
+    );
+    await r.service.cancel(session.id);
+    await r.service.submit(session.id, 'C');
+    // A's mark fails; storage works again for C's.
+    saving.gate.fail = true;
+    saving.open();
+    await saving.queues.flush();
+    saving.gate.fail = false;
+    await waitFor(() => users(r!, session.id).includes('C'), 5000, 'C sent, not handed back');
+    assert.equal(r.store.takeRestoredDraft(session.id)?.text, 'A', 'only A, from the Stop');
+  });
+
   test('#369: a queued prompt whose mark could not be saved goes back to the composer, unsent', async () => {
     const saving = slowQueues();
     saving.gate.fail = true;

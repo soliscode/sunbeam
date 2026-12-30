@@ -886,6 +886,51 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #379 — Repository prompt changes the Linux file watcher misses: a 5 s poll ✅
+
+Branch: `fix/379-linux-repo-prompts-watcher`. Found while checking #377: two Prompt Library integration tests ("built-in
+back", "repository prompts read") timed out on Linux, on `main` too (4 of 8 runs of the suite in the Docker container).
+
+- **Cause** (VS Code's file watcher trace, `--log=trace`): the same gap as #372. The parcel watcher reported
+  `ADDED .sunbeam` but never `.sunbeam/prompts`, created right below it, nor the files written into it or deleted
+  later. The library read the first files only because the `.sunbeam` folder event reloads it. For users on Linux:
+  repository prompts added, changed or removed (a checkout, an agent writing one) did not show until a reload.
+- **Fix** (user decision: as #372, keep the watchers and add a 5 s poll fallback, on all platforms): each workspace
+  folder's `.sunbeam/prompts` is read when it is watched (the baseline), then every 5 s: its `.md` files with size and
+  modification time (`promptsFolderReading` in `promptFile.ts`). A difference reloads the repository prompts; a
+  missing folder reads as empty. A watcher event marks the folder `touched`, so a change back that the watcher then
+  misses is still reported.
+- **Shared poller:** `src/git/refPoller.ts` (`RefPoller`, #372) moved to `src/util/changePoller.ts` (`ChangePoller`,
+  `PolledSource`); `GitService` and `PromptLibrary` both use it. Behavior unchanged.
+- **Tests:** unit tests for `promptsFolderReading` (order and other files do not count; added, removed, resized,
+  rewritten files do) in `promptLibrary.test.ts`; the poller's tests moved to `changePoller.test.ts`. In the Linux
+  container the Prompt Library suite passes 10 of 10 runs (4 of 8 failed before); 3 runs took ~12 s instead of ~5 s,
+  the poll catching what the watcher missed.
+
+### #379 review committee (Claude, Antigravity; Codex hit its usage limit)
+
+The review ran on everything since `30fe03be8ece`, so it also read the queued-prompt code of #369 and #375. All seven
+findings were fixed here (user decision):
+
+- **Stop while the next prompt's mark is saved** (`SessionService.drainQueue`): a prompt queued meanwhile waited for
+  the mark, and nothing drained again. Now the queue drains once the save settles; a failed save no longer hands back
+  the prompts queued after the Stop.
+- **Record barriers** (`QueuePersistence.after`): one per session while it is waited for (`key`; replaces
+  `recordAsked`, which was cleared after a failed attempt and let entries pile up). After a failed record every
+  remaining one is tried again: a stale failure no longer fails writes once storage works again.
+- **Draft carried to a replacing session without a chat tab** (`ChatPanels`): kept in `pendingInputs` for the tab that
+  opens later; a new tab never read `savedDrafts`.
+- **Prompt Library saves, deletes and reloads** mark the folder polls `touched`, so a change back the watcher misses
+  is still reported. Not testable on macOS (its watcher misses nothing); the `touched` rule has `ChangePoller` tests.
+- **Sticky notices:** a hide the host asked for (`hideStickyNotice`) no longer echoes `noticeDismissed`, which could
+  clear a newer notice; combined notices show each part once.
+- **What shows the agent took a queued prompt** (`showsTurn`): no longer terminal output or session messages; a tool
+  call update only for a tool call the session did not have yet. A crash may now show "may already have been sent"
+  a little more often.
+- **Tests:** two `sessionService` tests (Stop during the save), one `queuePersistence` test (barriers), the
+  `showsTurn` cases, one `phase8` test (draft without a tab) and two `chatImages` tests (notice echo, repeated notice).
+  Each fails without its fix.
+
 ## #375 — Queued prompts (#316, #369): second review committee follow-ups ✅
 
 Branch: `fix/375-queued-prompts-review`. The review committee on PR #374 (its base predated the #316/#369 merges, so it
@@ -931,10 +976,11 @@ failed on Linux in 2 of 3 runs on GitHub, and in 5 of 5 in a local Docker contai
   folder (the first fetch from a new remote, a branch like `fix/foo` creating `refs/heads/fix/`) left the change list
   stale.
 - **Fix** (user decision: keep the watcher and add a poll as a fallback, on all platforms, every 5 s):
-  `src/git/refPoller.ts` (`RefPoller`). Each watched repository reads `git for-each-ref refs/heads refs/remotes` once
-  when it is watched (the baseline), then every 5 s. A difference reports the ref change the same way as the watcher
-  (`onDidChangeRefs`, then the sessions refresh). The 5 s rounds skip a repository without a session in it; a failed
-  reading is logged at debug level and keeps the last one. The next round starts only after the last has settled.
+  `src/git/refPoller.ts` (`RefPoller`; since #379 `src/util/changePoller.ts`). Each watched repository reads `git
+  for-each-ref refs/heads refs/remotes` once when it is watched (the baseline), then every 5 s. A difference reports the
+  ref change the same way as the watcher (`onDidChangeRefs`, then the sessions refresh). The 5 s rounds skip a
+  repository without a session in it; a failed reading is logged at debug level and keeps the last one. The next round
+  starts only after the last has settled.
 - **Small choices:** the baseline is read at once, not after the first 5 s: the test, like a user, can push and fetch
   within a second of opening the repository. Each watched repository object has its own poll handle: the Git extension
   can open two objects for the same folder.

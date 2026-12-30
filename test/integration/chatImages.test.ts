@@ -269,6 +269,47 @@ suite('Chat images (integration, #59)', function () {
     api.chat.open(other);
   });
 
+  test('#379 review: a sticky notice shown right after a send that hid the last one is kept for the next webview', async () => {
+    const id = await open('mock-images');
+    const first = 'a.png was not kept when the window closed: attach it again.';
+    const second = 'b.png was not kept when the window closed: attach it again.';
+    api.store.restoreSavedPrompts(id, [{ text: 'one', attachments: [], droppedImages: ['a.png'] }]);
+    await waitFor(() => rendered(id)?.composerNotice === first, 10_000, 'first notice shown');
+    // In one tick: the send hides the notice; a new restore notice follows before the webview can answer the hide.
+    api.store.restoreSavedPrompts(id, [{ text: 'two', attachments: [], droppedImages: ['b.png'] }]);
+    api.chat.sendPrompt(id, 'sent from the prompt editor');
+    await api.chat.testReceive(id, { type: 'ready' });
+    await waitFor(() => rendered(id)?.composerNotice === second, 10_000, 'second notice shown');
+    await new Promise((res) => setTimeout(res, 200));
+    const other = await open('mock-images');
+    await waitFor(() => rendered(id) === undefined, 10_000, 'tab hidden');
+    api.chat.open(id);
+    await waitFor(() => rendered(id) !== undefined, 10_000, 'tab shown again');
+    await waitFor(
+      () => rendered(id)?.composerNotice === second,
+      10_000,
+      'the new notice is kept for the next webview',
+    );
+    api.chat.open(other);
+  });
+
+  test('#379 review: a restore notice repeated with another one is shown once', async () => {
+    const id = await open('mock-images');
+    const maybe =
+      'A queued prompt may already have been sent: check the chat before sending it again.';
+    const images = 'c.png was not kept when the window closed: attach it again.';
+    api.store.restoreSavedPrompts(id, [{ text: 'one', attachments: [], maybeSent: true }]);
+    await waitFor(() => rendered(id)?.composerNotice === maybe, 10_000, 'first notice shown');
+    api.store.restoreSavedPrompts(id, [
+      { text: 'two', attachments: [], maybeSent: true, droppedImages: ['c.png'] },
+    ]);
+    await waitFor(
+      () => rendered(id)?.composerNotice === `${maybe} ${images}`,
+      10_000,
+      'each sentence once',
+    );
+  });
+
   test('#369: a restored prompt without text is saved by the webview before its copy goes', async () => {
     const id = await open('mock-images');
     api.store.restoreSavedPrompts(id, [{ text: '', attachments: [], droppedImages: ['a.png'] }]);
