@@ -152,7 +152,7 @@ const metrics = () => ({
 });
 let reportPending = false;
 function followBottom(): void {
-  if (pin.pinned && distanceFromBottom(metrics()) > 0) list.scrollTop = list.scrollHeight;
+  if (pin.follows(metrics())) list.scrollTop = list.scrollHeight;
 }
 list.addEventListener(
   'scroll',
