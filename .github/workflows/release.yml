@@ -83,9 +83,10 @@ jobs:
       - run: npm ci
 
       # Secret scan, check:full, mutation testing, VSIX and SBOM. The integration and smoke tests start VS Code, which
-      # needs a display.
+      # needs a display. xvfb-run's default 640x480 screen puts the Manage Presets panel in its narrow layout and fails
+      # its drag test, so use a desktop-sized screen.
       - name: npm run release
-        run: xvfb-run -a npm run release
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run release
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
