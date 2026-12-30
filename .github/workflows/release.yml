@@ -1,0 +1,164 @@
+# Release workflow (#298).
+# - Pushing a tag vX.Y.Z (on a commit of main whose package.json version is X.Y.Z) runs `npm run release`, publishes
+#   the VSIX to the VS Code Marketplace through Trusted Publishing (OIDC, no stored token) and creates the GitHub
+#   release with the VSIX and the SBOM.
+# - Run it by hand (Actions → Release → Run workflow) for a dry run: the same build and gates, no publishing. The VSIX
+#   and SBOM are kept as a workflow artifact.
+# The Marketplace trusts this file by name: renaming it breaks publishing until the publisher's Trusted Publishing
+# policy is updated on marketplace.visualstudio.com/manage.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publishing run at a time. GitHub keeps only one waiting run per group and cancels it when a newer one arrives,
+# so dry runs get a group each and can never cancel a waiting tag run.
+concurrency:
+  group: release-${{ github.event_name == 'push' && 'publish' || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '26'
+  GITLEAKS_VERSION: '8.30.1'
+  GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+  OSV_SCANNER_VERSION: '2.8.1'
+  OSV_SCANNER_SHA256: '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f'
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The secret scan reads the whole history and refuses a shallow clone.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Check the tag, the version and the changelog
+        id: version
+        env:
+          # A manual run on a tag is a dry run too: only a pushed tag publishes.
+          IS_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$IS_TAG" = true ]; then
+            node scripts/release-version.mjs "$TAG"
+            # Only a commit already on main is released.
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::$TAG is not on main. Tag a commit of main."
+              exit 1
+            fi
+          else
+            node scripts/release-version.mjs
+          fi
+          echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Install gitleaks and OSV-Scanner
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSLo gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz -C bin gitleaks
+          curl -fsSLo bin/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  bin/osv-scanner" | sha256sum -c -
+          chmod +x bin/osv-scanner
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci
+
+      # Secret scan, check:full, mutation testing, VSIX and SBOM. The integration and smoke tests start VS Code, which
+      # needs a display.
+      - name: npm run release
+        run: xvfb-run -a npm run release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sunbeam-${{ steps.version.outputs.version }}
+          path: |
+            sunbeam-${{ steps.version.outputs.version }}.vsix
+            sunbeam-${{ steps.version.outputs.version }}.cdx.json
+          if-no-files-found: error
+          # Kept for a manual upload if publishing fails; the GitHub release keeps the files for good.
+          retention-days: 30
+
+  marketplace:
+    name: Publish to the VS Code Marketplace
+    needs: build
+    # Not `ref_type` alone: "Run workflow" accepts a tag too, and a manual run never publishes.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Trusted Publishing: the job exchanges a GitHub OIDC token for a short-lived Marketplace credential.
+      id-token: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Only for the locked @vscode/vsce; no install scripts run in a job that can publish.
+      - run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sunbeam-${{ needs.build.outputs.version }}
+
+      # Publishes the VSIX the build job checked, not a new build. `--skip-duplicate`: a re-run after the version
+      # reached the Marketplace (uploaded by hand, or published although the step failed) passes, so the GitHub
+      # release still gets created.
+      - name: vsce publish --oidc
+        run: npx vsce publish --oidc --skip-duplicate --packagePath "sunbeam-${VERSION}.vsix"
+
+  github-release:
+    name: Create the GitHub release
+    needs: [build, marketplace]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sunbeam-${{ needs.build.outputs.version }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: gh release create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-version.mjs "$TAG" --notes "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "sunbeam-${VERSION}.vsix" "sunbeam-${VERSION}.cdx.json" \
+            --verify-tag --title "Sunbeam ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"
