@@ -902,13 +902,18 @@ failed on Linux in 2 of 3 runs on GitHub, and in 5 of 5 in a local Docker contai
 - **Fix** (user decision: keep the watcher and add a poll as a fallback, on all platforms, every 5 s):
   `src/git/refPoller.ts` (`RefPoller`). Each watched repository reads `git for-each-ref refs/heads refs/remotes` once
   when it is watched (the baseline), then every 5 s. A difference reports the ref change the same way as the watcher
-  (`onDidChangeRefs`, then the sessions refresh). A repository without a session in it is not read; a failed reading is
-  logged at debug level and keeps the last one. The next round starts only after the last has settled.
+  (`onDidChangeRefs`, then the sessions refresh). The 5 s rounds skip a repository without a session in it; a failed
+  reading is logged at debug level and keeps the last one. The next round starts only after the last has settled.
 - **Small choices:** the baseline is read at once, not after the first 5 s: the test, like a user, can push and fetch
-  within a second of opening the repository. A change the watcher did report is reported again by the next round: one
-  redundant refresh, never a lost change (marking it "already seen" would also swallow a change the watcher missed
-  right after it). Each watched repository object has its own poll handle: the Git extension can open two objects for
-  the same folder.
+  within a second of opening the repository. Each watched repository object has its own poll handle: the Git extension
+  can open two objects for the same folder.
+- **Review committee fixes** (Claude, Antigravity, Codex reviewers): the baseline is read also before a session works
+  in the repository (repositories open at startup, and `capture` opens one before its session is added), so a change
+  made before the session came is reported, not taken as the baseline. After a watcher report, the next round reports
+  a change whatever it reads (`touched`): a move back the watcher then misses (A → B reported → A missed) left the list
+  at B. One repository is never read twice at once (the baseline and a round could answer out of order). A read that
+  fails after its repository was removed is not logged. The first GitHub dry run with the poll still failed the test
+  (the first of these).
 - **Tests:** `test/unit/refPoller.test.ts` (baseline at once, one report per change, skipped and failed readings,
   removal while git runs, two handles for one folder, timer rounds that never overlap and stop). In the Linux
   container the merge-base integration test now passes 5 of 5 runs (5–11 s).

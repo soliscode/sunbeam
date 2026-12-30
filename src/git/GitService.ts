@@ -335,10 +335,22 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     const pokeStatus = () => {
       poke(false);
     };
+    // #372: on Linux the watchers below can miss a new refs folder and everything in it afterwards. The baseline is
+    // read now, also before a session works in the repository (it may be opened just before its session is added).
+    const poll = this.refPoller.add({
+      label: root,
+      read: () => this.readRefs(root),
+      wanted: () => this.hasSessionIn(root),
+      changed: () => {
+        poke(true);
+      },
+    });
     const pokeRefs = () => {
+      poll.touched();
       poke(true);
     };
     own.push(
+      poll,
       watcher,
       watcher.onDidChange(pokeStatus),
       watcher.onDidCreate(pokeStatus),
@@ -356,21 +368,11 @@ export class VscodeGitService implements GitService, vscode.Disposable {
           clearTimeout(timer);
         },
       },
-      // #372: on Linux the watchers above can miss a new refs folder and everything in it afterwards.
-      this.refPoller.add({
-        label: root,
-        read: () => this.readRefs(root),
-        changed: pokeRefs,
-      }),
     );
   }
 
-  /**
-   * The branch and remote refs of the repository at `root`, for the ref poll (#372); undefined when no session
-   * works in it (nothing to refresh) or the folder is gone.
-   */
+  /** The branch and remote refs of the repository at `root`, for the ref poll (#372); undefined when it is gone. */
   private async readRefs(root: string): Promise<string | undefined> {
-    if (!(await this.hasSessionIn(root))) return undefined;
     try {
       await fs.stat(root);
     } catch {
@@ -385,6 +387,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     ]);
   }
 
+  /** Whether a session (or subagent) works in the repository at `repoRoot`: only then do the ref poll rounds read it. */
   private async hasSessionIn(repoRoot: string): Promise<boolean> {
     const root = await realpath(repoRoot);
     for (const session of this.store.topLevel()) {

@@ -11,6 +11,7 @@ function repo(initial: string | undefined, label = '/repo') {
   const r = {
     label,
     refs: initial,
+    wants: true,
     fail: false,
     reads: 0,
     changes: 0,
@@ -18,6 +19,7 @@ function repo(initial: string | undefined, label = '/repo') {
       r.reads++;
       return r.fail ? Promise.reject(new Error('git failed')) : Promise.resolve(r.refs);
     },
+    wanted: () => Promise.resolve(r.wants),
     changed: () => {
       r.changes++;
     },
@@ -45,13 +47,33 @@ suite('Ref poll (#372)', () => {
     poller.dispose();
   });
 
-  test('a skipped or failed reading keeps the last one and reports the failure', async () => {
+  test('review: the baseline is read before a session works in the repository; rounds wait for one', async () => {
+    const poller = new RefPoller(60_000);
+    const r = repo('a');
+    r.wants = false; // Opened (startup, `capture`) before its session is added.
+    poller.add(r);
+    await settle();
+    assert.equal(r.reads, 1, 'baseline read without a session');
+    r.refs = 'b'; // Moves before the session arrives; the watcher misses it.
+    await poller.poll();
+    assert.equal(r.reads, 1, 'not read while no session works in it');
+    r.wants = true;
+    await poller.poll();
+    assert.equal(
+      r.changes,
+      1,
+      'the change made before the session came is reported, not taken as the baseline',
+    );
+    poller.dispose();
+  });
+
+  test('a failed or missing reading keeps the last one; errors are reported', async () => {
     const errors: string[] = [];
     const poller = new RefPoller(60_000, (label, err) => errors.push(`${label}: ${String(err)}`));
     const r = repo('a');
     poller.add(r);
     await settle();
-    r.refs = undefined; // No session in the repository: skipped.
+    r.refs = undefined; // The folder is gone for a moment.
     await poller.poll();
     r.fail = true;
     await poller.poll();
@@ -59,60 +81,86 @@ suite('Ref poll (#372)', () => {
     r.fail = false;
     r.refs = 'a';
     await poller.poll();
-    assert.equal(r.changes, 0, 'same refs as before the skips');
+    assert.equal(r.changes, 0, 'same refs as before');
     r.refs = 'b';
     await poller.poll();
     assert.equal(r.changes, 1);
     poller.dispose();
   });
 
-  test('without a first reading (no session yet), the first one that comes is the baseline', async () => {
+  test('review: after a watcher report, the next round reports even when the refs moved back', async () => {
     const poller = new RefPoller(60_000);
-    const r = repo(undefined);
-    poller.add(r);
+    const r = repo('a');
+    const handle = poller.add(r);
     await settle();
-    r.refs = 'a';
+    // The watcher reports a → b (its own refresh shows b), then misses the move back to a.
+    handle.touched();
     await poller.poll();
-    assert.equal(r.changes, 0, 'baseline');
-    r.refs = 'b';
+    assert.equal(r.changes, 1, 'reconciled: the UI may show b while the refs are a');
     await poller.poll();
-    assert.equal(r.changes, 1);
+    assert.equal(r.changes, 1, 'once');
+    // A failed round keeps the watcher's report for the next one.
+    handle.touched();
+    r.fail = true;
+    await poller.poll();
+    r.fail = false;
+    await poller.poll();
+    assert.equal(r.changes, 2, 'still reported after the failed round');
     poller.dispose();
   });
 
-  test('two handles for the same folder are independent; a removed one reports nothing, even mid-read', async () => {
-    const poller = new RefPoller(60_000);
+  test('review: one repository is never read twice at once; a removed one reports nothing, not even errors', async () => {
+    const errors: string[] = [];
+    const poller = new RefPoller(60_000, (label) => errors.push(label));
     let release: (v: string) => void = () => undefined;
-    let first = true;
+    let fail: (e: Error) => void = () => undefined;
+    let reads = 0;
     const slow = {
-      label: '/repo',
+      label: '/slow',
       changes: 0,
       read: () => {
-        if (first) {
-          first = false;
-          return Promise.resolve('a');
-        }
-        return new Promise<string>((resolve) => (release = resolve));
+        reads++;
+        return new Promise<string>((resolve, reject) => {
+          release = resolve;
+          fail = reject;
+        });
       },
+      wanted: () => Promise.resolve(true),
       changed: () => {
         slow.changes++;
       },
     };
-    const r = repo('a');
-    const slowHandle = poller.add(slow);
-    const handle = poller.add(r);
+    const handle = poller.add(slow);
+    // The baseline is still running when the rounds come.
+    const rounds = [poller.poll(), poller.poll()];
     await settle();
-    r.refs = 'b';
+    assert.equal(reads, 1, 'the rounds wait for the running read instead of starting their own');
+    release('a');
+    await Promise.all(rounds);
+    assert.equal(slow.changes, 0);
+    // Removed while git runs: neither its answer nor its failure counts.
     const round = poller.poll();
-    slowHandle.dispose();
-    release('changed');
-    await round;
-    assert.equal(slow.changes, 0, 'removed while git ran');
-    assert.equal(r.changes, 1, 'the other handle for the same folder still polls');
+    await settle();
     handle.dispose();
-    const reads = r.reads;
+    fail(new Error('the worktree was deleted'));
+    await round;
+    assert.deepEqual(errors, []);
+    assert.equal(slow.changes, 0);
+    poller.dispose();
+  });
+
+  test('two handles for the same folder are independent', async () => {
+    const poller = new RefPoller(60_000);
+    const one = repo('a');
+    const two = repo('a');
+    const first = poller.add(one);
+    poller.add(two);
+    await settle();
+    first.dispose();
+    two.refs = 'b';
     await poller.poll();
-    assert.equal(r.reads, reads, 'not read once removed');
+    assert.equal(two.changes, 1, 'the other handle for the same folder still polls');
+    assert.equal(one.reads, 1, 'not read once removed');
     poller.dispose();
   });
 
@@ -131,11 +179,12 @@ suite('Ref poll (#372)', () => {
         inFlight--;
         return 'a';
       },
+      wanted: () => Promise.resolve(true),
       changed: () => undefined,
     });
     await wait(150);
     assert.ok(reads >= 3, `polled on the timer (${reads})`);
-    assert.ok(most <= 2, 'rounds never overlap (the baseline read may overlap the first round)');
+    assert.equal(most, 1, 'never two reads at once');
     handle.dispose();
     await wait(40);
     const after = reads;
