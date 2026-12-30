@@ -886,6 +886,33 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #372 — Ref changes the Linux file watcher misses: a 5 s ref poll ✅
+
+Branch: `fix/372-linux-ref-watcher`. Found by the first release dry runs (#298): the Git integration merge-base test
+failed on Linux in 2 of 3 runs on GitHub, and in 5 of 5 in a local Docker container (`node:26-bookworm`, VS Code
+1.151.1, `xvfb-run`).
+
+- **Cause** (VS Code's file watcher trace, `--log=trace`): a repository inside the workspace gets no watcher of its own.
+  Sunbeam's `refs/{heads,remotes}/**` watcher (#170) is folded into the workspace's recursive parcel watcher ("ignoring
+  a request for watching who's parent is already watched"). On Linux (inotify, one watch per folder) that watcher
+  reported `refs/remotes` when `git fetch` created it, but never `refs/remotes/origin` created right below it, nor
+  anything in that folder afterwards. macOS (FSEvents) is not affected. For users on Linux: a ref change in such a
+  folder (the first fetch from a new remote, a branch like `fix/foo` creating `refs/heads/fix/`) left the change list
+  stale.
+- **Fix** (user decision: keep the watcher and add a poll as a fallback, on all platforms, every 5 s):
+  `src/git/refPoller.ts` (`RefPoller`). Each watched repository reads `git for-each-ref refs/heads refs/remotes` once
+  when it is watched (the baseline), then every 5 s. A difference reports the ref change the same way as the watcher
+  (`onDidChangeRefs`, then the sessions refresh). A repository without a session in it is not read; a failed reading is
+  logged at debug level and keeps the last one. The next round starts only after the last has settled.
+- **Small choices:** the baseline is read at once, not after the first 5 s: the test, like a user, can push and fetch
+  within a second of opening the repository. A change the watcher did report is reported again by the next round: one
+  redundant refresh, never a lost change (marking it "already seen" would also swallow a change the watcher missed
+  right after it). Each watched repository object has its own poll handle: the Git extension can open two objects for
+  the same folder.
+- **Tests:** `test/unit/refPoller.test.ts` (baseline at once, one report per change, skipped and failed readings,
+  removal while git runs, two handles for one folder, timer rounds that never overlap and stop). In the Linux
+  container the merge-base integration test now passes 5 of 5 runs (5–11 s).
+
 ## #298 — Publish releases from GitHub Actions (Trusted Publishing) ✅
 
 Branch: `ci/298-release-workflow`. Decisions (user, recorded in #298): the workflow runs the whole `npm run release`,
@@ -895,7 +922,8 @@ not only `check:full`; it refuses a tag that does not match the `package.json` v
 - **Workflow** (`.github/workflows/release.yml`), three jobs:
   - `build` (every run): full-history checkout, Node 26, gitleaks and OSV-Scanner downloaded at pinned versions and
     SHA-256 checksums (the gates' versions on the developer Mac: gitleaks 8.30.1, OSV-Scanner 2.8.1), `npm ci`,
-    `xvfb-run -a npm run release`, and the VSIX and SBOM uploaded as a workflow artifact, kept 30 days. On a tag it
+    `xvfb-run -a npm run release` on a 1920×1080 screen (#371: the default 640×480 put Manage Presets in its narrow
+    layout and failed its drag test), and the VSIX and SBOM uploaded as a workflow artifact, kept 30 days. On a tag it
     first runs `scripts/release-version.mjs <tag>` and checks that the tagged commit is on `main`.
   - `marketplace` (tags only, `id-token: write`): `npm ci --ignore-scripts` (only for the locked `@vscode/vsce`
     4.1.1), then `vsce publish --oidc --packagePath` with the VSIX the build job checked, not a new build.
@@ -917,9 +945,9 @@ not only `check:full`; it refuses a tag that does not match the `package.json` v
 - **One-time setup (user):** on marketplace.visualstudio.com/manage → publisher `soliscode` → **Trusted Publishing**
   → **Create**: repository owner `soliscode`, repository `sunbeam`, workflow `release.yml`, environment empty.
   Renaming the workflow file breaks publishing until the policy is updated.
-- **Not yet run:** this is the repository's first GitHub Actions workflow, and the gates have only run on macOS. The
-  first manual dry run on `main` after merging tests the Linux build; the publish jobs are first tested by a real
-  release.
+- **First dry runs, 2026-12-30:** the Linux build passed `check`, gitleaks, OSV and the unit tests; the integration
+  tests failed on the screen size (#371, fixed), a Git ref watcher gap (#372, fixed) and once on a Prompt Library save
+  race (#373, open). The publish jobs are first tested by a real release.
 
 Release steps:
 

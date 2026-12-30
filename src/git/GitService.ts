@@ -22,6 +22,7 @@ import {
   type StatusLetter,
 } from './mergeBase';
 import { GitCli, GitCliError } from './cli/gitCli';
+import { RefPoller } from './refPoller';
 import { textAt } from './snapshots';
 import { type API, type GitExtension, type Repository } from './vendor/git';
 
@@ -156,6 +157,10 @@ export class VscodeGitService implements GitService, vscode.Disposable {
   private readonly refreshTimers = new Map<Repository, ReturnType<typeof setTimeout>>();
   private readonly refsEmitter = new vscode.EventEmitter<string>();
   readonly onDidChangeRefs = this.refsEmitter.event;
+  /** Catches the ref changes the file watcher misses (#372), for repositories with a session in them. */
+  private readonly refPoller = new RefPoller(undefined, (root, err) => {
+    this.logger.debug(`git ref poll of ${root} failed: ${errorMessage(err)}`);
+  });
 
   constructor(
     private readonly store: SessionStore,
@@ -351,7 +356,44 @@ export class VscodeGitService implements GitService, vscode.Disposable {
           clearTimeout(timer);
         },
       },
+      // #372: on Linux the watchers above can miss a new refs folder and everything in it afterwards.
+      this.refPoller.add({
+        label: root,
+        read: () => this.readRefs(root),
+        changed: pokeRefs,
+      }),
     );
+  }
+
+  /**
+   * The branch and remote refs of the repository at `root`, for the ref poll (#372); undefined when no session
+   * works in it (nothing to refresh) or the folder is gone.
+   */
+  private async readRefs(root: string): Promise<string | undefined> {
+    if (!(await this.hasSessionIn(root))) return undefined;
+    try {
+      await fs.stat(root);
+    } catch {
+      return undefined;
+    }
+    const cli = await this.cli();
+    return cli?.run(root, [
+      'for-each-ref',
+      '--format=%(objectname) %(refname)',
+      'refs/heads',
+      'refs/remotes',
+    ]);
+  }
+
+  private async hasSessionIn(repoRoot: string): Promise<boolean> {
+    const root = await realpath(repoRoot);
+    for (const session of this.store.topLevel()) {
+      for (const id of this.store.subtree(session.id)) {
+        const cwd = this.store.effectiveRoots(id)?.cwd;
+        if (cwd && isInside(root, await realpath(cwd))) return true;
+      }
+    }
+    return false;
   }
 
   private async refreshRepo(repo: Repository): Promise<void> {
@@ -741,6 +783,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     for (const timer of this.refreshTimers.values()) clearTimeout(timer);
     for (const repo of [...this.watched.keys()]) this.unwatch(repo);
     for (const d of this.disposables) d.dispose();
+    this.refPoller.dispose();
     this.refsEmitter.dispose();
   }
 }
