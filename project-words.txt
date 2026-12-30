@@ -60,6 +60,7 @@ netrc
 nohup
 nounsanitized
 novalidate
+objectname
 ollama
 opencode
 osascript
