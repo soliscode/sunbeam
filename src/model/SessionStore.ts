@@ -179,6 +179,14 @@ export class SessionStore {
   private timer?: ReturnType<typeof setTimeout> | undefined;
   private fsWriteSeq = 0;
   private queueSeq = 0;
+  /**
+   * #375: the queue restored while a prompt was being sent, per session: the restored draft it made (`draftId`), and
+   * what it was made of. The prompt being sent is older than that queue: handed back, it goes before it.
+   */
+  private readonly restoredBehindSending = new Map<
+    string,
+    { draftId: string; before: QueuedPrompt | undefined; queue: QueuedPrompt[] }
+  >();
   private readonly probes = new Set<Promise<void>>();
   /** Streaming UTF-8 decoders for v2 terminal output chunks, by `<nodeId>|<terminalId>`. */
   private readonly decoders = new Map<string, TextDecoder>();
@@ -388,6 +396,7 @@ export class SessionStore {
       this.pendingKeys.delete(n);
       this.replaying.delete(n);
       this.sentFilesStash.delete(n);
+      this.restoredBehindSending.delete(n);
       this.delegationStash.delete(n);
       this.childReplayOpen.delete(n);
     }
@@ -776,12 +785,18 @@ export class SessionStore {
     if (!s || sending?.id !== queuedId) return;
     s.sendingPrompt = undefined;
     s.sendingStage = undefined;
+    const behind = this.restoredBehindSending.get(id);
+    this.restoredBehindSending.delete(id);
     if (handBack?.to === 'queue') s.queuedPrompts.unshift(sending);
-    else if (handBack)
-      s.restoredDraft = this.mergedDraft([
-        ...(s.restoredDraft ? [s.restoredDraft] : []),
-        { ...sending, ...(handBack.maybeSent ? { maybeSent: true } : {}) },
-      ]);
+    else if (handBack) {
+      const back = { ...sending, ...(handBack.maybeSent ? { maybeSent: true } : {}) };
+      // #375: the queue restored meanwhile is newer: the prompt goes before it, after the draft that was there first.
+      // Only while the restored draft is still the one the queue made (no panel took it, nothing was added).
+      s.restoredDraft =
+        behind && s.restoredDraft?.id === behind.draftId
+          ? this.mergedDraft([...(behind.before ? [behind.before] : []), back, ...behind.queue])
+          : this.mergedDraft([...(s.restoredDraft ? [s.restoredDraft] : []), back]);
+    }
     this.queueChanged(id);
   }
 
@@ -801,11 +816,24 @@ export class SessionStore {
   restoreQueue(id: string): void {
     const s = this.getSession(id);
     if (!s?.queuedPrompts.length) return;
-    s.restoredDraft = this.mergedDraft([
-      ...(s.restoredDraft ? [s.restoredDraft] : []),
-      ...s.queuedPrompts,
-    ]);
+    const before = s.restoredDraft;
+    const queue = s.queuedPrompts;
+    s.restoredDraft = this.mergedDraft([...(before ? [before] : []), ...queue]);
     s.queuedPrompts = [];
+    if (s.sendingPrompt) {
+      const earlier = this.restoredBehindSending.get(id);
+      // Restored twice during one send: the first restore's parts come first.
+      this.restoredBehindSending.set(
+        id,
+        earlier && before?.id === earlier.draftId
+          ? {
+              draftId: s.restoredDraft.id,
+              before: earlier.before,
+              queue: [...earlier.queue, ...queue],
+            }
+          : { draftId: s.restoredDraft.id, before, queue },
+      );
+    }
     this.queueChanged(id);
   }
 

@@ -762,6 +762,8 @@ export type HostMessage =
   /** A short notice under the composer (#59), e.g. why an image was not attached. */
   /** `sticky` (#316): shown until dismissed, edited or sent, not hidden after a while. */
   | { type: 'composerNotice'; text: string; sticky?: boolean | undefined }
+  /** #375: a prompt was sent from the host (prompt editor, Prompt Library): a sticky restore notice goes. */
+  | { type: 'hideStickyNotice' }
   | { type: 'scrollTo'; itemId: string }
   /** Queued prompts handed back (edit, cancel, disconnect): put the text into the composer. */
   /** `restoreId` (#316): the next `draft` carries it once the composer holds the text. */

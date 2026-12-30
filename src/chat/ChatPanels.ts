@@ -378,6 +378,11 @@ class ChatPanel implements vscode.Disposable {
   /** Image keys whose data the webview has (#59). */
   private readonly sentImages = new Set<string>();
   private readonly attachments = new Map<string, { label: string; attachment: PromptAttachment }>();
+  /**
+   * #375: the chips of drafts handed to the composer that its webview has not saved yet. The store still has those
+   * drafts, so they are handed again (or carried to a new session) with their attachments: these copies go first.
+   */
+  private readonly handedChips = new Set<string>();
   private attachmentSeq = 0;
   private pendingScroll: ScrollTarget | undefined;
   /** Composer text to set once the webview is ready (#94). */
@@ -527,7 +532,9 @@ class ChatPanel implements vscode.Disposable {
     }
     const sticky = this.stickyNotice.get();
     if (sticky) this.post({ type: 'composerNotice', text: sticky, sticky: true });
-    // #369: a new webview: a draft handed to the one before that it never saved is handed again.
+    // #369: a new webview: a draft handed to the one before that it never saved is handed again. #375: with its
+    // attachments, so the chips the first hand-over added go.
+    if (this.dropHandedChips()) this.postAttachments();
     this.deps.store.returnHandedDraft(this.sessionId);
     this.takeRestoredDraft();
     // A new snapshot renders the chat afresh: scroll to the target again.
@@ -633,9 +640,12 @@ class ChatPanel implements vscode.Disposable {
     return root.issue?.kind === 'reconnecting' ? 'launching' : undefined;
   }
 
-  addAttachment(attachment: PromptAttachment): void {
-    this.attachments.set(`a${++this.attachmentSeq}`, { label: attachment.name, attachment });
+  /** Adds a chip; returns its key. */
+  addAttachment(attachment: PromptAttachment): string {
+    const key = `a${++this.attachmentSeq}`;
+    this.attachments.set(key, { label: attachment.name, attachment });
     this.postAttachments();
+    return key;
   }
 
   /** Replaces the composer's text (#94), now or once the (re)loaded webview is ready. */
@@ -659,8 +669,15 @@ class ChatPanel implements vscode.Disposable {
       .map((id) => this.attachments.get(id)?.attachment)
       .filter((a): a is PromptAttachment => a !== undefined);
     this.attachments.clear();
+    this.handedChips.clear();
     this.postAttachments();
     this.onDraft('');
+    // #375: a sent prompt answers a restore notice, also when it came from the prompt editor or the Prompt Library
+    // (they set the composer without the webview's input event, which hides it there).
+    if (this.stickyNotice.get()) {
+      this.stickyNotice.set(undefined);
+      this.post({ type: 'hideStickyNotice' });
+    }
     await this.sendInOrder(this.sessionId, async () => {
       // A Prompt Library prompt picked with `//` is already resolved: its text is sent as it is (#223).
       const resolved =
@@ -730,7 +747,8 @@ class ChatPanel implements vscode.Disposable {
         }
         images++;
       }
-      this.addAttachment(a);
+      const key = this.addAttachment(a);
+      if (handed) this.handedChips.add(key);
     }
     // #369: also without text: the id stands for the whole handed draft (an earlier part may still be unsaved), so
     // only the webview's draft confirms it.
@@ -863,7 +881,11 @@ class ChatPanel implements vscode.Disposable {
       case 'draft':
         this.onDraft(msg.text);
         // #316: the composer's draft (#281) now holds a restored prompt: its own saved copy may go.
-        if (msg.restoreId) this.deps.store.confirmHandedDraft(this.sessionId, msg.restoreId);
+        if (msg.restoreId) {
+          this.deps.store.confirmHandedDraft(this.sessionId, msg.restoreId);
+          // #375: every draft handed so far is saved in the composer now: its chips are the composer's own.
+          if (!this.deps.store.getSession(this.sessionId)?.handedDraft) this.handedChips.clear();
+        }
         return;
       case 'usePrompt': {
         if (!deps.store.getSession(this.sessionId) || !deps.usePrompt) return;
@@ -947,6 +969,7 @@ class ChatPanel implements vscode.Disposable {
         return;
       case 'removeAttachment':
         this.attachments.delete(msg.id);
+        this.handedChips.delete(msg.id);
         this.postAttachments();
         return;
       case 'attachImage':
@@ -1175,7 +1198,18 @@ class ChatPanel implements vscode.Disposable {
 
   /** #369: the composer's attachments, carried to the chat of a session that replaces this one. */
   composerAttachments(): PromptAttachment[] {
-    return [...this.attachments.values()].map((a) => a.attachment);
+    // #375: not the chips of a draft the webview has not saved: the store carries that draft with them (`moveDrafts`).
+    return [...this.attachments]
+      .filter(([key]) => !this.handedChips.has(key))
+      .map(([, a]) => a.attachment);
+  }
+
+  /** #375: removes the chips of unsaved handed drafts (they come back with the draft); whether there were any. */
+  private dropHandedChips(): boolean {
+    const any = this.handedChips.size > 0;
+    for (const key of this.handedChips) this.attachments.delete(key);
+    this.handedChips.clear();
+    return any;
   }
 
   /** A pasted or dropped image from the webview (#59), checked again here: the webview is untrusted. */
@@ -1660,6 +1694,8 @@ export class ChatPanelManager implements ChatPanels, PromptTarget, vscode.Dispos
     chat?.setInput('', false);
     this.pendingInputs.delete(sessionId);
     this.setDraft(sessionId, '');
+    // #375: sent without a chat tab: its restore notice is answered too.
+    if (!chat) this.stickyNotices.delete(sessionId);
     const sent = chat
       ? chat.submit(text, undefined, steer)
       : this.submitWithoutChat(sessionId, text, steer);

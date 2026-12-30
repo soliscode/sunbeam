@@ -228,6 +228,47 @@ suite('Chat images (integration, #59)', function () {
     assert.equal(rendered(id)?.composerNotice, '', 'a dismissed notice stays dismissed');
   });
 
+  test('#375: a handed draft given again before its webview saved it brings its chips once', async () => {
+    const id = await open('mock-images');
+    const shot = { mimeType: 'image/png', data: ONE_PIXEL };
+    api.store.restoreSavedPrompts(id, [
+      {
+        text: 'with image',
+        attachments: [{ uri: 'file:///shot.png', name: 'shot.png', image: shot }],
+      },
+    ]);
+    // In one tick, so the webview cannot save the draft in between: the first `ready` hands the draft (its chip
+    // added); the second, as from a new webview (the tab hidden and shown again), hands the same draft again.
+    const first = api.chat.testReceive(id, { type: 'ready' });
+    const second = api.chat.testReceive(id, { type: 'ready' });
+    await Promise.all([first, second]);
+    await waitFor(
+      () => api.store.getSession(id)?.handedDraft === undefined,
+      10_000,
+      'saved by the webview',
+    );
+    await waitFor(() => rendered(id)?.images?.thumbnails !== undefined, 10_000, 'rendered');
+    assert.equal(rendered(id)?.images?.thumbnails, 1, 'one chip, not one per hand-over');
+  });
+
+  test('#375: a prompt sent from the prompt editor hides the sticky restore notice', async () => {
+    const id = await open('mock-images');
+    const notice = 'shot.png was not kept when the window closed: attach it again.';
+    api.store.restoreSavedPrompts(id, [
+      { text: 'first queued', attachments: [], droppedImages: ['shot.png'] },
+    ]);
+    await waitFor(() => rendered(id)?.composerNotice === notice, 10_000, 'notice shown');
+    api.chat.sendPrompt(id, 'sent from the prompt editor');
+    await waitFor(() => rendered(id)?.composerNotice === '', 10_000, 'notice hidden');
+    // Not shown again by the next webview either.
+    const other = await open('mock-images');
+    await waitFor(() => rendered(id) === undefined, 10_000, 'tab hidden');
+    api.chat.open(id);
+    await waitFor(() => rendered(id) !== undefined, 10_000, 'tab shown again');
+    assert.equal(rendered(id)?.composerNotice, '', 'answered by the sent prompt');
+    api.chat.open(other);
+  });
+
   test('#369: a restored prompt without text is saved by the webview before its copy goes', async () => {
     const id = await open('mock-images');
     api.store.restoreSavedPrompts(id, [{ text: '', attachments: [], droppedImages: ['a.png'] }]);

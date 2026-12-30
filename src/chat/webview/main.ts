@@ -2521,6 +2521,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     case 'composerNotice':
       showNotice(msg.text, msg.sticky === true);
       return;
+    case 'hideStickyNotice':
+      if (stickyNotice) hideNotice();
+      return;
     case 'restoreInput':
       restoreInput(msg.text, msg.restoreId);
       return;

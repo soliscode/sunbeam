@@ -12,7 +12,9 @@ import {
   QueuePersistence,
   restoreNotices,
   savedPrompts,
+  showsTurn,
 } from '../../src/model/queuePersistence';
+import type { Logger } from '../../src/util/logger';
 import { emptySessionData, type SessionLive } from '../../src/model/types';
 
 function session(extra: Partial<SessionLive> = {}): SessionLive {
@@ -219,7 +221,7 @@ suite('Queued prompts saved across reloads (#316)', () => {
     const recordStored = new Promise((res) => {
       storeRecord = res;
     });
-    queues.after(recordStored);
+    queues.after(() => recordStored);
     queues.save(node('old', []));
     queues.save(node('new', [prompt]));
     await new Promise((res) => setTimeout(res, 10));
@@ -230,5 +232,92 @@ suite('Queued prompts saved across reloads (#316)', () => {
       { old: [{ text: 'moving', attachments: [] }] },
       { new: [{ text: 'moving', attachments: [] }] },
     ]);
+  });
+
+  test('#375: a record asked for while a write waits holds that write too', async () => {
+    const writes: Record<string, unknown>[] = [];
+    const queues = new QueuePersistence({
+      get: () => undefined,
+      update: (_k, v) => {
+        writes.push(v as Record<string, unknown>);
+        return Promise.resolve();
+      },
+    });
+    const prompt = { id: 'q', text: 'moving', attachments: [] };
+    const node = (id: string, queuedPrompts: (typeof prompt)[]) =>
+      session({ record: { ...session().record, id }, queuedPrompts });
+    let storeFirst: () => void = () => undefined;
+    let storeSecond: () => void = () => undefined;
+    queues.after(() => new Promise<void>((res) => (storeFirst = res)));
+    queues.save(node('one', [prompt]));
+    await new Promise((res) => setTimeout(res, 5));
+    // A second replacement while the write waits for the first record.
+    queues.after(() => new Promise<void>((res) => (storeSecond = res)));
+    queues.save(node('two', [prompt]));
+    storeFirst();
+    await new Promise((res) => setTimeout(res, 10));
+    assert.equal(writes.length, 0, 'the second record is not stored yet: nothing written');
+    storeSecond();
+    await queues.flush();
+    assert.equal(writes.length, 1);
+    assert.deepEqual(Object.keys(writes[0] ?? {}).sort(), ['one', 'two']);
+  });
+
+  test('#375: a record that could not be stored holds the writes until a later write stores it', async () => {
+    const kv = new Map<string, unknown>();
+    const warnings: string[] = [];
+    const queues = new QueuePersistence(
+      {
+        get: (k) => kv.get(k),
+        update: (k, v) => {
+          kv.set(k, v);
+          return Promise.resolve();
+        },
+      },
+      { warn: (m: string) => warnings.push(m) } as unknown as Logger,
+    );
+    const prompt = { id: 'q', text: 'moving', attachments: [] };
+    const node = (id: string, queuedPrompts: (typeof prompt)[]) =>
+      session({ record: { ...session().record, id }, queuedPrompts });
+    queues.save(node('old', [prompt]));
+    await queues.flush();
+    let attempts = 0;
+    queues.after(() => {
+      attempts++;
+      return attempts === 1 ? Promise.reject(new Error('disk full')) : Promise.resolve();
+    });
+    queues.save(node('old', []));
+    queues.save(node('new', [prompt]));
+    assert.equal(await queues.flush(), false, 'not written');
+    assert.deepEqual(
+      kv.get(QUEUED_PROMPTS_KEY),
+      { old: [{ text: 'moving', attachments: [] }] },
+      'the stored queue stays under the session that has a record',
+    );
+    assert.equal(warnings.length, 1);
+    queues.save(node('new', [prompt, { ...prompt, id: 'r', text: 'next' }]));
+    assert.equal(await queues.flush(), true);
+    assert.equal(attempts, 2, 'the record was stored again first');
+    assert.deepEqual(Object.keys(kv.get(QUEUED_PROMPTS_KEY) as object), ['new']);
+  });
+
+  test('#375: only turn updates show that the agent took the prompt being sent', () => {
+    for (const kind of [
+      'agent_message_chunk',
+      'agent_thought_chunk',
+      'tool_call',
+      'plan',
+      'user_message_chunk',
+    ])
+      assert.equal(showsTurn(kind), true, kind);
+    for (const kind of [
+      'available_commands_update',
+      'current_mode_update',
+      'config_option_update',
+      'session_info_update',
+      'usage_update',
+      'prompt_suggestions_update',
+    ])
+      assert.equal(showsTurn(kind), false, kind);
   });
 });
