@@ -821,6 +821,8 @@ export interface AttachmentView {
 
 export type WebviewMessage =
   | { type: 'ready' }
+  /** #369: the sticky composer notice was dismissed, edited away, sent or replaced: the host forgets it. */
+  | { type: 'noticeDismissed' }
   /** `steer`: into the running turn (#84) instead of sending or queueing. */
   | { type: 'send'; text: string; attachmentIds: string[]; steer?: boolean | undefined }
   /** A settings value picked from the completion list (#80): `/model sonnet`, applied as a config change. */

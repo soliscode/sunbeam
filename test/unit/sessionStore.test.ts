@@ -548,6 +548,65 @@ suite('Queued prompts across reloads (#316)', () => {
     assert.equal(store.takeRestoredDraft('new')?.text, 'handed\n\nrestored\n\nqueued');
   });
 
+  test('#369: a disconnect gives back the prompt being sent before the rest of the queue', () => {
+    for (const [stage, maybeSent] of [
+      [undefined, undefined],
+      ['requested', true],
+      ['received', true],
+    ] as const) {
+      const { store } = newStore();
+      store.addSession(record('s'), { connected: true });
+      store.enqueuePrompt('s', 'A', []);
+      store.enqueuePrompt('s', 'B', []);
+      const sending = store.takeQueuedPrompt('s', undefined, { sending: true })!;
+      if (stage) store.sendingProgress('s', 'requested');
+      if (stage === 'received') store.sendingProgress('s', 'received');
+      store.setConnected('s', false);
+      const draft = store.takeRestoredDraft('s');
+      assert.equal(draft?.text, 'A\n\nB', `oldest first (${stage ?? 'mark being saved'})`);
+      assert.equal(draft.maybeSent, maybeSent);
+      store.sentQueuedPrompt('s', sending.id, { to: 'composer', maybeSent: true });
+      assert.equal(
+        store.getSession('s')?.restoredDraft,
+        undefined,
+        'the failing send finds it gone',
+      );
+    }
+  });
+
+  test('#369: the sending stage only moves forward, and only for a prompt being sent', () => {
+    const { store } = newStore();
+    store.addSession(record('s'), { connected: true });
+    const changes: string[] = [];
+    store.onDidChangeQueue((id) => changes.push(id));
+    store.sendingProgress('s', 'received');
+    store.enqueuePrompt('s', 'A', []);
+    store.takeQueuedPrompt('s', undefined, { sending: true });
+    changes.length = 0;
+    store.sendingProgress('s', 'received');
+    assert.equal(store.getSession('s')?.sendingStage, undefined, 'not before its request is out');
+    store.sendingProgress('s', 'requested');
+    assert.deepEqual(changes, [], 'nothing to save yet');
+    store.sendingProgress('s', 'received');
+    store.sendingProgress('s', 'received');
+    assert.equal(store.getSession('s')?.sendingStage, 'received');
+    assert.deepEqual(changes, ['s'], 'saved once: no longer kept for a reload');
+  });
+
+  test('#369: a handed draft the webview never saved is the restored draft again, first', () => {
+    const { store } = newStore();
+    store.addSession(record('s'), { connected: true });
+    store.restoreSavedPrompts('s', [{ text: 'handed', attachments: [] }]);
+    store.takeRestoredDraft('s');
+    store.restoreSavedPrompts('s', [{ text: 'later', attachments: [] }]);
+    store.returnHandedDraft('s');
+    assert.equal(store.getSession('s')?.handedDraft, undefined);
+    assert.equal(store.takeRestoredDraft('s')?.text, 'handed\n\nlater');
+    store.confirmHandedDraft('s', store.getSession('s')!.handedDraft!.id);
+    store.returnHandedDraft('s');
+    assert.equal(store.getSession('s')?.restoredDraft, undefined, 'nothing to return');
+  });
+
   test('a prompt taken for sending stays the sending prompt until done with, or goes back', () => {
     const { store } = newStore();
     store.addSession(record('s'), { connected: true });

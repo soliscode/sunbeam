@@ -194,6 +194,57 @@ suite('Chat images (integration, #59)', function () {
     await waitFor(() => rendered(id)?.composerNotice === '', 10_000, 'notice hidden on edit');
   });
 
+  test('#369: the restore notice and a draft the hidden webview never saved come back when the tab shows again', async () => {
+    const id = await open('mock-images');
+    const notice = 'shot.png was not kept when the window closed: attach it again.';
+    api.store.restoreSavedPrompts(id, [
+      { text: 'first queued', attachments: [], droppedImages: ['shot.png'] },
+    ]);
+    await waitFor(() => rendered(id)?.composerNotice === notice, 10_000, 'notice shown');
+    // Another chat in the same group hides this tab: VS Code destroys its webview.
+    const other = await open('mock-images');
+    await waitFor(() => rendered(id) === undefined, 10_000, 'tab hidden');
+    // As if this tab had taken a draft just before it was hidden, without saving it.
+    api.store.restoreSavedPrompts(id, [{ text: 'taken while hiding', attachments: [] }]);
+    api.store.takeRestoredDraft(id);
+    api.chat.open(id);
+    await waitFor(
+      () => rendered(id)?.input === 'taken while hiding\n\nfirst queued',
+      10_000,
+      'handed draft given again, above the saved draft',
+    );
+    assert.equal(rendered(id)?.composerNotice, notice, 'the sticky notice is shown again');
+    await waitFor(
+      () => api.store.getSession(id)?.handedDraft === undefined,
+      10_000,
+      'the new webview saved it',
+    );
+    api.chat.testInput(id, 'edited');
+    await waitFor(() => rendered(id)?.composerNotice === '', 10_000, 'notice hidden on edit');
+    api.chat.open(other);
+    await waitFor(() => rendered(id) === undefined, 10_000, 'tab hidden again');
+    api.chat.open(id);
+    await waitFor(() => rendered(id)?.input === 'edited', 10_000, 'tab shown again');
+    assert.equal(rendered(id)?.composerNotice, '', 'a dismissed notice stays dismissed');
+  });
+
+  test('#369: a restored prompt without text is saved by the webview before its copy goes', async () => {
+    const id = await open('mock-images');
+    api.store.restoreSavedPrompts(id, [{ text: '', attachments: [], droppedImages: ['a.png'] }]);
+    await waitFor(
+      () =>
+        rendered(id)?.composerNotice ===
+        'a.png was not kept when the window closed: attach it again.',
+      10_000,
+      'notice shown',
+    );
+    await waitFor(
+      () => api.store.getSession(id)?.handedDraft === undefined,
+      10_000,
+      'confirmed by the webview',
+    );
+  });
+
   test('a paste with text and an image pastes the text only (#145)', async () => {
     const id = await open('mock-images');
     // Excel, Word and Finder put text and an image on the clipboard: the image is not attached.

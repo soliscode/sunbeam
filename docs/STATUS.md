@@ -884,6 +884,40 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #369 — Queued prompts (#316): review committee follow-ups ✅
+
+Branch: `fix/316-review-followups` off `main`. A review committee on 2026-12-29 found these in the #316 code; the user
+asked to fix all of them (the release workflow findings of the same review went to #368).
+
+- **Writes** (`QueuePersistence`): a write takes its snapshot when it runs, so the changes made together are one write
+  (a queue moving to another session is never stored half-moved). `after(promise)` holds the writes until a new
+  session's record is stored: `handOff` and `startFresh` call it with `records.flush()`, so a crash cannot leave
+  prompts saved under an id without a record (the next start drops those). `flush()` resolves to whether the write
+  succeeded.
+- **The prompt being sent:** `SessionLive.sendingStage` is `requested` once its `session/prompt` request is out and
+  `received` once the agent sends any update for the session after it; from then on it is no longer saved (the agent
+  has it), so a normal reload does not depend on the write during deactivation. A failed save of its mark gives it
+  back to the composer unsent. Stop while its mark is being saved gives it back unsent, before the queue. A disconnect
+  gives it back before the rest of the queue (oldest first), noting it may have been sent once its request was out.
+- **Chat:** a session started fresh on reconnect (#152) takes the old composer's saved draft, attachments and sticky
+  notice (`SessionReplacement.carryComposer`), only into an empty composer. Sticky notices are kept by `ChatPanels`
+  per session (in memory, not across reloads) and shown again when the webview reloads; the webview reports
+  `noticeDismissed` when one is dismissed, edited away, sent or replaced. A handed draft always carries its
+  `restoreId`, also without text, so only the webview's saved draft confirms it. A handed draft the webview never
+  saved (tab hidden or closed first) is handed again by the next webview (`returnHandedDraft` on `ready`).
+- **Notice:** "A queued prompt may already have been sent: check the chat before sending it again." (also after a
+  failed send in an open window).
+- **Deviation:** a session closed by the user (Archive, Close) while a queued prompt's turn runs now gives that prompt
+  back with the "may already have been sent" notice, like a crash; before, the cancelled turn dropped it.
+- **Tests:** unit (coalesced writes and `after`, flush result, saved prompts per stage, disconnect order, stages,
+  returning a handed draft, Stop and a failed save during the mark, no longer saved once answered, `handOff` one write
+  after the record, `startFresh` never storing prompts without the record); integration (restore notice and an unsaved
+  handed draft come back when a hidden tab shows again, a text-less restored prompt confirmed by the webview, a
+  never-prompted session started fresh after a reload keeps the composer draft and notice).
+- **Checks:** `npm run check:full` passes (1058 unit, 283 integration; lines 90.8 %, branches 86.8 %; smoke VSIX).
+  Two earlier runs failed only on timeouts while the machine was under load (unit suites 10× slower); the new
+  carry-over test first picked the wrong new session in a full run, and now takes it from `onDidReplaceSession`.
+
 ## #317 — A permission answered just before a crash keeps its outcome ✅
 
 Branch: `fix/317-permission-outcome-cache`. Decisions recorded on #317.

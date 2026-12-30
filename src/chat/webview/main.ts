@@ -1578,6 +1578,8 @@ input.addEventListener('keydown', onKey);
 
 /** `sticky` (#316): stays until dismissed, the text is edited or sent; else hidden after a while. */
 function showNotice(text: string, sticky = false): void {
+  // #369: a sticky notice another notice replaces is gone for the host too.
+  if (stickyNotice && !sticky) post({ type: 'noticeDismissed' });
   noticeText.textContent = text;
   notice.hidden = false;
   noticeDismiss.hidden = !sticky;
@@ -1592,6 +1594,8 @@ function showNotice(text: string, sticky = false): void {
 }
 
 function hideNotice(): void {
+  // #369: the host keeps a sticky notice for the next time the tab shows, until it is dismissed here.
+  if (stickyNotice) post({ type: 'noticeDismissed' });
   if (noticeTimer) clearTimeout(noticeTimer);
   noticeTimer = undefined;
   stickyNotice = false;
