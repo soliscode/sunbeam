@@ -193,6 +193,9 @@ built-in **Remote Control** preset (`/remote-control`, sent again after a reconn
   (`check`, the vulnerability scan, tests, the packaging gate and the VSIX smoke test). `npm run release` adds a
   full-history secret scan and writes the VSIX and its CycloneDX SBOM. The scans need
   `brew install osv-scanner gitleaks`.
+- Releases: raise the version and add its `CHANGELOG.md` section in a pull request, then push a `vX.Y.Z` tag on the
+  merge commit. GitHub Actions runs `npm run release`, publishes to the Marketplace and creates the GitHub release
+  (steps in [`docs/STATUS.md`](docs/STATUS.md), #298).
 - F5 launches the Extension Development Host. In development mode the `Sunbeam: Dev: …` commands
   start a session with any harness and send prompts.
 - Design and status: [`docs/specs/00-overview.md`](docs/specs/00-overview.md), [`docs/STATUS.md`](docs/STATUS.md),

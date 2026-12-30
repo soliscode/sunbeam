@@ -5,8 +5,9 @@
 Quality gate: `npm run check` (fast, fail-fast) and `npm run check:full` (`check` → `vulns` → `coverage` →
 `package:check` → `package:smoke`). Releases run `npm run release` (`secrets` → `check:full` → `mutation` → `package`
 → `sbom`). OSV-Scanner and gitleaks are standalone binaries: `brew install osv-scanner gitleaks` (#333).
-No CI pipeline yet; lefthook runs the fast checks on commit and push. Added on `chore/static-analysis`
-(2026-12-08).
+No CI pipeline for pull requests yet; lefthook runs the fast checks on commit and push. Added on
+`chore/static-analysis` (2026-12-08). Pushing a `vX.Y.Z` tag runs `npm run release` in GitHub Actions and publishes
+(`.github/workflows/release.yml`, #298; release steps in the #298 section below).
 
 The website in `site/` has its own gate, `npm run check` in `site/` (#334); the extension's gates do not cover it.
 `npm run deploy` there runs it, then the external link check, before `wrangler deploy`. lychee is a standalone binary:
@@ -29,6 +30,7 @@ The website in `site/` has its own gate, `npm run check` in `site/` (#334); the 
 | gitleaks 8 | `scripts/secrets.mjs`, `.gitleaksignore` (fingerprints of the fake tokens in the redaction tests) | `secrets` (full history incl. merge diffs, fails on a shallow clone; in `release`); pre-commit hook (staged changes) | No secrets in commits (#333) |
 | c8 12 | `.c8rc.json` (include/exclude, reporters, floor) | `coverage` (in `check:full`, in place of `test`) | Builds, runs the unit and integration tests with `NODE_V8_COVERAGE` (the Extension Development Host writes it too) and remaps the esbuild source maps to `src/`. Fails below **90 % lines** and **86 % branches** (measured 90.68 % / 86.62 %, rounded down). The test bundles and the dev webview bundles are built without tree shaking so dropped code cannot read as covered. Webview code runs in Chromium: in coverage runs the test VS Code runs its webviews in the workbench process (site isolation off) and `scripts/webviewCoverage.mjs` takes V8 precise coverage there over a loopback DevTools port after the last test (#339). Report: `coverage/index.html` (gitignored) (#331) |
 | StrykerJS 10 | `stryker.config.mjs`, `scripts/stryker/ignoreLogging.mjs`, `scripts/mutation-check.mjs` (floor) | `mutation` (in `release` only) | Mutation testing of the `src/` files a unit test imports, against the unit tests without the suites that start the mock agent (title has "mock agent"). No static mutants, no `StringLiteral` mutants, none inside logging calls. Fails below **76 %** of covered code (measured 76.99 % to 77.32 % in five runs, rounded down; kills by a failed loopback `listen` are left out); the total score and the mutants no unit test reaches are printed. Report: `reports/mutation/mutation.html` (#332) |
+| Release workflow | `.github/workflows/release.yml`, `scripts/release-version.mjs` | GitHub Actions, on a `v*` tag or by hand (dry run) | Tag = `v` + `package.json` version, a `CHANGELOG.md` section for it, tagged commit on `main`; then `npm run release` on Ubuntu under `xvfb-run`, `vsce publish --oidc` (Trusted Publishing, no stored token) and the GitHub release with the VSIX and SBOM (#298) |
 | CycloneDX SBOM | `@cyclonedx/cyclonedx-npm`, `scripts/sbom.mjs` | `sbom` (in `release`) | Writes `sunbeam-<version>.cdx.json` (CycloneDX 1.7, the packages with code in the production bundles) next to the VSIX; attached to the GitHub release, not shipped in the VSIX (#333) |
 | lefthook 2 | `lefthook.yml` | `prepare` (installs hooks) | pre-commit: Prettier (write + re-stage), ESLint `--fix` (both skip `site/`, which has its own, #334), then gitleaks on the staged changes; pre-push: `typecheck`, `arch` |
 | Website gate (`site/`) | `site/eslint.config.mjs`, `site/eslint/` (Astro wrappers for the header rule and `no-unsafe-return`), `site/.prettierrc.json`, `site/.htmlvalidate.mjs`, `site/lychee.toml`, `site/scripts/a11y.mjs`, `site/scripts/link-case.mjs`, `site/scripts/require-build.mjs` | `check` in `site/` (`format:check` → `typecheck` → `lint` → `build` → `validate:html` → `validate:links` → `a11y`); `check:links`; `deploy` | Prettier with prettier-plugin-astro; `astro check`; ESLint with the extension's rules plus eslint-plugin-astro and its strict jsx-a11y rules and the copyright header (also inside Astro frontmatter), `<script>` blocks included; html-validate (recommended), offline lychee (internal links and anchors) and a case-sensitive internal link check on `dist/`; pa11y-ci, WCAG 2 AA with HTML_CodeSniffer and axe, on every built page in the light and the dark theme. `check:links` and `deploy` also check external links (#334) |
@@ -883,6 +885,47 @@ not an error.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #298 — Publish releases from GitHub Actions (Trusted Publishing) ✅
+
+Branch: `ci/298-release-workflow`. Decisions (user, recorded in #298): the workflow runs the whole `npm run release`,
+not only `check:full`; it refuses a tag that does not match the `package.json` version; Open VSX stays separate
+(#299); a manual run is a dry run that publishes nothing; only a `v*` tag publishes, merging to `main` builds nothing.
+
+- **Workflow** (`.github/workflows/release.yml`), three jobs:
+  - `build` (every run): full-history checkout, Node 26, gitleaks and OSV-Scanner downloaded at pinned versions and
+    SHA-256 checksums (the gates' versions on the developer Mac: gitleaks 8.30.1, OSV-Scanner 2.8.1), `npm ci`,
+    `xvfb-run -a npm run release`, and the VSIX and SBOM uploaded as a workflow artifact. On a tag it first runs
+    `scripts/release-version.mjs <tag>` and checks that the tagged commit is on `main`.
+  - `marketplace` (tags only, `id-token: write`): `npm ci --ignore-scripts` (only for the locked `@vscode/vsce`
+    4.1.1), then `vsce publish --oidc --packagePath` with the VSIX the build job checked, not a new build.
+  - `github-release` (after `marketplace`, `contents: write`): `gh release create --verify-tag`, title
+    "Sunbeam X.Y.Z", with the VSIX, the SBOM and the changelog section as notes. A separate job, so when it fails,
+    "Re-run failed jobs" does not publish to the Marketplace again.
+- **Version check** (`scripts/release-version.mjs`): fails unless the tag is `v` + the `package.json` version and
+  `CHANGELOG.md` has a non-empty `## [X.Y.Z]` section; `--notes <file>` writes that section for the release.
+- **Hardening:** actions pinned to commit SHAs, `contents: read` by default and wider permissions per job,
+  `persist-credentials: false`, no dependency cache in a workflow that publishes, one release at a time
+  (`concurrency`).
+- **Verified, 2026-12-29:** the publishing page (dated 2026-12-15) documents Trusted Publishing: `vsce` 4.0.0 or later
+  on Node 22 or later, `id-token: write`, `vsce publish --oidc`; the Marketplace credential lasts 15 minutes and
+  each OIDC token is exchanged once. The local `vsce` 4.1.1 has `--oidc` and `--packagePath`. Azure DevOps global PATs
+  are retired on 2027-01-27.
+- **One-time setup (user):** on marketplace.visualstudio.com/manage → publisher `soliscode` → **Trusted Publishing**
+  → **Create**: repository owner `soliscode`, repository `sunbeam`, workflow `release.yml`, environment empty.
+  Renaming the workflow file breaks publishing until the policy is updated.
+- **Not yet run:** this is the repository's first GitHub Actions workflow, and the gates have only run on macOS. The
+  first manual dry run on `main` after merging tests the Linux build; the publish jobs are first tested by a real
+  release.
+
+Release steps:
+
+1. In a pull request, raise the version (`npm version X.Y.Z --no-git-tag-version`) and add a `## [X.Y.Z] - <date>`
+   section to `CHANGELOG.md`; merge it.
+2. Optional: run the workflow by hand on `main` (Actions → Release → Run workflow) as a dry run.
+3. Tag the merge commit and push the tag: `git tag -a vX.Y.Z -m "Sunbeam X.Y.Z" <sha> && git push origin vX.Y.Z`.
+4. Check the run, then `code --install-extension soliscode.sunbeam` in a clean profile. If the Marketplace job fails,
+   the VSIX is in the run's artifact and can be uploaded by hand on the manage page, as for 1.0.0 (#297).
 
 ## #317 — A permission answered just before a crash keeps its outcome ✅
 

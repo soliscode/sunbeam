@@ -113,7 +113,8 @@ Where reality differs from the spec, follow reality and document it.
 - `npm run mutation`: StrykerJS mutation testing on the unit tests without the "mock agent" suites (about 3 min); fails
   below the covered-code floor in `scripts/mutation-check.mjs` (report in `reports/mutation/mutation.html`).
 - `npm run release`: full-history secret scan, `check:full`, `mutation`, VSIX and CycloneDX SBOM. Needs
-  `brew install osv-scanner gitleaks`.
+  `brew install osv-scanner gitleaks`. Publishing: push a `vX.Y.Z` tag on `main` (`.github/workflows/release.yml`,
+  #298); never publish or tag without the user asking.
 - In `site/` (the website, its own package): `npm run check` (Prettier, `astro check`, ESLint with the Astro and
   strict a11y rules, build, html-validate, offline lychee, pa11y-ci in both themes) | `npm run check:links` (adds
   external links) | `npm run deploy` (both checks, then `wrangler deploy`). Needs `brew install lychee`.
@@ -121,7 +122,7 @@ Where reality differs from the spec, follow reality and document it.
 
 ## Quality gate
 
-No CI pipeline yet. `npm run check:full` run locally is the quality gate; the lefthook hooks run the
+No CI pipeline for pull requests yet. `npm run check:full` run locally is the quality gate; the lefthook hooks run the
 fast checks automatically, including gitleaks on staged changes. `check:full` fails on High or Critical vulnerabilities
 in production dependencies (OSV-Scanner) and below the c8 line and branch coverage floor (`npm run coverage`).
 The website has its own gate: run `npm run check` in `site/` after changing anything there; `npm run deploy` refuses
