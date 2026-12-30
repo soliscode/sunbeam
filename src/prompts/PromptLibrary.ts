@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { ChangePoller } from '../util/changePoller';
 import { type Logger } from '../util/logger';
 import {
   deleteUserPrompt,
@@ -25,7 +26,13 @@ import {
   type WorkspacePromptFile,
   workspacePromptId,
 } from './libraryModel';
-import { parsePromptFile, promptFileName, serializePromptFile } from './promptFile';
+import {
+  parsePromptFile,
+  promptFileName,
+  type PromptFolderEntry,
+  promptsFolderReading,
+  serializePromptFile,
+} from './promptFile';
 import { type LibraryPrompt, type PromptContent } from './types';
 
 /** The extension-state key of the user library; registered for Settings Sync. */
@@ -43,15 +50,21 @@ export class PromptLibrary implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
   private workspaceFiles: WorkspacePromptFile[] = [];
   private library: EffectiveLibrary;
-  private watchers: vscode.Disposable[] = [];
+  private watchers: { dispose(): void }[] = [];
   private readonly disposables: { dispose(): void }[] = [];
   private reloadTimer: ReturnType<typeof setTimeout> | undefined;
   private loading: Promise<void> = Promise.resolve();
+  /** Catches the prompt file changes the watchers miss (#379). */
+  private readonly poller: ChangePoller;
 
   constructor(private readonly deps: PromptLibraryDeps) {
     this.library = this.compute();
+    this.poller = new ChangePoller(undefined, (dir, err) => {
+      deps.log.debug(`Prompt Library: polling ${dir} failed: ${String(err)}`);
+    });
     this.disposables.push(
       this.changed,
+      this.poller,
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         this.watch();
         this.scheduleReload();
@@ -198,7 +211,18 @@ export class PromptLibrary implements vscode.Disposable {
       const watcher = vscode.workspace.createFileSystemWatcher(
         new vscode.RelativePattern(folder, `${WORKSPACE_PROMPTS_DIR}/*.md`),
       );
+      // #379: on Linux the watchers can miss a new `.sunbeam/prompts` folder and everything in it afterwards.
+      const dir = vscode.Uri.joinPath(folder.uri, WORKSPACE_PROMPTS_DIR);
+      const poll = this.poller.add({
+        label: dir.fsPath,
+        read: () => this.readPromptsFolder(dir),
+        wanted: () => Promise.resolve(true),
+        changed: () => {
+          this.scheduleReload();
+        },
+      });
       const reload = () => {
+        poll.touched();
         this.scheduleReload();
       };
       // #133: removing (or restoring) the whole `.sunbeam/prompts` or `.sunbeam` folder (`rm -r`, a branch
@@ -208,6 +232,7 @@ export class PromptLibrary implements vscode.Disposable {
         new vscode.RelativePattern(folder, `{.sunbeam,${WORKSPACE_PROMPTS_DIR}}`),
       );
       this.watchers.push(
+        poll,
         watcher,
         watcher.onDidCreate(reload),
         watcher.onDidChange(reload),
@@ -218,6 +243,28 @@ export class PromptLibrary implements vscode.Disposable {
         folders.onDidDelete(reload),
       );
     }
+  }
+
+  /** #379: the prompts folder as the poll compares it; empty when there is no folder. */
+  private async readPromptsFolder(dir: vscode.Uri): Promise<string> {
+    let names: [string, vscode.FileType][];
+    try {
+      names = await vscode.workspace.fs.readDirectory(dir);
+    } catch {
+      return ''; // No prompts folder, as `loadWorkspace` reads it.
+    }
+    const entries = await Promise.all(
+      names.map(async ([name, type]): Promise<PromptFolderEntry | undefined> => {
+        if (type !== vscode.FileType.File) return { name, file: false, size: 0, mtime: 0 };
+        try {
+          const stat = await vscode.workspace.fs.stat(vscode.Uri.joinPath(dir, name));
+          return { name, file: true, size: stat.size, mtime: stat.mtime };
+        } catch {
+          return undefined; // Deleted since the listing.
+        }
+      }),
+    );
+    return promptsFolderReading(entries.filter((e) => e !== undefined));
   }
 
   private scheduleReload(): void {

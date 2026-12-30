@@ -27,7 +27,12 @@ import {
   workspacePromptId,
 } from '../../src/prompts/libraryModel';
 import { composerPrompts, promptGroups, promptRow } from '../../src/prompts/presentation';
-import { parsePromptFile, promptFileName, serializePromptFile } from '../../src/prompts/promptFile';
+import {
+  parsePromptFile,
+  promptFileName,
+  promptsFolderReading,
+  serializePromptFile,
+} from '../../src/prompts/promptFile';
 import { type PromptContent } from '../../src/prompts/types';
 import {
   bodySummary,
@@ -409,5 +414,33 @@ suite('Prompt Library view: grouped by source (#146)', () => {
     assert.equal(row('Mine', true), '');
     assert.equal(row('Team', false), 'repository');
     assert.equal(row('Team', true), '');
+  });
+});
+
+suite('repository prompts folder poll (#379)', () => {
+  const md = (name: string, size = 10, mtime = 1) => ({ name, file: true, size, mtime });
+
+  test('the same .md files read the same, in any listing order; other files do not count', () => {
+    const a = promptsFolderReading([
+      md('b.md'),
+      md('a.MD'),
+      md('notes.txt'),
+      { ...md('dir.md'), file: false },
+    ]);
+    assert.equal(a, promptsFolderReading([md('a.MD'), md('b.md')]));
+    assert.equal(promptsFolderReading([]), '');
+    assert.equal(promptsFolderReading([md('notes.txt')]), '');
+  });
+
+  test('an added, removed, resized or rewritten prompt file changes the reading', () => {
+    const base = promptsFolderReading([md('a.md'), md('b.md')]);
+    for (const changed of [
+      [md('a.md'), md('b.md'), md('c.md')],
+      [md('a.md')],
+      [md('a.md'), md('b.md', 11)],
+      [md('a.md'), md('b.md', 10, 2)],
+      [md('a.md'), md('c.md')],
+    ])
+      assert.notEqual(promptsFolderReading(changed), base);
   });
 });

@@ -22,7 +22,7 @@ import {
   type StatusLetter,
 } from './mergeBase';
 import { GitCli, GitCliError } from './cli/gitCli';
-import { RefPoller } from './refPoller';
+import { ChangePoller } from '../util/changePoller';
 import { textAt } from './snapshots';
 import { type API, type GitExtension, type Repository } from './vendor/git';
 
@@ -158,7 +158,7 @@ export class VscodeGitService implements GitService, vscode.Disposable {
   private readonly refsEmitter = new vscode.EventEmitter<string>();
   readonly onDidChangeRefs = this.refsEmitter.event;
   /** Catches the ref changes the file watcher misses (#372), for repositories with a session in them. */
-  private readonly refPoller = new RefPoller(undefined, (root, err) => {
+  private readonly refPoller = new ChangePoller(undefined, (root, err) => {
     this.logger.debug(`git ref poll of ${root} failed: ${errorMessage(err)}`);
   });
 
