@@ -2,7 +2,7 @@
   "name": "sunbeam",
   "displayName": "Sunbeam",
   "description": "Supervise multiple AI coding sessions in VS Code through the Agent Client Protocol.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "soliscode",
   "icon": "media/icon.png",
   "license": "MIT",
