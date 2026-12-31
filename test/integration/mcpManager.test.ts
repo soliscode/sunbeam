@@ -134,8 +134,11 @@ suite('Manage MCP Servers (integration, #159)', function () {
     click('[data-form="user:github"] button[data-action="save"]');
     await until((x) => x.editing === '' && !!row(x, 'user', 'gh'), 'renamed');
     assert.deepEqual(userServers(), { gh: { type: 'http', url: 'https://gh.test/mcp' } });
-    const harnesses = config().inspect<RawHarness[]>('harnesses')!.globalValue!;
-    assert.deepEqual(harnesses[0]!.presets![0]!.mcpServers, ['gh', 'tools']);
+    // The row shows once the server is written; the presets are written next (#382).
+    const userPresets = () =>
+      config().inspect<RawHarness[]>('harnesses')!.globalValue![0]!.presets![0]!.mcpServers;
+    await waitFor(() => userPresets()?.[0] === 'gh', 5_000, 'presets renamed');
+    assert.deepEqual(userPresets(), ['gh', 'tools']);
 
     click('[data-server="user:gh"] button[data-action="leave-default"]');
     await until((x) => row(x, 'user', 'gh')?.inDefault === false, 'opt-in');
@@ -231,6 +234,12 @@ suite('Manage MCP Servers (integration, #159)', function () {
     click('[data-form="workspace:docs"] button[data-action="save"]');
     await until((x) => x.editing === '' && !!row(x, 'workspace', 'workdocs'), 'renamed');
     const presets = (v: RawHarness[] | undefined) => v?.[0]?.presets?.[0]?.mcpServers;
+    await waitFor(
+      () =>
+        presets(config().inspect<RawHarness[]>('harnesses')!.workspaceValue)?.[0] === 'workdocs',
+      5_000,
+      'workspace presets renamed',
+    );
     assert.deepEqual(presets(config().inspect<RawHarness[]>('harnesses')!.workspaceValue), [
       'workdocs',
     ]);
