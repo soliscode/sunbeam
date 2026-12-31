@@ -886,6 +886,19 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #382 — Linux: the Manage MCP Servers rename tests read the presets too early ✅
+
+Branch: `fix/382-mcp-rename-test-race`. Found by the release dry run on `main` after #377 and #379 (#298): 287
+integration tests passed, "renaming a user server renames it in the presets…" saw `['github', 'tools']`.
+
+- **Cause, in the test:** a rename writes the server under its new name, then the presets, then posts `saved`
+  (`McpManager`). The first write already re-renders the panel: the form closes (its key is gone) and the new row
+  shows, which is what the test waited for before reading the presets once. No product change: the save still
+  finishes only after the presets.
+- **Fix:** the user rename test and the workspace rename test (`review: stale saves refused…`, same pattern) wait
+  for the presets to be renamed, then assert. With `renamePresets` turned off, both fail ("Timed out waiting for
+  presets renamed").
+
 ## #379 — Repository prompt changes the Linux file watcher misses: a 5 s poll ✅
 
 Branch: `fix/379-linux-repo-prompts-watcher`. Found while checking #377: two Prompt Library integration tests ("built-in
