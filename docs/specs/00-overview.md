@@ -133,7 +133,7 @@ extension.ts
  ├─ prompts/       Prompt Library (#131): built-ins, user library (synced), repository prompts, variables
  ├─ mcp/           MCP servers passed on session setup (#66): settings, `.mcp.json`, resolution, filtering;
  │                 built-in Sunbeam MCP server (ide/, ui/, config/, delegation/ and browser/ tools, loopback
- │                 HTTP host, stdio bridge `dist/mcpBridge.js`)
+ │                 HTTP host, stdio bridge `dist/mcpBridge.js`); oauth/: OAuth sign-in and relay (#388)
  ├─ links/         LinkService: openBranchGraph, openFileDiff, openAllChanges, openFile, reveal…
  └─ attention/     badge, status bar item, notifications
 ```
@@ -638,6 +638,19 @@ allowed webview, like Manage Harnesses.
   is the one sessions get: user and workspace `sunbeam.harnesses`, only the workspace ones for a workspace server
   (if a preset list cannot be written, the rename is undone). A rename to a name a higher scope uses is refused.
   Session records keep the old name, which is skipped with a warning.
+- **Sign-in** (#388): an http server can sign in with OAuth. The form's **Client ID** and **Scopes** fields (http
+  only; saved as the entry's `oauth: { clientId, scopes }`; Scopes prefilled with Slack's read + post set for
+  `mcp.slack.com`: `channels:history groups:history mpim:history im:history chat:write users:read channels:read`) make
+  it a sign-in server. Its row shows **Signed in** or **Needs sign-in** (with the reason: never signed in, expired,
+  scopes changed) and a **Sign In** or **Sign Out** action; workspace servers sign in only in a trusted workspace.
+  Sign In discovers the authorization server from the server's 401 challenge (RFC 9728 resource metadata, RFC 8414 or
+  OpenID metadata), opens the browser with PKCE (S256) and no client secret, and takes the answer on
+  `http://localhost:29170/callback` (one fixed port, the Redirect URL each team registers in its app; listened on only
+  during a sign-in) in a cancellable progress notification with a 5-minute timeout. It then calls the server once with
+  the new token, so a refusal (Slack: "App is not enabled for Slack MCP server access") shows at sign-in. Tokens live
+  in VS Code `SecretStorage` by URL and client ID (one sign-in per machine, every window); Sign Out deletes them and
+  revokes them when the server advertises a revocation endpoint. User decisions (#388): a relay run by Sunbeam, not
+  VS Code's built-in MCP; each team creates its own app; no dynamic client registration yet.
 - **Read-only:** each workspace folder's `.mcp.json` (its servers and whether it is allowed) and the enabled harnesses'
   own `mcpServers` (including `null` removals). Plugin-provided servers wait for #90. `.mcp.json` files are read again
   when the panel becomes visible and on Refresh.
@@ -748,7 +761,8 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   but Claude Agent, #66; a preset's `mcpServers`, `"default"` or an array of server names, is its MCP selection,
   #159), `agentInstructions` (text appended to every session's system prompt, default: keep a checklist for tasks
   of 3 or more steps; empty = off; #55), `mcpServers` (MCP servers by name, `.mcp.json` shape: stdio
-  `command`/`args`/`env` or http/sse `url`/`headers`; `${env:NAME}` templates; a workspace entry replaces the user entry
+  `command`/`args`/`env` or http/sse `url`/`headers`, http also `oauth: { clientId, scopes }` for a sign-in (#388);
+  `${env:NAME}` templates; a workspace entry replaces the user entry
   of the same name as a whole, never merged with it; `default: false` takes a server out of the default set (#159);
   passed on new, load and resume to sessions whose selection includes them; a session folder's `.mcp.json`
   servers only after the user approves that file's content, asked again when it changes; a server the agent has no
@@ -793,7 +807,14 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   `fs/*` requests to the session's effective roots (cwd + additionalDirectories); redact env/secret-
   looking values in the traffic log. The built-in Sunbeam MCP server (#66) is never attached in untrusted
   workspaces, its IDE tools only read inside the session's roots, terminal output is redacted, and its loopback HTTP
-  endpoint binds 127.0.0.1 with a per-session bearer token (Host and Origin checked). Its UI control tools (#158)
+  endpoint binds 127.0.0.1 with a per-session bearer token (Host and Origin checked). A sign-in server (#388) is sent
+  only through a relay route on that endpoint (http, or the stdio bridge for stdio-only agents), one per session and
+  server, ending with the connection: the relay swaps the route's token for the access token, so the access and
+  refresh tokens never reach the agent, settings, logs or the webview. It refreshes tokens before they expire and once
+  on a 401; when only a new sign-in helps, the agent gets a 401 with a JSON-RPC error (no challenge) and the user one
+  notification with **Sign In**, after which running sessions work again without a reconnect. A sign-in server that
+  is not signed in at session setup is left out ("not sent" with the reason in Session Info) with the same
+  notification. Its UI control tools (#158)
   never write a prompt themselves (a proposal opens the Prompt Library editor prefilled; the user saves), ask before
   deleting or resetting a prompt or archiving a working session, never let a session archive itself, start sessions
   only through the prefilled New Session form, and open files and diffs only inside the calling session's roots.
