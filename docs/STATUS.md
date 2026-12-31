@@ -886,6 +886,37 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #373 — Old `globalState` copies that come back after a confirmed write: a save marker ✅
+
+Branch: `fix/373-prompt-save-lost`. Found by release dry runs on ubuntu-latest (#298): "overlapping saves and deletes
+are all kept (#184)" lost "Other 0". Decision by the user on 2026-12-30 (save marker, not a time window);
+recorded on #373.
+
+- **Cause (VS Code 1.151 source):** the window's `Storage` flushes to the main process 100 ms later, and the main
+  process sends each stored state back to every window, the writer included (`StorageDatabaseChannel`, debounced). When
+  the extension wrote again in between, that state is older than the window's copy; the window takes it
+  (`acceptExternal`) and `ExtensionMemento` replaces the extension host's copy with it. This can land after
+  `ConsistentMemento` confirmed the newer write (#184 only covered echoes before the write resolves). Reads then return
+  the old state, and the next write of any key stores it for good. All `globalState` users were exposed: Prompt
+  Library, auth methods, `.mcp.json` approvals, managed MCP servers, recent harnesses.
+- **Fix (`src/util/consistentMemento.ts`):** each write also stores a marker, `sunbeam.writeMark`: the wrapper's
+  random id and its write count (hidden from `keys()`, not registered for Settings Sync). The wrapper keeps the latest
+  good value of each key it wrote. Stored data carrying its own marker with a lower count, or a marker it wrote over (a
+  late copy from before its first write, with or without a marker), is an old copy of its own: reads return the
+  latest values, a repair write is queued, and the next write puts them back first. Any other marker (another window)
+  is a real change: taken as it is, and the kept values are dropped. A Settings Sync change keeps the current marker,
+  so it is taken too and becomes the value a later repair uses. The log says when an old copy was repaired.
+- Known limits: a late copy of another window's state, arriving after this window wrote over it, is taken as a real
+  change. A window running an older Sunbeam writes no marker; after this window wrote over marker-less data, such a
+  window's change counts as an old copy.
+- **Tests:** unit cases model the late copy without timers (a read after it, the next write of another key, a copy
+  from before the first write with and without a marker, another window's change, a Settings Sync change, the hidden
+  marker). With the detection turned off, the four repair cases fail. The #184 fakes now skip the marker key.
+- **Verification:** the Prompt Library suite ran 10 times under c8 in Linux Docker for each side: this branch passed
+  10 of 10; `main` failed once, in the #133 repository prompt test, not the #184 one. The #184 test passed all 20
+  runs, so the container did not reproduce #373; the unit tests carry the proof. `check:full` passed (its first run hit
+  three mock-agent timeouts while two macOS system processes used a full core each; they pass alone).
+
 ## #382 — Linux: the Manage MCP Servers rename tests read the presets too early ✅
 
 Branch: `fix/382-mcp-rename-test-race`. Found by the release dry run on `main` after #377 and #379 (#298): 287
