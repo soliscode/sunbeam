@@ -169,9 +169,17 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const version = (context.extension.packageJSON as { version?: string }).version ?? '0.0.0';
   log.info(`Sunbeam ${version} activated (${vscode.env.appName} ${vscode.version})`);
   // #184: VS Code can lose overlapping globalState writes; every module writes through this wrapper.
-  const globalState = new ConsistentMemento(context.globalState, (key, attempt) => {
-    log.warn(`globalState "${key}" was overwritten by an older value; writing again (${attempt}).`);
-  });
+  const globalState = new ConsistentMemento(
+    context.globalState,
+    (key, attempt) => {
+      log.warn(
+        `globalState "${key}" was overwritten by an older value; writing again (${attempt}).`,
+      );
+    },
+    () => {
+      log.warn('globalState came back as an older copy (#373); writing the latest values again.');
+    },
+  );
 
   const registry = new HarnessRegistry(context.globalStorageUri.fsPath, log);
   context.subscriptions.push(registry);
