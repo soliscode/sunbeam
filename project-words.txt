@@ -115,3 +115,6 @@ domutils
 htmlcs
 htmlvalidate
 noninteractive
+sunbeamd
+Tauri
+winget

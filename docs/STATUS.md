@@ -886,6 +886,27 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #395 — Decision record: monorepo layout, release and versioning model (roadmap 0.1) ✅
+
+Branch: `docs/395-monorepo-decision`. First task of the approved roadmap #318 (epic E0, #390). Adds
+`docs/decisions/` (numbered decision records with a README index) and record
+[0001](decisions/0001-monorepo-and-releases.md). No code changes; the move itself is 1.1 (#405), Changesets and tags
+are 1.4 (#408).
+
+- **User decisions (2026-12-31, recorded on #395):** decision records live in `docs/decisions/`; the npm scope is
+  `@soliscode` (O9); `site/` stays outside the npm workspaces.
+- **O9:** `@sunbeam` is an existing npm organization (one member, an account named `sunbeam`; no packages), so it is
+  not available. `@soliscode` was free on 2026-12-31 (registry `/-/org/<scope>/package` lookup); the npm
+  organization still has to be created before E3 publishes.
+- **Decided in the record (small choices):** packages named `@soliscode/sunbeam-<folder>` (the extension stays
+  `sunbeam`); internal packages bundled from source, only `protocol` and `client` built for npm; server and desktop
+  app share one version; tags `<product>-vX.Y.Z`, the extension continuing from 1.1.0 as `vscode-v*` after 1.4;
+  `release.yml` keeps its file name for Marketplace Trusted Publishing; Turborepo with a local cache only.
+- **Deviation from the roadmap:** #318 §4 says npm workspaces are "already in use"; they are not (one package
+  today). The record notes it; adding them is part of 1.1.
+- **Follow-up:** whether the CLI is published to npm (4.9, #427) and how `packages/client-jvm` is published
+  (8.8 / 8.9) are left to those tasks; listed in the record.
+
 ## #373 — Old `globalState` copies that come back after a confirmed write: a save marker ✅
 
 Branch: `fix/373-prompt-save-lost`. Found by release dry runs on ubuntu-latest (#298): "overlapping saves and deletes
