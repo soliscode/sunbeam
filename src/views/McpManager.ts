@@ -24,6 +24,7 @@ import {
   type McpRegistryDetail,
   type McpResultGroup,
   type McpScopeView,
+  type McpServerRow,
   type RenderedMcpManager,
 } from '../chat/webview/mcpManagerProtocol';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
@@ -51,6 +52,7 @@ import {
   type RegistryServer,
   serverNameFor,
 } from '../mcp/mcpRegistry';
+import { type NamedSignInServer } from '../mcp/oauth/VscodeMcpSignIn';
 import { mcpJsonHash } from '../mcp/resolveMcpServers';
 import { type HarnessProbes } from '../model/harnessProbe';
 import { errorMessage, type Logger } from '../util/logger';
@@ -74,6 +76,19 @@ export interface McpManagerDeps {
   testMode?: boolean | undefined;
   /** MCP marketplaces (#159 PR C); a fake in tests. */
   registryClient?: RegistryClient | undefined;
+  /** #388: sign-ins of servers with a Client ID; without it rows show no sign-in. */
+  signIn?: McpSignInPort | undefined;
+}
+
+/** #388: what Manage MCP Servers needs of the MCP sign-ins. */
+interface McpSignInPort {
+  /** The sign-in identity of a stored entry (templates filled in as for sessions), if it signs in. */
+  serverOf(name: string, entry: unknown, scope: McpScope): NamedSignInServer | undefined;
+  /** Why sessions cannot get it now; undefined when signed in. */
+  reasonOf(server: NamedSignInServer): Promise<string | undefined>;
+  signIn(server: NamedSignInServer): Promise<boolean>;
+  signOut(server: NamedSignInServer): Promise<void>;
+  onDidChange(listener: () => void): vscode.Disposable;
 }
 
 const BUILTIN_MARKETPLACES = [
@@ -159,8 +174,10 @@ function parseMessage(raw: unknown): McpManagerWebviewMessage | undefined {
         ? { type: 'setDefault', scope: m['scope'], name: m['name'], inDefault: m['inDefault'] }
         : undefined;
     case 'remove':
+    case 'signIn':
+    case 'signOut':
       return isScope(m['scope']) && isString(m['name'])
-        ? { type: 'remove', scope: m['scope'], name: m['name'] }
+        ? { type: m['type'], scope: m['scope'], name: m['name'] }
         : undefined;
     case 'openSettingsJson':
       return m['scope'] === 'user' || m['scope'] === 'workspace'
@@ -210,6 +227,7 @@ function parseMessage(raw: unknown): McpManagerWebviewMessage | undefined {
           replacedBy: text(x['replacedBy']),
           problems: strings(x['problems']),
           actions: strings(x['actions']),
+          signIn: text(x['signIn']),
         })),
         mcpJson: list(m['mcpJson']).map((x) => ({
           file: text(x['file']),
@@ -344,6 +362,7 @@ export class McpManager implements vscode.Disposable {
       deps.registry.onDidChange(refresh),
     );
     if (deps.probes) this.disposables.push(deps.probes.onDidChange(refresh));
+    if (deps.signIn) this.disposables.push(deps.signIn.onDidChange(refresh));
   }
 
   /** Opens the panel, or reveals it; `section` scrolls to it (and opens it). */
@@ -430,12 +449,29 @@ export class McpManager implements vscode.Disposable {
       settingProblems.push(
         'sunbeam.mcpServers in the workspace settings is not an object; it hides every user server here.',
       );
+    const rows = configuredServers(user, workspace, managed);
     return {
-      servers: configuredServers(user, workspace, managed).map((r) => ({
-        ...r,
-        revision: revisionOf(entryIn(stored[r.scope], r.key)),
-        unsupportedBy: unsupportedBy(r.transport, support),
-      })),
+      servers: await Promise.all(
+        rows.map(async (r) => {
+          const signIn = await this.signInOf(
+            r.scope,
+            r.key,
+            stored[r.scope],
+            r.problems.length > 0,
+          );
+          return {
+            ...r,
+            revision: revisionOf(entryIn(stored[r.scope], r.key)),
+            // A sign-in server reaches stdio-only agents too (through the stdio bridge).
+            unsupportedBy: signIn
+              ? unsupportedBy('http', support).filter((n) =>
+                  unsupportedBy('stdio', support).includes(n),
+                )
+              : unsupportedBy(r.transport, support),
+            ...(signIn ? { signIn } : {}),
+          };
+        }),
+      ),
       mcpJson: await this.mcpJsonFiles(),
       harnesses: enabled.flatMap((d) => {
         const servers = readOnlyServers(d.mcpServers);
@@ -445,6 +481,41 @@ export class McpManager implements vscode.Disposable {
       canWriteWorkspace: this.canWriteWorkspace(),
       settingProblems,
     };
+  }
+
+  /** #388: the sign-in state of a stored entry that signs in (undefined for others and invalid entries). */
+  private async signInOf(
+    scope: McpScope,
+    key: string,
+    stored: unknown,
+    invalid: boolean,
+  ): Promise<McpServerRow['signIn']> {
+    const port = this.deps.signIn;
+    if (!port || invalid) return undefined;
+    const server = port.serverOf(key.trim(), entryIn(stored, key), scope);
+    if (!server) return undefined;
+    const reason = await port.reasonOf(server);
+    return reason ? { signedIn: false, reason } : { signedIn: true };
+  }
+
+  /** #388: Sign In / Sign Out on a row. Workspace entries only in a trusted workspace. */
+  private async signInAction(scope: McpScopeView, key: string, out: boolean): Promise<void> {
+    const port = this.deps.signIn;
+    if (!port) return;
+    if (scope === 'workspace' && !vscode.workspace.isTrusted) {
+      this.post({
+        type: 'error',
+        message: 'Workspace servers can sign in only in a trusted workspace.',
+      });
+      return;
+    }
+    const stored = this.stored(scope);
+    if (typeof stored === 'string') return;
+    const server = port.serverOf(key.trim(), entryIn(stored, key), scope);
+    if (!server) return;
+    if (out) await port.signOut(server);
+    else await port.signIn(server);
+    await this.postState();
   }
 
   /** Each workspace folder's `.mcp.json` with the stored approval of its content (never asks). */
@@ -506,6 +577,10 @@ export class McpManager implements vscode.Disposable {
         return;
       case 'remove':
         await this.remove(msg.scope, msg.name);
+        return;
+      case 'signIn':
+      case 'signOut':
+        await this.signInAction(msg.scope, msg.name, msg.type === 'signOut');
         return;
       case 'openSettingsJson':
         await vscode.commands.executeCommand(

@@ -71,6 +71,8 @@ export interface McpServerRow {
   problems: string[];
   /** Harnesses whose agent does not accept this transport. */
   unsupportedBy: string[];
+  /** #388: a server that signs in with OAuth: whether sessions can get it now, else why not. */
+  signIn?: { signedIn: boolean; reason?: string | undefined } | undefined;
   form: McpFormView;
 }
 
@@ -213,6 +215,8 @@ export type McpManagerWebviewMessage =
   /** `name`: the key exactly as stored (`McpServerRow.key`). */
   | { type: 'setDefault'; scope: McpScopeView; name: string; inDefault: boolean }
   | { type: 'remove'; scope: McpScopeView; name: string }
+  | { type: 'signIn'; scope: McpScopeView; name: string }
+  | { type: 'signOut'; scope: McpScopeView; name: string }
   | { type: 'openSettingsJson'; scope: 'user' | 'workspace' }
   /** Search the enabled marketplaces (`force`: not from the cache). */
   | { type: 'search'; seq: number; query: string; force?: boolean | undefined }
@@ -237,6 +241,8 @@ export interface RenderedMcpManager {
     replacedBy: string;
     problems: string[];
     actions: string[];
+    /** #388: `signed-in`, `needs-sign-in`, or empty for servers without a sign-in. */
+    signIn: string;
   }[];
   mcpJson: { file: string; approval: string; names: string[] }[];
   harnesses: { harnessId: string; names: string[] }[];

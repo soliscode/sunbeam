@@ -774,6 +774,20 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     extensionUri: context.extensionUri,
     log,
     testMode,
+    signIn: {
+      serverOf: (name, entry, scope) => mcpSettings.signInServer(name, entry, scope),
+      reasonOf: (server) => mcpSignIn.tokens.needsSignInReason(server),
+      signIn: (server) => mcpSignIn.signIn(server),
+      signOut: (server) => mcpSignIn.signOut(server),
+      onDidChange: (listener) => {
+        const sub = mcpSignIn.tokens.onDidChange(() => {
+          listener();
+        });
+        return new vscode.Disposable(() => {
+          sub.dispose();
+        });
+      },
+    },
   });
   context.subscriptions.push(mcpManager);
   // #183: account quota per harness; disabled or removed harnesses drop out.

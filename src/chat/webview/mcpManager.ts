@@ -852,6 +852,18 @@ function serverRow(server: McpServerRow): HTMLElement {
         },
       ),
     );
+  // #388: a server with a Client ID signs in with OAuth; sessions get it only when signed in.
+  const signIn = server.signIn;
+  if (signIn)
+    actions.push(
+      signIn.signedIn
+        ? button('Sign Out', `Forget the sign-in to ${server.name}`, 'sign-out', () => {
+            post({ type: 'signOut', scope: server.scope, name: server.key });
+          })
+        : button('Sign In', `Sign in to ${server.name} in your browser`, 'sign-in', () => {
+            post({ type: 'signIn', scope: server.scope, name: server.key });
+          }),
+    );
   actions.push(
     button('Remove', `Remove ${server.name}`, 'remove', () => {
       post({ type: 'remove', scope: server.scope, name: server.key });
@@ -874,6 +886,10 @@ function serverRow(server: McpServerRow): HTMLElement {
       }
     notes.push('Read-only here: workspace servers change only in a trusted workspace.');
   }
+  if (signIn && !signIn.signedIn)
+    notes.push(
+      `Sessions don't get this server until you sign in (${signIn.reason ?? 'needs sign-in'}).`,
+    );
   if (server.removes) notes.push('Removes the user server of this name in this workspace.');
   if (server.replacedBy)
     notes.push(`Not used: the ${server.replacedBy} server of the same name replaces it.`);
@@ -901,6 +917,16 @@ function serverRow(server: McpServerRow): HTMLElement {
               'data-default': String(server.inDefault),
             },
             server.inDefault ? 'Default set' : 'Opt-in',
+          )
+        : null,
+      signIn
+        ? h(
+            'span',
+            {
+              class: `badge${signIn.signedIn ? '' : ' warn'}`,
+              'data-sign-in': signIn.signedIn ? 'signed-in' : 'needs-sign-in',
+            },
+            signIn.signedIn ? 'Signed in' : 'Needs sign-in',
           )
         : null,
       h('span', { class: 'spacer' }),
@@ -1017,6 +1043,7 @@ function report(): void {
         actions: [...el.querySelectorAll<HTMLElement>(':scope > .harness-head button')].map(
           (b) => b.dataset['action'] ?? '',
         ),
+        signIn: el.querySelector<HTMLElement>('[data-sign-in]')?.dataset['signIn'] ?? '',
       };
     }),
     mcpJson: [...mcpJsonList.querySelectorAll<HTMLElement>('[data-mcp-json]')].map((el) => ({
