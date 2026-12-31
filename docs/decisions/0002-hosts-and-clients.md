@@ -132,8 +132,9 @@ permanent: none of them is a shim that goes away once the server exists.
 - **In embedded mode**, as today: the window's own sessions. The dashboard shows the last known state of other
   windows' sessions (the embedded version of a server-only feature, §7).
 - **While the server is unreachable, its sessions show their last known state, read-only** (user decision, #396).
-  The extension keeps, in `workspaceState`, the last snapshot of the server sessions it shows: the records and a
-  transcript bounded like today's cache (`sunbeam.transcript.cacheItems`). They appear as disconnected. Their chats
+  The extension keeps the last snapshot of the server sessions it shows, stored as today's embedded sessions are: the
+  records in `workspaceState`, and the transcripts in the transcript cache files under the workspace storage folder,
+  bounded by `sunbeam.transcript.cacheItems`. They appear as disconnected. Their chats
   open from the cache, and actions that need the server (prompt, cancel, settings, answers) are disabled with
   "Sunbeam Server is unreachable" and Retry / Start Server.
 - **Where a session runs** shows in its tooltip and in Session Info ("Runs in: this window" or "Runs in: Sunbeam
@@ -156,18 +157,31 @@ which keeps everything else equal.
 
 A client declares **roles** in `hello`; the server grants **scopes** (security spec, 0.4, #398). A role is what a
 client can do; a scope is what it is allowed to do. A role without the matching scope is accepted, and the client is
-told which commands it can't use.
+told which commands it can't use. The exception is `ide`, which is not granted at all without a trusted client (below).
 
 | Role | The client... | Needs scope |
 | --- | --- | --- |
 | `viewer` | receives snapshots and events | `read` |
-| `interactive` | is offered permission requests and elicitations, and can answer them | `approve` to answer; `prompt` to prompt, steer and cancel |
-| `ide` | serves editor buffers, diagnostics, `open_file`, selection context and browser tools for the folders in its workspace | `read`; local transports only |
+| `interactive` | is offered permission requests and elicitations, and can answer them | `approve` to answer, change the permission mode or create "always allow" rules; `prompt` to prompt, steer, cancel and change other session settings |
+| `ide` | serves editor buffers, diagnostics, `open_file`, selection context and browser tools for the sessions routed to it | `read`, from a paired or confirmed client (as for `approve`); local transports only |
 | `notifications` | registers a push token for attention events | `read` |
 
-- **IDE routing:** IDE tool calls and buffer-preferring `fs` reads for a session go to an attached `ide` client whose
-  workspace contains the session's working directory. With none attached, those tools answer "no IDE attached"
-  (4.6). The embedded host's `ide` client is always its own window.
+- **Settings and the permission mode:** changing a session's permission mode (ACP `session/set_mode`, or a config
+  option of category `mode`) or creating an "always allow" rule needs `approve`, not `prompt`. Otherwise a client
+  holding only the token could switch a session to a mode that never asks. Other setting changes (model, effort,
+  speed) need `prompt`. The security spec (0.4, #398) lists the commands under each scope.
+- **`ide` needs a trusted client.** An `ide` client receives file reads and tool calls for the agents of the
+  sessions routed to it, so a client with only the token (any same-user process, including an agent) must not get the
+  role: it would be able to feed agents forged file contents. The role is honored only for a client the user has
+  paired or confirmed, the same check as for `approve` (0.4). A client that declares `ide` without that is attached
+  without it, as a `viewer`, and nothing is routed to it.
+- **IDE routing:** IDE tool calls and buffer-preferring `fs` reads for a session go, in this order, to:
+  1. the attached `ide` client with the session's workspace key (§6), normally the window that started it;
+  2. otherwise, an attached `ide` client whose workspace contains the session's working directory.
+
+  Sessions in worktrees outside the workspace folders reach their window through the first rule. With no matching
+  client attached, those tools answer "no IDE attached" (4.6). The embedded host's `ide` client is always its own
+  window.
 - **The embedded host's own client** is the window that runs it: it has every role and every scope. Trust there is
   VS Code's workspace trust, as today.
 - **Clients with these roles:**
@@ -181,7 +195,8 @@ told which commands it can't use.
 
 The server is a product of its own, not a backend of the extension:
 
-1. **Every frontend is a peer** and uses the same public protocol and SDK (§2).
+1. **Every frontend is a peer** and uses the same public protocol (§2): through the TypeScript client SDK, or through
+   a client generated from the protocol's JSON Schema (the JVM client library for the IDE plugins, 3.11).
 2. **The protocol is public and versioned:** JSON-RPC 2.0 through `vscode-jsonrpc`, JSON Schema and generated docs,
    semantic versioning, capability negotiation, and support for at least the previous minor version (0.3, 3.1, 3.6).
 3. **ACP types are reused** for content blocks, tool calls, plans, permission options and config options. Sunbeam
@@ -226,8 +241,9 @@ roadmap §5) covers those machines.
   actions.
 - **The protocol spec (0.3, #397)** defines the workspace key on session creation and in snapshots, the roles in
   `hello`, and the vendor namespace.
-- **The security spec (0.4, #398)** maps the scopes to commands, and covers how a role without its scope is reported
-  and how an `ide` client is limited to local transports.
+- **The security spec (0.4, #398)** maps the scopes to commands (permission-mode changes and "always allow" rules
+  under `approve`), covers how a role without its scope is reported, and specifies the check that grants `ide` (the
+  same paired or confirmed client as `approve`) and how an `ide` client is limited to local transports.
 - **4.1** implements the idle-shutdown rule in §4. **4.5** implements the mode table in §5 and the display rules in
   §6, and takes over #68's acceptance criteria.
 - The overview (D10, §4, §8 Persistence) is updated in 0.7 (#402).
@@ -235,6 +251,6 @@ roadmap §5) covers those machines.
 ## Follow-up
 
 - 0.3 (#397): the workspace key's exact form (paths or URIs, how a renamed or moved workspace is matched).
-- 0.4 (#398): what the user sees when a local client asks for `approve`; how a trusted window registers its folders in
-  the trust registry.
+- 0.4 (#398): what the user sees when a local client asks for `approve` or `ide`, and whether a VS Code window
+  confirmed once stays confirmed across reloads; how a trusted window registers its folders in the trust registry.
 - 4.5 (#68): the retry schedule for an unreachable server, and the exact text of the unreachable states.

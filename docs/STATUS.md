@@ -895,17 +895,22 @@ Branch: `docs/396-hosts-decision`. Second task of epic E0 (#390, roadmap #318). 
 - **User decisions (2026-12-31, recorded on #396):** a window can use the server and its own embedded host at once,
   with the UI merging their sessions; in server mode a window shows the sessions started from its workspace (a
   workspace key on each session), the dashboard shows all; while the server is unreachable its sessions show their
-  last known state, read-only, from a snapshot kept in `workspaceState`.
+  last known state, read-only, from a snapshot stored like today's sessions (records in `workspaceState`,
+  transcripts in the transcript cache files).
 - **Decided in the record (small choices):** working names for the core interfaces (`SessionPersistence`,
   `ConfigSource`, `SecretStore`, `TrustPolicy`, `FileAccess`, `GitProvider`, `IdeBridge`, `ProcessHost`, `LogSink`);
   the embedded host is created only when needed in server mode; a server started on demand exits when idle (no
   clients, turns, pending interactions or queued prompts), one supervised by the desktop app does not; a role without
-  its scope is accepted and the client is told what it cannot use; "Runs in" shows in the tooltip and Session Info only
-  when a window uses both hosts; in remote windows (Remote-SSH, WSL, containers) the hosts run on the remote machine.
+  its scope is accepted and the client is told what it cannot use, except `ide`, which needs a paired or confirmed
+  client like `approve` (a token-only process could otherwise feed agents forged file contents); IDE calls go first to
+  the `ide` client with the session's workspace key, then by folder, so worktree sessions outside the workspace reach
+  their window; permission-mode changes and "always allow" rules need `approve`; "Runs in" shows in the tooltip and
+  Session Info only when a window uses both hosts; in remote windows (Remote-SSH, WSL, containers) the hosts run on
+  the remote machine.
 - **Rejected:** the embedded host as a child process (settings, secrets, trust, Git API and buffers would cross a
   process boundary); kept for the JVM IDE plugins only (4.13).
-- **Follow-up** (listed in the record): the workspace key's exact form (0.3, #397); local `approve` confirmation and
-  folder registration (0.4, #398); the retry schedule and texts for an unreachable server (4.5, #68).
+- **Follow-up** (listed in the record): the workspace key's exact form (0.3, #397); local `approve` and `ide`
+  confirmation and folder registration (0.4, #398); the retry schedule and texts for an unreachable server (4.5, #68).
 
 ## #395 — Decision record: monorepo layout, release and versioning model (roadmap 0.1) ✅
 
