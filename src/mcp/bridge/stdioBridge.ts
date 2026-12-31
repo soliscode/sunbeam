@@ -7,7 +7,8 @@
  * stdio ↔ loopback HTTP relay for the built-in Sunbeam MCP server (#66), bundled as `dist/mcpBridge.js`. Agents
  * that accept only stdio MCP servers launch it (with VS Code's own runtime, `ELECTRON_RUN_AS_NODE=1`); it reads
  * newline-delimited JSON-RPC on stdin, POSTs each message to `SUNBEAM_MCP_URL` with `SUNBEAM_MCP_TOKEN`, and
- * writes every JSON-RPC message of the reply (JSON or SSE) to stdout. Stand-alone: no VS Code API, no imports
+ * writes every JSON-RPC message of the reply (JSON or SSE) to stdout. Also relays to remote servers through the OAuth
+ * relay (#388): it keeps the `Mcp-Session-Id` a server hands out. Stand-alone: no VS Code API, no imports
  * from the extension, so it stays small.
  */
 import { createInterface } from 'node:readline';
@@ -101,6 +102,8 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
   // 2025-era clients negotiate a version in `initialize`; later HTTP requests must name it in a header. Modern
   // (2026-07-28) clients name it in every request instead (`mcpHeaders`).
   let protocolVersion: string | undefined;
+  // #388: a remote server reached through the OAuth relay may keep an MCP session (2025-era Streamable HTTP).
+  let sessionId: string | undefined;
   const pending = new Set<Promise<void>>();
 
   const relay = async (line: string): Promise<void> => {
@@ -139,9 +142,11 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
           accept: 'application/json, text/event-stream',
           authorization: `Bearer ${o.token}`,
           ...mcpHeaders(message, protocolVersion),
+          ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
         },
         body: line,
       });
+      sessionId = res.headers.get('mcp-session-id') ?? sessionId;
       const type = res.headers.get('content-type') ?? '';
       const text = await res.text();
       let replies: unknown[] = [];
@@ -153,6 +158,9 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
       if (!replies.length && isRequest && !res.ok)
         replies = [errorReply(id, `Sunbeam MCP: HTTP ${res.status} ${text.slice(0, 200)}`.trim())];
       for (const r of replies) {
+        // #388: the relay answers a refusal with `id: null` (it does not parse requests); give it the request's id.
+        const reply = asObject(r);
+        if (isRequest && reply?.['id'] === null && reply['error'] !== undefined) reply['id'] = id;
         if (message['method'] === 'initialize') {
           const v = ((r as Json)['result'] as Json | undefined)?.['protocolVersion'];
           if (typeof v === 'string') protocolVersion = v;

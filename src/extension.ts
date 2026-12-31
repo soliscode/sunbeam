@@ -36,6 +36,8 @@ import { VscodeDelegation } from './mcp/delegation/VscodeDelegation';
 import { VscodeConfigControl } from './mcp/config/VscodeConfigControl';
 import { VscodeUiControl } from './mcp/ui/VscodeUiControl';
 import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
+import { OAuthMcpHost } from './mcp/oauth/OAuthMcpHost';
+import { VscodeMcpSignIn } from './mcp/oauth/VscodeMcpSignIn';
 import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
 import { RecordPersistence, TranscriptCache } from './model/persistence';
 import { QueuePersistence } from './model/queuePersistence';
@@ -282,6 +284,24 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const ideContext = new VscodeIdeContext();
   const loopback = new LoopbackMcpServer(log);
   context.subscriptions.push(ideContext, { dispose: () => void loopback.dispose() });
+  // How agents that take only stdio reach a loopback route: VS Code's own runtime running the bridge.
+  const mcpBridge = {
+    command: process.execPath,
+    args: [context.asAbsolutePath('dist/mcpBridge.js')],
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+  };
+  // #388: MCP servers that sign in with OAuth: tokens in SecretStorage, sessions reach them through a relay.
+  const mcpSignIn = new VscodeMcpSignIn(context.secrets, log);
+  const oauthMcp = new OAuthMcpHost({
+    tokens: mcpSignIn.tokens,
+    loopback,
+    bridge: mcpBridge,
+    onNeedsSignIn: (server, reason, when) => {
+      mcpSignIn.notifyNeedsSignIn(server, reason, when);
+    },
+    logger: log,
+  });
+  context.subscriptions.push(mcpSignIn);
   // #158: the UI control tools reach the views, which are created below.
   const late: {
     uiControl?: UiControlPort;
@@ -340,11 +360,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     delegationWaitMs: () =>
       Math.max(1, settings().get<number>('delegation.waitSeconds', 45)) * 1000,
     loopback,
-    bridge: {
-      command: process.execPath,
-      args: [context.asAbsolutePath('dist/mcpBridge.js')],
-      env: { ELECTRON_RUN_AS_NODE: '1' },
-    },
+    bridge: mcpBridge,
     version,
     logger: log,
   });
@@ -372,6 +388,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     onMcpServersSkipped: (harnessId, skipped) => {
       mcpSettings.skipped(harnessId, skipped);
     },
+    oauthMcp: (connection, servers) => oauthMcp.attach(connection, servers),
     builtinMcp: (connection, roots, session) => builtinMcp.attach(connection, roots, session),
   });
   const temps = new TemporarySessions({
