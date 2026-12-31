@@ -29,6 +29,8 @@ export class VscodeMcpSignIn implements vscode.Disposable {
   /** Servers already announced as needing a sign-in (by token key). */
   private readonly announced = new Set<string>();
   private readonly subscriptions: vscode.Disposable[] = [];
+  /** Tests: a browser stand-in and a free port instead of `openExternal` and 29170. */
+  testHooks: { openBrowser?: (url: string) => Promise<boolean>; port?: number } = {};
 
   constructor(
     secrets: vscode.SecretStorage,
@@ -79,7 +81,10 @@ export class VscodeMcpSignIn implements vscode.Disposable {
             {
               tokens: this.tokens,
               fetchFn,
-              openBrowser: (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)),
+              openBrowser: (url) =>
+                this.testHooks.openBrowser?.(url) ??
+                vscode.env.openExternal(vscode.Uri.parse(url, true)),
+              ...(this.testHooks.port !== undefined ? { port: this.testHooks.port } : {}),
               report: (message) => {
                 progress.report({ message });
               },

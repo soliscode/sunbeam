@@ -135,6 +135,8 @@ export interface SunbeamApi {
   harnessProbes: HarnessProbes;
   /** #159: managed MCP servers (kept in `globalState`). */
   managedMcpServers: ManagedMcpServers;
+  /** #388: MCP sign-ins (tests set its browser and port). */
+  mcpSignIn: VscodeMcpSignIn;
   /** #71: `@browser` attachments and Share Browser Page with Session. */
   browserCommands: BrowserCommands;
   /** #71: which browser pages belong to which session. */
@@ -1007,6 +1009,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     attention,
     harnessProbes,
     managedMcpServers,
+    mcpSignIn,
     workspaceState: context.workspaceState,
     log,
     errors,
