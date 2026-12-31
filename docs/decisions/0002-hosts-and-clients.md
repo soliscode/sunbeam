@@ -1,0 +1,240 @@
+# 0002: Headless core with embedded and server hosts
+
+- **Status:** Accepted, 2026-12-31
+- **Issue:** #396 (roadmap task 0.2)
+- **Roadmap:** #318, sections 3.1 to 3.4 and 3.11; decisions "agreed in discussion" in section 10
+- **Replaces:** overview decision D10's deferral of an "out-of-process agent host" (the overview is updated in 0.7,
+  #402). Takes over the design notes of #68.
+
+## Context
+
+Today the extension is the session manager. It starts the agents as subprocesses of the VS Code extension host, keeps
+sessions in `SessionStore` and `SessionService`, and stores records in `workspaceState`. When the window reloads or
+VS Code quits, `deactivate()` stops every agent, and the next window resumes the sessions through `session/resume` or
+`session/load`. A running turn is lost.
+
+The roadmap adds a per-user server, `sunbeamd`, that owns sessions so they survive reloads and exits, and that phones,
+a CLI and third-party clients can connect to. Users who never install the server must keep everything they have
+today, and the extension must not turn into two products: one that talks to agents directly and one that talks to a
+server.
+
+Much of the code is already separate from VS Code. `src/model/` has no `vscode` imports at all. In `src/acp/` only
+`ConnectionManager.ts`, `QuickPickInteractionBroker.ts`, `VscodeFileAccess.ts` and `authentication.ts` import
+`vscode`. Several seams already exist: the `InteractionBroker` and file-access interfaces, and the `Vscode*`
+adapters behind the MCP tools.
+
+## Decision
+
+### 1. One headless core, two hosts
+
+The **core** (`packages/core`, record 0001) holds everything that isn't UI:
+
+- ACP connections and the v1/v2 protocol adapters.
+- `SessionStore` and `SessionService`.
+- The client handlers: `fs/*`, `terminal/*`, permissions, elicitations, `mcp/message`.
+- Harness registry and launch specs.
+- Worktrees, modified-file tracking and git-derived state.
+- Attention state.
+- The prompt library and the prompt queue.
+- Delegation, temporary sessions, quota, transcript search and turn summaries.
+- The core-hosted tools of the Sunbeam MCP server (config, delegation, prompts; task 2.4).
+- The **protocol host** that serves all of this to clients (3.3).
+
+The core has no `vscode` imports, enforced by the architecture check (2.1).
+
+Two **hosts** run the same core:
+
+- **Embedded host:** the core runs inside the VS Code extension host, as today. It lives as long as the window, and
+  its agents stop on reload and are resumed. This is a **permanent, first-class mode**, not a fallback: it is all a
+  Marketplace-only user ever needs.
+- **Server host (`sunbeamd`):** the core runs in a per-user process that outlives windows and VS Code.
+
+Neither host has features of its own in the core. Everything that differs between them is behind an interface (§3)
+with one implementation per host.
+
+### 2. The extension is an ordinary client
+
+- **The extension UI talks only to the client SDK**, over the in-memory transport in embedded mode and over a
+  socket, named pipe or WebSocket in server mode. Only the transport differs; the UI code is the same in both modes.
+- **Architecture rule (3.5):** UI code in `apps/vscode` must not import the core. Only the embedded-host bootstrap
+  may.
+- **No private channel.** If the extension needs something from the core, it goes into the public protocol, which
+  is open to every other client. Experimental additions use the protocol's vendor namespace (`_meta`, `_x.*`; the
+  protocol spec in 0.3, #397, defines it) until they are stable.
+- **No shortcuts in memory.** The in-memory transport passes objects without JSON encoding, for speed. A test-only
+  setting forces full encode/decode, so the tests catch data that wouldn't survive a real transport.
+
+### 3. One interface per concern, a permanent implementation per host
+
+| Concern | Core interface (working name) | Embedded host | Server host | Task |
+| --- | --- | --- | --- | --- |
+| Session records, transcripts | `SessionPersistence` | `workspaceState` / `globalState` and the transcript cache files | SQLite (O8) | 2.2, 4.2 |
+| Prompt queue (owned by the core, #316) | part of `SessionPersistence` | `workspaceState` | SQLite, shown to every client | 2.3, 4.2 |
+| Pending interactions (permissions, elicitations) | core-owned; saved through `SessionPersistence` | delivered to the extension over the in-memory transport | delivered to every `interactive` client | 2.2, 3.3 |
+| Config catalogs (harnesses, presets, MCP servers, prompts) | `ConfigSource` | VS Code settings (keeps Settings Sync and `settings.json`) | server config store, imported from VS Code settings on first connect | 2.5, 4.11 (0.5) |
+| Managed settings | a read-only layer inside `ConfigSource` | managed file over VS Code settings | managed file over the server store | (0.5) |
+| Secrets, remembered sign-in methods | `SecretStore` | VS Code `SecretStorage` | OS keychain (Keychain, Credential Manager, libsecret) | 2.2 |
+| Trust | `TrustPolicy` | VS Code workspace trust | server trust registry; a trusted window registers its folders | 4.4 (0.4) |
+| File access (`fs/*`, buffer-preferring reads) | `FileAccess` | `vscode.workspace.fs` and open editor buffers | Node `fs`; buffers from an attached `ide` client | 2.2, 4.6 |
+| Git | `GitProvider` | built-in Git extension API | git CLI | 2.2 |
+| IDE tools (`ide/`, `browser/`, `ui/`), editor buffers | `IdeBridge` | direct in-process calls | routed to an attached `ide` client | 2.4, 4.6 |
+| Agent processes and their environment | `ProcessHost` | child processes of the extension host, with its environment | process groups / Job Objects, login-shell environment, keep-awake | 4.3 |
+| Logs, ACP traffic log | `LogSink` | Output channels | log files, readable by clients | 2.2 |
+
+The names are working names; the tasks that introduce the interfaces may change them. Each implementation is
+permanent: none of them is a shim that goes away once the server exists.
+
+### 4. Lifetime
+
+- **Embedded:** as today. The core starts with the window, stops its agents on reload or exit, and resumes the
+  sessions afterwards (`session/resume` / `session/load`).
+- **Server:** per OS user, one instance (lockfile, 4.1). It survives window reloads and VS Code exits.
+  - **Started on demand by a client** (the extension in `auto` or `required`): the server exits after it has been idle
+    for a while, meaning no attached clients, no running turns, no pending interactions and no queued prompts. The
+    timeout is configurable (4.1). Pending approvals keep it alive, because they wait with no time limit (protocol
+    spec, 0.3).
+  - **Supervised by the desktop app or a service unit** (E5, E8): no idle shutdown.
+  - **Crash, restart, update:** sessions reopen idle, interrupted work is marked, and updates wait for idle (roadmap
+    §3.3; specified in 0.3, built in 4.2, 4.12 and 5.8).
+
+### 5. Mode selection: `sunbeam.server.mode`, default `auto`
+
+| Mode | Server installed and compatible | Server not installed | Installed but incompatible |
+| --- | --- | --- | --- |
+| `off` | not used; embedded host | embedded host | embedded host |
+| `auto` (default) | start it if not running, attach; server mode | embedded host and a one-time "Install Sunbeam Server" hint | embedded host and an "Update Sunbeam Server" prompt |
+| `required` | server mode | error with an install action | error with an update action |
+
+- **First connect** to a server offers to import the VS Code catalogs (0.5, 4.11).
+- **A window can use both hosts at once** (user decision, #396). The client side holds up to two connections, one to
+  the server and one to the window's own embedded host, and the UI merges their sessions. Every session is known by
+  its host and its session ID, and every action goes to the host that owns the session. The embedded host is created
+  only when it's needed: in `off` mode, in `auto` without a usable server, when the server is unreachable, for
+  moves (4.10) and for recovery (4.12).
+- **Where new sessions go:** to the server whenever it is reachable in `auto` or `required`. To the embedded host in
+  `off`, and in `auto` while the server is not installed, incompatible or unreachable.
+- **Server unreachable** (`auto`): its sessions show as disconnected and **the embedded host never starts a copy of
+  them**. It only takes new sessions. The extension keeps retrying. When the server is back, its sessions reattach
+  (resume within a run, or a fresh snapshot after a restart). Sessions created in the embedded host meanwhile stay
+  there until the user moves them (4.10).
+- **Server unreachable** (`required`): no new sessions; an error with Retry and Start Server.
+- **Server gone for good:** once its agents are confirmed stopped, the user can open its sessions in embedded mode
+  (4.12).
+
+### 6. What a window shows
+
+- **In server mode, a window shows the sessions started from its workspace** (user decision, #396). When the
+  extension creates a session, it gives the server a workspace key: the workspace file if there is one, otherwise
+  the window's folders. The protocol spec (0.3) defines the key. The session keeps that key, so a session in a
+  worktree outside the workspace folders still shows in the window that started it, as with `workspaceState` today.
+- **The dashboard across workspaces** (#75, 4.8) shows every session of the server, with an action to open the
+  workspace a session belongs to.
+- **In embedded mode**, as today: the window's own sessions. The dashboard shows the last known state of other
+  windows' sessions (the embedded version of a server-only feature, §7).
+- **While the server is unreachable, its sessions show their last known state, read-only** (user decision, #396).
+  The extension keeps, in `workspaceState`, the last snapshot of the server sessions it shows: the records and a
+  transcript bounded like today's cache (`sunbeam.transcript.cacheItems`). They appear as disconnected. Their chats
+  open from the cache, and actions that need the server (prompt, cancel, settings, answers) are disabled with
+  "Sunbeam Server is unreachable" and Retry / Start Server.
+- **Where a session runs** shows in its tooltip and in Session Info ("Runs in: this window" or "Runs in: Sunbeam
+  Server") whenever the window uses both hosts. Rows add no marker when only one host is in use.
+
+### 7. Parity rule and server-only features
+
+Every feature works in both modes, except for this list of server-only features:
+
+- Sessions survive a window reload and a VS Code exit (#68).
+- A live dashboard across windows (#75). Embedded mode keeps a "last known state" version.
+- Remote access, the mobile apps and third-party clients.
+- Headless service mode (8.1).
+
+In embedded mode these features show as unavailable, with an "Install Sunbeam Server" action. Adding a feature to
+the list needs a new decision record. The conformance suite and the integration tests run against both hosts (3.7),
+which keeps everything else equal.
+
+### 8. Clients: roles and capabilities
+
+A client declares **roles** in `hello`; the server grants **scopes** (security spec, 0.4, #398). A role is what a
+client can do; a scope is what it is allowed to do. A role without the matching scope is accepted, and the client is
+told which commands it can't use.
+
+| Role | The client... | Needs scope |
+| --- | --- | --- |
+| `viewer` | receives snapshots and events | `read` |
+| `interactive` | is offered permission requests and elicitations, and can answer them | `approve` to answer; `prompt` to prompt, steer and cancel |
+| `ide` | serves editor buffers, diagnostics, `open_file`, selection context and browser tools for the folders in its workspace | `read`; local transports only |
+| `notifications` | registers a push token for attention events | `read` |
+
+- **IDE routing:** IDE tool calls and buffer-preferring `fs` reads for a session go to an attached `ide` client whose
+  workspace contains the session's working directory. With none attached, those tools answer "no IDE attached"
+  (4.6). The embedded host's `ide` client is always its own window.
+- **The embedded host's own client** is the window that runs it: it has every role and every scope. Trust there is
+  VS Code's workspace trust, as today.
+- **Clients with these roles:**
+  - The VS Code extension: `ide`, `interactive`, `viewer`.
+  - The mobile apps: `interactive`, `notifications`, `viewer`.
+  - The CLI and the web test client: `interactive`, `viewer`.
+  - The IntelliJ IDEA and Eclipse plugins (3.11): `ide`, `interactive`, `viewer`. Without an installed server they
+    start `sunbeamd --private --stdio` (4.13), their equivalent of the embedded host.
+
+### 9. Server independence
+
+The server is a product of its own, not a backend of the extension:
+
+1. **Every frontend is a peer** and uses the same public protocol and SDK (§2).
+2. **The protocol is public and versioned:** JSON-RPC 2.0 through `vscode-jsonrpc`, JSON Schema and generated docs,
+   semantic versioning, capability negotiation, and support for at least the previous minor version (0.3, 3.1, 3.6).
+3. **ACP types are reused** for content blocks, tool calls, plans, permission options and config options. Sunbeam
+   adds multi-session management, derived state, catalogs, trust and devices.
+4. **Diffs are data:** the server serves merge-base contents and patches. VS Code keeps its native diff editor
+   (`sunbeam-edit:` documents read from the server), and other clients render the same data (4.7).
+5. **Third-party clients prove it from day one:** the `sunbeam` CLI (4.9) and the web test client (6.6) use only the
+   public SDK, and the conformance suite (3.4) runs against both hosts.
+
+### 10. Remote development windows
+
+A host runs where the extension host runs. In a Remote-SSH, WSL, dev container or Codespaces window the extension
+runs on the remote machine, so its embedded host and the server it looks for are there too. A server installed on
+the user's laptop is not used by such a window. The server artifact without the desktop app (`sunbeam-server`,
+roadmap §5) covers those machines.
+
+## Alternatives considered
+
+- **Server only, no embedded host.** Rejected: users who install only from the Marketplace would lose everything, and
+  the server would become a required install for a VS Code extension.
+- **Embedded host as a temporary fallback.** Rejected: it would rot. A permanent mode keeps its tests and its users.
+- **Two code paths in the extension**, one direct and one through the server. Rejected: every feature would be built
+  twice and drift; a single client over two transports keeps one path.
+- **The embedded host in a child process** (a private `sunbeamd`, as the IDE plugins do). Rejected for VS Code:
+  settings, secrets, workspace trust, the Git API and editor buffers would all cross a process boundary, with no
+  benefit over today's in-process core. Agents already run in their own processes, so a crash in one doesn't take
+  the core down. The JVM plugins use a child process only because they can't load the TypeScript core.
+- **One host per window** (no mixing). Rejected (user decision, #396): work would stop whenever the server is
+  unreachable, and moving and recovering sessions (4.10, 4.12) would need a separate switch.
+- **Sessions shown by folder** (working directory inside the window's folders) or **every session in every window.**
+  Rejected (user decision, #396): sessions in worktrees next to the repository, the default worktree location, would
+  disappear from the window that started them, or every window would be cluttered.
+- **A placeholder row for an unreachable server** instead of the last known state. Rejected (user decision, #396):
+  the user would lose sight of what was running.
+
+## Consequences
+
+- **E2 (core extraction)** introduces the interfaces in §3 with their VS Code implementations. The current seams
+  (`InteractionBroker`, `VscodeFileAccess`, the `Vscode*` MCP adapters) are the starting points.
+- **The client SDK (3.2) and the extension (3.5, 4.5)** handle two connections at once: sessions keyed by host, the
+  merged session list, actions routed by host, the last-known cache for server sessions, and the Retry / Start Server
+  actions.
+- **The protocol spec (0.3, #397)** defines the workspace key on session creation and in snapshots, the roles in
+  `hello`, and the vendor namespace.
+- **The security spec (0.4, #398)** maps the scopes to commands, and covers how a role without its scope is reported
+  and how an `ide` client is limited to local transports.
+- **4.1** implements the idle-shutdown rule in §4. **4.5** implements the mode table in §5 and the display rules in
+  §6, and takes over #68's acceptance criteria.
+- The overview (D10, §4, §8 Persistence) is updated in 0.7 (#402).
+
+## Follow-up
+
+- 0.3 (#397): the workspace key's exact form (paths or URIs, how a renamed or moved workspace is matched).
+- 0.4 (#398): what the user sees when a local client asks for `approve`; how a trusted window registers its folders in
+  the trust registry.
+- 4.5 (#68): the retry schedule for an unreachable server, and the exact text of the unreachable states.

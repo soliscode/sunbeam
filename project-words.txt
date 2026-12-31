@@ -118,3 +118,4 @@ noninteractive
 sunbeamd
 Tauri
 winget
+libsecret

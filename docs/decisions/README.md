@@ -10,6 +10,7 @@ gets a new record that names the one it replaces, and the old record's status be
 | Record | Title | Status | Issue |
 | --- | --- | --- | --- |
 | [0001](0001-monorepo-and-releases.md) | Monorepo layout, release and versioning model | Accepted | #395 |
+| [0002](0002-hosts-and-clients.md) | Headless core with embedded and server hosts | Accepted | #396 |
 
 ## Format
 

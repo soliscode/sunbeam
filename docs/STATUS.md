@@ -886,6 +886,27 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #396 — Decision record: headless core with embedded and server hosts (roadmap 0.2) ✅
+
+Branch: `docs/396-hosts-decision`. Second task of epic E0 (#390, roadmap #318). Adds record
+[0002](decisions/0002-hosts-and-clients.md); no code changes. It replaces D10's deferral of an out-of-process host
+(the overview is updated in 0.7, #402) and takes over the design notes of #68.
+
+- **User decisions (2026-12-31, recorded on #396):** a window can use the server and its own embedded host at once,
+  with the UI merging their sessions; in server mode a window shows the sessions started from its workspace (a
+  workspace key on each session), the dashboard shows all; while the server is unreachable its sessions show their
+  last known state, read-only, from a snapshot kept in `workspaceState`.
+- **Decided in the record (small choices):** working names for the core interfaces (`SessionPersistence`,
+  `ConfigSource`, `SecretStore`, `TrustPolicy`, `FileAccess`, `GitProvider`, `IdeBridge`, `ProcessHost`, `LogSink`);
+  the embedded host is created only when needed in server mode; a server started on demand exits when idle (no
+  clients, turns, pending interactions or queued prompts), one supervised by the desktop app does not; a role without
+  its scope is accepted and the client is told what it cannot use; "Runs in" shows in the tooltip and Session Info only
+  when a window uses both hosts; in remote windows (Remote-SSH, WSL, containers) the hosts run on the remote machine.
+- **Rejected:** the embedded host as a child process (settings, secrets, trust, Git API and buffers would cross a
+  process boundary); kept for the JVM IDE plugins only (4.13).
+- **Follow-up** (listed in the record): the workspace key's exact form (0.3, #397); local `approve` confirmation and
+  folder registration (0.4, #398); the retry schedule and texts for an unreachable server (4.5, #68).
+
 ## #395 — Decision record: monorepo layout, release and versioning model (roadmap 0.1) ✅
 
 Branch: `docs/395-monorepo-decision`. First task of the approved roadmap #318 (epic E0, #390). Adds
