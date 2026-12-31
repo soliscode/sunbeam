@@ -17,7 +17,7 @@ import {
   shownValue,
   textProblems,
 } from './config/configSecrets';
-import { type McpServerEntry, parseMcpServers } from './mcpServers';
+import { type McpServerEntry, parseMcpServers, SCOPE_TOKEN } from './mcpServers';
 
 export type McpScope = 'user' | 'workspace' | 'managed';
 /** The transports a configured server can have (`acp` is only the built-in server's). */
@@ -47,6 +47,10 @@ export interface McpServerForm {
   env: McpPair[];
   url: string;
   headers: McpPair[];
+  /** #388: http only; set = the server signs in with OAuth. */
+  clientId: string;
+  /** #388: scopes to request, separated by spaces or commas. */
+  scopes: string;
   /** In the default set. */
   inDefault: boolean;
 }
@@ -59,8 +63,15 @@ export const EMPTY_SERVER_FORM: McpServerForm = {
   env: [],
   url: '',
   headers: [],
+  clientId: '',
+  scopes: '',
   inDefault: true,
 };
+
+/** #388: the scopes field as a list (spaces or commas between, duplicates dropped). */
+export function scopeList(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+}
 
 const pairs = (v: unknown): McpPair[] =>
   isRecord(v)
@@ -90,7 +101,19 @@ export function formFromEntry(name: string, raw: unknown): McpServerForm {
     env: pairs(raw['env']),
     url: typeof raw['url'] === 'string' ? raw['url'] : '',
     headers: pairs(raw['headers']),
+    ...oauthFields(raw['oauth']),
     inDefault: raw['default'] !== false,
+  };
+}
+
+function oauthFields(raw: unknown): { clientId: string; scopes: string } {
+  if (!isRecord(raw)) return { clientId: '', scopes: '' };
+  const scopes = Array.isArray(raw['scopes'])
+    ? raw['scopes'].filter((s): s is string => typeof s === 'string')
+    : [];
+  return {
+    clientId: typeof raw['clientId'] === 'string' ? raw['clientId'] : '',
+    scopes: scopes.join(' '),
   };
 }
 
@@ -99,7 +122,8 @@ const toMap = (rows: readonly McpPair[]): Record<string, string> =>
 
 /**
  * The entry a form saves: the fields of its transport only (`type` is written for http and sse; stdio is the
- * default), `default: false` when out of the default set. Empty `args`, `env` and `headers` are left out.
+ * default), `default: false` when out of the default set. Empty `args`, `env` and `headers` are left out, and so is
+ * `oauth` without a client ID (#388).
  */
 export function entryFromForm(form: McpServerForm): Record<string, unknown> {
   const out: Record<string, unknown> =
@@ -113,6 +137,9 @@ export function entryFromForm(form: McpServerForm): Record<string, unknown> {
           type: form.transport,
           url: form.url.trim(),
           ...(form.headers.length ? { headers: toMap(form.headers) } : {}),
+          ...(form.transport === 'http' && form.clientId.trim()
+            ? { oauth: { clientId: form.clientId.trim(), scopes: scopeList(form.scopes) } }
+            : {}),
         };
   if (!form.inDefault) out['default'] = false;
   return out;
@@ -175,6 +202,19 @@ function pairProblems(label: string, rows: readonly McpPair[], valid: RegExp): s
   return problems;
 }
 
+/** #388: why the sign-in fields cannot be saved. */
+function oauthProblems(form: McpServerForm): string[] {
+  const clientId = form.clientId.trim();
+  if (!clientId) return form.scopes.trim() ? ['Scopes need a Client ID.'] : [];
+  if (form.transport !== 'http') return ['Only http servers can sign in with a Client ID.'];
+  const problems: string[] = [];
+  if (!/^[\x21-\x7e]+$/.test(clientId))
+    problems.push('The Client ID must not contain spaces or non-ASCII characters.');
+  const bad = scopeList(form.scopes).filter((s) => !SCOPE_TOKEN.test(s));
+  if (bad.length) problems.push(`Scopes: not valid: ${bad.join(', ')}.`);
+  return problems;
+}
+
 /** Why a form cannot be saved (empty when it can). */
 export function formProblems(form: McpServerForm, check: FormCheck): string[] {
   const name = form.name.trim();
@@ -205,6 +245,7 @@ export function formProblems(form: McpServerForm, check: FormCheck): string[] {
     if (!url) problems.push(`An ${form.transport} server needs a URL.`);
     else problems.push(...urlProblems(url));
     problems.push(...pairProblems('Headers', form.headers, HEADER_NAME));
+    problems.push(...oauthProblems(form));
     problems.push(
       ...textProblems(`${at} url`, url, check.before === undefined ? undefined : before.url.trim()),
       ...mapProblems(
@@ -281,7 +322,10 @@ function serverSummary(e: McpServerEntry): string {
   }
   const headers = Object.keys(e.headers);
   const url = shownValue('url', shownUrl(e.url));
-  return headers.length ? `${url} · headers: ${headers.join(', ')}` : url;
+  const parts = [url];
+  if (headers.length) parts.push(`headers: ${headers.join(', ')}`);
+  if (e.oauth) parts.push('OAuth sign-in');
+  return parts.join(' · ');
 }
 
 /** One configured user, workspace or managed server. */

@@ -21,7 +21,33 @@ export interface McpFormView {
   env: { name: string; value: string }[];
   url: string;
   headers: { name: string; value: string }[];
+  /** #388: http only; set = the server signs in with OAuth. */
+  clientId: string;
+  /** #388: scopes to request, separated by spaces or commas. */
+  scopes: string;
   inDefault: boolean;
+}
+
+/** #388: the Slack MCP server's URL host, whose form gets the read + post scopes prefilled. */
+const SLACK_MCP_HOST = 'mcp.slack.com';
+/** #388: Slack user scopes to read channels and threads and post messages (user decision). */
+export const SLACK_READ_POST_SCOPES = [
+  'channels:history',
+  'groups:history',
+  'mpim:history',
+  'im:history',
+  'chat:write',
+  'users:read',
+  'channels:read',
+] as const;
+
+/** #388: scopes to prefill for a server URL (Slack's read + post set; empty for others). */
+export function suggestedScopes(url: string): string {
+  try {
+    return new URL(url.trim()).hostname === SLACK_MCP_HOST ? SLACK_READ_POST_SCOPES.join(' ') : '';
+  } catch {
+    return '';
+  }
 }
 
 /** One user, workspace or managed server. */

@@ -1796,6 +1796,27 @@
                             "type": "string"
                           },
                           "description": "http/sse: request headers, e.g. `Authorization: Bearer ${env:GITHUB_TOKEN}`. Values are redacted in the protocol log."
+                        },
+                        "oauth": {
+                          "type": "object",
+                          "properties": {
+                            "clientId": {
+                              "type": "string",
+                              "description": "The OAuth client ID of the app registered with the server (for Slack: your Slack app's Client ID). Not a secret."
+                            },
+                            "scopes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Scopes to request at sign-in, e.g. Slack user scopes."
+                            }
+                          },
+                          "required": [
+                            "clientId"
+                          ],
+                          "additionalProperties": false,
+                          "markdownDescription": "http: sign in with OAuth (PKCE, no client secret; #388). Sunbeam signs in in the browser (redirect URL `http://localhost:29170/callback`), keeps the tokens in VS Code secret storage and passes the server to sessions through a local relay that adds the token. Sessions get the server only after **Sign In** in Manage MCP Servers."
                         }
                       }
                     },
@@ -1869,6 +1890,27 @@
                     "type": "boolean",
                     "default": true,
                     "markdownDescription": "In the default set: sessions whose preset and New Session use **Default** get this server. `false`: only sessions that list it in a **Custom** list get it."
+                  },
+                  "oauth": {
+                    "type": "object",
+                    "properties": {
+                      "clientId": {
+                        "type": "string",
+                        "description": "The OAuth client ID of the app registered with the server (for Slack: your Slack app's Client ID). Not a secret."
+                      },
+                      "scopes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Scopes to request at sign-in, e.g. Slack user scopes."
+                      }
+                    },
+                    "required": [
+                      "clientId"
+                    ],
+                    "additionalProperties": false,
+                    "markdownDescription": "http: sign in with OAuth (PKCE, no client secret; #388). Sunbeam signs in in the browser (redirect URL `http://localhost:29170/callback`), keeps the tokens in VS Code secret storage and passes the server to sessions through a local relay that adds the token. Sessions get the server only after **Sign In** in Manage MCP Servers."
                   }
                 }
               },

@@ -42,8 +42,8 @@ export function managedServerProblems(name: string, entry: unknown): string[] {
 }
 
 /**
- * The entry as stored: only the fields the parser understood (`type`, `command`/`args`/`env` or `url`/`headers`,
- * `default: false` when out of the default set). Unknown fields never reach `globalState`, so nothing unchecked (for
+ * The entry as stored: only the fields the parser understood (`type`, `command`/`args`/`env` or `url`/`headers`/
+ * `oauth`, `default: false` when out of the default set). Unknown fields never reach `globalState`, so nothing unchecked (for
  * example an `env` on an http entry) can hold a secret literal (review finding on #159).
  */
 function storedEntry(name: string, entry: unknown): Record<string, unknown> {
@@ -54,7 +54,14 @@ function storedEntry(name: string, entry: unknown): Record<string, unknown> {
   const out: Record<string, unknown> =
     parsed.transport === 'stdio'
       ? { type: 'stdio', command: parsed.command, args: parsed.args, env: parsed.env }
-      : { type: parsed.transport, url: parsed.url, headers: parsed.headers };
+      : {
+          type: parsed.transport,
+          url: parsed.url,
+          headers: parsed.headers,
+          ...(parsed.oauth
+            ? { oauth: { clientId: parsed.oauth.clientId, scopes: parsed.oauth.scopes } }
+            : {}),
+        };
   if (!parsed.inDefault) out['default'] = false;
   return out;
 }

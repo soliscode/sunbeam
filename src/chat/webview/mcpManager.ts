@@ -26,6 +26,7 @@ import {
   type McpScopeView,
   type McpServerRow,
   type RenderedMcpManager,
+  suggestedScopes,
 } from './mcpManagerProtocol';
 
 interface VsCodeApi {
@@ -63,6 +64,8 @@ const EMPTY_FORM: McpFormView = {
   env: [],
   url: '',
   headers: [],
+  clientId: '',
+  scopes: '',
   inDefault: true,
 };
 
@@ -338,6 +341,8 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
   const env = pairEditor('env', form.env);
   const url = input('url', form.url, 'https://example.com/mcp');
   const headers = pairEditor('header', form.headers);
+  const clientId = input('clientId', form.clientId, 'e.g. 1234567890.1234567890123');
+  const scopesField = input('scopes', form.scopes, 'scope:one scope:two');
   const inDefault = h('input', {
     type: 'checkbox',
     name: 'inDefault',
@@ -372,9 +377,26 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
       h('span', { class: 'form-control' }, headers.root),
     ),
   );
+  // #388: OAuth sign-in (http only): a Client ID makes the server sign in; Slack's read + post scopes are prefilled.
+  const signInRows = h(
+    'div',
+    { class: 'stack', 'data-for': 'http' },
+    row(
+      'Client ID',
+      clientId,
+      'For servers that need a sign-in (such as Slack): the OAuth client ID of your app. Register the redirect URL http://localhost:29170/callback in it. Leave empty for servers without sign-in.',
+    ),
+    row('Scopes', scopesField, 'Separated by spaces. Asked for at sign-in.'),
+  );
+  const prefillScopes = () => {
+    if (!scopesField.value.trim()) scopesField.value = suggestedScopes(url.value);
+  };
+  url.addEventListener('change', prefillScopes);
+  clientId.addEventListener('input', prefillScopes);
   const sync = () => {
     stdioRows.hidden = transport.value !== 'stdio';
     remoteRows.hidden = transport.value === 'stdio';
+    signInRows.hidden = transport.value !== 'http';
   };
   transport.addEventListener('change', sync);
   sync();
@@ -388,6 +410,8 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
     env: env.read(),
     url: valueOf(url),
     headers: headers.read(),
+    clientId: valueOf(clientId),
+    scopes: valueOf(scopesField),
     inDefault: inDefault.checked,
   });
   const root = h(
@@ -407,6 +431,7 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
     row('Transport', transport),
     stdioRows,
     remoteRows,
+    signInRows,
     h(
       'label',
       { class: 'form-row' },

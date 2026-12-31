@@ -115,6 +115,8 @@ function parseForm(raw: unknown): McpFormView | undefined {
     !env ||
     !isString(raw['url']) ||
     !headers ||
+    !isString(raw['clientId']) ||
+    !isString(raw['scopes']) ||
     typeof raw['inDefault'] !== 'boolean'
   )
     return undefined;
@@ -126,6 +128,8 @@ function parseForm(raw: unknown): McpFormView | undefined {
     env,
     url: raw['url'],
     headers,
+    clientId: raw['clientId'],
+    scopes: raw['scopes'],
     inDefault: raw['inDefault'],
   };
 }
