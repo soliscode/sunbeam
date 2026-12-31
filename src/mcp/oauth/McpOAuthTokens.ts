@@ -164,6 +164,17 @@ export class McpOAuthTokens {
     return stored ? revokeTokens(this.fetchFn, stored.info, server.clientId, stored.tokens) : false;
   }
 
+  /** Marks the sign-in as expired: the server refused even a freshly refreshed token. */
+  async expire(server: OAuthServerKey): Promise<void> {
+    const stored = await this.read(server);
+    if (!stored || stored.expired) return;
+    await this.secrets.store(
+      McpOAuthTokens.keyOf(server),
+      JSON.stringify({ ...stored, expired: true }),
+    );
+    this.changed(server);
+  }
+
   /**
    * A valid access token for the server, refreshed first when it expires within a minute (or `force`: the server
    * refused the current one). Throws `NeedsSignInError` when only a new sign-in helps, `OAuthError` for other
