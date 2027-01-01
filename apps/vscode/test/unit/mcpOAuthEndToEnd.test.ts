@@ -11,7 +11,7 @@ import { McpOAuthTokens, type SecretStore } from '../../src/mcp/oauth/McpOAuthTo
 import { OAuthMcpHost } from '../../src/mcp/oauth/OAuthMcpHost';
 import { type OAuthFetch } from '../../src/mcp/oauth/oauthClient';
 import { signIn, SignInCancelledError } from '../../src/mcp/oauth/signIn';
-import { type SignInMcpServer } from '../../src/mcp/resolveMcpServers';
+import { type SignInMcpServer } from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
 import { MemoryLogger } from '../support/fakes';
 import { followSignIn, MockOAuthMcp } from '../support/mockOAuthMcp';
 

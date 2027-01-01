@@ -5,16 +5,16 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { type FileAccess } from '../../src/acp/ClientHandlers';
-import { type InteractionBroker } from '../../src/acp/InteractionBroker';
-import { type LogSink } from '../../src/acp/TrafficLog';
+import { type FileAccess } from '@soliscode/sunbeam-core/acp/ClientHandlers';
+import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
+import { type LogSink } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import {
   type ElicitationRequest,
   type ElicitationResult,
   type PermissionOutcome,
   type PermissionRequest,
-} from '../../src/acp/types';
-import { type Logger } from '../../src/util/logger';
+} from '@soliscode/sunbeam-core/acp/types';
+import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 
 /** Node-fs FileAccess for tests outside VS Code. */
 export class NodeFileAccess implements FileAccess {

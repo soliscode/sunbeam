@@ -8,8 +8,12 @@
  * row of the session that started it (its caller), after its subagent rows (#215). A delegate whose caller is no
  * longer in the store, or whose caller's row is hidden, shows at the root like any session. VS Code-free.
  */
-import { type SessionStore } from '../model/SessionStore';
-import { delegateOf, type DelegateTurnState, type SessionLive } from '../model/types';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import {
+  delegateOf,
+  type DelegateTurnState,
+  type SessionLive,
+} from '@soliscode/sunbeam-core/model/types';
 
 /**
  * A delegate nested under its caller: its caller is still in the store and, with `callerShown`, its row is shown

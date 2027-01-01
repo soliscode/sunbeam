@@ -4,7 +4,7 @@
  */
 
 import path from 'node:path';
-import { type LaunchSpec } from '../../src/harness/types';
+import { type LaunchSpec } from '@soliscode/sunbeam-core/harness/types';
 
 /**
  * Locates the bundled mock agent and its scenarios. Test bundles live in `out/test/<suite>/`, the mock in

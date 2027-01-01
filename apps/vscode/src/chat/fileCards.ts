@@ -13,8 +13,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { base64Bytes } from '../model/images';
-import { isAllowedPath, isWithinRoots } from '../util/roots';
+import { base64Bytes } from '@soliscode/sunbeam-core/model/images';
+import { isAllowedPath, isWithinRoots } from '@soliscode/sunbeam-core/util/roots';
 import { type ImageRegistry } from './imageRegistry';
 import {
   AUDIO_EXTENSIONS,

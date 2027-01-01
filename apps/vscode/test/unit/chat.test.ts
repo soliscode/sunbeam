@@ -15,11 +15,11 @@ import {
 } from '../../src/chat/chatPresentation';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { BOTTOM_SLOP, followingHides, ScrollPin } from '../../src/chat/webview/scrollPin';
-import { type InteractionBroker } from '../../src/acp/InteractionBroker';
-import { normalizeConfigOptions } from '../../src/model/adapters/common';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
-import { type SessionRecord } from '../../src/model/types';
+import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
+import { normalizeConfigOptions } from '@soliscode/sunbeam-core/model/adapters/common';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { MemoryLogger } from '../support/fakes';
 
 function record(id: string): SessionRecord {

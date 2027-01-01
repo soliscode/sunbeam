@@ -10,7 +10,7 @@
  * used) or a flat list (#146); the title-bar toggle's choice is kept in workspaceState.
  */
 import * as vscode from 'vscode';
-import { type KeyValueStore } from '../model/persistence';
+import { type KeyValueStore } from '@soliscode/sunbeam-core/model/persistence';
 import { type PromptLibrary } from '../prompts/PromptLibrary';
 import {
   ignoredRow,

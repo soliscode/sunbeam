@@ -36,7 +36,7 @@ import {
   FINDINGS_BLOCK,
   usedVariables,
   withoutFindingsFormat,
-} from '../../src/prompts/variables';
+} from '@soliscode/sunbeam-core/prompts/variables';
 
 const lib = (user: UserLibraryState = EMPTY_USER_LIBRARY, workspace: WorkspacePromptFile[] = []) =>
   effectiveLibrary({ user, workspace, trusted: true });

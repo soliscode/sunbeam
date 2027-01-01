@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { type FileAccess } from './ClientHandlers';
+import { type FileAccess } from '@soliscode/sunbeam-core/acp/ClientHandlers';
 
 function openDocument(absPath: string): vscode.TextDocument | undefined {
   const target = vscode.Uri.file(absPath).toString();

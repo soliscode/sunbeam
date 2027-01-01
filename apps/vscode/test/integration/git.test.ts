@@ -10,7 +10,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { closeRepositories } from '../support/gitClose';
 import { type SunbeamApi } from '../../src/extension';
-import { type SessionRecord, type SubagentNode } from '../../src/model/types';
+import { type SessionRecord, type SubagentNode } from '@soliscode/sunbeam-core/model/types';
 import { infoFileUri } from '../../src/views/FileDecorations';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { waitFor } from '../support/fakes';

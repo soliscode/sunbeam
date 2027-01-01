@@ -14,8 +14,8 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { createMcpHandler, type McpHttpHandler } from '@modelcontextprotocol/server';
-import { type McpServerFactory } from '../acp/types';
-import { errorMessage, type Logger } from '../util/logger';
+import { type McpServerFactory } from '@soliscode/sunbeam-core/acp/types';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 
 /** Largest request body read (the MCP SDK's own default bound is 4 MiB). */
 const MAX_BODY_BYTES = 4 * 1024 * 1024;

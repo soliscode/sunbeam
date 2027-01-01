@@ -25,9 +25,9 @@ import {
   PRESET_ID as ID,
   serializedSettingsWrite as serialized,
 } from '../../harness/presetSettings';
-import { parseStartPresets, type StartPreset } from '../../harness/startOptions';
+import { parseStartPresets, type StartPreset } from '@soliscode/sunbeam-core/harness/startOptions';
 import { PLAIN_HTTP_SIGN_IN, plainHttpUrl } from '../mcpServerCatalog';
-import { parseMcpServers, type McpServerEntry } from '../mcpServers';
+import { parseMcpServers, type McpServerEntry } from '@soliscode/sunbeam-core/mcp/mcpServers';
 import { json, toolError } from '../toolResults';
 import {
   argsProblems,

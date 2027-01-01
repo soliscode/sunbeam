@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { temporaryOf } from '../../src/model/types';
+import { temporaryOf } from '@soliscode/sunbeam-core/model/types';
 import { type PickItem } from '../../src/views/sessionPresentation';
 import { TEMPORARY_GROUP } from '../../src/views/SessionsTreeProvider';
 import { waitFor } from '../support/fakes';

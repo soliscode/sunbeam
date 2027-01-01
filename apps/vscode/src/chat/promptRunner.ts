@@ -10,8 +10,8 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
-import { type SessionStore } from '../model/SessionStore';
-import { transcriptForPrompt } from '../model/transcriptText';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { transcriptForPrompt } from '@soliscode/sunbeam-core/model/transcriptText';
 import { bodyFor } from '../prompts/libraryModel';
 import { formatReviewPresets } from '../prompts/committee';
 import { type LibraryPrompt } from '../prompts/types';
@@ -21,7 +21,7 @@ import {
   type PromptVariable,
   usedVariables,
   withoutFindingsFormat,
-} from '../prompts/variables';
+} from '@soliscode/sunbeam-core/prompts/variables';
 import { type Prompter } from '../views/Prompter';
 import { type PickItem } from '../views/sessionPresentation';
 import { type Committee } from './committee';

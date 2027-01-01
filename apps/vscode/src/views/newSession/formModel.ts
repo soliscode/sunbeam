@@ -25,9 +25,9 @@ import {
   type StartOptionsSpec,
   type StartPreset,
   withRemoteControl,
-} from '../../harness/startOptions';
-import { type McpSelection } from '../../mcp/mcpServers';
-import { type HarnessProbeState } from '../../model/harnessProbe';
+} from '@soliscode/sunbeam-core/harness/startOptions';
+import { type McpSelection } from '@soliscode/sunbeam-core/mcp/mcpServers';
+import { type HarnessProbeState } from '@soliscode/sunbeam-core/model/harnessProbe';
 import {
   DEFAULTS_PRESET,
   folderItems,

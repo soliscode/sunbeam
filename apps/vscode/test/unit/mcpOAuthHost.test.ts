@@ -11,7 +11,10 @@ import { McpOAuthTokens, type SecretStore } from '../../src/mcp/oauth/McpOAuthTo
 import { OAuthMcpHost } from '../../src/mcp/oauth/OAuthMcpHost';
 import { type OAuthServerInfo } from '../../src/mcp/oauth/oauthClient';
 import { type RelayFetch } from '../../src/mcp/oauth/oauthRelay';
-import { resolveMcpServers, type ResolveMcpDeps } from '../../src/mcp/resolveMcpServers';
+import {
+  resolveMcpServers,
+  type ResolveMcpDeps,
+} from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
 import { MemoryLogger } from '../support/fakes';
 
 const SLACK = {

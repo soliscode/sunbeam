@@ -7,18 +7,28 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { TrafficLog } from '../../src/acp/TrafficLog';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import { chatView, composerDisabledReason } from '../../src/chat/chatPresentation';
-import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
-import { RECORDS_KEY, RecordPersistence, TranscriptCache } from '../../src/model/persistence';
-import { QUEUED_PROMPTS_KEY, QueuePersistence } from '../../src/model/queuePersistence';
-import { dumpStore } from '../../src/model/serialize';
-import { SessionService, type SessionServiceOptions } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
-import { type SubagentNode } from '../../src/model/types';
-import { FsWorktreeProbe } from '../../src/model/worktreeProbe';
+import { LEGACY_MODE_OPTION_ID } from '@soliscode/sunbeam-core/model/config';
+import {
+  RECORDS_KEY,
+  RecordPersistence,
+  TranscriptCache,
+} from '@soliscode/sunbeam-core/model/persistence';
+import {
+  QUEUED_PROMPTS_KEY,
+  QueuePersistence,
+} from '@soliscode/sunbeam-core/model/queuePersistence';
+import { dumpStore } from '@soliscode/sunbeam-core/model/serialize';
+import {
+  SessionService,
+  type SessionServiceOptions,
+} from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { type SubagentNode } from '@soliscode/sunbeam-core/model/types';
+import { FsWorktreeProbe } from '@soliscode/sunbeam-core/model/worktreeProbe';
 import {
   MemoryLogger,
   MemorySink,

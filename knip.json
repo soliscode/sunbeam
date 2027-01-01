@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs", "test/mock-agent/mockAgent.ts"],
+      "entry": ["scripts/*.mjs", "test/mock-agent/mockAgent.ts", "scripts/stryker/*.mjs"],
       "project": ["scripts/**/*.mjs", "test/**/*.ts"]
     },
     "apps/vscode": {
@@ -26,6 +26,10 @@
         "scripts/*.mjs"
       ],
       "project": ["src/**/*.ts!", "test/**/*.ts", "scripts/**/*.mjs"]
+    },
+    "packages/core": {
+      "includeEntryExports": true,
+      "project": ["src/**/*.ts!"]
     }
   },
   "ignoreBinaries": ["dot", "gitleaks", "osv-scanner"]

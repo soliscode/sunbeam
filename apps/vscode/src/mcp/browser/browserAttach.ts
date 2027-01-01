@@ -8,8 +8,8 @@
  * console errors), and Share Browser Page with Session gives a page the user opened to a session. Pure helpers
  * here; `browserCommands.ts` has the VS Code side.
  */
-import { redactSecrets } from '../../acp/redact';
-import { errorMessage } from '../../util/logger';
+import { redactSecrets } from '@soliscode/sunbeam-core/acp/redact';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 
 /** Console errors a `@browser` attachment carries, at most (the newest). */
 const MAX_CONSOLE_ERRORS = 20;

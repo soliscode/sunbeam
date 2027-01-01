@@ -5,10 +5,10 @@
 
 import assert from 'node:assert/strict';
 import { chatItemIdOf, chatItems } from '../../src/chat/chatPresentation';
-import { clearedFrom } from '../../src/model/commands';
-import { type InternalEvent } from '../../src/model/events';
-import { RecordPersistence, RECORDS_KEY } from '../../src/model/persistence';
-import { SessionStore } from '../../src/model/SessionStore';
+import { clearedFrom } from '@soliscode/sunbeam-core/model/commands';
+import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
+import { RecordPersistence, RECORDS_KEY } from '@soliscode/sunbeam-core/model/persistence';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import {
   findTarget,
   matchesAll,
@@ -17,8 +17,8 @@ import {
   searchSessions,
   snippet,
   targetOf,
-} from '../../src/model/transcriptSearch';
-import { type SessionRecord, type TranscriptItem } from '../../src/model/types';
+} from '@soliscode/sunbeam-core/model/transcriptSearch';
+import { type SessionRecord, type TranscriptItem } from '@soliscode/sunbeam-core/model/types';
 import { recentCwds } from '../../src/views/newSessionPresentation';
 import {
   escapeIcons,

@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { delegateOf, type SessionRecord } from '../../src/model/types';
+import { delegateOf, type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
 import { waitFor } from '../support/fakes';
 import { infoRows, infoSection, settingsRows } from '../support/infoTree';

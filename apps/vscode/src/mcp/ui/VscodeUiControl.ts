@@ -16,10 +16,10 @@ import {
   type FileDiffOutcome,
   type LinkService,
 } from '../../links/LinkService';
-import { modelLabel } from '../../model/config';
-import { type SessionService } from '../../model/SessionService';
-import { type SessionStore } from '../../model/SessionStore';
-import { temporaryOf } from '../../model/types';
+import { modelLabel } from '@soliscode/sunbeam-core/model/config';
+import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { temporaryOf } from '@soliscode/sunbeam-core/model/types';
 import { type PromptLibrary } from '../../prompts/PromptLibrary';
 import { type PromptLibraryEditors } from '../../views/PromptLibraryEditors';
 import { type Prompter } from '../../views/Prompter';

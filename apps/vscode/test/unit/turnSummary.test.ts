@@ -12,21 +12,21 @@ import {
   type ChatContext,
 } from '../../src/chat/chatPresentation';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
-import { type InternalEvent } from '../../src/model/events';
-import { SessionStore } from '../../src/model/SessionStore';
+import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import {
   buildTurnSummary,
   commandOutcome,
   commandText,
   currentTurnItems,
   turnDidWork,
-} from '../../src/model/turnSummary';
+} from '@soliscode/sunbeam-core/model/turnSummary';
 import {
   type SessionRecord,
   type ToolCall,
   type TranscriptItem,
   type TurnSummary,
-} from '../../src/model/types';
+} from '@soliscode/sunbeam-core/model/types';
 import { MemoryLogger } from '../support/fakes';
 
 const record = (id: string): SessionRecord => ({

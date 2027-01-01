@@ -24,7 +24,7 @@ import {
 /** `vscode.Memento`-compatible key/value store (workspaceState). */
 export interface KeyValueStore {
   get(key: string): unknown;
-  update(key: string, value: unknown): Thenable<void> | Promise<void>;
+  update(key: string, value: unknown): PromiseLike<void> | Promise<void>;
 }
 
 export const RECORDS_KEY = 'sunbeam.sessionRecords';

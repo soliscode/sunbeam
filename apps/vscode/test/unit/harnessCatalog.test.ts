@@ -17,8 +17,8 @@ import {
   setEnabledEntry,
   type HarnessForm,
 } from '../../src/harness/harnessCatalog';
-import { buildHarnessDefinitions } from '../../src/harness/resolve';
-import { type RegistryDocument } from '../../src/harness/types';
+import { buildHarnessDefinitions } from '@soliscode/sunbeam-core/harness/resolve';
+import { type RegistryDocument } from '@soliscode/sunbeam-core/harness/types';
 
 /** Shapes from the live registry (2026-12-11), trimmed. */
 const REGISTRY: RegistryDocument = {

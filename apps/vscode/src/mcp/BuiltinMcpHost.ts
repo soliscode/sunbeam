@@ -10,9 +10,13 @@
  * No VS Code API: trust and settings come in through `groups`, read at every setup and every MCP request, so
  * turning a group off takes effect at the agent's next call.
  */
-import { type AcpConnection } from '../acp/AcpConnection';
-import { type McpServerHandle, type McpServerSpec, type SessionRoots } from '../acp/types';
-import { errorMessage, type Logger } from '../util/logger';
+import { type AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import {
+  type McpServerHandle,
+  type McpServerSpec,
+  type SessionRoots,
+} from '@soliscode/sunbeam-core/acp/types';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type IdeContextSource } from './ide/ideContext';
 import { createSunbeamMcpServer, SUNBEAM_MCP_NAME } from './ide/ideServer';
 import { type LoopbackMcpServer } from './LoopbackMcpServer';

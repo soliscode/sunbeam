@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { errorMessage } from '../util/logger';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 import { ErrorThrottle } from './attentionModel';
 
 const SHOW_LOG = 'Show Protocol Log';

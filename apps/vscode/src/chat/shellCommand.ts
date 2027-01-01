@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { isRecord } from '../model/adapters/common';
-import { type ToolCall } from '../model/types';
-import { quoteArg } from '../util/shellQuote';
+import { isRecord } from '@soliscode/sunbeam-core/model/adapters/common';
+import { type ToolCall } from '@soliscode/sunbeam-core/model/types';
+import { quoteArg } from '@soliscode/sunbeam-core/util/shellQuote';
 import { type CodeSegment } from './webview/protocol';
 
 // Shell tool calls in the chat (#112): the agent's description as the card title, the command as highlighted

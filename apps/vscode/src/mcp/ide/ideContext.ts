@@ -8,8 +8,8 @@
  * that scope it to a session's roots. No VS Code API here; `VscodeIdeContext` supplies the data.
  */
 import path from 'node:path';
-import { redactSecrets } from '../../acp/redact';
-import { isAllowedPath, leavesBase } from '../../util/roots';
+import { redactSecrets } from '@soliscode/sunbeam-core/acp/redact';
+import { isAllowedPath, leavesBase } from '@soliscode/sunbeam-core/util/roots';
 
 /** One-based line and column, as editors show them. */
 interface Position {

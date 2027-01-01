@@ -8,8 +8,12 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ensureBinaryInstalled, resolveInside, sha256Hex } from '../../src/harness/binaryInstaller';
-import { BUILTIN_HARNESSES } from '../../src/harness/builtins';
-import { detectLocalCommands, findExecutable, probeCommand } from '../../src/harness/localCli';
+import { BUILTIN_HARNESSES } from '@soliscode/sunbeam-core/harness/builtins';
+import {
+  detectLocalCommands,
+  findExecutable,
+  probeCommand,
+} from '@soliscode/sunbeam-core/harness/localCli';
 import { registryCatalog } from '../../src/harness/harnessCatalog';
 import {
   parseRegistryDocument,
@@ -29,8 +33,8 @@ import {
   platformKey,
   resolveRegistryLaunch,
   withLaunchVariant,
-} from '../../src/harness/resolve';
-import { type RegistryDocument } from '../../src/harness/types';
+} from '@soliscode/sunbeam-core/harness/resolve';
+import { type RegistryDocument } from '@soliscode/sunbeam-core/harness/types';
 
 /** Shape copied from the live registry (2026-12-08), trimmed. */
 const REGISTRY: RegistryDocument = {

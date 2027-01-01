@@ -9,7 +9,7 @@
  * entry sessions get for a name, and the rename of a server in the presets that list it. The read-only rows
  * (`.mcp.json`, per-harness entries) and the transport hints are built here too.
  */
-import type { McpSupport, McpTransport } from '../acp/types';
+import type { McpSupport, McpTransport } from '@soliscode/sunbeam-core/acp/types';
 import {
   argsProblems,
   mapProblems,
@@ -17,7 +17,11 @@ import {
   shownValue,
   textProblems,
 } from './config/configSecrets';
-import { type McpServerEntry, parseMcpServers, SCOPE_TOKEN } from './mcpServers';
+import {
+  type McpServerEntry,
+  parseMcpServers,
+  SCOPE_TOKEN,
+} from '@soliscode/sunbeam-core/mcp/mcpServers';
 
 export type McpScope = 'user' | 'workspace' | 'managed';
 /** The transports a configured server can have (`acp` is only the built-in server's). */

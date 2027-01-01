@@ -1,0 +1,22 @@
+{
+  "name": "@soliscode/sunbeam-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sunbeam's headless core: ACP connections, protocol adapters and the session model. No vscode imports.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/soliscode/sunbeam.git",
+    "directory": "packages/core"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.13.2",
+    "@modelcontextprotocol/server": "2.5.0"
+  }
+}

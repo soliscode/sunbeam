@@ -22,8 +22,8 @@ import { type ProposalOutcome } from '../mcp/ui/uiControl';
 import { nameError, repositoryReplacement } from '../prompts/libraryModel';
 import { type PromptLibrary } from '../prompts/PromptLibrary';
 import { sourceLabel } from '../prompts/presentation';
-import { PROMPT_VARIABLES } from '../prompts/variables';
-import { type Logger } from '../util/logger';
+import { PROMPT_VARIABLES } from '@soliscode/sunbeam-core/prompts/variables';
+import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type Prompter } from './Prompter';
 
 const VIEW_TYPE = 'sunbeam.promptLibraryEditor';

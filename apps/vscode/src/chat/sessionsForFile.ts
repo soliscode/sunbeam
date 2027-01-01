@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { type SessionStore } from '../model/SessionStore';
-import { type SessionLive } from '../model/types';
-import { isWithinRoots } from '../util/roots';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SessionLive } from '@soliscode/sunbeam-core/model/types';
+import { isWithinRoots } from '@soliscode/sunbeam-core/util/roots';
 
 export function sessionsForFile(store: SessionStore, file: string): SessionLive[] {
   return store.topLevel().filter((s) => {

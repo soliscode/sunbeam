@@ -11,7 +11,11 @@ import {
   committeeReviewers,
   formatReviewPresets,
 } from '../../src/prompts/committee';
-import { expandVariables, isTransformBody, usedVariables } from '../../src/prompts/variables';
+import {
+  expandVariables,
+  isTransformBody,
+  usedVariables,
+} from '@soliscode/sunbeam-core/prompts/variables';
 
 const harnesses = [
   { id: 'codex', name: 'Codex', presets: [{ id: 'fast', label: 'Fast' }] },

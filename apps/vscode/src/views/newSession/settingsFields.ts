@@ -7,11 +7,15 @@
  * #212: the New Session form's settings (Model, Effort, Mode, then speed, model config and other options), built
  * from what the harness probe learned. Pure: no VS Code API.
  */
-import { type InitialConfigOption } from '../../harness/startOptions';
-import { LEGACY_MODE_OPTION_ID } from '../../model/config';
-import { type HarnessProbeResult, modelOption, optionsForModel } from '../../model/harnessProbe';
-import { type ConfigCategory, type ConfigOption } from '../../model/types';
-import { toText } from '../../util/text';
+import { type InitialConfigOption } from '@soliscode/sunbeam-core/harness/startOptions';
+import { LEGACY_MODE_OPTION_ID } from '@soliscode/sunbeam-core/model/config';
+import {
+  type HarnessProbeResult,
+  modelOption,
+  optionsForModel,
+} from '@soliscode/sunbeam-core/model/harnessProbe';
+import { type ConfigCategory, type ConfigOption } from '@soliscode/sunbeam-core/model/types';
+import { toText } from '@soliscode/sunbeam-core/util/text';
 import { type SettingField } from './webview/protocol';
 
 /** Field order: model first (it decides the others' choices), then effort and mode, then the rest. */

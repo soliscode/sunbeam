@@ -8,7 +8,7 @@
  * rows and the drill-in breadcrumb. No VS Code API, so it is unit-tested in plain Node.
  */
 import path from 'node:path';
-import { isProposedPlanId, proposedPlan } from '../model/plans';
+import { isProposedPlanId, proposedPlan } from '@soliscode/sunbeam-core/model/plans';
 import {
   commandStatus,
   contextDifference,
@@ -16,9 +16,9 @@ import {
   shortCommand,
   walkthroughHeadline,
 } from '../chat/chatPresentation';
-import { type SessionStore } from '../model/SessionStore';
-import { lastTurnEnd } from '../model/transcriptSearch';
-import { recordStartMcpServers } from '../model/config';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { lastTurnEnd } from '@soliscode/sunbeam-core/model/transcriptSearch';
+import { recordStartMcpServers } from '@soliscode/sunbeam-core/model/config';
 import {
   type CommandOutcome,
   type McpSetupSource,
@@ -27,7 +27,7 @@ import {
   type PlanEntry,
   type SessionLive,
   type SessionNode,
-} from '../model/types';
+} from '@soliscode/sunbeam-core/model/types';
 import { truncate } from './sessionPresentation';
 
 /** Plan entry icon (§6.4): pending → circle-large-outline, in_progress → spinner, completed → green check. */

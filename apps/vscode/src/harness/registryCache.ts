@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { type RegistryAgent, type RegistryDocument } from './types';
+import { type RegistryAgent, type RegistryDocument } from '@soliscode/sunbeam-core/harness/types';
 
 export const REGISTRY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15_000;

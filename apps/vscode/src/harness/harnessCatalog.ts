@@ -7,10 +7,14 @@
  * Manage Harnesses (#160), the parts without VS Code: the ACP Registry catalog the panel browses, and the edits
  * it makes to the raw `sunbeam.harnesses` list (user settings). Entries are user input: unknown keys are kept.
  */
-import { parseMcpServers } from '../mcp/mcpServers';
-import { resolveRegistryLaunch } from './resolve';
-import { parseStartPresets } from './startOptions';
-import { type HarnessDefinition, type RegistryAgent, type RegistryDocument } from './types';
+import { parseMcpServers } from '@soliscode/sunbeam-core/mcp/mcpServers';
+import { resolveRegistryLaunch } from '@soliscode/sunbeam-core/harness/resolve';
+import { parseStartPresets } from '@soliscode/sunbeam-core/harness/startOptions';
+import {
+  type HarnessDefinition,
+  type RegistryAgent,
+  type RegistryDocument,
+} from '@soliscode/sunbeam-core/harness/types';
 
 /** Pinned at the top of the registry browser (user decision on #160), in this order. */
 const POPULAR_REGISTRY_IDS: readonly string[] = [

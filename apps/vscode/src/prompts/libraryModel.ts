@@ -16,7 +16,7 @@
  */
 import { BUILTIN_PROMPTS, type BuiltinPrompt, RENAMED_BUILTIN_IDS } from './builtins';
 import { type IgnoredPrompt, type LibraryPrompt, type PromptContent } from './types';
-import { isGitHubBody, isTransformBody } from './variables';
+import { isGitHubBody, isTransformBody } from '@soliscode/sunbeam-core/prompts/variables';
 
 /** A prompt in the user library: an edited built-in (`id` = the built-in's id) or the user's own. */
 interface StoredPrompt extends PromptContent {

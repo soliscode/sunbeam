@@ -23,6 +23,14 @@ function findRepoRoot(from) {
   }
 }
 
+/**
+ * The core package's sources, found next to this package instead of through the node_modules link: in a Stryker sandbox
+ * that link leads back to the real sources, without the mutants.
+ */
+export const coreAlias = {
+  '@soliscode/sunbeam-core': path.join(repoRoot, 'packages', 'core', 'src'),
+};
+
 /** @param {boolean} production @returns {import('esbuild').BuildOptions} */
 export function nodeOptions(production) {
   return {
@@ -34,6 +42,7 @@ export function nodeOptions(production) {
     minify: production,
     logLevel: 'info',
     external: ['vscode'],
+    alias: coreAlias,
     // The ACP SDK is ESM-only; esbuild converts it to CJS inside our bundle.
     mainFields: ['module', 'main'],
   };

@@ -11,7 +11,7 @@
  */
 import { argsProblems, mapProblems, textProblems } from './config/configSecrets';
 import type { ApprovalStore } from './mcpJsonApprovals';
-import { parseMcpServers } from './mcpServers';
+import { parseMcpServers } from '@soliscode/sunbeam-core/mcp/mcpServers';
 
 const MANAGED_MCP_SERVERS_KEY = 'sunbeam.managedMcpServers';
 /** The built-in Sunbeam MCP server's name; another server of that name would never be sent (#66). */

@@ -5,8 +5,11 @@
 
 import * as vscode from 'vscode';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
-import { type ReconnectOutcome, type SessionService } from '../model/SessionService';
-import { errorMessage } from '../util/logger';
+import {
+  type ReconnectOutcome,
+  type SessionService,
+} from '@soliscode/sunbeam-core/model/SessionService';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 import { harnessItems, importItems } from './newSessionPresentation';
 import { type Prompter } from './Prompter';
 

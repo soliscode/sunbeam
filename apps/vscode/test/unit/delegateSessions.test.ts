@@ -7,18 +7,26 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { TrafficLog } from '../../src/acp/TrafficLog';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import {
   type DelegateLifetime,
   DelegateSessions,
   delegatesOf,
-} from '../../src/model/DelegateSessions';
-import { RecordPersistence, RECORDS_KEY, TranscriptCache } from '../../src/model/persistence';
-import { SessionService } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
-import { delegateOf, type SessionLive, type SessionRecord } from '../../src/model/types';
+} from '@soliscode/sunbeam-core/model/DelegateSessions';
+import {
+  RecordPersistence,
+  RECORDS_KEY,
+  TranscriptCache,
+} from '@soliscode/sunbeam-core/model/persistence';
+import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import {
+  delegateOf,
+  type SessionLive,
+  type SessionRecord,
+} from '@soliscode/sunbeam-core/model/types';
 import {
   MemoryLogger,
   MemorySink,
@@ -33,7 +41,7 @@ import {
   delegateTurnLabel,
   nestedDelegate,
 } from '../../src/views/delegatePresentation';
-import { type DelegateTurnState } from '../../src/model/types';
+import { type DelegateTurnState } from '@soliscode/sunbeam-core/model/types';
 
 interface Rig {
   service: SessionService;

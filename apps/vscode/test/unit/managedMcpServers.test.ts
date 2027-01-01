@@ -4,10 +4,13 @@
  */
 
 import assert from 'node:assert/strict';
-import { parseStartPresets, resolveStartOptions } from '../../src/harness/startOptions';
+import {
+  parseStartPresets,
+  resolveStartOptions,
+} from '@soliscode/sunbeam-core/harness/startOptions';
 import { ManagedMcpServers, managedServerProblems } from '../../src/mcp/ManagedMcpServers';
-import { recordStartMcpServers } from '../../src/model/config';
-import type { SessionRecord } from '../../src/model/types';
+import { recordStartMcpServers } from '@soliscode/sunbeam-core/model/config';
+import type { SessionRecord } from '@soliscode/sunbeam-core/model/types';
 
 function memento() {
   const kv = new Map<string, unknown>();

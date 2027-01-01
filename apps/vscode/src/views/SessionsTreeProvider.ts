@@ -4,8 +4,12 @@
  */
 
 import * as vscode from 'vscode';
-import { type ChangeKey, type SessionStore } from '../model/SessionStore';
-import { delegateOf, type SessionLive, type SessionNode } from '../model/types';
+import { type ChangeKey, type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import {
+  delegateOf,
+  type SessionLive,
+  type SessionNode,
+} from '@soliscode/sunbeam-core/model/types';
 import {
   delegateContextValue,
   delegatesUnder,

@@ -6,8 +6,8 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
-import { type SessionStore } from '../model/SessionStore';
-import { type PromptAttachment } from '../model/types';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type PromptAttachment } from '@soliscode/sunbeam-core/model/types';
 import { sessionsForFile } from './sessionsForFile';
 import { type ChatPanelManager } from './ChatPanels';
 import { nodeTitle } from './chatPresentation';

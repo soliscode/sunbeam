@@ -7,28 +7,28 @@ import assert from 'node:assert/strict';
 import fsSync, { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeConfigOptions } from '../../src/model/adapters/common';
+import { normalizeConfigOptions } from '@soliscode/sunbeam-core/model/adapters/common';
 import {
   currentLabel,
   getConfig,
   getOtherConfig,
   LEGACY_MODE_OPTION_ID,
   modelLabel,
-} from '../../src/model/config';
-import { ModifiedFilesTracker } from '../../src/model/ModifiedFilesTracker';
+} from '@soliscode/sunbeam-core/model/config';
+import { ModifiedFilesTracker } from '@soliscode/sunbeam-core/model/ModifiedFilesTracker';
 import {
   cacheSnapshot,
   RECORDS_KEY,
   RecordPersistence,
   TranscriptCache,
-} from '../../src/model/persistence';
+} from '@soliscode/sunbeam-core/model/persistence';
 import {
   emptySessionData,
   type ModifiedFile,
   type SessionNode,
   type SessionRecord,
   type ToolCall,
-} from '../../src/model/types';
+} from '@soliscode/sunbeam-core/model/types';
 import { MemoryLogger } from '../support/fakes';
 
 function node(extra: Partial<SessionNode> = {}): SessionNode {

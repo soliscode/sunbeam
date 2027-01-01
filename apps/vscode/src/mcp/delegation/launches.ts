@@ -9,8 +9,8 @@
  * (`launch-N`) that the other tools accept until the delegate has its own id. One tracker per session's
  * registration (like prompt proposals): a session only sees its own launches.
  */
-import { type DelegateTurnResult } from '../../model/DelegateSessions';
-import { errorMessage } from '../../util/logger';
+import { type DelegateTurnResult } from '@soliscode/sunbeam-core/model/DelegateSessions';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 
 interface Started {
   delegateId: string;

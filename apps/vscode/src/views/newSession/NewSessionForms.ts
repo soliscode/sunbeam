@@ -22,10 +22,10 @@ import {
   userPresets,
   withUserPreset,
 } from '../../harness/presetSettings';
-import { type HarnessProbes } from '../../model/harnessProbe';
-import { type KeyValueStore } from '../../model/persistence';
-import { type SessionStore } from '../../model/SessionStore';
-import { errorMessage, type Logger } from '../../util/logger';
+import { type HarnessProbes } from '@soliscode/sunbeam-core/model/harnessProbe';
+import { type KeyValueStore } from '@soliscode/sunbeam-core/model/persistence';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { describeStartOptions, recentCwds } from '../newSessionPresentation';
 import { type Prompter } from '../Prompter';
 import {

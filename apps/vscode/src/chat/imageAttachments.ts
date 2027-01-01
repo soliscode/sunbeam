@@ -4,7 +4,7 @@
  */
 
 /** Checks for images attached in the composer (#59); the webview checks too, but it is untrusted input. */
-import { base64Bytes } from '../model/images';
+import { base64Bytes } from '@soliscode/sunbeam-core/model/images';
 import {
   IMAGE_TYPES_NOTICE,
   imageTooLargeNotice,

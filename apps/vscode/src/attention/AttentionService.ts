@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { nodeTitle } from '../chat/chatPresentation';
-import { type SessionStore } from '../model/SessionStore';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import {
   badgeOf,
   NotificationGate,

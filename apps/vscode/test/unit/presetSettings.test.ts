@@ -10,7 +10,7 @@ import {
   userPresets,
   withUserPreset,
 } from '../../src/harness/presetSettings';
-import { parseStartPresets } from '../../src/harness/startOptions';
+import { parseStartPresets } from '@soliscode/sunbeam-core/harness/startOptions';
 
 suite('start presets in user settings (#222)', () => {
   test('ids from labels', () => {

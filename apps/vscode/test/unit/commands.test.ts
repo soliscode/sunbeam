@@ -11,8 +11,8 @@ import {
   newConversationCommand,
   settingsCommand,
   settingsCommandArgument,
-} from '../../src/model/commands';
-import { SessionStore } from '../../src/model/SessionStore';
+} from '@soliscode/sunbeam-core/model/commands';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { MemoryLogger } from '../support/fakes';
 
 function session(commands: string[]) {

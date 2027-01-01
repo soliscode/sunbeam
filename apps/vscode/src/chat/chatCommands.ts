@@ -5,8 +5,8 @@
 
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type SessionStore } from '../model/SessionStore';
-import { type TrackingBroker } from '../model/TrackingBroker';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
 import { type ChatPanels } from './ChatPanels';
 import { selectionCandidates, selectionChatTarget } from './selectionTarget';
 import { nodeTitle } from './chatPresentation';

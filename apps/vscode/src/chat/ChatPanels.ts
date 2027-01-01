@@ -7,20 +7,20 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type LinkService } from '../links/LinkService';
-import { getConfig, nextMode } from '../model/config';
-import { type KeyValueStore } from '../model/persistence';
-import { type SessionService } from '../model/SessionService';
-import { type SessionStore } from '../model/SessionStore';
-import { type TrackingBroker } from '../model/TrackingBroker';
+import { getConfig, nextMode } from '@soliscode/sunbeam-core/model/config';
+import { type KeyValueStore } from '@soliscode/sunbeam-core/model/persistence';
+import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
 import {
   type PromptAttachment,
   type QueuedPrompt,
   type TurnScope,
   type SessionNode,
   userDriven,
-} from '../model/types';
-import { type TranscriptTarget } from '../model/transcriptSearch';
-import { errorMessage, type Logger } from '../util/logger';
+} from '@soliscode/sunbeam-core/model/types';
+import { type TranscriptTarget } from '@soliscode/sunbeam-core/model/transcriptSearch';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { LatestRequest } from '../util/latest';
 import { ImageRegistry, imageSync } from './imageRegistry';
 import {
@@ -57,7 +57,7 @@ import { type PromptTarget } from './promptEditor';
 import { VscodeSerializedTabs } from './vscodeSerializedTabs';
 import { isString, parseWebviewMessage } from './webviewMessages';
 import { imageAttachmentProblem, imagesNotRestoredNotice } from './imageAttachments';
-import { restoreNotices } from '../model/queuePersistence';
+import { restoreNotices } from '@soliscode/sunbeam-core/model/queuePersistence';
 import {
   imageDataUri,
   imageMimeForName,

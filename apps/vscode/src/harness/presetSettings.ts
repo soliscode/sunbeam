@@ -8,7 +8,7 @@
  * a harness entry. Used by New Session's Save as Start Option and by the Sunbeam MCP server's `set_start_preset`
  * (#158). No VS Code API.
  */
-import { type StartOptionsSpec } from './startOptions';
+import { type StartOptionsSpec } from '@soliscode/sunbeam-core/harness/startOptions';
 
 type Raw = Record<string, unknown>;
 

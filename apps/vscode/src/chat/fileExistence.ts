@@ -4,7 +4,7 @@
  */
 
 import { promises as fs } from 'node:fs';
-import { isAllowedPath } from '../util/roots';
+import { isAllowedPath } from '@soliscode/sunbeam-core/util/roots';
 
 /** Re-check a file that existed after this long (deleted files), and one that did not much sooner. */
 const FOUND_TTL_MS = 30_000;

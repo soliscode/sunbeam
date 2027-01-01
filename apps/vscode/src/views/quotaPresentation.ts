@@ -20,8 +20,8 @@ import {
   type QuotaPoolView,
   type QuotaSeverity,
 } from '../chat/webview/quotaProtocol';
-import { type HarnessQuota } from '../model/QuotaTracker';
-import { type QuotaMeterInfo, type QuotaPoolInfo } from '../model/types';
+import { type HarnessQuota } from '@soliscode/sunbeam-core/model/QuotaTracker';
+import { type QuotaMeterInfo, type QuotaPoolInfo } from '@soliscode/sunbeam-core/model/types';
 import { formatCost } from './sessionPresentation';
 import { escapeIcons } from './sessionSearch';
 

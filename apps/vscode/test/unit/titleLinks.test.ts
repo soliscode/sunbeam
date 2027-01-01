@@ -16,7 +16,7 @@ import {
 } from '../../src/chat/chatPresentation';
 import { FileExistenceCache, isFileInRoots } from '../../src/chat/fileExistence';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
-import { SessionStore } from '../../src/model/SessionStore';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { MemoryLogger } from '../support/fakes';
 
 const ROOT = path.resolve('/repo');

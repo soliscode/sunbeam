@@ -22,8 +22,8 @@ import {
   parseWorktreeList,
   worktreePath,
 } from '../../src/git/worktrees';
-import { SessionStore } from '../../src/model/SessionStore';
-import { type SessionRecord } from '../../src/model/types';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import {
   cleanupItems,
   defaultSelected,

@@ -9,7 +9,7 @@
  * remembered too (until the content changes). Concurrent setups in the same folder (e.g. reconnecting after a
  * window reload) share one question. No VS Code API: storage and the dialog are injected.
  */
-import type { McpJsonApprovalRequest } from './resolveMcpServers';
+import type { McpJsonApprovalRequest } from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
 
 const MCP_JSON_APPROVALS_KEY = 'sunbeam.mcpJsonApprovals';
 

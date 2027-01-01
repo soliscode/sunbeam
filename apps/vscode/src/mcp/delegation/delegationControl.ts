@@ -8,8 +8,8 @@
  * harnesses, the caller's delegates and their turns), as a port without VS Code API so the tool rules can be unit
  * tested. `VscodeDelegation` implements it on `DelegateSessions`.
  */
-import { type DelegateTurnResult } from '../../model/DelegateSessions';
-import { type DelegateTurnState } from '../../model/types';
+import { type DelegateTurnResult } from '@soliscode/sunbeam-core/model/DelegateSessions';
+import { type DelegateTurnState } from '@soliscode/sunbeam-core/model/types';
 import { type LaunchTracker } from './launches';
 
 /** A harness a session can delegate to. */

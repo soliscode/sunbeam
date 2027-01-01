@@ -5,8 +5,8 @@
 
 import * as vscode from 'vscode';
 import { type GitService } from '../git/GitService';
-import { type SessionService } from '../model/SessionService';
-import { type SessionStore } from '../model/SessionStore';
+import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { COMMITTEE_PROMPT_ID, REVIEW_PROMPT_IDS } from '../prompts/builtins';
 import { type PromptLibrary } from '../prompts/PromptLibrary';
 import { type Prompter } from '../views/Prompter';

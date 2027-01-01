@@ -7,18 +7,21 @@ import assert from 'node:assert/strict';
 import { readFileSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { TrafficLog } from '../../src/acp/TrafficLog';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import {
   DEFAULT_AGENT_INSTRUCTIONS,
   resolveAgentInstructions,
 } from '../../src/harness/agentInstructions';
-import { buildHarnessDefinitions } from '../../src/harness/resolve';
-import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
-import { SessionService } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
-import { type AgentInstructionsState, type SessionRecord } from '../../src/model/types';
+import { buildHarnessDefinitions } from '@soliscode/sunbeam-core/harness/resolve';
+import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import {
+  type AgentInstructionsState,
+  type SessionRecord,
+} from '@soliscode/sunbeam-core/model/types';
 import { agentInstructionsRow, fieldRows } from '../../src/views/sessionPresentation';
 import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';

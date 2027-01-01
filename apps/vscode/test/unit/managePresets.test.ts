@@ -22,7 +22,7 @@ import {
   withUserPreset,
   withUserPresetMoved,
 } from '../../src/harness/presetSettings';
-import { type ConfigOption } from '../../src/model/types';
+import { type ConfigOption } from '@soliscode/sunbeam-core/model/types';
 import { moveTarget } from '../../src/chat/webview/presetOrder';
 import { AGENT_DEFAULTS_LABEL, presetSubtitle } from '../../src/views/presetsPresentation';
 

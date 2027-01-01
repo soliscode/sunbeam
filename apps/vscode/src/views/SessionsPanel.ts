@@ -12,14 +12,17 @@ import {
   searchSessions,
   targetOf,
   type SearchHit,
-} from '../model/transcriptSearch';
+} from '@soliscode/sunbeam-core/model/transcriptSearch';
 import { searchEmptyItem, searchPickItems } from './sessionSearch';
 import { type WorktreeService } from '../git/WorktreeService';
 import { type HarnessRegistry, showLaunchError } from '../harness/HarnessRegistry';
-import { recordRemoteControl, storedRemoteControl } from '../harness/startOptions';
-import { type McpSelection } from '../mcp/mcpServers';
-import { type HarnessProbes } from '../model/harnessProbe';
-import { type KeyValueStore } from '../model/persistence';
+import {
+  recordRemoteControl,
+  storedRemoteControl,
+} from '@soliscode/sunbeam-core/harness/startOptions';
+import { type McpSelection } from '@soliscode/sunbeam-core/mcp/mcpServers';
+import { type HarnessProbes } from '@soliscode/sunbeam-core/model/harnessProbe';
+import { type KeyValueStore } from '@soliscode/sunbeam-core/model/persistence';
 import {
   getConfig,
   getOtherConfig,
@@ -27,14 +30,19 @@ import {
   recordStartConfig,
   recordStartMcpServers,
   type ConfigView,
-} from '../model/config';
-import { type SessionService } from '../model/SessionService';
-import { type SessionStore } from '../model/SessionStore';
-import { turnActive } from '../model/stateDeriver';
-import { delegateOf, type SessionLive, temporaryOf, userDriven } from '../model/types';
-import { errorMessage } from '../util/logger';
+} from '@soliscode/sunbeam-core/model/config';
+import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { turnActive } from '@soliscode/sunbeam-core/model/stateDeriver';
+import {
+  delegateOf,
+  type SessionLive,
+  temporaryOf,
+  userDriven,
+} from '@soliscode/sunbeam-core/model/types';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 import { ClickRouter } from './ClickRouter';
-import { inheritedOrigin } from '../model/replaceSession';
+import { inheritedOrigin } from '@soliscode/sunbeam-core/model/replaceSession';
 import {
   type FormPrefill,
   type NewSessionPlan,

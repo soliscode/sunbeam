@@ -5,7 +5,7 @@
 
 import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { errorMessage, type Logger } from '../util/logger';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 
 /**
  * Voice dictation for the composer and the prompt editor (#89, #128). Webviews get no microphone (VS Code's

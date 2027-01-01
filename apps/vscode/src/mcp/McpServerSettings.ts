@@ -11,8 +11,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import * as vscode from 'vscode';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
-import { isExecutableFile } from '../harness/localCli';
-import { type Logger } from '../util/logger';
+import { isExecutableFile } from '@soliscode/sunbeam-core/harness/localCli';
+import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type ManagedMcpServers } from './ManagedMcpServers';
 import { describeApproval, McpJsonApprovals, type ApprovalStore } from './mcpJsonApprovals';
 import {
@@ -23,9 +23,12 @@ import {
   type McpSelection,
   type McpServerChoice,
   type SkippedMcpServer,
-} from './mcpServers';
+} from '@soliscode/sunbeam-core/mcp/mcpServers';
 import { type NamedSignInServer } from './oauth/VscodeMcpSignIn';
-import { resolveMcpServers, type ResolvedMcpServers } from './resolveMcpServers';
+import {
+  resolveMcpServers,
+  type ResolvedMcpServers,
+} from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
 
 const ALLOW = 'Allow';
 const DENY = "Don't Allow";

@@ -4,10 +4,13 @@
  */
 
 import assert from 'node:assert/strict';
-import { inheritedOrigin, replacementPatches } from '../../src/model/replaceSession';
-import { type SessionRecord } from '../../src/model/types';
-import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
-import { type HarnessProbeResult, type HarnessProbeState } from '../../src/model/harnessProbe';
+import { inheritedOrigin, replacementPatches } from '@soliscode/sunbeam-core/model/replaceSession';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
+import { LEGACY_MODE_OPTION_ID } from '@soliscode/sunbeam-core/model/config';
+import {
+  type HarnessProbeResult,
+  type HarnessProbeState,
+} from '@soliscode/sunbeam-core/model/harnessProbe';
 import { type RepoInfo } from '../../src/git/WorktreeService';
 import { describeStartOptions } from '../../src/views/newSessionPresentation';
 import {

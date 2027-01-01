@@ -7,19 +7,19 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { TrafficLog } from '../../src/acp/TrafficLog';
-import { LEGACY_MODE_OPTION_ID, recordStartConfig } from '../../src/model/config';
-import { ProbeInteractionBroker } from '../../src/acp/ProbeInteractionBroker';
-import { type SessionRecord } from '../../src/model/types';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
+import { LEGACY_MODE_OPTION_ID, recordStartConfig } from '@soliscode/sunbeam-core/model/config';
+import { ProbeInteractionBroker } from '@soliscode/sunbeam-core/acp/ProbeInteractionBroker';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import {
   type HarnessProbeResult,
   HarnessProbes,
   optionsForModel,
   PROBE_CACHE_KEY,
-} from '../../src/model/harnessProbe';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
-import { SessionStore } from '../../src/model/SessionStore';
+} from '@soliscode/sunbeam-core/model/harnessProbe';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { chosenOptions, settingsFields } from '../../src/views/newSession/settingsFields';
 import {
   MemoryLogger,

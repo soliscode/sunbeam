@@ -6,7 +6,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { type FileChangeKind } from '../model/types';
+import { type FileChangeKind } from '@soliscode/sunbeam-core/model/types';
 import { type GitCli } from './cli/gitCli';
 
 // Working-tree snapshots around a shell command (#112). A snapshot is a git tree of the working tree as it is

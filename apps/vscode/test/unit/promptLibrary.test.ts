@@ -41,7 +41,7 @@ import {
   FINDINGS_BLOCK,
   isGitHubBody,
   usedVariables,
-} from '../../src/prompts/variables';
+} from '@soliscode/sunbeam-core/prompts/variables';
 
 const content = (name: string, body = `${name} body`): PromptContent => ({
   name,

@@ -20,7 +20,7 @@ import {
   withCappedReplies,
 } from '../../src/mcp/delegation/delegationTools';
 import { LaunchTracker } from '../../src/mcp/delegation/launches';
-import { type DelegateTurnResult } from '../../src/model/DelegateSessions';
+import { type DelegateTurnResult } from '@soliscode/sunbeam-core/model/DelegateSessions';
 import { MemoryLogger } from '../support/fakes';
 import { connect, type ToolResult } from '../support/mcpClient';
 

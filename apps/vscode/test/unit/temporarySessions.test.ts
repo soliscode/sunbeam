@@ -8,28 +8,28 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { REDACTED, redactSecrets } from '../../src/acp/redact';
-import { TrafficLog } from '../../src/acp/TrafficLog';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { REDACTED, redactSecrets } from '@soliscode/sunbeam-core/acp/redact';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import { chatItems, delegationOf, reviewFinding } from '../../src/chat/chatPresentation';
-import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
-import { SessionService } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
+import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import {
   isValidTemporaryKeep,
   lastReply,
   TemporarySessions,
   temporaryToForget,
-} from '../../src/model/TemporarySessions';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
-import { transcriptForPrompt } from '../../src/model/transcriptText';
+} from '@soliscode/sunbeam-core/model/TemporarySessions';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { transcriptForPrompt } from '@soliscode/sunbeam-core/model/transcriptText';
 import {
   type SessionLive,
   type TemporaryInfo,
   type TemporaryState,
   temporaryOf,
   type TranscriptItem,
-} from '../../src/model/types';
+} from '@soliscode/sunbeam-core/model/types';
 import { BUILTIN_PROMPTS, IMPROVE_PROMPT_ID } from '../../src/prompts/builtins';
 import {
   effectiveLibrary,
@@ -44,7 +44,7 @@ import {
   isTransformBody,
   RESULT_INSTRUCTION,
   usedVariables,
-} from '../../src/prompts/variables';
+} from '@soliscode/sunbeam-core/prompts/variables';
 import {
   MemoryLogger,
   MemorySink,

@@ -6,10 +6,10 @@
 import * as vscode from 'vscode';
 import { shortRef } from '../git/mergeBase';
 import { type BranchDeletion, type WorktreeService } from '../git/WorktreeService';
-import { type SessionService } from '../model/SessionService';
-import { type SessionStore } from '../model/SessionStore';
-import { type SessionRecord } from '../model/types';
-import { errorMessage } from '../util/logger';
+import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 import {
   cleanupItems,
   isDirty,

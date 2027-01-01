@@ -55,9 +55,9 @@ import {
   serverNameFor,
 } from '../mcp/mcpRegistry';
 import { type NamedSignInServer } from '../mcp/oauth/VscodeMcpSignIn';
-import { mcpJsonHash } from '../mcp/resolveMcpServers';
-import { type HarnessProbes } from '../model/harnessProbe';
-import { errorMessage, type Logger } from '../util/logger';
+import { mcpJsonHash } from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
+import { type HarnessProbes } from '@soliscode/sunbeam-core/model/harnessProbe';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type Prompter } from './Prompter';
 
 const VIEW_TYPE = 'sunbeam.mcpManager';

@@ -16,8 +16,8 @@
  */
 import { type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import { type DelegateTurnResult } from '../../model/DelegateSessions';
-import { errorMessage } from '../../util/logger';
+import { type DelegateTurnResult } from '@soliscode/sunbeam-core/model/DelegateSessions';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 import { json, toolError } from '../toolResults';
 import { type DelegateSummary, type DelegationBinding } from './delegationControl';
 import { isLaunchId } from './launches';

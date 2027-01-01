@@ -9,8 +9,8 @@
  * "Always Allow", and the chat that shows screenshots as inline image cards.
  */
 import * as vscode from 'vscode';
-import { type SessionStore } from '../../model/SessionStore';
-import { type Logger, errorMessage } from '../../util/logger';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type Logger, errorMessage } from '@soliscode/sunbeam-core/util/logger';
 import { type Prompter } from '../../views/Prompter';
 import { sessionTitle } from '../../views/sessionPresentation';
 import {

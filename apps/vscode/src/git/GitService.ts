@@ -6,10 +6,10 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type BaseRefSource } from '../model/SessionService';
-import { type SessionStore } from '../model/SessionStore';
-import { FsWorktreeProbe, type WorktreeProbe } from '../model/worktreeProbe';
-import { errorMessage, type Logger } from '../util/logger';
+import { type BaseRefSource } from '@soliscode/sunbeam-core/model/SessionService';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { FsWorktreeProbe, type WorktreeProbe } from '@soliscode/sunbeam-core/model/worktreeProbe';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import {
   commonDirOf,
   parseUpstream,

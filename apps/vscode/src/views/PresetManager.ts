@@ -56,11 +56,15 @@ import {
   resolveStartOptions,
   type StartPreset,
   withRemoteControl,
-} from '../harness/startOptions';
-import { type HarnessDefinition } from '../harness/types';
+} from '@soliscode/sunbeam-core/harness/startOptions';
+import { type HarnessDefinition } from '@soliscode/sunbeam-core/harness/types';
 import { presetSecrets } from '../mcp/config/configSecrets';
-import { type HarnessProbes, modelOption, optionsForModel } from '../model/harnessProbe';
-import { errorMessage, type Logger } from '../util/logger';
+import {
+  type HarnessProbes,
+  modelOption,
+  optionsForModel,
+} from '@soliscode/sunbeam-core/model/harnessProbe';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { chosenOptions, settingsFields } from './newSession/settingsFields';
 import { describeStartOptions } from './newSessionPresentation';
 import { presetSubtitle } from './presetsPresentation';

@@ -6,11 +6,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { normalizeConfigOptions } from '../../src/model/adapters/common';
-import { getConfig } from '../../src/model/config';
-import { type InternalEvent } from '../../src/model/events';
-import { SessionStore } from '../../src/model/SessionStore';
-import { type SessionRecord } from '../../src/model/types';
+import { normalizeConfigOptions } from '@soliscode/sunbeam-core/model/adapters/common';
+import { getConfig } from '@soliscode/sunbeam-core/model/config';
+import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { ClickRouter } from '../../src/views/ClickRouter';
 import {
   configPickItems,

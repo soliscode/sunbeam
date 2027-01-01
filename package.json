@@ -11,7 +11,8 @@
     "node": ">=26"
   },
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
     "build": "npm run build -w sunbeam --",
@@ -21,8 +22,8 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "arch": "npm run arch --workspaces --if-present",
-    "arch:graph": "npm run arch:graph -w sunbeam --",
+    "arch": "depcruise apps/vscode/src packages/core/src --config .dependency-cruiser.cjs",
+    "arch:graph": "depcruise apps/vscode/src packages/core/src --config .dependency-cruiser.cjs --include-only '^(apps/vscode|packages/core)/src' --output-type dot | dot -T svg -o docs/architecture.svg",
     "knip": "knip",
     "lint:md": "markdownlint-cli2",
     "spell": "cspell --no-progress \"**/*.{ts,mjs,cjs,json,md,yml,yaml}\" \".*rc\"",
@@ -31,7 +32,7 @@
     "vulns": "node scripts/osv-check.mjs",
     "secrets": "node scripts/secrets.mjs",
     "sbom": "npm run sbom -w sunbeam --",
-    "mutation": "npm run mutation -w sunbeam --",
+    "mutation": "stryker run && node scripts/mutation-check.mjs",
     "release": "npm run secrets && npm run check:full && npm run mutation && npm run package && npm run sbom",
     "test": "npm run test -w sunbeam --",
     "test:unit": "npm run test:unit -w sunbeam --",
@@ -41,16 +42,21 @@
     "notices": "npm run notices -w sunbeam --",
     "package:check": "npm run package:check -w sunbeam --",
     "package:smoke": "npm run package:smoke -w sunbeam --",
-    "coverage": "npm run coverage -w sunbeam --",
+    "coverage": "npm run build && c8 --reporter=none npm run test:unit && c8 --clean=false --reporter=none npm run test:integration && c8 report --check-coverage",
     "prepare": "lefthook install"
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.13.2",
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@eslint/js": "^10.0.1",
+    "@stryker-mutator/api": "^10.3.0",
+    "@stryker-mutator/core": "^10.3.0",
+    "@stryker-mutator/mocha-runner": "^10.3.0",
     "@types/node": "^22.0.0",
+    "c8": "^12.0.0",
     "cspell": "^10.7.0",
     "dependency-cruiser": "^18.9.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-headers": "^1.3.5",

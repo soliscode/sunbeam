@@ -10,11 +10,11 @@
  * expired, or whose scopes changed) is left out with the reason, and `onNeedsSignIn` is called so the user can sign
  * in (user decision: sessions start without it). The routes end with the agent's connection. No VS Code API.
  */
-import type { McpServerSpec, McpSupport } from '../../acp/types';
-import { errorMessage, type Logger } from '../../util/logger';
+import type { McpServerSpec, McpSupport } from '@soliscode/sunbeam-core/acp/types';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import type { LoopbackMcpServer } from '../LoopbackMcpServer';
-import type { SkippedMcpServer } from '../mcpServers';
-import type { SignInMcpServer } from '../resolveMcpServers';
+import type { SkippedMcpServer } from '@soliscode/sunbeam-core/mcp/mcpServers';
+import type { SignInMcpServer } from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
 import type { McpOAuthTokens } from './McpOAuthTokens';
 import { createOAuthRelay, type RelayFetch } from './oauthRelay';
 

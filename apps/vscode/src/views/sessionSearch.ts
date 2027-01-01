@@ -6,8 +6,8 @@
 /**
  * Search Sessions (#77): QuickPick rows for search hits. Pure: no VS Code API, unit-tested in plain Node.
  */
-import { type SessionStore } from '../model/SessionStore';
-import { type SearchHit, type SearchHitKind } from '../model/transcriptSearch';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SearchHit, type SearchHitKind } from '@soliscode/sunbeam-core/model/transcriptSearch';
 import { type PickItem } from './sessionPresentation';
 
 /** Codicon and what the hit is, per kind. */

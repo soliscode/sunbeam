@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { type FetchLike } from './registryCache';
-import { type BinaryInstall, type LaunchSpec } from './types';
+import { type BinaryInstall, type LaunchSpec } from '@soliscode/sunbeam-core/harness/types';
 
 const execFileAsync = promisify(execFile);
 

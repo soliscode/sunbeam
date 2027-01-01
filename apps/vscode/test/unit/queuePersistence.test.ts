@@ -13,9 +13,9 @@ import {
   restoreNotices,
   savedPrompts,
   showsTurn,
-} from '../../src/model/queuePersistence';
-import type { Logger } from '../../src/util/logger';
-import { emptySessionData, type SessionLive } from '../../src/model/types';
+} from '@soliscode/sunbeam-core/model/queuePersistence';
+import type { Logger } from '@soliscode/sunbeam-core/util/logger';
+import { emptySessionData, type SessionLive } from '@soliscode/sunbeam-core/model/types';
 
 function session(extra: Partial<SessionLive> = {}): SessionLive {
   return {

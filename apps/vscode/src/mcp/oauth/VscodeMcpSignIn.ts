@@ -10,7 +10,7 @@
  * running session's sign-in expires), again only after the user signed in or out of it.
  */
 import * as vscode from 'vscode';
-import { errorMessage, type Logger } from '../../util/logger';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { McpOAuthTokens, type OAuthServerKey } from './McpOAuthTokens';
 import { type OAuthFetch } from './oauthClient';
 import { signIn, SignInCancelledError } from './signIn';

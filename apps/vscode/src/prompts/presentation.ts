@@ -11,7 +11,7 @@ import {
   isTransformPrompt,
 } from './libraryModel';
 import { type IgnoredPrompt, type LibraryPrompt } from './types';
-import { bodySummary } from './variables';
+import { bodySummary } from '@soliscode/sunbeam-core/prompts/variables';
 
 /** Where a prompt comes from, in words. */
 export function sourceLabel(p: LibraryPrompt): string {

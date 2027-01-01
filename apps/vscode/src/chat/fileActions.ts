@@ -13,9 +13,9 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type Logger } from '../util/logger';
+import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type Prompter } from '../views/Prompter';
-import { isAllowedPath, isWithinRoots } from '../util/roots';
+import { isAllowedPath, isWithinRoots } from '@soliscode/sunbeam-core/util/roots';
 import {
   editorChoice,
   embeddedBytes,

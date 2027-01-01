@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { FINDING_FORMAT_INTRO } from '../../src/prompts/variables';
+import { FINDING_FORMAT_INTRO } from '@soliscode/sunbeam-core/prompts/variables';
 import { waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';

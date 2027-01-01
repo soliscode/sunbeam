@@ -4,13 +4,17 @@
  */
 
 import assert from 'node:assert/strict';
-import { REDACTED, redact, redactSecrets, redactText } from '../../src/acp/redact';
-import { formatPayload, normalizeLevel, summarize } from '../../src/acp/trafficFormat';
-import { SessionLogSinks } from '../../src/acp/SessionLogSinks';
-import { TrafficLog } from '../../src/acp/TrafficLog';
-import { type TrafficLevel } from '../../src/acp/trafficFormat';
+import { REDACTED, redact, redactSecrets, redactText } from '@soliscode/sunbeam-core/acp/redact';
+import {
+  formatPayload,
+  normalizeLevel,
+  summarize,
+} from '@soliscode/sunbeam-core/acp/trafficFormat';
+import { SessionLogSinks } from '@soliscode/sunbeam-core/acp/SessionLogSinks';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
+import { type TrafficLevel } from '@soliscode/sunbeam-core/acp/trafficFormat';
 import { MemorySink } from '../support/fakes';
-import { errorMessage } from '../../src/util/logger';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 
 suite('redaction', () => {
   test('secret-looking keys and every env value are redacted, without mutating input', () => {

@@ -11,7 +11,12 @@
  * all and a template there is refused too. No value, argument or URL may contain a secret-looking literal
  * (`TOKEN=…`, `sk-…`, `ghp_…`, private keys …). Pure.
  */
-import { isSecretKey, REDACTED, redactSecrets, SECRET_FLAG } from '../../acp/redact';
+import {
+  isSecretKey,
+  REDACTED,
+  redactSecrets,
+  SECRET_FLAG,
+} from '@soliscode/sunbeam-core/acp/redact';
 
 const ENV_TEMPLATE = /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}/g;
 const SCHEME_ONLY = /^\s*(?:Bearer|Basic|Token|Bot)?\s*$/i;
