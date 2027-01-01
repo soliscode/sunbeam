@@ -97,8 +97,19 @@ export function mcpJsonHash(servers: unknown): string {
   return createHash('sha256').update(canonicalJson(servers)).digest('hex');
 }
 
+/** #388: a selected server that signs in with OAuth; sessions get it through the relay, not as configured. */
+export interface SignInMcpServer {
+  name: string;
+  /** The server URL, templates filled in. */
+  url: string;
+  clientId: string;
+  scopes: string[];
+}
+
 export interface ResolvedMcpServers {
   servers: McpServerSpec[];
+  /** #388: servers that sign in with OAuth (not in `servers`). */
+  signIn?: SignInMcpServer[] | undefined;
   skipped: SkippedMcpServer[];
   /** #159: where each sent server came from, by name (Session Info). */
   sources?: Record<string, McpServerSource> | undefined;
@@ -200,6 +211,7 @@ export async function resolveMcpServers(
   );
 
   const servers: McpServerSpec[] = [];
+  const signIn: SignInMcpServer[] = [];
   const merged = mergeMcpServers(...layers);
   // A Custom name that `.mcp.json` or the harness supplies is not missing.
   const skipped: SkippedMcpServer[] = missing
@@ -219,9 +231,21 @@ export async function resolveMcpServers(
         continue;
       }
       servers.push(toSpec({ ...entry, command }));
+    } else if (entry.oauth) {
+      signIn.push({
+        name: entry.name,
+        url: entry.url,
+        clientId: entry.oauth.clientId,
+        scopes: entry.oauth.scopes,
+      });
     } else {
       servers.push(toSpec(entry));
     }
   }
-  return { servers, skipped, sources: Object.fromEntries(merged.map((e) => [e.name, e.source])) };
+  return {
+    servers,
+    ...(signIn.length ? { signIn } : {}),
+    skipped,
+    sources: Object.fromEntries(merged.map((e) => [e.name, e.source])),
+  };
 }

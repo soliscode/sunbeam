@@ -19,6 +19,7 @@ import {
   type McpManagerState,
   type McpManagerWebviewMessage,
   type McpMarketplaceView,
+  type McpReadOnlyOrigin,
   type McpReadOnlyRow,
   type McpRegistryDetail,
   type McpRegistryVariableView,
@@ -26,6 +27,7 @@ import {
   type McpScopeView,
   type McpServerRow,
   type RenderedMcpManager,
+  suggestedScopes,
 } from './mcpManagerProtocol';
 
 interface VsCodeApi {
@@ -63,6 +65,8 @@ const EMPTY_FORM: McpFormView = {
   env: [],
   url: '',
   headers: [],
+  clientId: '',
+  scopes: '',
   inDefault: true,
 };
 
@@ -338,6 +342,8 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
   const env = pairEditor('env', form.env);
   const url = input('url', form.url, 'https://example.com/mcp');
   const headers = pairEditor('header', form.headers);
+  const clientId = input('clientId', form.clientId, 'e.g. 1234567890.1234567890123');
+  const scopesField = input('scopes', form.scopes, 'scope:one scope:two');
   const inDefault = h('input', {
     type: 'checkbox',
     name: 'inDefault',
@@ -372,9 +378,28 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
       h('span', { class: 'form-control' }, headers.root),
     ),
   );
+  // #388: OAuth sign-in (http only): a Client ID makes the server sign in; Slack's read + post scopes are prefilled.
+  const signInRows = h(
+    'div',
+    { class: 'stack', 'data-for': 'http' },
+    row(
+      'Client ID',
+      clientId,
+      'For servers that need a sign-in (such as Slack): the OAuth client ID of your app. Register the redirect URL http://localhost:29170/callback in it. Leave empty for servers without sign-in.',
+    ),
+    row('Scopes', scopesField, 'Separated by spaces. Asked for at sign-in.'),
+  );
+  // Only for a sign-in (http with a Client ID): a server without one must not get scopes it cannot use.
+  const prefillScopes = () => {
+    if (transport.value === 'http' && clientId.value.trim() && !scopesField.value.trim())
+      scopesField.value = suggestedScopes(url.value);
+  };
+  url.addEventListener('change', prefillScopes);
+  clientId.addEventListener('input', prefillScopes);
   const sync = () => {
     stdioRows.hidden = transport.value !== 'stdio';
     remoteRows.hidden = transport.value === 'stdio';
+    signInRows.hidden = transport.value !== 'http';
   };
   transport.addEventListener('change', sync);
   sync();
@@ -388,6 +413,9 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
     env: env.read(),
     url: valueOf(url),
     headers: headers.read(),
+    // Hidden for sse and stdio: what they hold then is not part of the server.
+    clientId: transport.value === 'http' ? valueOf(clientId) : '',
+    scopes: transport.value === 'http' ? valueOf(scopesField) : '',
     inDefault: inDefault.checked,
   });
   const root = h(
@@ -407,6 +435,7 @@ function buildForm(server: McpServerRow | undefined, prefill?: Prefill): OpenFor
     row('Transport', transport),
     stdioRows,
     remoteRows,
+    signInRows,
     h(
       'label',
       { class: 'form-row' },
@@ -827,6 +856,18 @@ function serverRow(server: McpServerRow): HTMLElement {
         },
       ),
     );
+  // #388: a server with a Client ID signs in with OAuth; sessions get it only when signed in.
+  const signIn = server.signIn;
+  if (signIn)
+    actions.push(
+      signIn.signedIn
+        ? button('Sign Out', `Forget the sign-in to ${server.name}`, 'sign-out', () => {
+            post({ type: 'signOut', scope: server.scope, name: server.key });
+          })
+        : button('Sign In', `Sign in to ${server.name} in your browser`, 'sign-in', () => {
+            post({ type: 'signIn', scope: server.scope, name: server.key });
+          }),
+    );
   actions.push(
     button('Remove', `Remove ${server.name}`, 'remove', () => {
       post({ type: 'remove', scope: server.scope, name: server.key });
@@ -849,6 +890,10 @@ function serverRow(server: McpServerRow): HTMLElement {
       }
     notes.push('Read-only here: workspace servers change only in a trusted workspace.');
   }
+  if (signIn && !signIn.signedIn)
+    notes.push(
+      `Sessions don't get this server until you sign in (${signIn.reason ?? 'needs sign-in'}).`,
+    );
   if (server.removes) notes.push('Removes the user server of this name in this workspace.');
   if (server.replacedBy)
     notes.push(`Not used: the ${server.replacedBy} server of the same name replaces it.`);
@@ -878,6 +923,16 @@ function serverRow(server: McpServerRow): HTMLElement {
             server.inDefault ? 'Default set' : 'Opt-in',
           )
         : null,
+      signIn
+        ? h(
+            'span',
+            {
+              class: `badge${signIn.signedIn ? '' : ' warn'}`,
+              'data-sign-in': signIn.signedIn ? 'signed-in' : 'needs-sign-in',
+            },
+            signIn.signedIn ? 'Signed in' : 'Needs sign-in',
+          )
+        : null,
       h('span', { class: 'spacer' }),
       ...actions,
     ),
@@ -887,13 +942,37 @@ function serverRow(server: McpServerRow): HTMLElement {
   );
 }
 
-function readOnlyRow(r: McpReadOnlyRow): HTMLElement {
+function readOnlyRow(r: McpReadOnlyRow, origin: McpReadOnlyOrigin): HTMLElement {
+  // #388 review: these servers sign in here too (a dismissed notification must not leave no way to sign in or out).
+  const signIn = r.signIn;
   return h(
     'div',
     { class: 'readonly-server', 'data-name': r.name },
     h('span', { class: 'harness-name' }, r.name),
     r.transport ? h('span', { class: 'badge' }, r.transport) : null,
+    signIn
+      ? h(
+          'span',
+          {
+            class: `badge${signIn.signedIn ? '' : ' warn'}`,
+            'data-sign-in': signIn.signedIn ? 'signed-in' : 'needs-sign-in',
+            title: signIn.signedIn
+              ? 'Signed in'
+              : `Sessions don't get this server until you sign in (${signIn.reason ?? 'needs sign-in'}).`,
+          },
+          signIn.signedIn ? 'Signed in' : 'Needs sign-in',
+        )
+      : null,
     h('span', { class: 'muted mono' }, r.removes ? 'removes the server of this name' : r.summary),
+    signIn
+      ? signIn.signedIn
+        ? button('Sign Out', `Forget the sign-in to ${r.name}`, 'sign-out', () => {
+            post({ type: 'readOnlySignIn', origin, name: r.name, out: true });
+          })
+        : button('Sign In', `Sign in to ${r.name} in your browser`, 'sign-in', () => {
+            post({ type: 'readOnlySignIn', origin, name: r.name, out: false });
+          })
+      : null,
   );
 }
 
@@ -942,7 +1021,7 @@ function render(): void {
               ),
             ),
             f.error ? h('div', { class: 'error-text' }, f.error) : null,
-            ...f.servers.map(readOnlyRow),
+            ...f.servers.map((r) => readOnlyRow(r, { mcpJson: f.file })),
           ),
         )
       : [h('div', { class: 'muted' }, 'No .mcp.json in the workspace folders.')]),
@@ -958,7 +1037,7 @@ function render(): void {
               { class: 'harness-head' },
               h('span', { class: 'harness-name' }, hv.harnessName),
             ),
-            ...hv.servers.map(readOnlyRow),
+            ...hv.servers.map((r) => readOnlyRow(r, { harness: hv.harnessId })),
           ),
         )
       : [h('div', { class: 'muted' }, 'No harness sets its own MCP servers.')]),
@@ -979,6 +1058,10 @@ function report(): void {
   if (!testMode) return;
   const names = (el: Element) =>
     [...el.querySelectorAll<HTMLElement>('.readonly-server')].map((r) => r.dataset['name'] ?? '');
+  const signIns = (el: Element) =>
+    [...el.querySelectorAll<HTMLElement>('.readonly-server')].map(
+      (r) => r.querySelector<HTMLElement>('[data-sign-in]')?.dataset['signIn'] ?? '',
+    );
   const rendered: RenderedMcpManager = {
     servers: [...serverList.querySelectorAll<HTMLElement>('[data-server]')].map((el) => {
       const [scope = '', ...rest] = (el.dataset['server'] ?? '').split(':');
@@ -992,16 +1075,19 @@ function report(): void {
         actions: [...el.querySelectorAll<HTMLElement>(':scope > .harness-head button')].map(
           (b) => b.dataset['action'] ?? '',
         ),
+        signIn: el.querySelector<HTMLElement>('[data-sign-in]')?.dataset['signIn'] ?? '',
       };
     }),
     mcpJson: [...mcpJsonList.querySelectorAll<HTMLElement>('[data-mcp-json]')].map((el) => ({
       file: el.dataset['mcpJson'] ?? '',
       approval: el.dataset['approval'] ?? '',
       names: names(el),
+      signIns: signIns(el),
     })),
     harnesses: [...harnessList.querySelectorAll<HTMLElement>('[data-harness]')].map((el) => ({
       harnessId: el.dataset['harness'] ?? '',
       names: names(el),
+      signIns: signIns(el),
     })),
     editing: openForm?.key ?? '',
     scopes: openForm?.scopes ?? [],

@@ -168,6 +168,35 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.equal(parsed(ok)['ok'], true, text(ok));
   });
 
+  test('#388 review: editing a sign-in server keeps its OAuth sign-in and shows it', async () => {
+    const oauth = { clientId: '123.456', scopes: ['chat:write'] };
+    port.settings.user.mcpServers = {
+      slack: { type: 'http', url: 'https://mcp.slack.com/mcp', oauth },
+    };
+    const r = await client.call('set_mcp_server', {
+      name: 'slack',
+      headers: { 'X-Team': 'T1' },
+    });
+    assert.equal(parsed(r)['ok'], true, text(r));
+    assert.match(
+      port.confirms[0]?.detail ?? '',
+      /Sign-in \(OAuth\): client ID 123\.456, scopes chat:write/,
+    );
+    assert.deepEqual(port.settings.user.mcpServers, {
+      slack: { type: 'http', url: 'https://mcp.slack.com/mcp', headers: { 'X-Team': 'T1' }, oauth },
+    });
+    const plain = await client.call('set_mcp_server', {
+      name: 'slack',
+      url: 'http://mcp.slack.com/mcp',
+    });
+    assert.equal(plain.isError, true);
+    assert.match(text(plain), /needs an https URL/);
+    const sse = await client.call('set_mcp_server', { name: 'slack', type: 'sse' });
+    assert.equal(sse.isError, true);
+    assert.match(text(sse), /signs in with OAuth, which only http servers can/);
+    assert.equal(port.confirms.length, 1);
+  });
+
   test('editing keeps omitted fields; workspace scope; reserved name', async () => {
     port.settings.workspace.mcpServers = { docs: { command: 'npx', args: ['a'], env: { K: 'v' } } };
     const r = await client.call('set_mcp_server', {

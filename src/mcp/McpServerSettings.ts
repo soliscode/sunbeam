@@ -16,12 +16,15 @@ import { type Logger } from '../util/logger';
 import { type ManagedMcpServers } from './ManagedMcpServers';
 import { describeApproval, McpJsonApprovals, type ApprovalStore } from './mcpJsonApprovals';
 import {
+  expandMcpServer,
   layerMcpServerSettings,
   mcpServerChoices,
+  parseMcpServers,
   type McpSelection,
   type McpServerChoice,
   type SkippedMcpServer,
 } from './mcpServers';
+import { type NamedSignInServer } from './oauth/VscodeMcpSignIn';
 import { resolveMcpServers, type ResolvedMcpServers } from './resolveMcpServers';
 
 const ALLOW = 'Allow';
@@ -34,6 +37,16 @@ async function readIfExists(file: string): Promise<string | undefined> {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw err;
   }
+}
+
+/** Template values for MCP server entries of a session in `cwd`. */
+function templateVars(cwd: string) {
+  return {
+    userHome: os.homedir(),
+    workspaceFolder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    cwd,
+    env: process.env,
+  };
 }
 
 export class McpServerSettings {
@@ -76,12 +89,7 @@ export class McpServerSettings {
         managedServers: this.managed.all(),
         selection,
         cwd,
-        vars: {
-          userHome: os.homedir(),
-          workspaceFolder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
-          cwd,
-          env: process.env,
-        },
+        vars: templateVars(cwd),
         platform: process.platform,
       },
       {
@@ -97,6 +105,32 @@ export class McpServerSettings {
         approveMcpJson: (request) => this.approvals.approve(request),
       },
     );
+  }
+
+  /**
+   * #388: the sign-in identity of an entry (user, workspace, managed, `.mcp.json` or harness), if it signs in (a
+   * Client ID on an http server): templates filled in as for a session in the first workspace folder. Undefined for a
+   * URL with `${cwd}`: each session fills it in with its own folder (a worktree, another root), so no single row
+   * stands for it; those sessions offer the sign-in in their notification (#388 review).
+   */
+  signInServer(
+    name: string,
+    entry: unknown,
+    scope: 'user' | 'workspace' | 'managed' | 'mcp.json' | 'harness',
+  ): NamedSignInServer | undefined {
+    const source = scope === 'user' || scope === 'workspace' ? 'settings' : scope;
+    const parsed = parseMcpServers({ [name]: entry }, name, source, () => undefined).get(name);
+    if (parsed?.transport !== 'http' || !parsed.oauth || parsed.url.includes('${cwd}'))
+      return undefined;
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
+    const expanded = expandMcpServer(parsed, templateVars(folder));
+    if (expanded.transport !== 'http') return undefined;
+    return {
+      name,
+      url: expanded.url,
+      clientId: parsed.oauth.clientId,
+      scopes: parsed.oauth.scopes,
+    };
   }
 
   /** #159: the user, workspace and managed servers a Default/Custom list chooses from. */

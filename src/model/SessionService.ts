@@ -35,7 +35,7 @@ import {
 } from '../harness/startOptions';
 import { type McpServerSpec, type SessionRoots } from '../acp/types';
 import { filterBySupport, type McpSelection, type SkippedMcpServer } from '../mcp/mcpServers';
-import { type ResolvedMcpServers } from '../mcp/resolveMcpServers';
+import { type ResolvedMcpServers, type SignInMcpServer } from '../mcp/resolveMcpServers';
 import { LEGACY_MODE_OPTION_ID, recordStartConfig, recordStartMcpServers } from './config';
 import {
   cacheSnapshot,
@@ -254,6 +254,16 @@ export interface SessionServiceOptions {
    * session once known (#158: a new session's id arrives with the `session/new` answer); a `delegate` (#29) gets
    * no delegation tools.
    */
+  /**
+   * #388: the MCP servers that sign in with OAuth for a setup: relay routes for the signed-in ones (ending with the
+   * connection), the others left out with the reason. Read at every setup.
+   */
+  oauthMcp?:
+    | ((
+        connection: AcpConnection,
+        servers: readonly SignInMcpServer[],
+      ) => Promise<{ sent: McpServerSpec[]; skipped: SkippedMcpServer[] }>)
+    | undefined;
   builtinMcp?:
     | ((
         connection: AcpConnection,
@@ -765,6 +775,15 @@ export class SessionService {
     const filtered = filterBySupport(resolved.servers, connection.capabilities.mcp);
     const sent = filtered.sent;
     const skipped = filtered.skipped;
+    if (resolved.signIn?.length) {
+      if (this.options.oauthMcp) {
+        const oauth = await this.options.oauthMcp(connection, resolved.signIn);
+        sent.push(...oauth.sent);
+        skipped.push(...oauth.skipped);
+      } else
+        for (const s of resolved.signIn)
+          skipped.push({ name: s.name, reason: 'sign-in servers are not available here' });
+    }
     const builtin = await this.options.builtinMcp?.(connection, roots, { caller, delegate });
     if (builtin) {
       // Names must be unique in `mcpServers`: the built-in server takes its name.

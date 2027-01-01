@@ -138,6 +138,8 @@ suite('MCP marketplaces (#159 PR C): registry entries', () => {
       env: [],
       url: 'https://mcp.context7.com/mcp',
       headers: [{ name: 'Authorization', value: '${env:AUTHORIZATION}' }],
+      clientId: '',
+      scopes: '',
       inDefault: true,
     });
     assert.deepEqual(npm!.form!.args, ['-y', '@upstash/context7-mcp@4.9.14']);

@@ -28,9 +28,15 @@ export interface LoopbackRegistration {
   dispose(): Promise<void>;
 }
 
+/** What a route serves: an MCP server (`createMcpHandler`) or a relay to a remote one (#388). */
+export interface LoopbackHandler {
+  fetch(request: Request): Promise<Response>;
+  close(): Promise<void>;
+}
+
 interface Route {
   token: Buffer;
-  handler: McpHttpHandler;
+  handler: LoopbackHandler | McpHttpHandler;
 }
 
 function sameSecret(a: Buffer, b: Buffer): boolean {
@@ -58,8 +64,6 @@ export class LoopbackMcpServer {
   /** Adds a route serving `factory`'s server; starts the listener on first use. */
   async register(factory: McpServerFactory): Promise<LoopbackRegistration> {
     const port = await this.listen();
-    const id = randomUUID();
-    const token = randomBytes(32).toString('base64url');
     const handler = createMcpHandler(() => factory(), {
       legacy: 'stateless',
       onerror: (err) => {
@@ -74,6 +78,17 @@ export class LoopbackMcpServer {
         },
       },
     });
+    return this.addRoute(port, handler);
+  }
+
+  /** #388: adds a route served by `handler` (the OAuth relay); starts the listener on first use. */
+  async registerHandler(handler: LoopbackHandler): Promise<LoopbackRegistration> {
+    return this.addRoute(await this.listen(), handler);
+  }
+
+  private addRoute(port: number, handler: LoopbackHandler | McpHttpHandler): LoopbackRegistration {
+    const id = randomUUID();
+    const token = randomBytes(32).toString('base64url');
     this.routes.set(id, { token: Buffer.from(token), handler });
     return {
       url: `http://127.0.0.1:${port}/mcp/${id}`,

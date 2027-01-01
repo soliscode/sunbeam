@@ -16,6 +16,16 @@ import { expandTemplate, type TemplateVars } from '../harness/resolve';
 
 export type McpServerSource = 'mcp.json' | 'settings' | 'managed' | 'harness';
 
+/**
+ * #388: an http server that needs an OAuth sign-in (PKCE with this client ID, no client secret). Sessions get it only
+ * through Sunbeam's relay, which adds the token.
+ */
+interface McpOAuth {
+  clientId: string;
+  /** Scopes requested at sign-in (empty: none asked for). */
+  scopes: string[];
+}
+
 /** A parsed, not yet expanded server entry. */
 export type McpServerEntry =
   | {
@@ -36,6 +46,8 @@ export type McpServerEntry =
       inDefault: boolean;
       url: string;
       headers: Record<string, string>;
+      /** #388: sign in with OAuth (http only). */
+      oauth?: McpOAuth | undefined;
     };
 
 /** Name → entry, or `null` to remove a server of that name from an earlier source. */
@@ -179,6 +191,48 @@ function inDefault(value: Record<string, unknown>, at: string, warn: (m: string)
   return true;
 }
 
+/** OAuth client IDs: printable ASCII without spaces (Slack's look like `1234567890.1234567890123`). */
+const CLIENT_ID = /^[\x21-\x7e]+$/;
+/** One OAuth scope token (RFC 6749 §3.3: printable ASCII without space, `"` or `\`). */
+export const SCOPE_TOKEN = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
+
+/**
+ * #388: an entry's `oauth` field: undefined when absent, `null` (with a warning; the server is left out) when invalid.
+ * Only http servers can sign in (the relay speaks Streamable HTTP).
+ */
+function parseOAuth(
+  raw: unknown,
+  type: string,
+  at: string,
+  warn: (m: string) => void,
+): McpOAuth | undefined | null {
+  if (raw === undefined) return undefined;
+  if (type !== 'http') {
+    warn(`${at}: only http servers can sign in with OAuth; server ignored.`);
+    return null;
+  }
+  if (!isRecord(raw)) {
+    warn(`${at}: expected {"clientId": "…", "scopes": […]}; server ignored.`);
+    return null;
+  }
+  const { clientId, scopes } = raw;
+  if (typeof clientId !== 'string' || !CLIENT_ID.test(clientId.trim())) {
+    warn(`${at}.clientId: expected the client ID, without spaces; server ignored.`);
+    return null;
+  }
+  if (
+    scopes !== undefined &&
+    !(Array.isArray(scopes) && scopes.every((s) => typeof s === 'string' && SCOPE_TOKEN.test(s)))
+  ) {
+    warn(`${at}.scopes: expected an array of scope names without spaces; server ignored.`);
+    return null;
+  }
+  return {
+    clientId: clientId.trim(),
+    scopes: [...new Set((scopes as string[] | undefined) ?? [])],
+  };
+}
+
 /**
  * Parses one `mcpServers` object (`{name: {type?, command, args, env} | {type, url, headers} | null}`), the shape
  * of `.mcp.json`, `sunbeam.mcpServers` and `sunbeam.harnesses[].mcpServers`. `type` defaults to `stdio` with a
@@ -254,6 +308,8 @@ export function parseMcpServers(
       }
       const headers = stringMap(value['headers'], `${here}.headers`, warn);
       if (!headers) continue;
+      const oauth = parseOAuth(value['oauth'], type, `${here}.oauth`, warn);
+      if (oauth === null) continue;
       out.set(name, {
         transport: type as 'http' | 'sse',
         name,
@@ -261,6 +317,7 @@ export function parseMcpServers(
         inDefault: inDefault(value, here, warn),
         url: url.trim(),
         headers,
+        ...(oauth ? { oauth } : {}),
       });
     }
   }

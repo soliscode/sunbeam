@@ -80,6 +80,15 @@ above are deliberate policy, not suppressions.
 
 ## Spec updates
 
+### 2026-12-31 — MCP servers that sign in with OAuth (overview §4, §6.7, §8; #388)
+
+- User decisions on #388 (2026-12-31): a relay run by Sunbeam instead of VS Code's built-in MCP; generic OAuth with a
+  client ID the user enters (PKCE, no client secret), Slack the tested case; a Client ID marks a sign-in server;
+  Client ID and Scopes fields in the form; Sign In / Sign Out on the row and a notification at session start; a
+  server that is not signed in is left out; one notification when a running session's sign-in expires; one fixed
+  sign-in port, 29170; no opt-in real-Slack test.
+- Overview: `oauth/` in §4, the Sign-in bullet in §6.7, the `oauth` field of `mcpServers` and the relay in §8.
+
 ### 2026-12-26 — GitHub Pull Requests extension actions (overview §7; #154)
 
 Added to §7: Sunbeam's right-click entries on the GitHub Pull Requests extension's issue and pull request rows, how a
@@ -885,6 +894,93 @@ not an error.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #388 — MCP servers that sign in with OAuth (Slack first) ✅
+
+Branch: `feat/388-mcp-oauth-signin`. Requirements and the spike results are recorded on #388.
+
+- **Spike (2026-12-31, real Slack):** Slack's MCP server accepts a public client: PKCE with a `http://localhost`
+  redirect and no client secret, against a throwaway internal Slack app with PKCE on and MCP access enabled. Code
+  exchange and refresh work without a secret; access tokens last 12 hours and refresh tokens rotate. The Redirect URL's
+  port must match exactly; the app must have MCP access turned on (else `initialize` answers HTTP 400, "App is not
+  enabled for Slack MCP server access"). VS Code's built-in MCP was ruled out: an extension can give servers to VS
+  Code, but cannot hand the connection or token to its agents.
+- **Entries:** an http entry's `oauth: { clientId, scopes }` (validated: http only, client ID without spaces, RFC 6749
+  scope tokens; unknown `oauth` fields are dropped from managed servers). The form has Client ID and Scopes fields;
+  Slack's read + post scopes are prefilled for `mcp.slack.com`.
+- **OAuth client** (`src/mcp/oauth/oauthClient.ts`): discovery from the 401 challenge (RFC 9728, then RFC 8414 or
+  OpenID metadata, path-aware well-known URLs first), PKCE S256, authorize URL with `resource` (RFC 8707), code
+  exchange and refresh without a secret, revocation (RFC 7009) when advertised. Endpoints must be https (http only on
+  loopback). Slack's `ok: false` answers count like OAuth errors.
+- **Tokens** (`McpOAuthTokens`): `SecretStorage` by server URL and client ID, with the endpoints they came from.
+  Refreshed a minute before expiry, one refresh at a time; a refused refresh marks the sign-in expired unless another
+  window rotated the tokens meanwhile; a scope change needs a new sign-in.
+- **Sign-in** (`signIn.ts`, `VscodeMcpSignIn.ts`): listens on `localhost:29170` (127.0.0.1 and ::1) only during the
+  sign-in; `state` checked (a callback of another sign-in is answered and ignored); busy port, decline, error,
+  cancel and a 5-minute timeout each give a clear message (the timeout names the Redirect URL to register). Afterwards
+  one `initialize` with the new token turns a refusal into a warning with an Open Link button.
+- **Relay** (`oauthRelay.ts`, `OAuthMcpHost.ts`): `LoopbackMcpServer.registerHandler` serves any handler now. Each
+  session gets a route per signed-in server (http, or the stdio bridge for stdio-only agents), ending with the
+  connection. The relay drops the route token and hop-by-hop headers, adds the access token, passes JSON, SSE and
+  `Mcp-Session-Id` through, refreshes once on a 401 and retries, and answers a needed sign-in with a 401 JSON-RPC
+  error without a challenge. The stdio bridge now keeps a remote server's `Mcp-Session-Id` and gives `id: null`
+  refusals the request's id.
+- **Implementation choices:** a sign-in server's configured `headers` are not sent upstream (the relay sends the
+  agent's MCP headers and the token); `.mcp.json` and harness entries with `oauth` sign in too (same key, same tokens).
+  The relay sends only the standard `scope` parameter; the spike also sent Slack's `user_scope`, so Slack's handling
+  of `scope` alone on `oauth/v2_user/authorize` is not yet confirmed with a real sign-in.
+- **Tests:** unit tests for entries and the form, the OAuth client, the token store, the sign-in listener, the relay,
+  the host and session setup (mock agent); end-to-end unit tests against `test/support/mockOAuthMcp.ts` (an
+  OAuth-protected MCP server with its authorization server) over real HTTP, through http and stdio agents, expiry,
+  revocation, a refused refresh and a new sign-in; an integration test of Manage MCP Servers (form, Sign In, Sign Out).
+- **Review (committee of three reviewers, 20 findings, all fixed):**
+  - Credentials: a sign-in server's URL must be https (or loopback): discovery, the relay and the form refuse plain
+    http. OAuth requests never follow redirects (`redirect: 'error'`). Discovery checks that the resource metadata's
+    `resource` covers the server URL (same origin, path at or above it; Slack: `https://mcp.slack.com` for `/mcp`)
+    and that the metadata's `issuer` is the requested one (trailing slash ignored). Both checked against Slack's
+    live metadata.
+  - Token races: writes per server run one at a time; a refresh's result is kept only when the record is still the
+    one it refreshed (Sign Out during a refresh stays signed out, a new sign-in wins). The relay passes the refused
+    token: it is refreshed once for every caller, a token replaced already is not refreshed again, and `expire`
+    marks only the refused token. This window's own `SecretStorage` writes no longer reset the notices; another
+    window's change resets only that server's.
+  - Discovery: OpenID Connect's appended URL (`<issuer>/.well-known/openid-configuration`) before the host root;
+    `revocation_endpoint: null` or `""` is none; body reads are inside the error handling, the probe's body is not
+    read, and bodies stop at 256 KiB (cancelled).
+  - Sign-in listener: a malformed request is a 400; `EADDRINUSE` on `[::1]` is a busy port. A remote window
+    (`vscode.env.remoteName`) forwards the callback with `asExternalUri` and signs in only when it is reachable at
+    `http://localhost:29170` itself, else says why. The post-sign-in warning is no longer awaited (Sign In works again
+    at once).
+  - Stdio bridge: SSE events are forwarded as they arrive (a stream may stay open); `Mcp-Session-Id` is dropped for
+    a new `initialize` and after a 404; the relay keeps the server URL's own query and adds the client's.
+  - `set_mcp_server` keeps `oauth` (and shows it in the confirmation); changing a sign-in server to sse is refused.
+    The form sends Client ID and Scopes only for http, and prefills scopes only once a Client ID is entered.
+  - `.mcp.json` (allowed files, trusted workspace) and harness servers that sign in show the sign-in state with Sign In
+    and Sign Out in Manage MCP Servers.
+- **Second review (the fix commits, three reviewers, 14 findings, all fixed):**
+  - Token store: a successful refresh now replaces another window's expiry mark for the same tokens (it no longer
+    forces a sign-out); in-flight refreshes are keyed by access and refresh token, so a retry cannot wait on itself;
+    Sign Out during a refresh revokes the tokens that refresh brought; a late 401 uses a replacement token until it
+    expires instead of rotating a short-lived one again. `expire` says whether it marked the record; when it did not
+    (a new sign-in meanwhile), the relay tries the new token once instead of asking for a sign-in.
+  - Discovery: metadata GETs use `redirect: 'manual'` (a redirect is "not here", the next candidate is tried); POSTs
+    still refuse redirects. Resource metadata must name its `resource` (RFC 9728 §2).
+  - Stdio bridge: only an answer to the current session ends it (404) or changes its ID; a late answer of an older
+    session changes nothing.
+  - Sign-in: no browser opens once the sign-in was cancelled or timed out while the port was forwarded; the forwarded
+    URL's path must match and carry no query. A failing `SecretStorage` read on a change is logged.
+  - Manage MCP Servers: a URL with `${cwd}` has no sign-in row (each session fills it in with its own folder; its
+    notification offers the sign-in); `.mcp.json` sign-ins only in a trusted workspace; the https check parses the URL
+    (`http:host` counts). `set_mcp_server` refuses a plain http URL for a server that keeps its sign-in.
+- `npm run check:full` passes after the second review: 1161 unit and 293 integration tests, coverage 91.38%
+  lines and 87.13% branches, packaging gate passes.
+- **Real Slack check (2027-01-01, by hand):** with the branch's VSIX installed, Sign In on `mcp.slack.com` (a new
+  internal Slack app, PKCE on, MCP toggled on in the Agents section, redirect `http://localhost:29170/callback`)
+  completes, and a session posts to Slack through the relay. In the Extension Development Host every `fetch` and
+  `https` request hung (example.com too; a raw TLS socket answered in 143 ms), so the stuck part was VS Code's proxy
+  layer in that host, not Sunbeam; a separate test VS Code did not show it. Since a hung `fetch` also ignored its
+  abort signal, each sign-in request now has a hard 15 s deadline (`withDeadline`), and the sign-in logs each
+  request (method, URL without query, status, time; never bodies).
 
 ## #397 — Sunbeam protocol v1 spec (roadmap 0.3) ✅
 

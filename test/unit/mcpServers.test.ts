@@ -35,6 +35,7 @@ import {
   type McpJsonApprovalRequest,
   type ResolveMcpDeps,
   type ResolveMcpInput,
+  type SignInMcpServer,
 } from '../../src/mcp/resolveMcpServers';
 import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
 import { SessionService } from '../../src/model/SessionService';
@@ -574,6 +575,14 @@ function window(
     selections?: McpSelection[];
     /** #159: a preset's Custom list, for every preset id. */
     presetMcp?: readonly string[];
+    /** #388: sign-in servers the resolution puts aside, and what the sign-in host makes of them. */
+    signIn?: {
+      servers: SignInMcpServer[];
+      attach?: (servers: readonly SignInMcpServer[]) => {
+        sent: McpServerSpec[];
+        skipped: SkippedMcpServer[];
+      };
+    };
   } = {},
 ): Rig {
   const logger = new MemoryLogger();
@@ -600,8 +609,25 @@ function window(
     transcripts: new TranscriptCache(cacheDir, logger, 1),
     mcpServers: (_harnessId, _cwd, selection) => {
       extra.selections?.push(selection);
-      return Promise.resolve({ servers, skipped: [] });
+      return Promise.resolve({
+        servers,
+        skipped: [],
+        ...(extra.signIn
+          ? {
+              signIn: extra.signIn.servers,
+              sources: Object.fromEntries(
+                extra.signIn.servers.map((x) => [x.name, 'managed' as const]),
+              ),
+            }
+          : {}),
+      });
     },
+    ...(extra.signIn?.attach
+      ? {
+          oauthMcp: (_c: unknown, list: readonly SignInMcpServer[]) =>
+            Promise.resolve(extra.signIn!.attach!(list)),
+        }
+      : {}),
     ...(extra.presetMcp
       ? {
           startOptions: (_h: string, presetId: string | undefined) => ({
@@ -731,6 +757,53 @@ suite('MCP servers (#66): sent on new and resume (mock agent)', function () {
       ['Custom list:a, b'],
       'before the first setup in this window: the selection',
     );
+  });
+
+  test('#388: sign-in servers go through the sign-in host; without one they are left out', async () => {
+    const slack: SignInMcpServer = {
+      name: 'slack',
+      url: 'https://mcp.slack.com/mcp',
+      clientId: 'c',
+      scopes: [],
+    };
+    const later: SignInMcpServer = { ...slack, name: 'later' };
+    const relay: McpServerSpec = {
+      transport: 'http',
+      name: 'slack',
+      url: 'http://127.0.0.1:1/mcp/x',
+      headers: { Authorization: 'Bearer route' },
+    };
+    const kv = new Map<string, unknown>();
+    const asked: string[][] = [];
+    const rig = window(kv, cacheDir, [HTTP], {
+      signIn: {
+        servers: [slack, later],
+        attach: (list) => {
+          asked.push(list.map((x) => x.name));
+          return { sent: [relay], skipped: [{ name: 'later', reason: 'needs sign-in' }] };
+        },
+      },
+    });
+    rigs.push(rig);
+    const s = await rig.service.startSession('mcp-v1', dir);
+    await rig.service.prompt(s.id, 'go');
+    assert.deepEqual(asked, [['slack', 'later']]);
+    const setup = rig.store.getSession(s.id)?.mcpSetup;
+    assert.ok(setup);
+    assert.deepEqual(
+      setup.sent.map((x) => `${x.name}:${x.transport}:${x.source}`),
+      [`${HTTP.name}:http:settings`, 'slack:http:managed'],
+    );
+    assert.deepEqual(setup.skipped, [{ name: 'later', reason: 'needs sign-in' }]);
+    assert.deepEqual(echoes(rig.store, s.id), [toV1McpServers([HTTP, relay])]);
+    assert.deepEqual(rig.skipped, [['mcp-v1', [{ name: 'later', reason: 'needs sign-in' }]]]);
+
+    const bare = window(new Map(), cacheDir, [], { signIn: { servers: [slack] } });
+    rigs.push(bare);
+    const t = await bare.service.startSession('mcp-v1', dir);
+    assert.deepEqual(bare.store.getSession(t.id)?.mcpSetup?.skipped, [
+      { name: 'slack', reason: 'sign-in servers are not available here' },
+    ]);
   });
 
   test('v1: stdio and http sent (sse not advertised: skipped and reported); secrets redacted in the log', async () => {

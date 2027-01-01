@@ -118,6 +118,8 @@ noninteractive
 sunbeamd
 Tauri
 winget
+PKCE
+mpim
 libsecret
 Crockford
 tracestate

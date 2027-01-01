@@ -26,6 +26,7 @@ import {
   serializedSettingsWrite as serialized,
 } from '../../harness/presetSettings';
 import { parseStartPresets, type StartPreset } from '../../harness/startOptions';
+import { PLAIN_HTTP_SIGN_IN, plainHttpUrl } from '../mcpServerCatalog';
 import { parseMcpServers, type McpServerEntry } from '../mcpServers';
 import { json, toolError } from '../toolResults';
 import {
@@ -87,6 +88,12 @@ function describeServer(e: McpServerEntry): string[] {
         `Type: ${e.transport}`,
         `URL: ${shownValue('url', e.url)}`,
         ...describeMap('Headers', e.headers),
+        ...(e.transport === 'http' && e.oauth
+          ? [
+              `Sign-in (OAuth): client ID ${e.oauth.clientId}` +
+                (e.oauth.scopes.length ? `, scopes ${e.oauth.scopes.join(' ')}` : ''),
+            ]
+          : []),
       ];
 }
 
@@ -453,6 +460,14 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
           );
       }
       const transport = type ?? beforeEntry?.transport ?? (url !== undefined ? 'http' : 'stdio');
+      // #388 review: only http servers sign in; the user removes a sign-in in Manage MCP Servers, not an agent.
+      const keepOAuth =
+        beforeEntry?.transport === 'http' && beforeEntry.oauth ? beforeEntry.oauth : undefined;
+      if (keepOAuth && transport !== 'http')
+        return toolError(
+          `"${name}" signs in with OAuth, which only http servers can. Remove its Client ID in Manage MCP Servers ` +
+            'first to change its transport.',
+        );
       // Fields left out keep their value while the server stays stdio, or stays remote (http and sse share url and
       // headers); switching between stdio and remote starts from the given fields only.
       const keepStdio =
@@ -476,12 +491,18 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
           type: transport,
           url: url ?? keepRemote?.url,
           ...(Object.keys(h).length ? { headers: h } : {}),
+          ...(keepOAuth
+            ? { oauth: { clientId: keepOAuth.clientId, scopes: [...keepOAuth.scopes] } }
+            : {}),
         };
       }
       // #159: a server taken out of the default set stays out when an agent changes it.
       if (before?.['default'] === false) raw = { ...raw, default: false };
       const { entry, problems } = parseServer(name, raw);
       if (!entry) return refuse(problems);
+      // #388 review: a kept sign-in must not end up sending its token over http.
+      if (keepOAuth && entry.transport === 'http' && plainHttpUrl(entry.url))
+        return refuse([PLAIN_HTTP_SIGN_IN]);
       // Values kept from the settings are the user's own; only what this call brings in is checked.
       const secrets = serverSecrets(entry, beforeEntry);
       if (secrets.length) return refuse(secrets);
