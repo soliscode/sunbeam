@@ -21,6 +21,8 @@ import {
   type McpManagerState,
   type McpManagerWebviewMessage,
   type McpMarketplaceView,
+  type McpReadOnlyOrigin,
+  type McpReadOnlyRow,
   type McpRegistryDetail,
   type McpResultGroup,
   type McpScopeView,
@@ -82,8 +84,12 @@ export interface McpManagerDeps {
 
 /** #388: what Manage MCP Servers needs of the MCP sign-ins. */
 interface McpSignInPort {
-  /** The sign-in identity of a stored entry (templates filled in as for sessions), if it signs in. */
-  serverOf(name: string, entry: unknown, scope: McpScope): NamedSignInServer | undefined;
+  /** The sign-in identity of an entry (templates filled in as for sessions), if it signs in. */
+  serverOf(
+    name: string,
+    entry: unknown,
+    scope: McpScope | 'mcp.json' | 'harness',
+  ): NamedSignInServer | undefined;
   /** Why sessions cannot get it now; undefined when signed in. */
   reasonOf(server: NamedSignInServer): Promise<string | undefined>;
   signIn(server: NamedSignInServer): Promise<boolean>;
@@ -179,6 +185,19 @@ function parseMessage(raw: unknown): McpManagerWebviewMessage | undefined {
       return isScope(m['scope']) && isString(m['name'])
         ? { type: m['type'], scope: m['scope'], name: m['name'] }
         : undefined;
+    case 'readOnlySignIn': {
+      const o = m['origin'];
+      const origin: McpReadOnlyOrigin | undefined = !isRecord(o)
+        ? undefined
+        : isString(o['mcpJson'])
+          ? { mcpJson: o['mcpJson'] }
+          : isString(o['harness'])
+            ? { harness: o['harness'] }
+            : undefined;
+      return origin && isString(m['name']) && typeof m['out'] === 'boolean'
+        ? { type: 'readOnlySignIn', origin, name: m['name'], out: m['out'] }
+        : undefined;
+    }
     case 'openSettingsJson':
       return m['scope'] === 'user' || m['scope'] === 'workspace'
         ? { type: 'openSettingsJson', scope: m['scope'] }
@@ -233,10 +252,12 @@ function parseMessage(raw: unknown): McpManagerWebviewMessage | undefined {
           file: text(x['file']),
           approval: text(x['approval']),
           names: strings(x['names']),
+          signIns: strings(x['signIns']),
         })),
         harnesses: list(m['harnesses']).map((x) => ({
           harnessId: text(x['harnessId']),
           names: strings(x['names']),
+          signIns: strings(x['signIns']),
         })),
         editing: text(m['editing']),
         scopes: strings(m['scopes']),
@@ -473,10 +494,15 @@ export class McpManager implements vscode.Disposable {
         }),
       ),
       mcpJson: await this.mcpJsonFiles(),
-      harnesses: enabled.flatMap((d) => {
-        const servers = readOnlyServers(d.mcpServers);
-        return servers.length ? [{ harnessId: d.id, harnessName: d.displayName, servers }] : [];
-      }),
+      harnesses: (
+        await Promise.all(
+          enabled.map(async (d) => ({
+            harnessId: d.id,
+            harnessName: d.displayName,
+            servers: await this.withSignIn(d.mcpServers, 'harness'),
+          })),
+        )
+      ).filter((hv) => hv.servers.length > 0),
       marketplaces: this.marketplaces(),
       canWriteWorkspace: this.canWriteWorkspace(),
       settingProblems,
@@ -496,6 +522,68 @@ export class McpManager implements vscode.Disposable {
     if (!server) return undefined;
     const reason = await port.reasonOf(server);
     return reason ? { signedIn: false, reason } : { signedIn: true };
+  }
+
+  /** #388 review: read-only rows of `raw` (a `mcpServers` object), with the sign-in state of those that sign in. */
+  private async withSignIn(
+    raw: unknown,
+    source: 'mcp.json' | 'harness' | undefined,
+  ): Promise<McpReadOnlyRow[]> {
+    const rows: McpReadOnlyRow[] = readOnlyServers(raw);
+    const port = this.deps.signIn;
+    if (!port || !source || !isRecord(raw)) return rows;
+    return Promise.all(
+      rows.map(async (row) => {
+        const rawName = Object.keys(raw).find((k) => k.trim() === row.name);
+        const server =
+          rawName === undefined || row.removes
+            ? undefined
+            : port.serverOf(row.name, raw[rawName], source);
+        if (!server) return row;
+        const reason = await port.reasonOf(server);
+        return { ...row, signIn: reason ? { signedIn: false, reason } : { signedIn: true } };
+      }),
+    );
+  }
+
+  /**
+   * #388 review: Sign In / Sign Out on a `.mcp.json` or harness server. A `.mcp.json` server only in a trusted
+   * workspace, from a file the user allowed (as sessions get it).
+   */
+  private async readOnlySignIn(origin: McpReadOnlyOrigin, name: string, out: boolean) {
+    const port = this.deps.signIn;
+    if (!port) return;
+    let raw: unknown;
+    let source: 'mcp.json' | 'harness';
+    if ('mcpJson' in origin) {
+      if (!vscode.workspace.isTrusted) {
+        this.post({
+          type: 'error',
+          message: '.mcp.json servers can sign in only in a trusted workspace.',
+        });
+        return;
+      }
+      const file = (await this.mcpJsonEntries()).find((f) => f.file === origin.mcpJson);
+      if (file?.approval !== 'approved') {
+        this.post({
+          type: 'error',
+          message: `Allow the servers in ${origin.mcpJson} first (asked when a session starts here).`,
+        });
+        return;
+      }
+      raw = file.raw;
+      source = 'mcp.json';
+    } else {
+      raw = this.deps.registry.getEnabled().find((d) => d.id === origin.harness)?.mcpServers;
+      source = 'harness';
+    }
+    if (!isRecord(raw)) return;
+    const rawName = Object.keys(raw).find((k) => k.trim() === name);
+    const server = rawName === undefined ? undefined : port.serverOf(name, raw[rawName], source);
+    if (!server) return;
+    if (out) await port.signOut(server);
+    else await port.signIn(server);
+    await this.postState();
   }
 
   /** #388: Sign In / Sign Out on a row. Workspace entries only in a trusted workspace. */
@@ -520,7 +608,18 @@ export class McpManager implements vscode.Disposable {
 
   /** Each workspace folder's `.mcp.json` with the stored approval of its content (never asks). */
   private async mcpJsonFiles(): Promise<McpJsonView[]> {
-    const out: McpJsonView[] = [];
+    return Promise.all(
+      (await this.mcpJsonEntries()).map(async ({ raw, ...view }) => ({
+        ...view,
+        // Only an allowed file's servers reach sessions, so only they sign in.
+        servers: await this.withSignIn(raw, view.approval === 'approved' ? 'mcp.json' : undefined),
+      })),
+    );
+  }
+
+  /** `mcpJsonFiles` with each file's raw `mcpServers` value. */
+  private async mcpJsonEntries(): Promise<(McpJsonView & { raw?: unknown })[]> {
+    const out: (McpJsonView & { raw?: unknown })[] = [];
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
       if (folder.uri.scheme !== 'file') continue;
       const file = path.join(folder.uri.fsPath, '.mcp.json');
@@ -543,7 +642,8 @@ export class McpManager implements vscode.Disposable {
           path.join(real, '.mcp.json'),
           mcpJsonHash(parsed.servers),
         ),
-        servers: readOnlyServers(parsed.servers),
+        servers: [],
+        raw: parsed.servers,
       });
     }
     return out;
@@ -581,6 +681,9 @@ export class McpManager implements vscode.Disposable {
       case 'signIn':
       case 'signOut':
         await this.signInAction(msg.scope, msg.name, msg.type === 'signOut');
+        return;
+      case 'readOnlySignIn':
+        await this.readOnlySignIn(msg.origin, msg.name, msg.out);
         return;
       case 'openSettingsJson':
         await vscode.commands.executeCommand(

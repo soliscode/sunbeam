@@ -150,6 +150,20 @@ suite('MCP OAuth sign-in (#388): server entries', () => {
     assert.deepEqual(formProblems(form({ clientId: 'a', scopes: 'ok "bad" b\\c' }), check), [
       'Scopes: not valid: "bad", b\\c.',
     ]);
+    // #388 review: the token goes only over https (or to localhost).
+    const https =
+      'A server that signs in needs an https URL: over http its token could be read on the way.';
+    assert.deepEqual(
+      formProblems(form({ clientId: 'a', url: 'http://mcp.example.com/mcp' }), check),
+      [https],
+    );
+    assert.deepEqual(
+      formProblems(form({ clientId: 'a', url: 'HTTP://[2001:db8::1]/mcp' }), check),
+      [https],
+    );
+    for (const url of ['http://localhost:9/mcp', 'http://127.0.0.1/mcp', 'http://[::1]:9/mcp'])
+      assert.deepEqual(formProblems(form({ clientId: 'a', url }), check), [], url);
+    assert.deepEqual(formProblems(form({ url: 'http://mcp.example.com/mcp' }), check), []);
   });
 
   test('the row summary says the server signs in; the client ID is not a secret', () => {

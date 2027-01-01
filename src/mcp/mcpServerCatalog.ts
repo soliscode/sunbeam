@@ -212,6 +212,12 @@ function oauthProblems(form: McpServerForm): string[] {
     problems.push('The Client ID must not contain spaces or non-ASCII characters.');
   const bad = scopeList(form.scopes).filter((s) => !SCOPE_TOKEN.test(s));
   if (bad.length) problems.push(`Scopes: not valid: ${bad.join(', ')}.`);
+  // #388 review: the token would go over http, readable on the way (localhost test servers excepted).
+  const plain = /^http:\/\/(\[[^\]]*\]|[^/:?#[]+)/i.exec(form.url.trim());
+  if (plain && !['localhost', '127.0.0.1', '[::1]'].includes(plain[1]?.toLowerCase() ?? ''))
+    problems.push(
+      'A server that signs in needs an https URL: over http its token could be read on the way.',
+    );
   return problems;
 }
 

@@ -87,6 +87,12 @@ function describeServer(e: McpServerEntry): string[] {
         `Type: ${e.transport}`,
         `URL: ${shownValue('url', e.url)}`,
         ...describeMap('Headers', e.headers),
+        ...(e.transport === 'http' && e.oauth
+          ? [
+              `Sign-in (OAuth): client ID ${e.oauth.clientId}` +
+                (e.oauth.scopes.length ? `, scopes ${e.oauth.scopes.join(' ')}` : ''),
+            ]
+          : []),
       ];
 }
 
@@ -453,6 +459,14 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
           );
       }
       const transport = type ?? beforeEntry?.transport ?? (url !== undefined ? 'http' : 'stdio');
+      // #388 review: only http servers sign in; the user removes a sign-in in Manage MCP Servers, not an agent.
+      const keepOAuth =
+        beforeEntry?.transport === 'http' && beforeEntry.oauth ? beforeEntry.oauth : undefined;
+      if (keepOAuth && transport !== 'http')
+        return toolError(
+          `"${name}" signs in with OAuth, which only http servers can. Remove its Client ID in Manage MCP Servers ` +
+            'first to change its transport.',
+        );
       // Fields left out keep their value while the server stays stdio, or stays remote (http and sse share url and
       // headers); switching between stdio and remote starts from the given fields only.
       const keepStdio =
@@ -476,6 +490,9 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
           type: transport,
           url: url ?? keepRemote?.url,
           ...(Object.keys(h).length ? { headers: h } : {}),
+          ...(keepOAuth
+            ? { oauth: { clientId: keepOAuth.clientId, scopes: [...keepOAuth.scopes] } }
+            : {}),
         };
       }
       // #159: a server taken out of the default set stays out when an agent changes it.

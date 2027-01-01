@@ -132,4 +132,73 @@ suite('MCP sign-in in Manage MCP Servers (integration, #388)', function () {
     assert.equal(await api.mcpSignIn.tokens.state(server), 'needs-sign-in');
     await api.managedMcpServers.remove('mock');
   });
+
+  test('#388 review: hidden sign-in fields do not block saving; scopes are prefilled only with a Client ID', async () => {
+    await api.managedMcpServers.set('switch', {
+      type: 'http',
+      url: 'https://mcp.slack.com/mcp',
+      oauth: { clientId: CLIENT_ID, scopes: ['chat:write'] },
+    });
+    await vscode.commands.executeCommand('sunbeam.manageMcpServers');
+    await until((x) => !!row(x, 'switch'), 'row shown');
+    click('[data-server="managed:switch"] button[data-action="edit"]');
+    await until((x) => x.editing === 'managed:switch', 'form open');
+    const form = '[data-form="managed:switch"]';
+    type(`${form} select[name="transport"]`, 'sse');
+    click(`${form} button[data-action="save"]`);
+    await until((x) => x.editing === '' && !row(x, 'switch')?.signIn, 'saved as sse');
+    assert.deepEqual(api.managedMcpServers.all()['switch'], {
+      type: 'sse',
+      url: 'https://mcp.slack.com/mcp',
+      headers: {},
+    });
+    // A Slack URL with a static header and no Client ID: no scopes appear, so the form saves.
+    click('button[data-action="add-custom"]');
+    await until((x) => x.editing === '+new', 'new form open');
+    const add = '[data-form="+new"]';
+    type(`${add} input[name="name"]`, 'static');
+    type(`${add} select[name="transport"]`, 'http');
+    type(`${add} input[name="url"]`, 'https://mcp.slack.com/mcp');
+    click(`${add} button[data-action="save"]`);
+    await until((x) => x.editing === '' && !!row(x, 'static'), 'saved without sign-in');
+    assert.equal(JSON.stringify(api.managedMcpServers.all()['static']).includes('oauth'), false);
+    await api.managedMcpServers.remove('switch');
+    await api.managedMcpServers.remove('static');
+  });
+
+  test('#388 review: a harness server that signs in has Sign In and Sign Out too', async () => {
+    const config = vscode.workspace.getConfiguration('sunbeam');
+    await config.update(
+      'harnesses',
+      [
+        {
+          id: 'codex',
+          mcpServers: {
+            harnessMock: {
+              type: 'http',
+              url: mock.mcpUrl,
+              oauth: { clientId: CLIENT_ID, scopes: [] },
+            },
+          },
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    try {
+      await vscode.commands.executeCommand('sunbeam.manageMcpServers');
+      const signInOf = (x: RenderedMcpManager) => {
+        const hv = x.harnesses.find((h) => h.names.includes('harnessMock'));
+        return hv?.signIns[hv.names.indexOf('harnessMock')];
+      };
+      await until((x) => signInOf(x) === 'needs-sign-in', 'harness row needs sign-in');
+      const button = (action: string) =>
+        `[data-harness="codex"] .readonly-server[data-name="harnessMock"] button[data-action="${action}"]`;
+      click(button('sign-in'));
+      await until((x) => signInOf(x) === 'signed-in', 'harness row signed in');
+      click(button('sign-out'));
+      await until((x) => signInOf(x) === 'needs-sign-in', 'harness row signed out');
+    } finally {
+      await config.update('harnesses', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
 });

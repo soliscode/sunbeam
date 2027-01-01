@@ -108,20 +108,16 @@ export class McpServerSettings {
   }
 
   /**
-   * #388: the sign-in identity of a stored user, workspace or managed entry, if it signs in (a Client ID on an http
-   * server): templates filled in as for a session in the first workspace folder.
+   * #388: the sign-in identity of an entry (user, workspace, managed, `.mcp.json` or harness), if it signs in (a
+   * Client ID on an http server): templates filled in as for a session in the first workspace folder.
    */
   signInServer(
     name: string,
     entry: unknown,
-    scope: 'user' | 'workspace' | 'managed',
+    scope: 'user' | 'workspace' | 'managed' | 'mcp.json' | 'harness',
   ): NamedSignInServer | undefined {
-    const parsed = parseMcpServers(
-      { [name]: entry },
-      name,
-      scope === 'managed' ? 'managed' : 'settings',
-      () => undefined,
-    ).get(name);
+    const source = scope === 'user' || scope === 'workspace' ? 'settings' : scope;
+    const parsed = parseMcpServers({ [name]: entry }, name, source, () => undefined).get(name);
     if (parsed?.transport !== 'http' || !parsed.oauth) return undefined;
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
     const expanded = expandMcpServer(parsed, templateVars(folder));
