@@ -94,6 +94,14 @@ above are deliberate policy, not suppressions.
 Added to §7: Sunbeam's right-click entries on the GitHub Pull Requests extension's issue and pull request rows, how a
 pull request is checked out into a new worktree, and the session's base for it.
 
+### 2026-12-21 — Add Selection to Chat prefers the file's session (chat spec §4; #314)
+
+- User decision on #314 (2026-12-21): `Alt+K` on a local file prefers the connected sessions whose folders contain it,
+  by default and without a setting. This replaces the part of the #62 rule that ignored folders. A file outside every
+  session's folders still attaches as before; nothing is blocked.
+- `selectionCandidates` narrows the sessions, then the #313 order (last active chat, then the selection) picks among
+  them. The deepest folder wins only here; IDE actions keep using every session that contains the file.
+
 ### 2026-12-21 — Archiving or closing a working session ends its turn as cancelled (overview §6.1; #303)
 
 Added to §6.1: Archive and Close on a working session send `session/cancel`, wait up to 1 s for the turn to end, then

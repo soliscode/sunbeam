@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { type SessionStore } from '../model/SessionStore';
 import { type TrackingBroker } from '../model/TrackingBroker';
 import { type ChatPanels } from './ChatPanels';
-import { selectionChatTarget } from './selectionTarget';
+import { selectionCandidates, selectionChatTarget } from './selectionTarget';
 import { nodeTitle } from './chatPresentation';
 
 /**
@@ -83,7 +83,8 @@ export function registerChatCommands(deps: {
         void vscode.window.showInformationMessage('Select some text first.');
         return;
       }
-      const sessions = store.topLevel().filter((s) => s.connected);
+      const file = editor.document.uri;
+      const sessions = selectionCandidates(store, file.scheme === 'file' ? file.fsPath : undefined);
       if (sessions.length === 0) {
         void vscode.window.showInformationMessage('No connected session to send the selection to.');
         return;
