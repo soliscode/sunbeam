@@ -1,6 +1,6 @@
 # Sunbeam protocol v1
 
-- **Status:** Draft for review, 2026-12-31
+- **Status:** Accepted, 2026-12-31
 - **Issue:** #397 (roadmap task 0.3)
 - **Builds on:** roadmap #318 §3.3–§3.5; decision record [0002](../decisions/0002-hosts-and-clients.md) (hosts,
   clients, roles, workspace key); #315 (unique interaction IDs); #316 (saved prompt queue)

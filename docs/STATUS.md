@@ -886,7 +886,7 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
-## #397 — Sunbeam protocol v1 spec (roadmap 0.3) — in review
+## #397 — Sunbeam protocol v1 spec (roadmap 0.3) ✅
 
 Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Adds
 [`specs/protocol-v1.md`](specs/protocol-v1.md); no code changes.
