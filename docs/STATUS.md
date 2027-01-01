@@ -886,6 +886,29 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #397 — Sunbeam protocol v1 spec (roadmap 0.3) — in review
+
+Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Adds
+[`specs/protocol-v1.md`](specs/protocol-v1.md); no code changes.
+
+- **User decisions (2026-12-31, recorded on #397):** full message shapes for what the extension UI uses today, with
+  catalogs, trust, pairing and devices reserved for the security (0.4, #398) and config (0.5, #399) specs;
+  transcripts only to clients that subscribe to a session, fetched in pages; the workspace key is an opaque string
+  built from paths (`file:`, `folders:`, `window:`), with no re-keying after a rename or move; the draft goes through
+  the review committee before the pull request.
+- **Verified:** `@agentclientprotocol/sdk` 2.13.2 ships v1 and v2 schema types; v2 has open enums, `idempotencyKey`
+  on `session/prompt` and user `messageId`s, and replaces modes with a config option of category `mode`, and has no
+  `StopReason` type (stop reasons are strings on `IdleStateUpdate`). `vscode-jsonrpc` 10.0.2 frames streams with
+  `Content-Length` headers and has no WebSocket reader or writer (the SDK writes one on the abstract classes, 3.2).
+- **Decided in the spec (small choices, §14):** ACP v2 shapes for every reused type, v1 agents mapped up by the core;
+  `namespace/verb` requests and one `events` notification with dotted event types; one `seq` per run for all events,
+  transcript events only to subscribers; the snapshot in the `hello` result; event retention of at least 10,000
+  events and 10 minutes; the CLI's key uses the repository's main working tree, so CLI sessions in linked worktrees
+  show in the repository's window; returned prompts are claimed by one client; `ide` clients push their open
+  documents (answers record 0002's follow-up for 4.6); host restarts with running turns are confirmed through a
+  `restart` interaction; scopes per method follow record 0002 §8, with `admin` for worktree removal, logs and
+  restarts, for 0.4 to confirm.
+
 ## #396 — Decision record: headless core with embedded and server hosts (roadmap 0.2) ✅
 
 Branch: `docs/396-hosts-decision`. Second task of epic E0 (#390, roadmap #318). Adds record
