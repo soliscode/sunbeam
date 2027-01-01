@@ -933,8 +933,32 @@ Branch: `feat/388-mcp-oauth-signin`. Requirements and the spike results are reco
   the host and session setup (mock agent); end-to-end unit tests against `test/support/mockOAuthMcp.ts` (an
   OAuth-protected MCP server with its authorization server) over real HTTP, through http and stdio agents, expiry,
   revocation, a refused refresh and a new sign-in; an integration test of Manage MCP Servers (form, Sign In, Sign Out).
-- `npm run check:full` passes: 1133 unit and 290 integration tests, coverage 91.33% lines and 87.09% branches,
-  packaging gate passes.
+- **Review (committee of three reviewers, 20 findings, all fixed):**
+  - Credentials: a sign-in server's URL must be https (or loopback): discovery, the relay and the form refuse plain
+    http. OAuth requests never follow redirects (`redirect: 'error'`). Discovery checks that the resource metadata's
+    `resource` covers the server URL (same origin, path at or above it; Slack: `https://mcp.slack.com` for `/mcp`)
+    and that the metadata's `issuer` is the requested one (trailing slash ignored). Both checked against Slack's
+    live metadata.
+  - Token races: writes per server run one at a time; a refresh's result is kept only when the record is still the
+    one it refreshed (Sign Out during a refresh stays signed out, a new sign-in wins). The relay passes the refused
+    token: it is refreshed once for every caller, a token replaced already is not refreshed again, and `expire`
+    marks only the refused token. This window's own `SecretStorage` writes no longer reset the notices; another
+    window's change resets only that server's.
+  - Discovery: OpenID Connect's appended URL (`<issuer>/.well-known/openid-configuration`) before the host root;
+    `revocation_endpoint: null` or `""` is none; body reads are inside the error handling, the probe's body is not
+    read, and bodies stop at 256 KiB (cancelled).
+  - Sign-in listener: a malformed request is a 400; `EADDRINUSE` on `[::1]` is a busy port. A remote window
+    (`vscode.env.remoteName`) forwards the callback with `asExternalUri` and signs in only when it is reachable at
+    `http://localhost:29170` itself, else says why. The post-sign-in warning is no longer awaited (Sign In works again
+    at once).
+  - Stdio bridge: SSE events are forwarded as they arrive (a stream may stay open); `Mcp-Session-Id` is dropped for
+    a new `initialize` and after a 404; the relay keeps the server URL's own query and adds the client's.
+  - `set_mcp_server` keeps `oauth` (and shows it in the confirmation); changing a sign-in server to sse is refused.
+    The form sends Client ID and Scopes only for http, and prefills scopes only once a Client ID is entered.
+  - `.mcp.json` (allowed files, trusted workspace) and harness servers that sign in show the sign-in state with Sign In
+    and Sign Out in Manage MCP Servers.
+- `npm run check:full` passes after the review fixes: 1153 unit and 292 integration tests, coverage 91.39% lines
+  and 87.14% branches, packaging gate passes.
 
 ## #395 — Decision record: monorepo layout, release and versioning model (roadmap 0.1) ✅
 

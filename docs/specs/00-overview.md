@@ -639,10 +639,14 @@ allowed webview, like Manage Harnesses.
   (if a preset list cannot be written, the rename is undone). A rename to a name a higher scope uses is refused.
   Session records keep the old name, which is skipped with a warning.
 - **Sign-in** (#388): an http server can sign in with OAuth. The form's **Client ID** and **Scopes** fields (http
-  only; saved as the entry's `oauth: { clientId, scopes }`; Scopes prefilled with Slack's read + post set for
-  `mcp.slack.com`: `channels:history groups:history mpim:history im:history chat:write users:read channels:read`) make
-  it a sign-in server. Its row shows **Signed in** or **Needs sign-in** (with the reason: never signed in, expired,
+  only; saved as the entry's `oauth: { clientId, scopes }`; once a Client ID is entered, Scopes are prefilled with
+  Slack's read + post set for `mcp.slack.com`: `channels:history groups:history mpim:history im:history chat:write
+  users:read channels:read`) make it a sign-in server; its URL must be https (or loopback). Its row shows
+  **Signed in** or **Needs sign-in** (with the reason: never signed in, expired,
   scopes changed) and a **Sign In** or **Sign Out** action; workspace servers sign in only in a trusted workspace.
+  Sign-in servers of harnesses and of allowed `.mcp.json` files show the same state and actions in their read-only
+  rows. In a remote window the callback port is forwarded (`asExternalUri`); the sign-in goes on only when it is
+  reachable at the registered URL itself.
   Sign In discovers the authorization server from the server's 401 challenge (RFC 9728 resource metadata, RFC 8414 or
   OpenID metadata), opens the browser with PKCE (S256) and no client secret, and takes the answer on
   `http://localhost:29170/callback` (one fixed port, the Redirect URL each team registers in its app; listened on only
@@ -810,7 +814,9 @@ All Git access goes through the built-in Git extension API (`vscode.extensions.g
   endpoint binds 127.0.0.1 with a per-session bearer token (Host and Origin checked). A sign-in server (#388) is sent
   only through a relay route on that endpoint (http, or the stdio bridge for stdio-only agents), one per session and
   server, ending with the connection: the relay swaps the route's token for the access token, so the access and
-  refresh tokens never reach the agent, settings, logs or the webview. It refreshes tokens before they expire and once
+  refresh tokens never reach the agent, settings, logs or the webview. Tokens go only to https (or loopback) URLs;
+  OAuth requests follow no redirects; discovery accepts only resource metadata whose `resource` covers the server URL
+  and authorization server metadata naming the requested `issuer`. It refreshes tokens before they expire and once
   on a 401; when only a new sign-in helps, the agent gets a 401 with a JSON-RPC error (no challenge) and the user one
   notification with **Sign In**, after which running sessions work again without a reconnect. A sign-in server that
   is not signed in at session setup is left out ("not sent" with the reason in Session Info) with the same
