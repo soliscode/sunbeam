@@ -18,12 +18,12 @@ import {
   delegatesOf,
   type DelegateSessions,
   type DelegateTurnResult,
-} from '../../model/DelegateSessions';
-import { type SessionOrigin } from '../../model/replaceSession';
-import { type SessionStore } from '../../model/SessionStore';
-import { delegateOf, type SessionLive } from '../../model/types';
-import { errorMessage, type Logger } from '../../util/logger';
-import { leavesBase } from '../../util/roots';
+} from '@soliscode/sunbeam-core/model/DelegateSessions';
+import { type SessionOrigin } from '@soliscode/sunbeam-core/model/replaceSession';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { delegateOf, type SessionLive } from '@soliscode/sunbeam-core/model/types';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
+import { leavesBase } from '@soliscode/sunbeam-core/util/roots';
 import { sessionTitle } from '../../views/sessionPresentation';
 import { type CapAllowances } from './capAllowances';
 import {

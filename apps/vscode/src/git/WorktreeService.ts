@@ -5,8 +5,8 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { type SessionRecord } from '../model/types';
-import { errorMessage, type Logger } from '../util/logger';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type GitCli } from './cli/gitCli';
 import { type VscodeGitService } from './GitService';
 import { type Repository } from './vendor/git';

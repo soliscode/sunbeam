@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { Emitter } from '../util/emitter';
+import { Emitter } from '@soliscode/sunbeam-core/util/emitter';
 
 /**
  * The "current session" selected in the Sessions Panel plus the Session Info Panel's drill-in stack

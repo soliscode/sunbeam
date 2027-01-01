@@ -4,10 +4,14 @@
  */
 
 import * as vscode from 'vscode';
-import { errorMessage } from '../util/logger';
-import { type AcpConnection, type AuthHandler } from './AcpConnection';
-import { mementoAuthStore, rememberedOnlyAuthHandler, rememberingAuthHandler } from './authMemory';
-import { type AuthMethodInfo } from './types';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
+import { type AcpConnection, type AuthHandler } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import {
+  mementoAuthStore,
+  rememberedOnlyAuthHandler,
+  rememberingAuthHandler,
+} from '@soliscode/sunbeam-core/acp/authMemory';
+import { type AuthMethodInfo } from '@soliscode/sunbeam-core/acp/types';
 
 const CONTINUE = 'I have logged in';
 

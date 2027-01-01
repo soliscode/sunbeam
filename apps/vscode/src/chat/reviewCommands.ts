@@ -12,7 +12,7 @@
  * - Codex (`codex-acp` 2.13.0): `/review`, `/review-branch <base branch>`, `/review-commit <sha>`.
  * - Claude Agent (0.116.0): `/code-review …`, `/security-review`.
  */
-import { FINDING_FORMAT_INTRO } from '../prompts/variables';
+import { FINDING_FORMAT_INTRO } from '@soliscode/sunbeam-core/prompts/variables';
 
 const REVIEW_COMMAND = /^\/(review|review-branch|review-commit|code-review|security-review)(\s|$)/;
 

@@ -12,12 +12,13 @@ What the extension does, its settings and its privacy notes are in the
 | Folder | What it is |
 | --- | --- |
 | [`apps/vscode/`](apps/vscode) | The VS Code extension: sources, tests, build and packaging scripts, changelog |
+| [`packages/core/`](packages/core) | The headless core, without VS Code: agent connections, protocol adapters and the session model |
 | [`test/mock-agent/`](test/mock-agent) | The scriptable mock ACP agent the tests run against |
 | [`scripts/`](scripts) | Repository-wide scripts: secret scan, vulnerability scan, release checks |
 | [`docs/`](docs) | Specifications, decision records and the status log |
 | [`site/`](site) | The website, a separate package with its own install and checks |
 
-`apps/*` are npm workspaces with one lockfile at the root
+`apps/*` and `packages/*` are npm workspaces with one lockfile at the root
 ([decision record 0001](docs/decisions/0001-monorepo-and-releases.md)). Run `npm install` and every command below from
 the root.
 

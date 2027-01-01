@@ -15,7 +15,7 @@
  */
 
 import { shortRef } from '../git/mergeBase';
-import { withoutFindingsFormat } from '../prompts/variables';
+import { withoutFindingsFormat } from '@soliscode/sunbeam-core/prompts/variables';
 
 /** A GitHub repository: `owner/name` on `host`. */
 export interface GitHubRepo {

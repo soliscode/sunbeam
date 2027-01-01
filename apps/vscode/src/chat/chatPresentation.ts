@@ -9,11 +9,16 @@
  * transcript item object), so the host can send only changed items.
  */
 import path from 'node:path';
-import { getConfig, modelLabel, nextMode, resolvedLabel } from '../model/config';
-import { turnActive } from '../model/stateDeriver';
-import { clearedFrom, settingsCommandArgument } from '../model/commands';
-import { findTarget, type TranscriptTarget } from '../model/transcriptSearch';
-import { type SessionStore } from '../model/SessionStore';
+import {
+  getConfig,
+  modelLabel,
+  nextMode,
+  resolvedLabel,
+} from '@soliscode/sunbeam-core/model/config';
+import { turnActive } from '@soliscode/sunbeam-core/model/stateDeriver';
+import { clearedFrom, settingsCommandArgument } from '@soliscode/sunbeam-core/model/commands';
+import { findTarget, type TranscriptTarget } from '@soliscode/sunbeam-core/model/transcriptSearch';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import {
   type ElicitationAnswer,
   type ElicitationAnswers,
@@ -31,9 +36,9 @@ import {
   type TurnCommand,
   type TurnSummary,
   type Usage,
-} from '../model/types';
+} from '@soliscode/sunbeam-core/model/types';
 import { filePatch } from '../links/patch';
-import { isWithinRoots } from '../util/roots';
+import { isWithinRoots } from '@soliscode/sunbeam-core/util/roots';
 import {
   formatCost,
   formatTokens,
@@ -43,8 +48,8 @@ import {
   statusOf,
 } from '../views/sessionPresentation';
 import { delegateTurnLabel } from '../views/delegatePresentation';
-import { base64Bytes } from '../model/images';
-import { fileOffset } from '../model/adapters/common';
+import { base64Bytes } from '@soliscode/sunbeam-core/model/images';
+import { fileOffset } from '@soliscode/sunbeam-core/model/adapters/common';
 import {
   DEFAULT_INLINE_LIMIT_MB,
   fileCard,

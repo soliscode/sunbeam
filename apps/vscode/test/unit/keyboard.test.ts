@@ -12,10 +12,10 @@ import {
   onLastLine,
   PromptHistory,
 } from '../../src/chat/webview/promptHistory';
-import { nextMode } from '../../src/model/config';
-import { SessionStore } from '../../src/model/SessionStore';
-import { type InternalEvent as SessionEvent } from '../../src/model/events';
-import { type TranscriptItem } from '../../src/model/types';
+import { nextMode } from '@soliscode/sunbeam-core/model/config';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type InternalEvent as SessionEvent } from '@soliscode/sunbeam-core/model/events';
+import { type TranscriptItem } from '@soliscode/sunbeam-core/model/types';
 import { MemoryLogger } from '../support/fakes';
 
 function session(events: SessionEvent[]) {

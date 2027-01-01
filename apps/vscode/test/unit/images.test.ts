@@ -28,12 +28,12 @@ import {
   TOO_MANY_IMAGES_NOTICE,
 } from '../../src/chat/webview/images';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
-import { blocksText } from '../../src/model/adapters/common';
-import { base64Bytes, withoutImageData } from '../../src/model/images';
-import { cacheSnapshot } from '../../src/model/persistence';
-import { promptContent } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { emptySessionData, type SessionNode } from '../../src/model/types';
+import { blocksText } from '@soliscode/sunbeam-core/model/adapters/common';
+import { base64Bytes, withoutImageData } from '@soliscode/sunbeam-core/model/images';
+import { cacheSnapshot } from '@soliscode/sunbeam-core/model/persistence';
+import { promptContent } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { emptySessionData, type SessionNode } from '@soliscode/sunbeam-core/model/types';
 import { MemoryLogger } from '../support/fakes';
 
 const PNG = 'iVBORw0KGgo=';

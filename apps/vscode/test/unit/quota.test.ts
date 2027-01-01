@@ -4,9 +4,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { toQuotaSnapshot } from '../../src/acp/protocol/driver';
-import { SessionStore } from '../../src/model/SessionStore';
-import { type QuotaSnapshot, type SessionRecord } from '../../src/model/types';
+import { toQuotaSnapshot } from '@soliscode/sunbeam-core/acp/protocol/driver';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type QuotaSnapshot, type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import {
   formatCountdown,
   meterTags,
@@ -14,7 +14,7 @@ import {
   usedPercentOf,
   windowTag,
 } from '../../src/chat/webview/quotaFormat';
-import { QuotaTracker } from '../../src/model/QuotaTracker';
+import { QuotaTracker } from '@soliscode/sunbeam-core/model/QuotaTracker';
 import {
   formatQuotaWindow,
   harnessCodicon,

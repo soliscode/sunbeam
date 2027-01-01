@@ -7,13 +7,13 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { TrafficLog } from '../../src/acp/TrafficLog';
-import { toV1McpServers } from '../../src/acp/protocol/v1';
-import { toV2McpServers } from '../../src/acp/protocol/v2';
-import { REDACTED } from '../../src/acp/redact';
-import { type McpServerSpec } from '../../src/acp/types';
-import { buildHarnessDefinitions } from '../../src/harness/resolve';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
+import { toV1McpServers } from '@soliscode/sunbeam-core/acp/protocol/v1';
+import { toV2McpServers } from '@soliscode/sunbeam-core/acp/protocol/v2';
+import { REDACTED } from '@soliscode/sunbeam-core/acp/redact';
+import { type McpServerSpec } from '@soliscode/sunbeam-core/acp/types';
+import { buildHarnessDefinitions } from '@soliscode/sunbeam-core/harness/resolve';
 import { mcpInfoRows } from '../../src/views/infoPresentation';
 import {
   expandMcpJsonVars,
@@ -27,7 +27,7 @@ import {
   selectMcpServers,
   type McpSelection,
   type SkippedMcpServer,
-} from '../../src/mcp/mcpServers';
+} from '@soliscode/sunbeam-core/mcp/mcpServers';
 import { describeApproval, McpJsonApprovals } from '../../src/mcp/mcpJsonApprovals';
 import {
   mcpJsonHash,
@@ -36,11 +36,11 @@ import {
   type ResolveMcpDeps,
   type ResolveMcpInput,
   type SignInMcpServer,
-} from '../../src/mcp/resolveMcpServers';
-import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
-import { SessionService } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
+} from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
+import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
 import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 

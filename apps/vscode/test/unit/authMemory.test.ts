@@ -10,8 +10,8 @@ import {
   rememberedOnlyAuthHandler,
   rememberingAuthHandler,
   type AuthUi,
-} from '../../src/acp/authMemory';
-import { type AuthMethodInfo } from '../../src/acp/types';
+} from '@soliscode/sunbeam-core/acp/authMemory';
+import { type AuthMethodInfo } from '@soliscode/sunbeam-core/acp/types';
 
 const agent = (id: string): AuthMethodInfo => ({ id, name: id, type: 'agent' });
 const terminal = (id: string): AuthMethodInfo => ({ id, name: id, type: 'terminal' });

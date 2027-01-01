@@ -7,11 +7,11 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { type InternalEvent } from '../../src/model/events';
-import { SessionStore, type SessionChange } from '../../src/model/SessionStore';
-import { deriveState, mostUrgent, turnActive } from '../../src/model/stateDeriver';
-import { type SessionRecord, type SubagentNode } from '../../src/model/types';
-import { FsWorktreeProbe } from '../../src/model/worktreeProbe';
+import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
+import { SessionStore, type SessionChange } from '@soliscode/sunbeam-core/model/SessionStore';
+import { deriveState, mostUrgent, turnActive } from '@soliscode/sunbeam-core/model/stateDeriver';
+import { type SessionRecord, type SubagentNode } from '@soliscode/sunbeam-core/model/types';
+import { FsWorktreeProbe } from '@soliscode/sunbeam-core/model/worktreeProbe';
 import { MemoryLogger } from '../support/fakes';
 
 const record = (id: string, cwd = '/repo'): SessionRecord => ({

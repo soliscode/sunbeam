@@ -7,11 +7,14 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection, type AcpConnectionOptions } from '../../src/acp/AcpConnection';
-import { mementoAuthStore, rememberingAuthHandler } from '../../src/acp/authMemory';
-import { TrafficLog } from '../../src/acp/TrafficLog';
-import { type TrafficLevel } from '../../src/acp/trafficFormat';
-import { type SessionUpdateEvent } from '../../src/acp/types';
+import {
+  AcpConnection,
+  type AcpConnectionOptions,
+} from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { mementoAuthStore, rememberingAuthHandler } from '@soliscode/sunbeam-core/acp/authMemory';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
+import { type TrafficLevel } from '@soliscode/sunbeam-core/acp/trafficFormat';
+import { type SessionUpdateEvent } from '@soliscode/sunbeam-core/acp/types';
 import {
   MemoryLogger,
   MemorySink,

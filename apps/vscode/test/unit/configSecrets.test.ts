@@ -4,8 +4,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { REDACTED } from '../../src/acp/redact';
-import { formatPayload } from '../../src/acp/trafficFormat';
+import { REDACTED } from '@soliscode/sunbeam-core/acp/redact';
+import { formatPayload } from '@soliscode/sunbeam-core/acp/trafficFormat';
 import {
   argsProblems,
   mapProblems,

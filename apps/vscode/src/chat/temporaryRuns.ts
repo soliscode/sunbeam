@@ -9,8 +9,11 @@
  */
 import * as vscode from 'vscode';
 import { type PresetDesignations, reviewTargets } from '../harness/presetDesignations';
-import { type SessionStore } from '../model/SessionStore';
-import { type TemporaryRunResult, type TemporarySessions } from '../model/TemporarySessions';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import {
+  type TemporaryRunResult,
+  type TemporarySessions,
+} from '@soliscode/sunbeam-core/model/TemporarySessions';
 import { type LibraryPrompt } from '../prompts/types';
 import { type Prompter } from '../views/Prompter';
 import {

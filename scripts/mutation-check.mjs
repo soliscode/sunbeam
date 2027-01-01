@@ -28,7 +28,7 @@ const report = JSON.parse(readFileSync(REPORT, 'utf8'));
 /** A kill by an environment error, not by an assertion about the mutant's behavior. */
 const ENVIRONMENT_KILL = /^listen E[A-Z]+$/;
 /** Where a listen error can be the mutant's own doing, so it stays a kill. */
-const LISTENS = 'src/mcp/LoopbackMcpServer.ts';
+const LISTENS = 'apps/vscode/src/mcp/LoopbackMcpServer.ts';
 
 /** @type {Record<string, number>} */
 const counts = {};

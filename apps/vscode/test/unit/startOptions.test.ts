@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { TrafficLog } from '../../src/acp/TrafficLog';
-import { buildHarnessDefinitions } from '../../src/harness/resolve';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
+import { buildHarnessDefinitions } from '@soliscode/sunbeam-core/harness/resolve';
 import {
   hasRemoteControl,
   parseStartOptions,
@@ -19,12 +19,12 @@ import {
   storedRemoteControl,
   type StartOptions,
   type StartPreset,
-} from '../../src/harness/startOptions';
-import { RecordPersistence } from '../../src/model/persistence';
-import { LEGACY_MODE_OPTION_ID } from '../../src/model/config';
-import { SessionService } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
+} from '@soliscode/sunbeam-core/harness/startOptions';
+import { RecordPersistence } from '@soliscode/sunbeam-core/model/persistence';
+import { LEGACY_MODE_OPTION_ID } from '@soliscode/sunbeam-core/model/config';
+import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
 import { DEFAULTS_PRESET, presetItems } from '../../src/views/newSessionPresentation';
 import {
   MemoryLogger,

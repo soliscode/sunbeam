@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { type KeyValueStore } from '../model/persistence';
+import { type KeyValueStore } from '@soliscode/sunbeam-core/model/persistence';
 import {
   matchesWebviewType,
   SerializedTabTracker,

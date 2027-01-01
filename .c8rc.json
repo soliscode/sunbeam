@@ -1,7 +1,7 @@
 {
   "temp-directory": "coverage/tmp",
   "report-dir": "coverage",
-  "src": ["src"],
+  "src": ["apps/vscode/src", "packages/core/src"],
   "all": true,
   "include": ["**/src/**/*.ts"],
   "exclude": ["**/*.d.ts"],

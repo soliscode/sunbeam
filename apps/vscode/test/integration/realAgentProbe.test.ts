@@ -9,11 +9,11 @@ import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { type AcpConnection } from '../../src/acp/AcpConnection';
+import { type AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
 import { removeProbeLeftovers } from '../../src/harness/probeLeftovers';
-import { launchFingerprint } from '../../src/harness/resolve';
-import { HarnessProbes, modelOption } from '../../src/model/harnessProbe';
-import { type ConfigOption } from '../../src/model/types';
+import { launchFingerprint } from '@soliscode/sunbeam-core/harness/resolve';
+import { HarnessProbes, modelOption } from '@soliscode/sunbeam-core/model/harnessProbe';
+import { type ConfigOption } from '@soliscode/sunbeam-core/model/types';
 import { ScriptedBroker } from '../support/fakes';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

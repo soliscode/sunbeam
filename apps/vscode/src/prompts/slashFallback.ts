@@ -22,7 +22,7 @@ import { type LibraryPrompt } from './types';
 
 /**
  * Commands Sunbeam handles itself by starting a new session (#178, `newConversationCommand` in
- * `src/model/commands.ts`): a prompt of that name never stands in for them.
+ * `packages/core/src/model/commands.ts`): a prompt of that name never stands in for them.
  */
 const NEW_CONVERSATION_COMMANDS: ReadonlySet<string> = new Set(['clear', 'reset', 'new']);
 

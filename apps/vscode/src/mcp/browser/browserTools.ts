@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { resolveInRoots } from '../ide/ideContext';
-import { isWithinRoots } from '../../util/roots';
+import { isWithinRoots } from '@soliscode/sunbeam-core/util/roots';
 import { json, toolError } from '../toolResults';
 import {
   type BrowserBinding,

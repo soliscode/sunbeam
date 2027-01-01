@@ -9,9 +9,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { TrafficLog } from '../../src/acp/TrafficLog';
-import { REDACTED } from '../../src/acp/redact';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
+import { REDACTED } from '@soliscode/sunbeam-core/acp/redact';
 import { BuiltinMcpHost, type McpConnection } from '../../src/mcp/BuiltinMcpHost';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
 import * as acp from '@agentclientprotocol/sdk/unstable';
@@ -37,10 +37,10 @@ import {
   type TerminalRun,
 } from '../../src/mcp/ide/ideContext';
 import { createSunbeamMcpServer } from '../../src/mcp/ide/ideServer';
-import { RecordPersistence, TranscriptCache } from '../../src/model/persistence';
-import { SessionService } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
+import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
 import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 

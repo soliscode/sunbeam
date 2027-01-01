@@ -10,7 +10,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { CHAT_DRAFTS_KEY } from '../../src/chat/ChatPanels';
 import { type SunbeamApi } from '../../src/extension';
-import { platformKey } from '../../src/harness/resolve';
+import { platformKey } from '@soliscode/sunbeam-core/harness/resolve';
 import { type ImportResult } from '../../src/views/ImportSessions';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { ScriptedBroker, waitFor } from '../support/fakes';

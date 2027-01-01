@@ -4,9 +4,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { type RawSessionUpdate } from '../../src/acp/types';
-import { createV1Adapter, createV2Adapter } from '../../src/model/adapters/adapters';
-import { type InternalEvent } from '../../src/model/events';
+import { type RawSessionUpdate } from '@soliscode/sunbeam-core/acp/types';
+import { createV1Adapter, createV2Adapter } from '@soliscode/sunbeam-core/model/adapters/adapters';
+import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
 import { MemoryLogger } from '../support/fakes';
 
 const u = (sessionUpdate: string, rest: Record<string, unknown> = {}): RawSessionUpdate => ({

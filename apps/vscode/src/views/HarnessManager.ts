@@ -32,10 +32,13 @@ import {
   type RawEntry,
 } from '../harness/harnessCatalog';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
-import { platformKey } from '../harness/resolve';
-import { type HarnessDefinition } from '../harness/types';
-import { type HarnessProbeResult, type HarnessProbes } from '../model/harnessProbe';
-import { errorMessage, type Logger } from '../util/logger';
+import { platformKey } from '@soliscode/sunbeam-core/harness/resolve';
+import { type HarnessDefinition } from '@soliscode/sunbeam-core/harness/types';
+import {
+  type HarnessProbeResult,
+  type HarnessProbes,
+} from '@soliscode/sunbeam-core/model/harnessProbe';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type Prompter } from './Prompter';
 
 const VIEW_TYPE = 'sunbeam.harnessManager';

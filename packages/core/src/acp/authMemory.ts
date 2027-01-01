@@ -34,7 +34,7 @@ export interface AuthUi<C extends AuthConnection = AuthConnection> {
 /** A `Memento` (or anything like it) as an `AuthMethodStore`; stored data is validated, not trusted. */
 export function mementoAuthStore(memento: {
   get(key: string): unknown;
-  update(key: string, value: unknown): Thenable<void>;
+  update(key: string, value: unknown): PromiseLike<void>;
 }): AuthMethodStore & { all(): Record<string, string> } {
   const all = (): Record<string, string> => {
     const raw = memento.get(AUTH_METHODS_KEY);

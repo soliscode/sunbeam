@@ -22,8 +22,8 @@ import {
   type ReviewFinding,
 } from '../../src/chat/reviewFindings';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
-import { SessionStore } from '../../src/model/SessionStore';
-import { expandVariables } from '../../src/prompts/variables';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { expandVariables } from '@soliscode/sunbeam-core/prompts/variables';
 import { MemoryLogger } from '../support/fakes';
 
 suite('Review commands (#82, #131)', () => {

@@ -18,11 +18,11 @@ Run everything from the repository root: the root scripts forward to the extensi
 
 | Tool | Config | Script | What it enforces |
 | --- | --- | --- | --- |
-| TypeScript 6.0 | `tsconfig.base.json`, `apps/vscode/tsconfig.json` (extension), `apps/vscode/test/tsconfig.json`, `test/mock-agent/tsconfig.json`, `apps/vscode/src/chat/webview/tsconfig.json` (DOM only) | `typecheck` | `strict` + `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noPropertyAccessFromIndexSignature`, `useUnknownInCatchVariables` |
+| TypeScript 6.0 | `tsconfig.base.json`, `packages/core/tsconfig.json` (core, no `vscode` types), `apps/vscode/tsconfig.json` (extension), `apps/vscode/test/tsconfig.json`, `test/mock-agent/tsconfig.json`, `apps/vscode/src/chat/webview/tsconfig.json` (DOM only) | `typecheck` | `strict` + `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noPropertyAccessFromIndexSignature`, `useUnknownInCatchVariables` |
 | ESLint 10 + typescript-eslint 8 | `eslint.config.mjs` (flat, `projectService`) | `lint`, `lint:fix` | `strictTypeChecked` + `stylisticTypeChecked`; floating/misused promises, `switch-exhaustiveness-check`, `no-unsafe-*`, `no-explicit-any`; every `eslint-disable` needs a description; `no-unsanitized` in the webview; only `src/git/` may name `vscode.git` or spawn `git`; `eslint-config-prettier` last; eslint-plugin-headers (ISC): every TS/JS file starts with the `/* Copyright <year> <holder> / SPDX-License-Identifier: MIT */` header, check only (#335) |
 | Prettier 3 | `.prettierrc`, `.prettierignore` | `format`, `format:check` | Width 100, single quotes, trailing commas. Markdown is owned by markdownlint, golden files are generated |
-| dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; no runtime devDependencies; orphans (warn) |
-| Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: extension, webview, unit/integration tests, mock agent, scripts) |
+| dependency-cruiser 18 | `.dependency-cruiser.cjs` | `arch`, `arch:graph` | Overview §4 architecture: no cycles; UI ↛ `acp/`; SDK only in `acp/`; Git API/CLI only via `src/git/{api,vendor,cli}/`; `model/` ↛ UI; webview ↛ `vscode`, Node built-ins or other `src/`; `src/` ↛ `test/`; `packages/core` ↛ `vscode`; `packages/` ↛ `apps/` (#409); no runtime devDependencies; orphans (warn) |
+| Knip 6 | `knip.json` | `knip` | Unused files, exports, types, dependencies (entries: every core module, whose unused exports are reported too; extension, webview, unit/integration tests, mock agent, scripts) |
 | Status icons | `apps/vscode/scripts/gen-status-icons.mjs` | — (run by hand) | Writes `apps/vscode/media/status/*.svg` (committed): the session status codicons in default-theme colors (#54); the unit tests check every status has both files |
 | Prompt icons | `apps/vscode/scripts/gen-prompt-icons.mjs` | — (run by hand) | Writes `apps/vscode/src/chat/webview/sunbeam-icons.woff`, `promptIcons.ts` and `promptIcons.css` (committed): the badged `sunbeam-prompt-*` glyphs (#140); the unit tests check `contributes.icons` against the font |
 | Packaging gate | `apps/vscode/scripts/package-check.mjs`, `apps/vscode/scripts/third-party-notices.mjs`, `apps/vscode/scripts/bundles.mjs`, `apps/vscode/.vscodeignore` | `package:check`, `notices` | Third-party notices up to date, VSIX allowlist, size budgets (`dist/extension.js` ≤ 2 MB, `dist/webview.js` ≤ 1 MB, `dist/promptEditor.js` ≤ 1 MB, `dist/mermaid.js` ≤ 6 MB — `BUDGETS` in the script), warning-free `vsce package` |
@@ -31,8 +31,8 @@ Run everything from the repository root: the root scripts forward to the extensi
 | cspell 10 | `cspell.json`, `project-words.txt` | `spell` | Code, config and docs spelling; project dictionary |
 | OSV-Scanner 2 | `scripts/osv-check.mjs`, `osv-scanner.toml` (accepted findings, when needed) | `vulns` | No High, Critical or unrated vulnerability in a production dependency of `package-lock.json`; devDependency and lower findings are listed, not failing (#333) |
 | gitleaks 8 | `scripts/secrets.mjs`, `.gitleaksignore` (fingerprints of the fake tokens in the redaction tests) | `secrets` (full history incl. merge diffs, fails on a shallow clone; in `release`); pre-commit hook (staged changes) | No secrets in commits (#333) |
-| c8 12 | `apps/vscode/.c8rc.json` (include/exclude, reporters, floor) | `coverage` (in `check:full`, in place of `test`) | Builds, runs the unit and integration tests with `NODE_V8_COVERAGE` (the Extension Development Host writes it too) and remaps the esbuild source maps to `src/`. Fails below **90 % lines** and **86 % branches** (measured 90.68 % / 86.62 %, rounded down). The test bundles and the dev webview bundles are built without tree shaking so dropped code cannot read as covered. Webview code runs in Chromium: in coverage runs the test VS Code runs its webviews in the workbench process (site isolation off) and `apps/vscode/scripts/webviewCoverage.mjs` takes V8 precise coverage there over a loopback DevTools port after the last test (#339). Report: `apps/vscode/coverage/index.html` (gitignored) (#331) |
-| StrykerJS 10 | `apps/vscode/stryker.config.mjs`, `apps/vscode/scripts/stryker/ignoreLogging.mjs`, `apps/vscode/scripts/mutation-check.mjs` (floor) | `mutation` (in `release` only) | Mutation testing of the `src/` files a unit test imports, against the unit tests without the suites that start the mock agent (title has "mock agent"). No static mutants, no `StringLiteral` mutants, none inside logging calls. Fails below **76 %** of covered code (measured 76.99 % to 77.32 % in five runs, rounded down; kills by a failed loopback `listen` are left out); the total score and the mutants no unit test reaches are printed. Report: `apps/vscode/reports/mutation/mutation.html` (#332) |
+| c8 12 | `.c8rc.json` (include/exclude, reporters, floor) | `coverage` (in `check:full`, in place of `test`) | Builds, runs the unit and integration tests with `NODE_V8_COVERAGE` (the Extension Development Host writes it too) and remaps the esbuild source maps to `src/`. Fails below **90 % lines** and **86 % branches** (measured 90.68 % / 86.62 %, rounded down). The test bundles and the dev webview bundles are built without tree shaking so dropped code cannot read as covered. Webview code runs in Chromium: in coverage runs the test VS Code runs its webviews in the workbench process (site isolation off) and `apps/vscode/scripts/webviewCoverage.mjs` takes V8 precise coverage there over a loopback DevTools port after the last test (#339). Report: `coverage/index.html` (gitignored) (#331) |
+| StrykerJS 10 | `stryker.config.mjs`, `scripts/stryker/ignoreLogging.mjs`, `scripts/mutation-check.mjs` (floor) | `mutation` (in `release` only) | Mutation testing of the `src/` files a unit test imports, against the unit tests without the suites that start the mock agent (title has "mock agent"). No static mutants, no `StringLiteral` mutants, none inside logging calls. Fails below **76 %** of covered code (measured 76.99 % to 77.32 % in five runs, rounded down; kills by a failed loopback `listen` are left out); the total score and the mutants no unit test reaches are printed. Report: `reports/mutation/mutation.html` (#332) |
 | Release workflow | `.github/workflows/release.yml`, `scripts/release-version.mjs` | GitHub Actions, on a `v*` tag or by hand (dry run) | Tag = `v` + `apps/vscode/package.json` version, an `apps/vscode/CHANGELOG.md` section for it, tagged commit on `main`; then `npm run release` on Ubuntu under `xvfb-run`, `vsce publish --oidc` (Trusted Publishing, no stored token) and the GitHub release with the VSIX and SBOM (#298) |
 | CycloneDX SBOM | `@cyclonedx/cyclonedx-npm`, `apps/vscode/scripts/sbom.mjs` | `sbom` (in `release`) | Writes `sunbeam-<version>.cdx.json` (CycloneDX 1.7, the packages with code in the production bundles) next to the VSIX; attached to the GitHub release, not shipped in the VSIX (#333) |
 | lefthook 2 | `lefthook.yml` | `prepare` (installs hooks) | pre-commit: Prettier (write + re-stage), ESLint `--fix` (both skip `site/`, which has its own, #334), then gitleaks on the staged changes; pre-push: `typecheck`, `arch` |
@@ -905,6 +905,31 @@ not an error.
   The theme colors `charts.blue`, `charts.yellow`, `charts.green`, `descriptionForeground`, `errorForeground` and
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
+
+## #409 — Core package: `model/` and the `vscode`-free `acp/` files (roadmap 2.1) ✅
+
+Branch: `feat/409-core-package`. First task of epic E2 (#392, roadmap #318), within decision records
+[0001](decisions/0001-monorepo-and-releases.md) and [0002](decisions/0002-hosts-and-clients.md). No behavior change.
+
+- **Moved to `packages/core/src`** (`@soliscode/sunbeam-core`), in a rename-only commit (merge with a merge commit): all
+  of `model/`, the `acp/` files without `vscode`, and the 14 files they import from `util/`, `harness/`, `mcp/` and
+  `prompts/`. Still in `apps/vscode/src/acp`: ConnectionManager, authentication, VscodeFileAccess and
+  QuickPickInteractionBroker (#410).
+- **Imports** are by path (`@soliscode/sunbeam-core/model/types`, through the package's `exports`), no index file: the
+  core has no public API until the protocol host (#416). esbuild bundles the sources; there is no core build.
+- **Rules:** `core-no-vscode` and `packages-not-to-apps` are new, and the older ones cover both packages. `arch` runs once
+  from the root over both, so cycles across them are found. Each rule was checked with a temporary bad import. The core's
+  `tsconfig.json` has no `vscode` types either, which found two uses of the global `Thenable` (now `PromiseLike`).
+- **Tests stay in `apps/vscode/test`** until #411 moves the services with their tests.
+- **Coverage and mutation testing** measure both packages in one run with the same floors, so `.c8rc.json`,
+  `stryker.config.mjs` and `mutation-check.mjs` are at the root, a deviation from record 0001, which moved them with the
+  extension. Their reports are in the root's `coverage/` and `reports/` again.
+- **`coreAlias`** in `apps/vscode/scripts/bundles.mjs`: esbuild takes the core from the folder next to the package. Through
+  the `node_modules` link a Stryker sandbox would build the real sources, and no mutant in the core would be noticed.
+- **VSIX compared with one built before:** `dist/extension.js` is the same apart from the minifier's short names, and the
+  other bundles are byte-identical. Same SBOM packages and dependency graph.
+- **Checks:** every `check:full` step passes (1164 unit, 294 integration; lines 91.39 %, branches 87.17 %; smoke VSIX);
+  `mutation` 77.54 %.
 
 ## #405 — npm workspaces; the extension moves to `apps/vscode` (roadmap 1.1) ✅
 

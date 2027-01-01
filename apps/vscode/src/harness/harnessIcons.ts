@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type FetchLike } from './registryCache';
-import { type HarnessDefinition } from './types';
+import { type HarnessDefinition } from '@soliscode/sunbeam-core/harness/types';
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_ICON_BYTES = 512 * 1024;

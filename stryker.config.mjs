@@ -4,7 +4,7 @@
  */
 
 // @ts-check
-// Mutation testing with StrykerJS on the unit tests (#332). Stryker copies the project into a sandbox, mutates src/,
+// Mutation testing with StrykerJS on the unit tests (#332). Stryker copies the repository into a sandbox, mutates src/,
 // builds it with esbuild (the unit tests run on the bundles in out/test/unit) and runs Mocha once per mutant, only the
 // tests that cover it. The floor is on the score of covered code (scripts/mutation-check.mjs), so code that only the
 // integration tests reach is reported but does not fail the gate.
@@ -16,15 +16,17 @@
 // Code that only they reach counts as no coverage, outside the floor.
 import * as esbuild from 'esbuild';
 import { globSync } from 'node:fs';
+import { coreAlias } from './apps/vscode/scripts/bundles.mjs';
 
-/** The src/ files that the unit test bundles include (type-only imports have no mutants either way). */
+/** The src/ files of the extension and the core that the unit test bundles include (type-only imports have no mutants either way). */
 async function unitTestedSources() {
   const { metafile } = await esbuild.build({
-    entryPoints: globSync('test/unit/**/*.test.ts'),
+    entryPoints: globSync('apps/vscode/test/unit/**/*.test.ts'),
     bundle: true,
     platform: 'node',
     format: 'cjs',
     external: ['vscode', 'mocha'],
+    alias: coreAlias,
     outdir: 'out/stryker-graph',
     write: false,
     metafile: true,
@@ -33,10 +35,10 @@ async function unitTestedSources() {
   return Object.keys(metafile.inputs)
     .filter(
       (f) =>
-        f.startsWith('src/') &&
+        /^(apps\/vscode|packages\/core)\/src\//.test(f) &&
         f.endsWith('.ts') &&
         !f.endsWith('.d.ts') &&
-        !f.startsWith('src/git/vendor/'),
+        !f.startsWith('apps/vscode/src/git/vendor/'),
     )
     .sort();
 }
@@ -51,11 +53,11 @@ export default {
   plugins: ['@stryker-mutator/*', './scripts/stryker/ignoreLogging.mjs'],
   ignorers: ['logging'],
   // Each sandbox runs the normal dev build (under a second): some unit tests use dist/mcpBridge.js and the mock agent.
-  buildCommand: 'node scripts/build.mjs',
+  buildCommand: 'npm run build',
   mochaOptions: {
-    spec: ['out/test/unit/**/*.test.js'],
+    spec: ['apps/vscode/out/test/unit/**/*.test.js'],
     ui: 'tdd',
-    require: ['out/test/support/openHandles.js'],
+    require: ['apps/vscode/out/test/support/openHandles.js'],
     // Mocha reads a string grep as a regular expression; it has no invert option here.
     grep: '^(?!.*mock agent)',
   },
@@ -73,7 +75,9 @@ export default {
     'coverage',
     'reports',
     '*.vsix',
-    'media/screenshots',
+    'docs',
+    'site',
+    'skills',
   ],
   tempDirName: '.stryker-tmp',
   cleanTempDir: 'always',

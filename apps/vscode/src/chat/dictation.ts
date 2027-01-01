@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { errorMessage, type Logger } from '../util/logger';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import {
   failureMessage,
   osStarter,

@@ -9,7 +9,7 @@
  * it covers, each usable once, and ends with the turn. Only Sunbeam grants one (the agent cannot): a prompt carries
  * it through `SessionService.submit`. Pure: no VS Code API.
  */
-import { type TurnScope } from '../../model/types';
+import { type TurnScope } from '@soliscode/sunbeam-core/model/types';
 
 /** A harness and one of its presets (no preset: the harness defaults). */
 export interface AllowedPair {

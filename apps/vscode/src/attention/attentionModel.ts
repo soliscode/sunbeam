@@ -7,8 +7,8 @@
  * Attention signals (phase 7 §4, overview §8): who needs the user, what the badge and the status bar say,
  * and when to notify. Pure logic (no VS Code API), unit-tested with a fake clock and fake focus state.
  */
-import { type SessionStore } from '../model/SessionStore';
-import { type RunState } from '../model/types';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type RunState } from '@soliscode/sunbeam-core/model/types';
 
 export type NotificationPolicy = 'always' | 'whenUnfocused' | 'never';
 

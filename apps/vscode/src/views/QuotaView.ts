@@ -18,9 +18,9 @@ import {
   type RenderedQuota,
 } from '../chat/webview/quotaProtocol';
 import { type ThemedIconFiles } from '../harness/harnessIcons';
-import { type HarnessDefinition } from '../harness/types';
-import { type QuotaTracker } from '../model/QuotaTracker';
-import { errorMessage, type Logger } from '../util/logger';
+import { type HarnessDefinition } from '@soliscode/sunbeam-core/harness/types';
+import { type QuotaTracker } from '@soliscode/sunbeam-core/model/QuotaTracker';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { resetPassed } from '../chat/webview/quotaFormat';
 import {
   harnessCodicon,

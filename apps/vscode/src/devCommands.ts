@@ -8,9 +8,9 @@
  * the session context menu only — until the chat view lands in phase 6; "Dump Session Store" is a debug aid.
  */
 import * as vscode from 'vscode';
-import { dumpStore } from './model/serialize';
-import { type SessionService } from './model/SessionService';
-import { errorMessage } from './util/logger';
+import { dumpStore } from '@soliscode/sunbeam-core/model/serialize';
+import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 
 export function registerDevCommands(
   context: vscode.ExtensionContext,

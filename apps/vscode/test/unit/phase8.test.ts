@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AcpConnection } from '../../src/acp/AcpConnection';
-import { SessionLogSinks } from '../../src/acp/SessionLogSinks';
-import { TrafficLog } from '../../src/acp/TrafficLog';
-import { type TrafficLevel } from '../../src/acp/trafficFormat';
+import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { SessionLogSinks } from '@soliscode/sunbeam-core/acp/SessionLogSinks';
+import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
+import { type TrafficLevel } from '@soliscode/sunbeam-core/acp/trafficFormat';
 import { ErrorThrottle, statusBarText, summarize } from '../../src/attention/attentionModel';
 import { chatItems, chatView } from '../../src/chat/chatPresentation';
 import {
@@ -18,27 +18,27 @@ import {
   RECORDS_KEY,
   RecordPersistence,
   TranscriptCache,
-} from '../../src/model/persistence';
-import { type InternalEvent } from '../../src/model/events';
+} from '@soliscode/sunbeam-core/model/persistence';
+import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
 import {
   MAYBE_SENT_NOTICE,
   QUEUED_PROMPTS_KEY,
   QueuePersistence,
   restoreNotices,
-} from '../../src/model/queuePersistence';
-import { SessionService } from '../../src/model/SessionService';
-import { SessionStore } from '../../src/model/SessionStore';
-import { TrackingBroker } from '../../src/model/TrackingBroker';
-import { commandText } from '../../src/model/turnSummary';
+} from '@soliscode/sunbeam-core/model/queuePersistence';
+import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { commandText } from '@soliscode/sunbeam-core/model/turnSummary';
 import {
   emptySessionData,
   type Interaction,
   type SessionLive,
   type SessionRecord,
   type SubagentNode,
-} from '../../src/model/types';
-import { Limiter } from '../../src/util/limiter';
-import { commandLine } from '../../src/util/shellQuote';
+} from '@soliscode/sunbeam-core/model/types';
+import { Limiter } from '@soliscode/sunbeam-core/util/limiter';
+import { commandLine } from '@soliscode/sunbeam-core/util/shellQuote';
 import { importItems } from '../../src/views/newSessionPresentation';
 import { issueLabel, sessionContextValue, statusOf } from '../../src/views/sessionPresentation';
 import {

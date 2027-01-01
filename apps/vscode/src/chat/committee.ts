@@ -10,8 +10,8 @@
 import * as vscode from 'vscode';
 import { type PresetDesignations } from '../harness/presetDesignations';
 import { type CapAllowances } from '../mcp/delegation/capAllowances';
-import { type SessionStore } from '../model/SessionStore';
-import { delegateOf, temporaryOf, type TurnScope } from '../model/types';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { delegateOf, temporaryOf, type TurnScope } from '@soliscode/sunbeam-core/model/types';
 import {
   type CommitteeBlock,
   committeeBlocked,

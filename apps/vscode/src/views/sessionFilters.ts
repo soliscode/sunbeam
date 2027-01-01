@@ -8,8 +8,8 @@
  * Node. The persisted view state is read from `workspaceState` as untrusted input.
  */
 import path from 'node:path';
-import { type SessionStore } from '../model/SessionStore';
-import { type SessionLive } from '../model/types';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SessionLive } from '@soliscode/sunbeam-core/model/types';
 import { sessionTitle } from './sessionPresentation';
 
 export const VIEW_STATE_KEY = 'sunbeam.sessionsView';

@@ -126,7 +126,7 @@ export default defineConfig(
 
   // Only git/ may talk to the built-in Git extension or the git CLI (overview §4, §7).
   {
-    files: ['apps/vscode/src/**/*.ts'],
+    files: ['apps/vscode/src/**/*.ts', 'packages/*/src/**/*.ts'],
     ignores: ['apps/vscode/src/git/**'],
     rules: {
       'no-restricted-syntax': [

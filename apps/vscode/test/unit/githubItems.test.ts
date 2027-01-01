@@ -20,7 +20,7 @@ import {
   type GitHubPullRequest,
 } from '../../src/links/githubItems';
 import { fetchFailure, parseRemotes } from '../../src/git/worktrees';
-import { FINDING_FORMAT_INTRO, FINDINGS_BLOCK } from '../../src/prompts/variables';
+import { FINDING_FORMAT_INTRO, FINDINGS_BLOCK } from '@soliscode/sunbeam-core/prompts/variables';
 
 /** Shaped like the GitHub Pull Requests extension's `IssueModel` (0.188.0). */
 function issueModel(overrides: Record<string, unknown> = {}): Record<string, unknown> {

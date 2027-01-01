@@ -16,9 +16,9 @@ import {
   resolvedLabel,
   speedTag,
   type ConfigView,
-} from '../model/config';
-import { type SessionStore } from '../model/SessionStore';
-import { toText } from '../util/text';
+} from '@soliscode/sunbeam-core/model/config';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { toText } from '@soliscode/sunbeam-core/util/text';
 import {
   type ConfigCategory,
   type ConnectionIssue,
@@ -26,7 +26,7 @@ import {
   type SessionLive,
   type SessionNode,
   type SubagentNode,
-} from '../model/types';
+} from '@soliscode/sunbeam-core/model/types';
 
 export interface StatusPresentation {
   /** Codicon ID (with `~spin` for active states). */

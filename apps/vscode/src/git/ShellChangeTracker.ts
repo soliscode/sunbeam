@@ -6,10 +6,10 @@
 import { promises as fs, watch as fsWatch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import type * as vscode from 'vscode';
-import { turnActive } from '../model/stateDeriver';
-import { type SessionStore, type ToolCallChange } from '../model/SessionStore';
-import { type ShellChangedFile } from '../model/types';
-import { errorMessage, type Logger } from '../util/logger';
+import { turnActive } from '@soliscode/sunbeam-core/model/stateDeriver';
+import { type SessionStore, type ToolCallChange } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type ShellChangedFile } from '@soliscode/sunbeam-core/model/types';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type GitCli } from './cli/gitCli';
 import { repoTopLevel, snapshotTree, treeChanges } from './snapshots';
 

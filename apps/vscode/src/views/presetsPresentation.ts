@@ -6,7 +6,7 @@
 /**
  * Manage Presets (#237, #240): how a preset reads in the list. Pure: no VS Code API.
  */
-import { type ConfigOption } from '../model/types';
+import { type ConfigOption } from '@soliscode/sunbeam-core/model/types';
 
 interface SubtitlePreset {
   configOptions: readonly { configId: string; value: string | boolean }[];

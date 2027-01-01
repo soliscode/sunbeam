@@ -7,8 +7,11 @@
  * Pure QuickPick contents of the New Session flow (phase 7). No VS Code API; unit-tested in plain Node.
  */
 import path from 'node:path';
-import { type StartOptionsSpec, type StartPreset } from '../harness/startOptions';
-import { type SessionRecord } from '../model/types';
+import {
+  type StartOptionsSpec,
+  type StartPreset,
+} from '@soliscode/sunbeam-core/harness/startOptions';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { type PickItem } from './sessionPresentation';
 
 export const BROWSE_VALUE = '$browse';

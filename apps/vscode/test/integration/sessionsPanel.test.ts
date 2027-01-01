@@ -5,8 +5,8 @@
 
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { type InteractionBroker } from '../../src/acp/InteractionBroker';
-import { type PermissionOutcome } from '../../src/acp/types';
+import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
+import { type PermissionOutcome } from '@soliscode/sunbeam-core/acp/types';
 import { type SunbeamApi } from '../../src/extension';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
 import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';

@@ -4,9 +4,9 @@
  */
 
 import path from 'node:path';
-import { type SessionStore } from '../model/SessionStore';
-import { type SessionLive, userDriven } from '../model/types';
-import { isWithinRoots } from '../util/roots';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SessionLive, userDriven } from '@soliscode/sunbeam-core/model/types';
+import { isWithinRoots } from '@soliscode/sunbeam-core/util/roots';
 import { sessionsForFile } from './sessionsForFile';
 
 /**

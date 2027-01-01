@@ -10,13 +10,13 @@
  */
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { type KeyValueStore } from '../model/persistence';
-import { type SessionStore } from '../model/SessionStore';
+import { type KeyValueStore } from '@soliscode/sunbeam-core/model/persistence';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { type LibraryPrompt } from '../prompts/types';
-import { bodySummary } from '../prompts/variables';
+import { bodySummary } from '@soliscode/sunbeam-core/prompts/variables';
 import { type Prompter } from '../views/Prompter';
-import { turnActive } from '../model/stateDeriver';
-import { type Logger } from '../util/logger';
+import { turnActive } from '@soliscode/sunbeam-core/model/stateDeriver';
+import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { composerDisabledReason, nodeTitle } from './chatPresentation';
 import { type TemporaryRuns } from './temporaryRuns';
 import { VscodeSerializedTabs } from './vscodeSerializedTabs';

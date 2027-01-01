@@ -9,9 +9,9 @@
  * agents in VS Code's browser toolbar to one session). Both list the pages VS Code shares with agents.
  */
 import * as vscode from 'vscode';
-import { type SessionStore } from '../../model/SessionStore';
-import { type PromptAttachment } from '../../model/types';
-import { type Logger } from '../../util/logger';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type PromptAttachment } from '@soliscode/sunbeam-core/model/types';
+import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { type Prompter } from '../../views/Prompter';
 import { sessionTitle } from '../../views/sessionPresentation';
 import {

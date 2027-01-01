@@ -4,14 +4,14 @@
  */
 
 import * as vscode from 'vscode';
-import { toText } from '../util/text';
-import { whenAborted, type InteractionBroker } from './InteractionBroker';
+import { toText } from '@soliscode/sunbeam-core/util/text';
+import { whenAborted, type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
 import {
   type ElicitationRequest,
   type ElicitationResult,
   type PermissionOutcome,
   type PermissionRequest,
-} from './types';
+} from '@soliscode/sunbeam-core/acp/types';
 
 const CANCELLED = Symbol('cancelled');
 

@@ -7,8 +7,8 @@ import * as vscode from 'vscode';
 import { type ChatPanels } from '../chat/ChatPanels';
 import { type GitService } from '../git/GitService';
 import { type LinkService } from '../links/LinkService';
-import { type SessionStore } from '../model/SessionStore';
-import { lastTurnEnd, targetOf } from '../model/transcriptSearch';
+import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { lastTurnEnd, targetOf } from '@soliscode/sunbeam-core/model/transcriptSearch';
 import { InfoFileDecorations } from './FileDecorations';
 import { breadcrumb } from './infoPresentation';
 import {

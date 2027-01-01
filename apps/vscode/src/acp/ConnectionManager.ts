@@ -6,17 +6,17 @@
 import os from 'node:os';
 import * as vscode from 'vscode';
 import { type HarnessRegistry } from '../harness/HarnessRegistry';
-import { launchFingerprint, withLaunchVariant } from '../harness/resolve';
-import { type LaunchSpec, type LaunchVariant } from '../harness/types';
-import { Emitter } from '../util/emitter';
-import { type Logger } from '../util/logger';
-import { AcpConnection, type AuthHandler } from './AcpConnection';
-import { type FileAccess } from './ClientHandlers';
-import { type InteractionBroker } from './InteractionBroker';
-import { ProbeInteractionBroker } from './ProbeInteractionBroker';
-import { normalizeLevel } from './trafficFormat';
-import { SessionLogSinks } from './SessionLogSinks';
-import { TrafficLog, type LogSinkFactory } from './TrafficLog';
+import { launchFingerprint, withLaunchVariant } from '@soliscode/sunbeam-core/harness/resolve';
+import { type LaunchSpec, type LaunchVariant } from '@soliscode/sunbeam-core/harness/types';
+import { Emitter } from '@soliscode/sunbeam-core/util/emitter';
+import { type Logger } from '@soliscode/sunbeam-core/util/logger';
+import { AcpConnection, type AuthHandler } from '@soliscode/sunbeam-core/acp/AcpConnection';
+import { type FileAccess } from '@soliscode/sunbeam-core/acp/ClientHandlers';
+import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
+import { ProbeInteractionBroker } from '@soliscode/sunbeam-core/acp/ProbeInteractionBroker';
+import { normalizeLevel } from '@soliscode/sunbeam-core/acp/trafficFormat';
+import { SessionLogSinks } from '@soliscode/sunbeam-core/acp/SessionLogSinks';
+import { TrafficLog, type LogSinkFactory } from '@soliscode/sunbeam-core/acp/TrafficLog';
 
 export interface ConnectionManagerOptions {
   registry: HarnessRegistry;

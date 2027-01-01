@@ -5,10 +5,10 @@
 
 import os from 'node:os';
 import * as vscode from 'vscode';
-import { errorMessage, type Logger } from '../util/logger';
+import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { ensureBinaryInstalled } from './binaryInstaller';
-import { BUILTIN_HARNESSES } from './builtins';
-import { detectLocalCommands } from './localCli';
+import { BUILTIN_HARNESSES } from '@soliscode/sunbeam-core/harness/builtins';
+import { detectLocalCommands } from '@soliscode/sunbeam-core/harness/localCli';
 import { RegistryCache, RegistryLoadGate, type RegistryResult } from './registryCache';
 import {
   buildHarnessDefinitions,
@@ -18,8 +18,12 @@ import {
   needsRegistryLoad,
   platformKey,
   withLaunchVariant,
-} from './resolve';
-import { type HarnessDefinition, type LaunchSpec, type LaunchVariant } from './types';
+} from '@soliscode/sunbeam-core/harness/resolve';
+import {
+  type HarnessDefinition,
+  type LaunchSpec,
+  type LaunchVariant,
+} from '@soliscode/sunbeam-core/harness/types';
 
 const DEFAULT_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 /** Upper bound when waiting for a cold (uncached) registry fetch before launching a harness (#182). */

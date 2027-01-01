@@ -7,9 +7,14 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ClientHandlers } from '../../src/acp/ClientHandlers';
-import { isAllowedPath, isWithinRoots, leavesBase, sliceLines } from '../../src/util/roots';
-import { TerminalManager, truncateFromStart } from '../../src/acp/TerminalManager';
+import { ClientHandlers } from '@soliscode/sunbeam-core/acp/ClientHandlers';
+import {
+  isAllowedPath,
+  isWithinRoots,
+  leavesBase,
+  sliceLines,
+} from '@soliscode/sunbeam-core/util/roots';
+import { TerminalManager, truncateFromStart } from '@soliscode/sunbeam-core/acp/TerminalManager';
 import { MemoryLogger, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
 
 suite('session roots', () => {

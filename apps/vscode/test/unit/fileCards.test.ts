@@ -40,8 +40,8 @@ import {
   writeEmbedded,
 } from '../../src/chat/fileCards';
 import { blockBoundary } from '../../src/chat/webview/textSplit';
-import { createV1Adapter } from '../../src/model/adapters/adapters';
-import { lastReply } from '../../src/model/TemporarySessions';
+import { createV1Adapter } from '@soliscode/sunbeam-core/model/adapters/adapters';
+import { lastReply } from '@soliscode/sunbeam-core/model/TemporarySessions';
 import { ImageRegistry } from '../../src/chat/imageRegistry';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { type FileCardView } from '../../src/chat/webview/protocol';
@@ -50,10 +50,10 @@ import {
   blocksText,
   shiftFileOffsets,
   textWithFileLinks,
-} from '../../src/model/adapters/common';
-import { cacheSnapshot } from '../../src/model/persistence';
-import { SessionStore } from '../../src/model/SessionStore';
-import { transcriptForPrompt } from '../../src/model/transcriptText';
+} from '@soliscode/sunbeam-core/model/adapters/common';
+import { cacheSnapshot } from '@soliscode/sunbeam-core/model/persistence';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { transcriptForPrompt } from '@soliscode/sunbeam-core/model/transcriptText';
 import { MemoryLogger } from '../support/fakes';
 
 const PNG = 'iVBORw0KGgo=';

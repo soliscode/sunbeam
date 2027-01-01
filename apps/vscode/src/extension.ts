@@ -18,10 +18,10 @@ import {
 } from './harness/harnessIcons';
 import { readDesignations } from './harness/designationStore';
 import { HarnessRegistry } from './harness/HarnessRegistry';
-import { launchFingerprint } from './harness/resolve';
+import { launchFingerprint } from '@soliscode/sunbeam-core/harness/resolve';
 import { removeProbeLeftovers } from './harness/probeLeftovers';
-import { HarnessProbes } from './model/harnessProbe';
-import { resolveStartOptions } from './harness/startOptions';
+import { HarnessProbes } from '@soliscode/sunbeam-core/model/harnessProbe';
+import { resolveStartOptions } from '@soliscode/sunbeam-core/harness/startOptions';
 import { DEFAULT_AGENT_INSTRUCTIONS, resolveAgentInstructions } from './harness/agentInstructions';
 import { ManagedMcpServers } from './mcp/ManagedMcpServers';
 import { McpServerSettings } from './mcp/McpServerSettings';
@@ -39,13 +39,19 @@ import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
 import { OAuthMcpHost } from './mcp/oauth/OAuthMcpHost';
 import { VscodeMcpSignIn } from './mcp/oauth/VscodeMcpSignIn';
 import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
-import { RecordPersistence, TranscriptCache } from './model/persistence';
-import { QueuePersistence } from './model/queuePersistence';
-import { QuotaTracker } from './model/QuotaTracker';
-import { type ReconnectOutcome, SessionService } from './model/SessionService';
-import { DEFAULT_MAX_TERMINAL_OUTPUT, SessionStore } from './model/SessionStore';
-import { TrackingBroker } from './model/TrackingBroker';
-import { type InteractionBroker } from './acp/InteractionBroker';
+import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { QueuePersistence } from '@soliscode/sunbeam-core/model/queuePersistence';
+import { QuotaTracker } from '@soliscode/sunbeam-core/model/QuotaTracker';
+import {
+  type ReconnectOutcome,
+  SessionService,
+} from '@soliscode/sunbeam-core/model/SessionService';
+import {
+  DEFAULT_MAX_TERMINAL_OUTPUT,
+  SessionStore,
+} from '@soliscode/sunbeam-core/model/SessionStore';
+import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
 import { ChatPanelManager } from './chat/ChatPanels';
 import { registerChatCommands } from './chat/chatCommands';
 import { Dictation } from './chat/dictation';
@@ -69,7 +75,7 @@ import { nodeTitle } from './chat/chatPresentation';
 import { PromptRunner } from './chat/promptRunner';
 import { PromptLibrary, USER_LIBRARY_KEY } from './prompts/PromptLibrary';
 import { composerPrompts } from './prompts/presentation';
-import { usedVariables } from './prompts/variables';
+import { usedVariables } from '@soliscode/sunbeam-core/prompts/variables';
 import { Committee } from './chat/committee';
 import { bodyFor } from './prompts/libraryModel';
 import { transformPrompts } from './prompts/libraryModel';
@@ -78,9 +84,12 @@ import { PromptLibraryEditors } from './views/PromptLibraryEditors';
 import { HarnessManager } from './views/HarnessManager';
 import { QuotaView } from './views/QuotaView';
 import { PromptLibraryPanel } from './views/PromptLibraryPanel';
-import { type ConnectionIssue } from './model/types';
-import { DEFAULT_TEMPORARY_KEEP, TemporarySessions } from './model/TemporarySessions';
-import { DelegateSessions } from './model/DelegateSessions';
+import { type ConnectionIssue } from '@soliscode/sunbeam-core/model/types';
+import {
+  DEFAULT_TEMPORARY_KEEP,
+  TemporarySessions,
+} from '@soliscode/sunbeam-core/model/TemporarySessions';
+import { DelegateSessions } from '@soliscode/sunbeam-core/model/DelegateSessions';
 import { TemporaryRuns } from './chat/temporaryRuns';
 import { ConsistentMemento } from './util/consistentMemento';
 

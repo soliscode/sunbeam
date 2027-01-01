@@ -11,8 +11,8 @@ import {
   shellDescription,
   shellTitle,
 } from '../../src/chat/shellCommand';
-import { type ToolCall } from '../../src/model/types';
-import { commandLine } from '../../src/util/shellQuote';
+import { type ToolCall } from '@soliscode/sunbeam-core/model/types';
+import { commandLine } from '@soliscode/sunbeam-core/util/shellQuote';
 
 function tc(rawInput: unknown, kind = 'execute'): ToolCall {
   return { toolCallId: 't', kind, content: [], locations: [], rawInput };

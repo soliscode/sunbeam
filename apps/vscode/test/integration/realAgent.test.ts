@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { type PermissionOutcome, type PermissionRequest } from '../../src/acp/types';
+import { type PermissionOutcome, type PermissionRequest } from '@soliscode/sunbeam-core/acp/types';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
 import { ScriptedBroker, waitFor } from '../support/fakes';
 

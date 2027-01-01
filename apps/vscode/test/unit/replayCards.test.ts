@@ -4,8 +4,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { SessionStore } from '../../src/model/SessionStore';
-import { type SessionRecord } from '../../src/model/types';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { MemoryLogger } from '../support/fakes';
 
 const record: SessionRecord = {

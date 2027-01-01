@@ -4,12 +4,16 @@
  */
 
 import assert from 'node:assert/strict';
-import { type InternalEvent } from '../../src/model/events';
-import { findPlan, proposedPlan } from '../../src/model/plans';
-import { SessionStore } from '../../src/model/SessionStore';
+import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
+import { findPlan, proposedPlan } from '@soliscode/sunbeam-core/model/plans';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { chatItemIdOf, chatItems } from '../../src/chat/chatPresentation';
-import { lastTurnEnd, targetOf } from '../../src/model/transcriptSearch';
-import { type SessionRecord, type SubagentNode, type TurnSummary } from '../../src/model/types';
+import { lastTurnEnd, targetOf } from '@soliscode/sunbeam-core/model/transcriptSearch';
+import {
+  type SessionRecord,
+  type SubagentNode,
+  type TurnSummary,
+} from '@soliscode/sunbeam-core/model/types';
 import {
   breadcrumb,
   directoryRow,

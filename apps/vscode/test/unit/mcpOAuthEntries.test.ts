@@ -15,7 +15,7 @@ import {
   scopeList,
   type McpServerForm,
 } from '../../src/mcp/mcpServerCatalog';
-import { type McpServerEntry, parseMcpServers } from '../../src/mcp/mcpServers';
+import { type McpServerEntry, parseMcpServers } from '@soliscode/sunbeam-core/mcp/mcpServers';
 
 const SLACK = 'https://mcp.slack.com/mcp';
 
