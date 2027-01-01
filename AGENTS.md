@@ -6,16 +6,21 @@ Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Ex
 
 ## Repository layout
 
-npm workspaces, decided in `docs/decisions/0001-monorepo-and-releases.md` (#405). Run every command from the root.
+npm workspaces, decided in `docs/decisions/0001-monorepo-and-releases.md` (#405, #409). Run every command from the root.
 
 - `apps/vscode/`: the extension (`src/`, `test/`, `media/`, its scripts, changelog and Marketplace README). In the
-  specs and in older `docs/STATUS.md` entries, `src/…`, `test/…`, `media/…` and the packaging, coverage and mutation
-  scripts and configs mean the ones in this folder.
+  specs and in older `docs/STATUS.md` entries, `src/…`, `test/…`, `media/…` and the packaging scripts mean the ones in
+  this folder, or `packages/core/src/…` for what moved there.
+- `packages/core/` (`@soliscode/sunbeam-core`): the headless core (decision record 0002): `model/`, `acp/` and the
+  helpers they use. Never imports `vscode` or anything from `apps/`; what it needs from the editor goes behind an
+  interface that `apps/vscode` implements. Imported by path (`@soliscode/sunbeam-core/model/types`) and bundled by
+  esbuild, not built on its own. Its unit tests are still in `apps/vscode/test/unit` (#411).
 - `test/mock-agent/`: the mock ACP agent, shared by every package's tests.
-- `scripts/`, `docs/` and the shared configs (ESLint, Prettier, Knip, dependency-cruiser, cspell, lefthook): the root.
+- `scripts/`, `docs/` and the shared configs (ESLint, Prettier, Knip, dependency-cruiser, cspell, c8,
+  Stryker, lefthook): the root.
 - `site/`: the website, outside the workspaces, with its own install and checks.
-- Dependencies: what the extension's code, tests or scripts use goes in `apps/vscode/package.json`
-  (`npm install <package> -w sunbeam`); the shared tools go in the root `package.json`.
+- Dependencies: what a package's code, tests or scripts use goes in that package's `package.json`
+  (`npm install <package> -w sunbeam` or `-w @soliscode/sunbeam-core`); the shared tools go in the root `package.json`.
 
 ## Read first
 
@@ -122,10 +127,9 @@ Where reality differs from the spec, follow reality and document it.
   `docs/STATUS.md` → Tooling.
 - `npm run coverage`: build, then the unit and integration tests under c8 (webview coverage comes over a loopback
   DevTools port, `apps/vscode/scripts/webviewCoverage.mjs`); fails below the line and branch
-  floor in `apps/vscode/.c8rc.json` (report in `apps/vscode/coverage/index.html`).
+  floor in `.c8rc.json` (report in `coverage/index.html`).
 - `npm run mutation`: StrykerJS mutation testing on the unit tests without the "mock agent" suites (about 3 min); fails
-  below the covered-code floor in `apps/vscode/scripts/mutation-check.mjs` (report in
-  `apps/vscode/reports/mutation/mutation.html`).
+  below the covered-code floor in `scripts/mutation-check.mjs` (report in `reports/mutation/mutation.html`).
 - `npm run release`: full-history secret scan, `check:full`, `mutation`, VSIX and CycloneDX SBOM (both written to
   `apps/vscode/`). Needs `brew install osv-scanner gitleaks`. Publishing: push a `vX.Y.Z` tag on `main` (`.github/workflows/release.yml`,
   #298); never publish or tag without the user asking.
