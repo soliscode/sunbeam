@@ -150,7 +150,11 @@ suite('MCP OAuth sign-in (#388 review): OAuth client', () => {
     const info = await discover(MCP, fetchFn);
     assert.equal(info.resource, 'https://mcp.example.com');
     assert.ok(calls.length > 0);
-    assert.ok(calls.every((c) => c.redirect === 'error'));
+    // POSTs refuse redirects; metadata GETs see them (and move on to the next candidate).
+    assert.deepEqual(
+      calls.map((c) => `${c.redirect} ${c.url}`),
+      [`error ${MCP}`, `manual ${AS}/rm`, `manual ${AS}/.well-known/oauth-authorization-server`],
+    );
   });
 
   test('a resource that does not cover the server URL is refused', async () => {
@@ -197,7 +201,7 @@ suite('MCP OAuth sign-in (#388 review): OAuth client', () => {
         status: 401,
         headers: { 'www-authenticate': `Bearer resource_metadata="${AS}/rm"` },
       },
-      [`GET ${AS}/rm`]: { status: 200, body: { authorization_servers: [issuer] } },
+      [`GET ${AS}/rm`]: { status: 200, body: { resource: MCP, authorization_servers: [issuer] } },
       [`GET ${issuer}/.well-known/openid-configuration`]: {
         status: 200,
         body: { issuer, authorization_endpoint: `${issuer}/a`, token_endpoint: `${issuer}/t` },
@@ -608,5 +612,261 @@ suite('MCP OAuth sign-in (#388 review): callback listener', () => {
       /cancelled/i,
     );
     assert.equal(opened, true);
+  });
+});
+
+/** Resolves with `p`, or rejects when it does not settle within `ms` (a hang is a failure, not a stuck suite). */
+function within<T>(p: Promise<T>, ms = 2000): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => {
+        reject(new Error(`did not settle within ${ms} ms`));
+      }, ms),
+    ),
+  ]);
+}
+
+suite('MCP OAuth sign-in (#388 second review): fixes of the fixes', () => {
+  test('a redirecting metadata URL is skipped, not fatal; resource metadata must name its resource', async () => {
+    const routes = {
+      ...protectedAt(MCP, MCP),
+      // The path-aware candidate redirects (a login page); the host root has the metadata.
+      [`GET ${AS}/rm`]: { status: 302, headers: { location: '/login' } },
+      [`GET https://mcp.example.com/.well-known/oauth-protected-resource/mcp`]: {
+        status: 301,
+        headers: { location: '/login' },
+      },
+      [`GET https://mcp.example.com/.well-known/oauth-protected-resource`]: {
+        status: 200,
+        body: { resource: MCP, authorization_servers: [AS] },
+      },
+    };
+    assert.equal((await discover(MCP, fakeFetch(routes).fetchFn)).tokenEndpoint, `${AS}/token`);
+    const unnamed = fakeFetch({
+      ...protectedAt(MCP, MCP),
+      [`GET ${AS}/rm`]: { status: 200, body: { authorization_servers: [AS] } },
+    });
+    await assert.rejects(discover(MCP, unnamed.fetchFn), /names no resource/);
+  });
+
+  test("a refusal in one window does not discard another window's successful refresh", async () => {
+    const s = secrets();
+    const release = deferred();
+    const okFetch: OAuthFetch = async () => {
+      await release.promise;
+      return response({
+        status: 200,
+        body: { access_token: 'b1', refresh_token: 'rb1', expires_in: 3600 },
+      });
+    };
+    const refused: OAuthFetch = () =>
+      Promise.resolve(response({ status: 400, body: { error: 'invalid_grant' } }));
+    const b = new McpOAuthTokens(s.store, okFetch, () => 1_000_000);
+    const a = new McpOAuthTokens(s.store, refused, () => 1_000_000);
+    await b.save(SERVER, INFO, { accessToken: 'a0', refreshToken: 'r0', expiresAt: 0, scopes: [] });
+    const changes: unknown[] = [];
+    b.onDidChange((k) => changes.push(k));
+    const fromB = b.accessToken(SERVER);
+    await new Promise((r) => setTimeout(r, 5));
+    await assert.rejects(a.accessToken(SERVER), /sign-in expired/);
+    assert.equal(await b.state(SERVER), 'needs-sign-in', 'A marked it expired meanwhile');
+    release.resolve();
+    assert.equal(await fromB, 'b1');
+    assert.equal(await b.state(SERVER), 'signed-in', "B's new tokens replaced the mark");
+    assert.equal(changes.length, 1, 'listeners hear of the recovery');
+    assert.equal(await a.accessToken(SERVER), 'b1');
+  });
+
+  test('a replacement with the same access token but a new refresh token does not hang the refresh', async () => {
+    const s = secrets();
+    const release = deferred();
+    let calls = 0;
+    const fetchFn: OAuthFetch = async () => {
+      calls++;
+      const n = calls;
+      if (n === 1) await release.promise;
+      return response({
+        status: 200,
+        body: { access_token: `a${n}`, refresh_token: `r${n}`, expires_in: 3600 },
+      });
+    };
+    const store = new McpOAuthTokens(s.store, fetchFn, () => 1_000_000);
+    const other = new McpOAuthTokens(s.store, fetchFn, () => 1_000_000);
+    await store.save(SERVER, INFO, {
+      accessToken: 'a0',
+      refreshToken: 'r0',
+      expiresAt: 0,
+      scopes: [],
+    });
+    const token = store.accessToken(SERVER);
+    await new Promise((r) => setTimeout(r, 5));
+    await other.save(SERVER, INFO, {
+      accessToken: 'a0',
+      refreshToken: 'rX',
+      expiresAt: 0,
+      scopes: [],
+    });
+    release.resolve();
+    assert.equal(await within(token), 'a2', 'refreshed again from the replacement');
+  });
+
+  test('Sign Out during a refresh revokes the tokens that refresh brought', async () => {
+    const s = secrets();
+    const release = deferred();
+    const revoked: string[] = [];
+    const fetchFn: OAuthFetch = async (url, init) => {
+      if (url.endsWith('/revoke')) {
+        revoked.push(new URLSearchParams(init.body).get('token') ?? '');
+        return response({ status: 200 });
+      }
+      await release.promise;
+      return response({ status: 200, body: { access_token: 'a1', refresh_token: 'r1' } });
+    };
+    const store = new McpOAuthTokens(s.store, fetchFn, () => 1_000_000);
+    const info = { ...INFO, revocationEndpoint: `${AS}/revoke` };
+    await store.save(SERVER, info, {
+      accessToken: 'a0',
+      refreshToken: 'r0',
+      expiresAt: 0,
+      scopes: [],
+    });
+    const token = store.accessToken(SERVER);
+    await new Promise((r) => setTimeout(r, 5));
+    await store.signOut(SERVER);
+    release.resolve();
+    await assert.rejects(token, NeedsSignInError);
+    assert.deepEqual(revoked, ['r0', 'r1']);
+  });
+
+  test('a short-lived replacement is used for a late 401, not rotated again', async () => {
+    const s = secrets();
+    const t = tokenEndpoint();
+    const store = new McpOAuthTokens(s.store, t.fetchFn, () => 1_000_000);
+    await store.save(SERVER, INFO, {
+      accessToken: 'a1',
+      refreshToken: 'r1',
+      expiresAt: 1_030_000, // 30 s left: inside the refresh margin
+      scopes: [],
+    });
+    assert.equal(await store.accessToken(SERVER, 'a0'), 'a1');
+    assert.equal(t.state.refreshes, 0);
+    await store.accessToken(SERVER);
+    assert.equal(t.state.refreshes, 1, 'a normal read still refreshes early');
+  });
+
+  test('a sign-in during a refused retry is used, not reported as needing a sign-in', async () => {
+    const s = secrets();
+    const t = tokenEndpoint();
+    const tokens = new McpOAuthTokens(s.store, t.fetchFn);
+    await tokens.save(SERVER, INFO, { accessToken: 'a0', refreshToken: 'r0', scopes: [] });
+    const fetchFn: RelayFetch = async (r) => {
+      const auth = r.headers.get('authorization');
+      if (auth === 'Bearer new')
+        return new Response('{}', { headers: { 'content-type': 'application/json' } });
+      // The user signs in while the refreshed token is being refused.
+      if (auth === 'Bearer a1')
+        await tokens.save(SERVER, INFO, { accessToken: 'new', refreshToken: 'rn', scopes: [] });
+      return new Response('', { status: 401 });
+    };
+    const needs: string[] = [];
+    const relay = createOAuthRelay({
+      name: 'n',
+      server: SERVER,
+      tokens,
+      fetchFn,
+      onNeedsSignIn: (r) => needs.push(r),
+      warn: () => undefined,
+    });
+    const res = await relay.fetch(
+      new Request('http://127.0.0.1:1/mcp/route', { method: 'POST', body: '{}' }),
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(needs, []);
+    assert.equal(await tokens.state(SERVER), 'signed-in');
+    assert.equal(await tokens.expire(SERVER, 'stale'), false);
+  });
+
+  test("a late 404 of an old MCP session keeps the new session's ID", async () => {
+    const sent: (string | null)[] = [];
+    const held = deferred();
+    const fetchFn = (async (
+      _url: string,
+      init: { headers: Record<string, string>; body: string },
+    ) => {
+      const m = JSON.parse(init.body) as { id: number; method: string };
+      sent.push(`${m.id}:${init.headers['mcp-session-id'] ?? '-'}`);
+      if (m.id === 2) {
+        await held.promise;
+        return new Response('', { status: 404 });
+      }
+      const id = m.method === 'initialize' ? `s${m.id}` : undefined;
+      return new Response(`{"jsonrpc":"2.0","id":${m.id},"result":{}}`, {
+        headers: { 'content-type': 'application/json', ...(id ? { 'mcp-session-id': id } : {}) },
+      });
+    }) as unknown as typeof fetch;
+    const input = new PassThrough();
+    const done = runBridge({
+      url: 'http://x',
+      token: 't',
+      input,
+      write: () => undefined,
+      fetch: fetchFn,
+    });
+    const send = async (m: string) => {
+      input.write(`${m}\n`);
+      await new Promise((r) => setTimeout(r, 15));
+    };
+    await send('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}');
+    await send('{"jsonrpc":"2.0","id":2,"method":"tools/list"}'); // held, with s1
+    await send('{"jsonrpc":"2.0","id":3,"method":"initialize","params":{}}'); // s3
+    held.resolve(); // the late 404 of s1
+    await new Promise((r) => setTimeout(r, 15));
+    await send('{"jsonrpc":"2.0","id":4,"method":"tools/list"}');
+    input.end();
+    await done;
+    assert.deepEqual(sent, ['1:-', '2:s1', '3:-', '4:s3']);
+  });
+
+  test('cancelling while the port is forwarded opens no browser; the forwarded path must match', async () => {
+    const { store } = secrets();
+    const fetchFn = fakeFetch(protectedAt(MCP, MCP)).fetchFn;
+    let opened = 0;
+    const base = {
+      tokens: new McpOAuthTokens(store, fetchFn),
+      fetchFn,
+      port: 0,
+      openBrowser: () => {
+        opened++;
+        return Promise.resolve(true);
+      },
+    };
+    const ac = new AbortController();
+    const forwarded = deferred();
+    const running = signIn(
+      SERVER,
+      {
+        ...base,
+        exposeCallback: async (uri) => {
+          ac.abort();
+          await forwarded.promise;
+          return uri;
+        },
+      },
+      ac.signal,
+    );
+    await assert.rejects(running, /cancelled/i);
+    forwarded.resolve();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(opened, 0);
+    await assert.rejects(
+      signIn(
+        SERVER,
+        { ...base, exposeCallback: (uri) => Promise.resolve(uri.replace('/callback', '/x')) },
+        new AbortController().signal,
+      ),
+      /runs on a remote machine/,
+    );
+    assert.equal(opened, 0);
   });
 });

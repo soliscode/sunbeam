@@ -107,7 +107,7 @@ suite('MCP OAuth sign-in (#388): OAuth client', () => {
       [`POST ${MCP}`]: { status: 401, headers: { 'www-authenticate': 'Bearer' } },
       [`GET https://mcp.example.com/.well-known/oauth-protected-resource`]: {
         status: 200,
-        body: { authorization_servers: [`${AS}/tenant`] },
+        body: { resource: MCP, authorization_servers: [`${AS}/tenant`] },
       },
       [`GET ${AS}/.well-known/openid-configuration/tenant`]: {
         status: 200,
@@ -119,7 +119,7 @@ suite('MCP OAuth sign-in (#388): OAuth client', () => {
       },
     });
     const info = await discover(MCP, fetchFn);
-    assert.equal(info.resource, MCP, 'no resource in the metadata: the server URL');
+    assert.equal(info.resource, MCP);
     assert.equal(info.tokenEndpoint, `${AS}/t`);
     assert.equal(info.revocationEndpoint, undefined);
     assert.deepEqual(
@@ -173,7 +173,7 @@ suite('MCP OAuth sign-in (#388): OAuth client', () => {
       },
       'GET http://127.0.0.1:9/rm': {
         status: 200,
-        body: { authorization_servers: ['http://localhost:9'] },
+        body: { resource: 'http://127.0.0.1:9/mcp', authorization_servers: ['http://localhost:9'] },
       },
       'GET http://localhost:9/.well-known/oauth-authorization-server': {
         status: 200,

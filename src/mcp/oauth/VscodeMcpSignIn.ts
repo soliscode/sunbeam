@@ -39,7 +39,10 @@ export class VscodeMcpSignIn implements vscode.Disposable {
     this.tokens = new McpOAuthTokens(secrets, fetchFn);
     this.subscriptions.push(
       secrets.onDidChange((e) => {
-        if (McpOAuthTokens.owns(e.key)) void this.tokens.changedElsewhere(e.key);
+        if (McpOAuthTokens.owns(e.key))
+          this.tokens.changedElsewhere(e.key).catch((err: unknown) => {
+            this.logger.warn(`MCP sign-in: could not read a changed sign-in: ${errorMessage(err)}`);
+          });
       }),
     );
     const sub = this.tokens.onDidChange((key) => {

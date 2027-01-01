@@ -124,7 +124,8 @@ function awaitCallback(
   port: number,
   timeoutMs: number,
   cancel: AbortSignal,
-  onListening: (redirectUri: string) => Promise<void>,
+  /** `active`: false once the sign-in settled (cancelled, timed out, answered). */
+  onListening: (redirectUri: string, active: () => boolean) => Promise<void>,
 ): Promise<{ code: string; redirectUri: string }> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -220,7 +221,7 @@ function awaitCallback(
           return;
         }
         try {
-          await onListening(redirectUri);
+          await onListening(redirectUri, () => !settled);
         } catch (err) {
           finish(err instanceof Error ? err : new Error(String(err)));
         }
@@ -300,14 +301,22 @@ export async function signIn(
     deps.port ?? SIGN_IN_PORT,
     deps.timeoutMs ?? SIGN_IN_TIMEOUT_MS,
     cancel,
-    async (redirect) => {
+    async (redirect, active) => {
       if (deps.exposeCallback) {
         // A remote window listens on the remote machine: the browser reaches it only through a forwarded port, and
         // only the registered Redirect URL (this exact port) is accepted by the authorization server.
         const reachable = new URL(await deps.exposeCallback(redirect));
+        // Cancelled or timed out while forwarding: the listener is gone, so no browser page.
+        if (!active()) return;
         const expected = new URL(redirect);
-        const local = ['localhost', '127.0.0.1'].includes(reachable.hostname);
-        if (!local || reachable.protocol !== 'http:' || reachable.port !== expected.port)
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(reachable.hostname);
+        if (
+          !local ||
+          reachable.protocol !== 'http:' ||
+          reachable.port !== expected.port ||
+          reachable.pathname !== expected.pathname ||
+          reachable.search
+        )
           throw new OAuthError(
             `This window runs on a remote machine, and VS Code could only make the sign-in reachable at ` +
               `${reachable.origin}, not at ${expected.origin} as registered in your app. Free port ` +

@@ -26,8 +26,12 @@ export type OAuthFetch = (
     headers: Record<string, string>;
     body?: string;
     signal: AbortSignal;
-    /** Always `'error'`: a redirect must not carry a code, verifier or token to another URL. */
-    redirect: 'error';
+    /**
+     * `'error'` for POSTs: a redirect must not carry a code, verifier or token to another URL. `'manual'` for metadata
+     * GETs: a redirect (a server sending unknown paths to a login page) means "not here", and the next candidate
+     * URL is tried.
+     */
+    redirect: 'error' | 'manual';
   },
 ) => Promise<OAuthResponse>;
 
@@ -162,7 +166,7 @@ async function request(
       headers: { accept: 'application/json', ...init.headers },
       ...(init.body !== undefined ? { body: init.body } : {}),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      redirect: 'error',
+      redirect: init.method === 'GET' ? 'manual' : 'error',
     });
     let text = '';
     if (init.readBody === false) await res.body?.cancel().catch(() => undefined);
@@ -273,7 +277,12 @@ export async function discover(serverUrl: string, fetchFn: OAuthFetch): Promise<
     throw new OAuthError(
       `${new URL(serverUrl).host} has no OAuth resource metadata naming an authorization server.`,
     );
-  const resource = str(resourceMeta['resource']) ?? serverUrl;
+  // RFC 9728 §2: `resource` is required; without it there is nothing to check the server against.
+  const resource = str(resourceMeta['resource']);
+  if (!resource)
+    throw new OAuthError(
+      `${server.host}'s OAuth resource metadata names no resource; not signing in.`,
+    );
   if (!covers(resource, server))
     throw new OAuthError(
       `${server.host} claims to be the protected resource ${resource}, which it is not; not signing in.`,

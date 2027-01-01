@@ -48,7 +48,7 @@ function remote(opts: { token?: unknown; mcpAuthed?: { status: number; body?: un
       return reply(opts.mcpAuthed?.status ?? 200, opts.mcpAuthed?.body);
     if (url === MCP)
       return reply(401, {}, { 'www-authenticate': `Bearer resource_metadata="${AS}/rm"` });
-    if (url === `${AS}/rm`) return reply(200, { authorization_servers: [AS] });
+    if (url === `${AS}/rm`) return reply(200, { resource: MCP, authorization_servers: [AS] });
     if (url === `${AS}/.well-known/oauth-authorization-server`)
       return reply(200, {
         issuer: AS,

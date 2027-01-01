@@ -121,9 +121,9 @@ export function createOAuthRelay(o: OAuthRelayOptions): LoopbackHandler {
           ? undefined
           : await request.arrayBuffer();
       let response: Response;
-      let token: string;
+      let refused = false;
       try {
-        token = await o.tokens.accessToken(o.server);
+        let token = await o.tokens.accessToken(o.server);
         response = await forward(request, body, token);
         if (response.status === 401) {
           // Refused though valid by its expiry: revoked, or rotated elsewhere. Refresh once (unless another request
@@ -131,6 +131,20 @@ export function createOAuthRelay(o: OAuthRelayOptions): LoopbackHandler {
           await response.body?.cancel();
           token = await o.tokens.accessToken(o.server, token);
           response = await forward(request, body, token);
+        }
+        if (response.status === 401) {
+          await response.body?.cancel();
+          // Not marked: a newer token (a new sign-in, another refresh) replaced the refused one; it gets one try.
+          if (await o.tokens.expire(o.server, token)) refused = true;
+          else {
+            token = await o.tokens.accessToken(o.server, token);
+            response = await forward(request, body, token);
+            if (response.status === 401) {
+              await response.body?.cancel();
+              await o.tokens.expire(o.server, token);
+              refused = true;
+            }
+          }
         }
       } catch (err) {
         if (err instanceof NeedsSignInError) return needsSignIn(err.reason);
@@ -145,11 +159,7 @@ export function createOAuthRelay(o: OAuthRelayOptions): LoopbackHandler {
           `The MCP server "${o.name}" could not be reached through Sunbeam: ${message}`,
         );
       }
-      if (response.status === 401) {
-        await response.body?.cancel();
-        await o.tokens.expire(o.server, token);
-        return needsSignIn('the server refused the sign-in');
-      }
+      if (refused) return needsSignIn('the server refused the sign-in');
       reported = false;
       const headers = new Headers();
       response.headers.forEach((value, key) => {

@@ -166,7 +166,10 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
     const id = message['id'];
     const isRequest = id !== undefined && typeof message['method'] === 'string';
     // A new `initialize` starts a new MCP session: the old session ID must not go with it.
-    if (message['method'] === 'initialize') sessionId = undefined;
+    const initialize = message['method'] === 'initialize';
+    if (initialize) sessionId = undefined;
+    // Requests run concurrently: only a response to the current session may end or change it.
+    const sentSession = sessionId;
     // Whether the request's reply was written: a stream that breaks after it needs no error reply.
     // (Set inside `emit`; the cast keeps TypeScript from narrowing it to `false` here.)
     let answered = false as boolean;
@@ -178,13 +181,19 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
           accept: 'application/json, text/event-stream',
           authorization: `Bearer ${o.token}`,
           ...mcpHeaders(message, protocolVersion),
-          ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+          ...(sentSession ? { 'mcp-session-id': sentSession } : {}),
         },
         body: line,
       });
-      // 404: the server ended the session (Streamable HTTP); the next `initialize` starts without it.
-      if (res.status === 404) sessionId = undefined;
-      else sessionId = res.headers.get('mcp-session-id') ?? sessionId;
+      // 404: the server ended the session (Streamable HTTP); the next `initialize` starts without it. A late answer
+      // of an older session (a new `initialize` ran meanwhile) changes nothing.
+      const current = sessionId === sentSession;
+      if (res.status === 404) {
+        if (current && sentSession !== undefined) sessionId = undefined;
+      } else {
+        const given = res.headers.get('mcp-session-id');
+        if (given && (initialize || current)) sessionId = given;
+      }
       const type = res.headers.get('content-type') ?? '';
       const emit = (r: unknown) => {
         // #388: the relay answers a refusal with `id: null` (it does not parse requests); give it the request's id.

@@ -98,7 +98,7 @@ const sameTokens = (a: OAuthTokens, b: OAuthTokens): boolean =>
   a.accessToken === b.accessToken && a.refreshToken === b.refreshToken;
 
 export class McpOAuthTokens {
-  /** Running refreshes per key, with the access token they replace: only callers refreshing that token join one. */
+  /** Running refreshes per key, with the tokens they replace: only callers refreshing those tokens join one. */
   private readonly refreshing = new Map<string, { from: string; promise: Promise<string> }>();
   /** Writes per key run one at a time (sign-in, sign-out, expiry, a refresh's result). */
   private readonly writes = new Map<string, Promise<unknown>>();
@@ -221,7 +221,7 @@ export class McpOAuthTokens {
    * Marks the sign-in as expired: the server refused even a freshly refreshed token. Only when `rejected` is still
    * the stored access token: a newer one (another refresh, a new sign-in) is left alone.
    */
-  async expire(server: OAuthServerKey, rejected: string): Promise<void> {
+  async expire(server: OAuthServerKey, rejected: string): Promise<boolean> {
     const key = McpOAuthTokens.keyOf(server);
     const marked = await this.locked(key, async () => {
       const stored = await this.read(server);
@@ -230,11 +230,13 @@ export class McpOAuthTokens {
       return true;
     });
     if (marked) this.changed(server);
+    return marked;
   }
 
   /**
    * A valid access token for the server, refreshed first when it expires within a minute, or when it is `rejected`
-   * (the server refused it; a token other than the stored one was replaced already and is not refreshed again).
+   * (the server refused it). A `rejected` token other than the stored one was replaced already: the stored one is
+   * used while it has not expired, even inside the refresh margin (short-lived tokens are not rotated again).
    * Throws `NeedsSignInError` when only a new sign-in helps, `OAuthError` for other failures (network, server
    * errors), which leave the sign-in as it is.
    */
@@ -243,17 +245,23 @@ export class McpOAuthTokens {
     const reason = this.reasonOf(stored, server);
     if (!stored || reason) throw new NeedsSignInError(reason ?? 'needs sign-in');
     const { tokens } = stored;
-    const fresh =
-      tokens.expiresAt === undefined || tokens.expiresAt - this.now() > REFRESH_MARGIN_MS;
-    if (fresh && (rejected === undefined || rejected !== tokens.accessToken))
+    const left = tokens.expiresAt === undefined ? Infinity : tokens.expiresAt - this.now();
+    if (
+      rejected === undefined
+        ? left > REFRESH_MARGIN_MS
+        : rejected !== tokens.accessToken && left > 0
+    )
       return tokens.accessToken;
     const key = McpOAuthTokens.keyOf(server);
+    // Callers join a refresh of the same tokens only: a record with the same access token but another refresh token
+    // is another generation (and `refresh` retrying against it must not wait on itself).
+    const generation = JSON.stringify([tokens.accessToken, tokens.refreshToken ?? null]);
     const running = this.refreshing.get(key);
-    if (running?.from === tokens.accessToken) return running.promise;
+    if (running?.from === generation) return running.promise;
     const promise = this.refresh(server, stored).finally(() => {
       if (this.refreshing.get(key)?.promise === promise) this.refreshing.delete(key);
     });
-    this.refreshing.set(key, { from: tokens.accessToken, promise });
+    this.refreshing.set(key, { from: generation, promise });
     return promise;
   }
 
@@ -269,34 +277,38 @@ export class McpOAuthTokens {
       if (!(err instanceof OAuthError) || !err.reauthenticate) throw err;
     }
     type Outcome =
-      | { kind: 'token'; token: string }
+      | { kind: 'token'; token: string; recovered: boolean }
       | { kind: 'retry' }
       | { kind: 'gone' }
-      | {
-          kind: 'expired';
-        };
+      | { kind: 'expired'; marked: boolean };
     const outcome = await this.locked(key, async (): Promise<Outcome> => {
       const current = await this.read(server);
-      // Signed out meanwhile: the new tokens are dropped, not written back.
+      // Signed out meanwhile: the new tokens are not written back (and are revoked below).
       if (!current) return { kind: 'gone' };
       // A new sign-in, or another window's refresh (refresh tokens rotate): use that record instead.
-      if (current.expired || !sameTokens(current.tokens, tokens)) return { kind: 'retry' };
+      if (!sameTokens(current.tokens, tokens)) return { kind: 'retry' };
       if (next) {
-        await this.write(key, { ...current, tokens: next });
-        return { kind: 'token', token: next.accessToken };
+        // Also over an expiry mark: another window's refresh of these same tokens was refused (the refresh token
+        // rotated under it), and these new tokens are the valid ones.
+        await this.write(key, { ...current, tokens: next, expired: undefined });
+        return { kind: 'token', token: next.accessToken, recovered: current.expired === true };
       }
+      if (current.expired) return { kind: 'expired', marked: false };
       await this.write(key, { ...current, expired: true });
-      return { kind: 'expired' };
+      return { kind: 'expired', marked: true };
     });
     switch (outcome.kind) {
       case 'token':
+        if (outcome.recovered) this.changed(server);
         return outcome.token;
       case 'retry':
         return this.accessToken(server);
       case 'gone':
+        // Sunbeam keeps no copy of them, so they could not be revoked at a later Sign Out.
+        if (next) await revokeTokens(this.fetchFn, stored.info, server.clientId, next);
         throw new NeedsSignInError('needs sign-in');
       case 'expired':
-        this.changed(server);
+        if (outcome.marked) this.changed(server);
         throw new NeedsSignInError('sign-in expired');
     }
   }
