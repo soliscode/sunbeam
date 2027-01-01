@@ -611,8 +611,11 @@ export class McpManager implements vscode.Disposable {
     return Promise.all(
       (await this.mcpJsonEntries()).map(async ({ raw, ...view }) => ({
         ...view,
-        // Only an allowed file's servers reach sessions, so only they sign in.
-        servers: await this.withSignIn(raw, view.approval === 'approved' ? 'mcp.json' : undefined),
+        // Only an allowed file's servers reach sessions (in a trusted workspace), so only they sign in.
+        servers: await this.withSignIn(
+          raw,
+          vscode.workspace.isTrusted && view.approval === 'approved' ? 'mcp.json' : undefined,
+        ),
       })),
     );
   }

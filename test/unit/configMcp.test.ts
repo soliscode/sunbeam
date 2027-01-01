@@ -185,6 +185,12 @@ suite('built-in MCP (#158): configuration tools', function () {
     assert.deepEqual(port.settings.user.mcpServers, {
       slack: { type: 'http', url: 'https://mcp.slack.com/mcp', headers: { 'X-Team': 'T1' }, oauth },
     });
+    const plain = await client.call('set_mcp_server', {
+      name: 'slack',
+      url: 'http://mcp.slack.com/mcp',
+    });
+    assert.equal(plain.isError, true);
+    assert.match(text(plain), /needs an https URL/);
     const sse = await client.call('set_mcp_server', { name: 'slack', type: 'sse' });
     assert.equal(sse.isError, true);
     assert.match(text(sse), /signs in with OAuth, which only http servers can/);

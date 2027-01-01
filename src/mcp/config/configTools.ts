@@ -26,6 +26,7 @@ import {
   serializedSettingsWrite as serialized,
 } from '../../harness/presetSettings';
 import { parseStartPresets, type StartPreset } from '../../harness/startOptions';
+import { PLAIN_HTTP_SIGN_IN, plainHttpUrl } from '../mcpServerCatalog';
 import { parseMcpServers, type McpServerEntry } from '../mcpServers';
 import { json, toolError } from '../toolResults';
 import {
@@ -499,6 +500,9 @@ export function registerConfigTools(server: McpServer, port: ConfigControlPort):
       if (before?.['default'] === false) raw = { ...raw, default: false };
       const { entry, problems } = parseServer(name, raw);
       if (!entry) return refuse(problems);
+      // #388 review: a kept sign-in must not end up sending its token over http.
+      if (keepOAuth && entry.transport === 'http' && plainHttpUrl(entry.url))
+        return refuse([PLAIN_HTTP_SIGN_IN]);
       // Values kept from the settings are the user's own; only what this call brings in is checked.
       const secrets = serverSecrets(entry, beforeEntry);
       if (secrets.length) return refuse(secrets);

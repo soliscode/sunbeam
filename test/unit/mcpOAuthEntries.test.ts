@@ -161,6 +161,13 @@ suite('MCP OAuth sign-in (#388): server entries', () => {
       formProblems(form({ clientId: 'a', url: 'HTTP://[2001:db8::1]/mcp' }), check),
       [https],
     );
+    // Parsed as sessions parse it: `http:host` is plain http too (second review).
+    for (const url of [
+      'http:mcp.example.com/mcp',
+      'http:/mcp.example.com/mcp',
+      'http:\\\\mcp.example.com/mcp',
+    ])
+      assert.deepEqual(formProblems(form({ clientId: 'a', url }), check), [https], url);
     for (const url of ['http://localhost:9/mcp', 'http://127.0.0.1/mcp', 'http://[::1]:9/mcp'])
       assert.deepEqual(formProblems(form({ clientId: 'a', url }), check), [], url);
     assert.deepEqual(formProblems(form({ url: 'http://mcp.example.com/mcp' }), check), []);

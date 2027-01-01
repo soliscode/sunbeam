@@ -957,8 +957,23 @@ Branch: `feat/388-mcp-oauth-signin`. Requirements and the spike results are reco
     The form sends Client ID and Scopes only for http, and prefills scopes only once a Client ID is entered.
   - `.mcp.json` (allowed files, trusted workspace) and harness servers that sign in show the sign-in state with Sign In
     and Sign Out in Manage MCP Servers.
-- `npm run check:full` passes after the review fixes: 1153 unit and 292 integration tests, coverage 91.39% lines
-  and 87.14% branches, packaging gate passes.
+- **Second review (the fix commits, three reviewers, 14 findings, all fixed):**
+  - Token store: a successful refresh now replaces another window's expiry mark for the same tokens (it no longer
+    forces a sign-out); in-flight refreshes are keyed by access and refresh token, so a retry cannot wait on itself;
+    Sign Out during a refresh revokes the tokens that refresh brought; a late 401 uses a replacement token until it
+    expires instead of rotating a short-lived one again. `expire` says whether it marked the record; when it did not
+    (a new sign-in meanwhile), the relay tries the new token once instead of asking for a sign-in.
+  - Discovery: metadata GETs use `redirect: 'manual'` (a redirect is "not here", the next candidate is tried); POSTs
+    still refuse redirects. Resource metadata must name its `resource` (RFC 9728 §2).
+  - Stdio bridge: only an answer to the current session ends it (404) or changes its ID; a late answer of an older
+    session changes nothing.
+  - Sign-in: no browser opens once the sign-in was cancelled or timed out while the port was forwarded; the forwarded
+    URL's path must match and carry no query. A failing `SecretStorage` read on a change is logged.
+  - Manage MCP Servers: a URL with `${cwd}` has no sign-in row (each session fills it in with its own folder; its
+    notification offers the sign-in); `.mcp.json` sign-ins only in a trusted workspace; the https check parses the URL
+    (`http:host` counts). `set_mcp_server` refuses a plain http URL for a server that keeps its sign-in.
+- `npm run check:full` passes after the second review: 1161 unit and 293 integration tests, coverage 91.38%
+  lines and 87.13% branches, packaging gate passes.
 
 ## #395 — Decision record: monorepo layout, release and versioning model (roadmap 0.1) ✅
 

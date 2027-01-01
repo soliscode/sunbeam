@@ -212,13 +212,27 @@ function oauthProblems(form: McpServerForm): string[] {
     problems.push('The Client ID must not contain spaces or non-ASCII characters.');
   const bad = scopeList(form.scopes).filter((s) => !SCOPE_TOKEN.test(s));
   if (bad.length) problems.push(`Scopes: not valid: ${bad.join(', ')}.`);
-  // #388 review: the token would go over http, readable on the way (localhost test servers excepted).
-  const plain = /^http:\/\/(\[[^\]]*\]|[^/:?#[]+)/i.exec(form.url.trim());
-  if (plain && !['localhost', '127.0.0.1', '[::1]'].includes(plain[1]?.toLowerCase() ?? ''))
-    problems.push(
-      'A server that signs in needs an https URL: over http its token could be read on the way.',
-    );
+  if (plainHttpUrl(form.url)) problems.push(PLAIN_HTTP_SIGN_IN);
   return problems;
+}
+
+export const PLAIN_HTTP_SIGN_IN =
+  'A server that signs in needs an https URL: over http its token could be read on the way.';
+
+/**
+ * #388 review: whether a server URL (templates as placeholders) is plain http to a host other than this machine, so a
+ * token sent to it could be read on the way. Parsed as sessions parse it (`http:host` counts too).
+ */
+export function plainHttpUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim().replace(TEMPLATE, '0'));
+  } catch {
+    return false; // Not a URL at all: `urlProblems` says so.
+  }
+  return (
+    parsed.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
+  );
 }
 
 /** Why a form cannot be saved (empty when it can). */

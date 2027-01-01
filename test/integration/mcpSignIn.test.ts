@@ -166,6 +166,19 @@ suite('MCP sign-in in Manage MCP Servers (integration, #388)', function () {
     await api.managedMcpServers.remove('static');
   });
 
+  test('#388 second review: a URL with ${cwd} has no sign-in row (each session fills it in itself)', async () => {
+    await api.managedMcpServers.set('folderUrl', {
+      type: 'http',
+      url: 'https://mcp.example.com/${cwd}/mcp',
+      oauth: { clientId: CLIENT_ID, scopes: [] },
+    });
+    await vscode.commands.executeCommand('sunbeam.manageMcpServers');
+    const r = await until((x) => !!row(x, 'folderUrl'), 'row shown');
+    assert.equal(row(r, 'folderUrl')?.signIn, '');
+    assert.equal(row(r, 'folderUrl')?.actions.includes('sign-in'), false);
+    await api.managedMcpServers.remove('folderUrl');
+  });
+
   test('#388 review: a harness server that signs in has Sign In and Sign Out too', async () => {
     const config = vscode.workspace.getConfiguration('sunbeam');
     await config.update(
