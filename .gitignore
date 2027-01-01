@@ -15,5 +15,6 @@ coverage/
 skills/
 
 # StrykerJS (#332): sandboxes and reports (local only).
-/.stryker-tmp/
+.stryker-tmp/
+/apps/*/reports/
 /reports/

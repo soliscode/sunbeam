@@ -1,5 +1,5 @@
 # Release workflow (#298).
-# - Pushing a tag vX.Y.Z (on a commit of main whose package.json version is X.Y.Z) runs `npm run release`, publishes
+# - Pushing a tag vX.Y.Z (on a commit of main whose apps/vscode/package.json version is X.Y.Z) runs `npm run release`, publishes
 #   the VSIX to the VS Code Marketplace through Trusted Publishing (OIDC, no stored token) and creates the GitHub
 #   release with the VSIX and the SBOM.
 # - Run it by hand (Actions → Release → Run workflow) for a dry run: the same build and gates, no publishing. The VSIX
@@ -64,7 +64,7 @@ jobs:
           else
             node scripts/release-version.mjs
           fi
-          echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p 'require("./apps/vscode/package.json").version')" >> "$GITHUB_OUTPUT"
 
       - name: Install gitleaks and OSV-Scanner
         run: |
@@ -92,8 +92,8 @@ jobs:
         with:
           name: sunbeam-${{ steps.version.outputs.version }}
           path: |
-            sunbeam-${{ steps.version.outputs.version }}.vsix
-            sunbeam-${{ steps.version.outputs.version }}.cdx.json
+            apps/vscode/sunbeam-${{ steps.version.outputs.version }}.vsix
+            apps/vscode/sunbeam-${{ steps.version.outputs.version }}.cdx.json
           if-no-files-found: error
           # Kept for a manual upload if publishing fails; the GitHub release keeps the files for good.
           retention-days: 30

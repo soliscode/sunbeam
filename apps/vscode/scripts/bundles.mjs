@@ -5,9 +5,23 @@
 
 // esbuild options for the shipped bundles, shared by scripts/build.mjs, scripts/third-party-notices.mjs and
 // scripts/sbom.mjs.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as esbuild from 'esbuild';
+
+/**
+ * The repository root: the nearest folder above with the workspaces' package-lock.json. Searched for, not a fixed
+ * `../../..`, because Stryker runs these scripts from a sandbox deeper in the tree (#332).
+ */
+export const repoRoot = findRepoRoot(import.meta.dirname);
+
+/** @param {string} from @returns {string} */
+function findRepoRoot(from) {
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'package-lock.json'))) return dir;
+    if (dir === path.dirname(dir)) throw new Error(`No package-lock.json above ${from}.`);
+  }
+}
 
 /** @param {boolean} production @returns {import('esbuild').BuildOptions} */
 export function nodeOptions(production) {
@@ -182,17 +196,19 @@ export async function shippedInputs(root) {
  * package with its own version (#337). When one version is installed in several folders, `dir` is the least nested one
  * (then the first in sort order), so a top-level copy wins. Throws when a folder has no lockfile version, or when the
  * installed package.json disagrees with the lockfile (a stale node_modules: the bundle would ship other code than the
- * version listed).
+ * version listed). `dir` is relative to the repository root, like the lockfile's keys: npm installs the workspaces'
+ * packages in the root node_modules.
  * @param {string} root
  * @returns {Promise<Map<string, { name: string, version: string, dir: string }>>}
  */
 export async function shippedPackages(root) {
   /** @type {{ packages: Record<string, { name?: string, version?: string }> }} */
-  const lock = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(path.join(repoRoot, 'package-lock.json'), 'utf8'));
   const dirs = new Set();
   for (const input of await shippedInputs(root)) {
-    const match = /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+/.exec(input);
-    if (match) dirs.add(match[0].slice(match[0].indexOf('node_modules/')));
+    const file = path.relative(repoRoot, path.resolve(root, input)).replaceAll(path.sep, '/');
+    const match = /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+/.exec(file);
+    if (match) dirs.add(match[0]);
   }
   const packages = new Map();
   /** @param {string} dir */
@@ -207,7 +223,7 @@ export async function shippedPackages(root) {
     }
     const name = entry.name ?? dir.slice(dir.lastIndexOf('node_modules/') + 'node_modules/'.length);
     /** @type {{ version?: unknown }} */
-    const installed = JSON.parse(readFileSync(path.join(root, dir, 'package.json'), 'utf8'));
+    const installed = JSON.parse(readFileSync(path.join(repoRoot, dir, 'package.json'), 'utf8'));
     if (installed.version !== version) {
       throw new Error(
         `${dir}: installed version ${String(installed.version)} does not match package-lock.json (${version}); run \`npm ci\`.`,

@@ -16,6 +16,7 @@
 // svgicons2svgfont stays on 15.x: 16 (and its svg-pathdata and yerror) require Node.js >= 24.14, which would
 // break a strict `npm ci` on Node.js 22 for everyone, although only this script uses it.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import paper from 'paper/dist/paper-core.js';
@@ -24,7 +25,11 @@ import { SVGIcons2SVGFontStream } from 'svgicons2svgfont';
 import ttf2woff from 'ttf2woff';
 
 const root = path.resolve(import.meta.dirname, '..');
-const glyphs = path.join(root, 'node_modules', '@vscode', 'codicons', 'src', 'icons');
+const glyphs = path.join(
+  path.dirname(createRequire(import.meta.url).resolve('@vscode/codicons/package.json')),
+  'src',
+  'icons',
+);
 const webview = path.join(root, 'src', 'chat', 'webview');
 
 /** Base codicon → codepoint. Append only: a codepoint, once shipped, keeps its glyph. */

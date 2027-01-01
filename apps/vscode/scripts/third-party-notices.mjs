@@ -9,7 +9,7 @@
 //   node scripts/third-party-notices.mjs --check  fail if it is out of date (used by `package:check`)
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { shippedPackages } from './bundles.mjs';
+import { repoRoot, shippedPackages } from './bundles.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const target = path.join(root, 'THIRD_PARTY_NOTICES.md');
@@ -41,7 +41,7 @@ const MODIFICATIONS = {
 };
 
 const sections = packages.map(({ name, version, dir: relDir }) => {
-  const dir = path.join(root, relDir);
+  const dir = path.join(repoRoot, relDir);
   const nested = relDir !== `node_modules/${name}`;
   const pkg = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
   const repo = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url;

@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Architecture rules from docs/specs/00-overview.md §4, enforced on src/ (`npm run arch`).
+// Architecture rules from docs/specs/00-overview.md §4, enforced on the extension's src/ (`npm run arch`).
+// It runs in apps/vscode, so the paths below are relative to that folder.
 // dependency-cruiser 18 — https://github.com/sverweij/dependency-cruiser
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -76,7 +77,8 @@ module.exports = {
       severity: 'error',
       comment: 'Production code must not depend on test code.',
       from: { path: '^src/' },
-      to: { path: '^test/' },
+      // The extension's own tests, and the mock agent at the repository root.
+      to: { path: '^(\\.\\./\\.\\./)?test/' },
     },
     {
       name: 'not-to-dev-dep',

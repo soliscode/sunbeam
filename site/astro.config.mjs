@@ -13,7 +13,7 @@ export default defineConfig({
   // wrangler.jsonc serves ./dist, so /sunbeam redirects to /sunbeam/ and a miss gets dist/sunbeam/404.html.
   outDir: './dist/sunbeam',
   vite: {
-    // The hero imports the extension's own icon (../media/icon.svg) so the two never drift apart.
-    server: { fs: { allow: ['.', '../media'] } },
+    // The hero imports the extension's own icon (../apps/vscode/media/icon.svg) so the two never drift apart.
+    server: { fs: { allow: ['.', '../apps/vscode/media'] } },
   },
 });

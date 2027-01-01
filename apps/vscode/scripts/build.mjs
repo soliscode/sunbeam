@@ -7,10 +7,12 @@
 import * as esbuild from 'esbuild';
 import { cpSync, globSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { nodeOptions, shippedBundles } from './bundles.mjs';
+import { nodeOptions, repoRoot, shippedBundles } from './bundles.mjs';
 
 const watch = process.argv.includes('--watch');
 const production = process.argv.includes('--production');
+/** The mock ACP agent is shared by every package's tests, so it lives at the repository root. */
+const mockAgent = path.join(repoRoot, 'test', 'mock-agent');
 
 const common = nodeOptions(production);
 
@@ -43,7 +45,7 @@ if (!production) {
   });
   builds.push({
     ...common,
-    entryPoints: ['test/mock-agent/mockAgent.ts'],
+    entryPoints: [path.join(mockAgent, 'mockAgent.ts')],
     outfile: 'out/test/mock-agent/mockAgent.js',
   });
 }
@@ -52,7 +54,7 @@ function copyScenarios() {
   if (production) return;
   const dest = path.join('out', 'test', 'mock-agent', 'scenarios');
   mkdirSync(dest, { recursive: true });
-  cpSync(path.join('test', 'mock-agent', 'scenarios'), dest, { recursive: true });
+  cpSync(path.join(mockAgent, 'scenarios'), dest, { recursive: true });
 }
 
 if (watch) {

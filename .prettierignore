@@ -13,6 +13,6 @@ package-lock.json
 *.md
 
 # Generated / vendored files
-src/git/vendor/
-test/golden/
+apps/vscode/src/git/vendor/
+apps/vscode/test/golden/
 docs/architecture.svg

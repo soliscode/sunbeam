@@ -1,0 +1,9 @@
+{
+  // The scriptable mock ACP agent, shared by every package's tests.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"]
+}

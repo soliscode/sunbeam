@@ -68,14 +68,11 @@ export default {
   // Not needed by the unit tests, and large (.vscode-test alone holds several GB of VS Code downloads).
   ignorePatterns: [
     '.vscode-test',
-    'site',
     'out',
     'dist',
     'coverage',
     'reports',
     '*.vsix',
-    'skills',
-    'docs',
     'media/screenshots',
   ],
   tempDirName: '.stryker-tmp',
