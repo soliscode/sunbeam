@@ -917,8 +917,8 @@ Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Ad
     - IDE tools have per-tool timeouts only.
     - `queue/claim` and `queue/take` hand prompts over in two steps (`handoffId`, `queue/ack`), and the handoff
       survives a disconnect.
-    - A prompt's acceptance is saved before it is sent (`sending.stage = 'accepted'`). A handed-back `promptId` is
-      reused only for an unchanged resend; an edited resend gets a new ID.
+    - A prompt's acceptance is saved before it is sent (`sending.stage = 'accepted'`). (The rule that an unchanged
+      resend reuses its `promptId` was replaced in the second round: every send gets a new one.)
     - `requestId` makes `session/create`, `session/duplicate`, `session/reset`, `session/import` and `prompts/run`
       safe to retry.
     - A restart asks first unless the host is idle as record 0002 §4 defines it (no turns, pending interactions or
@@ -926,7 +926,7 @@ Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Ad
   - **Shapes:**
     - Host-minted `sessionId`, with the agent's ID as `acpSessionId`.
     - Blobs for binary data over 64 KiB, and 4 MiB byte budgets on file reads, patches, transcript pages (long strings
-      cut, read with `transcript/text`) and terminal output (absolute UTF-8 byte offsets).
+      cut, read with `text/read`) and terminal output (absolute UTF-8 byte offsets).
     - Transcript insert (`afterItemId`) and `transcript.removed`.
     - The v2 permission `subject`; sign-in with `harnessId`, and terminal sign-in run by an `ide` client with
       `terminalAuth`.
@@ -975,6 +975,14 @@ Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Ad
     - `ide` is withheld without `read`.
     - "Restart now" expires interactions before it cancels turns.
     - File-system roots keep their separator in workspace keys.
+- **Self-review fixes** (8 findings):
+  - Handoffs: a claim takes only free prompts (prompts returned after a handoff go to the next claim), and a user can
+    take over prompts a connected owner never acknowledged (`queue/claim` with `takeOver: true`).
+  - `transcript/item` and `text/read` read a frozen copy identified by `version` (kept 60 s after last use,
+    `StaleVersion` after); the item's events received meanwhile are applied afterwards. `files/lastEdit` carries a
+    `version` too.
+  - `TerminalChunk` has `size`; a repeated `promptId` reports its current disposition (`returned` once it left the
+    queue unsent); random IDs are 128 bits with a first character `0`–`7`; the probe scope test moved under Scopes.
 
 ## #396 — Decision record: headless core with embedded and server hosts (roadmap 0.2) ✅
 

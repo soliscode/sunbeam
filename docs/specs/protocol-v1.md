@@ -137,17 +137,19 @@ client that renders ACP renders Sunbeam (roadmap §3.4).
 | ID | Minted by | Form | Lifetime |
 | --- | --- | --- | --- |
 | `hostId` | host | UUID. The server keeps it in its store; an embedded host generates one per window and keeps it in `workspaceState` | as long as the store |
-| `serverRunId` (`run`) | host | `run_` + 26 random Crockford base32 characters (128 bits) | one host process; new on every start |
+| `serverRunId` (`run`) | host | `run_` + a random ID (below) | one host process; new on every start |
 | `seq` | host | integer ≥ 1, +1 per event | one run (§4.4) |
 | `clientId` | client | UUID, kept across reconnects and reloads of the same client instance (a VS Code window keeps it in `workspaceState`; a phone in its app storage) | the client instance |
-| `sessionId` | host | `ses_` + 26 random Crockford base32 characters (128 bits), for every session and subagent. The agent's own ID is `acpSessionId` (§5.2) | the conversation: kept when a session moves between hosts (4.10, 4.12) and saved in its record |
-| `interactionId` | host | `int_` + 26 random Crockford base32 characters (128 bits); never a counter (#315) | forever: never reused, also across restarts |
+| `sessionId` | host | `ses_` + a random ID (below), for every session and subagent. The agent's own ID is `acpSessionId` (§5.2) | the conversation: kept when a session moves between hosts (4.10, 4.12) and saved in its record |
+| `interactionId` | host | `int_` + a random ID (below); never a counter (#315) | forever: never reused, also across restarts |
 | `promptId` | client | 1–128 characters of `[A-Za-z0-9_-]`, random (a UUID is fine); sent to v2 agents as `idempotencyKey` | the session (§7.6) |
 | `requestId` | client | same form as `promptId` | 24 hours (§8.1) |
 | `itemId` | host | opaque, unique within its session (e.g. `it_` + a number kept in the store) | the transcript (§6.3) |
 | `blobId` | host | opaque | §1.1 |
 | `workspaceKey` | client | §3.1 | the workspace |
 
+- **Random IDs** (`run_`, `ses_`, `int_`) are 128 random bits written as 26 Crockford base32 characters (upper
+  case), most significant first, as a ULID writes them: the first character is therefore `0`–`7`.
 - **Sunbeam session IDs, not ACP IDs.** ACP session IDs are unique only within one agent, and a host runs several
   harnesses, so the protocol never uses them as keys. The host keeps the mapping from `sessionId` to
   `(harnessId, acpSessionId)`. Records from before the protocol (today's `SessionRecord.id` is the ACP ID) get a
@@ -456,8 +458,8 @@ decision, #397). A subscription is per node: a chat that shows a subagent's tran
 | `session/subscribe` | `{sessionId, limit?: number}` (default 200, max 1000) | `TranscriptPage & {seq: number}` | `read` |
 | `session/unsubscribe` | `{sessionId}` | `{}` | `read` |
 | `transcript/page` | `{sessionId, before: string /* itemId */, limit?: number}` | `TranscriptPage & {seq: number}` | `read` |
-| `transcript/item` | `{sessionId, itemId, offset?: number, length?: number}` | `{json: string; start: number; end: number; size: number}` (the whole item's JSON, in ranges) | `read` |
-| `text/read` | `{ref: {sessionId, itemId} \| {interactionId}, path: (string \| number)[], offset?: number, length?: number}` | `{text: string; start: number; end: number; size: number}` | `read` |
+| `transcript/item` | `{sessionId, itemId, offset?: number, length?: number, version?: string}` | `{json: string; start: number; end: number; size: number; version: string}` (the whole item's JSON, in ranges) | `read` |
+| `text/read` | `{ref: {sessionId, itemId} \| {interactionId}, path: (string \| number)[], offset?: number, length?: number, version?: string}` | `{text: string; start: number; end: number; size: number; version: string}` | `read` |
 | `terminal/output` | `{sessionId, terminalId, offset?: number, length?: number}` | `TerminalChunk` | `read` |
 
 ```ts
@@ -479,6 +481,14 @@ interface TranscriptPage {
      item `{itemId, at, kind, stub: {size: number}}`, or an interaction with its `request` replaced by `{kind,
      stub: {size: number}}`. `transcript/item` reads the full item's JSON in ranges; an interaction stub is read with
      `text/read` and `path: []`.
+- **Reading an item in parts.** Items change while a client reads them (a tool call's status, streamed text), so
+  `transcript/item` and `text/read` read a **frozen copy**. A call without `version` takes a copy of the item (or
+  interaction) as it is now and returns its `version`; later parts pass that `version` and read the same copy, so
+  the parts always join into one consistent value. The host keeps a copy for at least 60 s after its last use; a
+  `version` it no longer has fails with `StaleVersion`, and the client starts over from offset 0 without `version`.
+  While it reads, the client keeps the events for that item (`transcript.updated`, `transcript.textAppended`,
+  `transcript.removed`, `interaction.resolved`) and applies them, in order, once it has the whole value: an update
+  replaces the copy, and streamed text joins by its offset (§6.4).
 - **Pages always advance.** A page holds at most `limit` items and at most 4 MiB of JSON, but always at least one
   item (bounded objects are at most 256 KiB); the host stops early and sets `hasMore` when the next item would not
   fit.
@@ -541,7 +551,7 @@ the agent's.
   text block, how many bytes it has (`have`): when `offset` equals `have` it appends; when `offset` is greater (the
   block was cut, or an event was dropped) it reads `[have, offset)` with `text/read` and then appends; when `offset +
   length` ≤ `have` it ignores the event; when it overlaps, it appends only the bytes past `have`. A client that holds
-  a stub ignores text events for it until it has read the item.
+  a stub keeps the text events for it while it reads the item and applies them afterwards by the same rule (§6.2).
 
 ### 6.5 Terminals
 
@@ -557,6 +567,7 @@ interface TerminalChunk {
   data: string;                         // UTF-8 text from start to end
   start: number;                        // where data starts
   end: number;                          // where the next read starts
+  size: number;                         // the terminal's output so far: TerminalState.end at the time of the read
   truncated: boolean;                   // output before `start` that was asked for is gone
 }
 ```
@@ -567,7 +578,7 @@ interface TerminalChunk {
   `retainedStart` forward.
 - `terminal/output` without `offset` reads from `retainedStart`; with an `offset` below `retainedStart` it reads from
   `retainedStart` and sets `truncated`. It returns at most `length` bytes (default and maximum 4 MiB); a client reads
-  on from `end` until `end` equals `TerminalState.end`.
+  on from `end` while `end < size`, as §1 describes.
 - **Joining events.** The client keeps `have`, the offset after its last byte, and for each `terminal.output`
   event:
   - `end` ≤ `have`: ignores it (already there);
@@ -734,9 +745,11 @@ Event (state event, every client with `read`): `queue.changed` with `sessionId` 
 - **Repeats are ignored, always.** The host remembers every `promptId` it accepted for a session (saved with the
   acceptance, across restarts) for at least 7 days and at least the last 1000 per session, **including prompts it
   later handed back**. A repeat changes nothing and starts nothing; its content isn't compared. It returns the first
-  call's result with `duplicate: true`, except that a prompt now in `returned` or handed to a client answers with
-  `disposition: 'returned'`, so a late transport retry after a cancel, a `queue/take` or a host restart never sends
-  a handed-back prompt by itself.
+  call's result with `duplicate: true`, with its `disposition` brought up to date: `sent` or `steered` once the
+  agent got it, `queued` while it is still in `queued`, and `returned` for a prompt that left the queue without being
+  sent (handed back, taken by a client, acknowledged in a draft or removed with `queue/remove`). So a late transport
+  retry after a cancel, a `queue/take` or a host restart never sends a handed-back prompt by itself, and never
+  reports a prompt as queued that is gone.
 - **One `promptId` per user send.** A client reuses a `promptId` only to retry the same call after a lost answer.
   Every send the user asks for gets a new `promptId`, including a resend of a handed-back prompt, changed or not.
   v2 agents get the `promptId` as `idempotencyKey`, so the agent ignores a transport retry that reaches it twice, but
@@ -752,13 +765,22 @@ Event (state event, every client with `read`): `queue.changed` with `sessionId` 
   giving a client-generated `handoffId`. The host marks the prompts with `handoff` (they stay in `returned`, a taken
   prompt moves there) and returns them. The client puts them into its composer, reads their blobs (§1.1), saves its
   draft, and then calls `queue/ack` with the `handoffId`; only then does the host remove them. Until the ack:
-  - The same client repeating the call with the same `handoffId` gets the same prompts (a retry after a lost answer).
+  - **A claim covers only free prompts**: those in `returned` with no handoff, or whose handoff has lapsed (below).
+    Prompts returned after a handoff was made are free, so a later `queue/claim` (from the owner with a new
+    `handoffId`, or from another client) takes them as a new handoff; the earlier handoff keeps its own prompts.
+  - The same client repeating the call with the same `handoffId` gets the same prompts (a retry after a lost answer),
+    never prompts returned since.
   - No other client can claim them while the owner is connected, **and for 5 minutes after its last connection
     closed** (long enough for a window reload). The owner can still `queue/ack` during that time, and afterwards too,
     as long as no other client has claimed them.
   - After the 5 minutes the handoff **lapses**: the prompts stay marked with the old handoff until another client
     claims them, which **reassigns** them (a window that closed before it saved its draft gives them back, as today's
     `handedDraft` does). Reassigning ends the old handoff.
+  - **Taking over from a connected owner.** A handoff the owner never acknowledges (its composer failed, or it lost
+    the `handoffId`) would otherwise stay with it as long as it is connected. Every client sees each prompt's
+    `handoff` in the queue, so it can offer "Take over" on prompts held by another client; the user's choice sends
+    `queue/claim` with `takeOver: true`, which also reassigns prompts whose owner is still connected. The host never
+    takes over by itself, and the old owner learns of it from `queue/ack` (`reassigned`) and `queue.changed`.
   - The saved handoff survives host restarts; the 5 minutes count from the restart when the owner hasn't reconnected.
 - **`queue/ack` answers with a status:** `acknowledged` (the prompts are removed; also for a repeat of an ack the host
   remembers, for 24 hours), `reassigned` (another client has them now: the old owner drops those prompts from its
@@ -845,7 +867,7 @@ interface SessionCreate {
 type PromptResult = {
   promptId: string;
   disposition: 'sent' | 'queued' | 'steered' | 'applied' | 'returned';
-  // 'applied': a settings command, no turn (below); 'returned': a repeat of a prompt since handed back (§7.6)
+  // 'applied': a settings command, no turn (below); 'returned': a repeat of a prompt that left the queue unsent (§7.6)
   duplicate?: boolean;                  // a repeat of an accepted promptId (§7.6)
 };
 ```
@@ -881,7 +903,7 @@ type PromptResult = {
 | --- | --- | --- | --- |
 | `queue/remove` | `{sessionId, promptId}` (from `queued` or `returned`) | `{}` | `prompt` |
 | `queue/take` | `{sessionId, promptId, handoffId}` (hands a queued prompt to this client to edit, §7.6) | `{prompt: QueuedPrompt}` | `prompt` |
-| `queue/claim` | `{sessionId, handoffId}` (hands the returned prompts to this client, §7.6) | `{prompts: QueuedPrompt[]}` (empty when another connected client holds them) | `prompt` |
+| `queue/claim` | `{sessionId, handoffId, takeOver?: boolean}` (hands the free returned prompts to this client; `takeOver` also those another client holds, §7.6) | `{prompts: QueuedPrompt[]}` (this handoff's prompts; empty when none are free) | `prompt` |
 | `queue/ack` | `{sessionId, handoffId}` (the client saved them: the host removes them) | `{status: 'acknowledged' \| 'reassigned' \| 'unknown'}` (§7.6) | `prompt` |
 | `queue/steer` | `{sessionId, promptId}` (sends a queued prompt into the running turn) | `PromptResult` | `prompt` |
 
@@ -989,7 +1011,7 @@ editCount, firstToolCallId?, lastToolCallId?, sources: string[]}`.
 | `files/changes` | `{sessionId, scope: DiffScope}` | `{files: {path, oldPath?, kind: 'added' \| 'modified' \| 'deleted' \| 'renamed'}[]; base?: string /* commit */}` | `read` |
 | `files/patch` | `{sessionId, scope: DiffScope, paths?: string[], offset?: number, length?: number, version?: string}` | `{patch: string; start: number; end: number; size: number; version: string}` (unified diff) | `read` |
 | `files/read` | `{sessionId, path, at: FileVersion, offset?: number, length?: number, version?: string}` | `{exists: boolean; size?: number; start?: number; end?: number; text?: string; data?: string; mimeType?: string; version?: string}` | `read` |
-| `files/lastEdit` | `{sessionId, path, field: 'oldText' \| 'newText' \| 'patch', offset?: number, length?: number}` | `{exists: boolean; text?: string \| null; start?: number; end?: number; size?: number}` (the last edit's texts, for the Modified Files fallback outside git) | `read` |
+| `files/lastEdit` | `{sessionId, path, field: 'oldText' \| 'newText' \| 'patch', offset?: number, length?: number, version?: string}` | `{exists: boolean; text?: string \| null; start?: number; end?: number; size?: number; version?: string}` (the last edit's texts, for the Modified Files fallback outside git) | `read` |
 
 ```ts
 type DiffScope = 'branch' | 'agent' | 'uncommitted' | 'lastTurn' | { commit: string };
@@ -1007,8 +1029,9 @@ type FileVersion = 'mergeBase' | 'start' | 'head' | 'working' | { commit: string
   there is more when `end < size`, and the next read starts at `end`. `files/read` returns `text` for UTF-8 text and
   `data` (base64) otherwise, and `size`, the whole file's size. `files/patch` and `files/lastEdit` work the same way
   on their text.
-- **One version across parts.** `files/read` and `files/patch` return a `version`: the commit for a committed
-  version, and for the working tree (or a patch against it) a hash of the whole content the host read. A client
+- **One version across parts.** `files/read`, `files/patch` and `files/lastEdit` return a `version`: the commit for
+  a committed version, for the working tree (or a patch against it) a hash of the whole content the host read, and
+  for `files/lastEdit` the ID of the edit (a newer edit to the path changes it). A client
   reading further parts sends that `version`; when the content has changed since, the call fails with
   `StaleVersion` and the client starts over from offset 0. The host keeps nothing between calls: it recomputes and
   compares.
@@ -1243,7 +1266,7 @@ ranges JSON-RPC and `vscode-jsonrpc` reserve (−32768 to −32000 and the LSP r
 | -33052 | `NotOwned` | a worktree or branch Sunbeam didn't create | `path` |
 | -33053 | `WorktreeDirty` | §8.9 | `path`, `files` |
 | -33054 | `WorktreeInUse` | §8.9 | `sessionIds` |
-| -33055 | `StaleVersion` | a ranged read whose content changed since its first part (§8.10) | |
+| -33055 | `StaleVersion` | a ranged read whose content changed since its first part (§8.10), or whose frozen copy is gone (§6.2) | |
 | -33056 | `RequestOutcomeUnknown` | a retried start request that a crash left half done (§8.1) | `created` |
 | -33060 | `HostStopping` | the host is stopping for an update or restart | |
 | -33070 | `BlobNotFound` | an unknown or dropped `blobId` | `blobId` |
@@ -1269,6 +1292,8 @@ The conformance suite (3.4) runs against both hosts with the mock agent (ACP v1 
   host's newest, incompatible major); roles withheld for missing scope, `ide` withheld without `read`; a client
   without `read` gets no snapshot and no events; a `hello` reusing another client's `clientId` is refused, and a
   same-client reconnect keeps no old subscriptions.
+- **Scopes:** a `read` client gets a cached `harness/probe` result, and its `harness/probe` with `refresh: true` is
+  refused with `ScopeRequired` and starts no agent.
 - **Events:** snapshot, then events in `seq` order; a paged snapshot is consistent across its pages; resume within
   a run (events), across runs (snapshot), after the buffer was exceeded by count or bytes (snapshot); resubscribing;
   `sync/snapshot`, `session/subscribe` and `transcript/page` while text streams into a subscribed session lose and
@@ -1276,7 +1301,8 @@ The conformance suite (3.4) runs against both hosts with the mock agent (ACP v1 
 - **Transcripts:** items inserted after a tool call and removed steers reach subscribers; a page over the byte
   budget stops early but always returns an item; a cut item is read whole with `text/read`, a stub with
   `transcript/item`; streamed text after a cut fills the gap; terminal output read across a truncation and joined
-  with overlapping events.
+  with overlapping events; a stub whose tool call is updated while it is read in parts still joins into valid JSON,
+  and the update is applied afterwards.
 - **Interactions:** two clients, first answer wins, the second gets `InteractionNotPending`; `interaction.resolved`
   names the answering client. An interaction raised with no client attached appears in the next client's first
   snapshot; it expires when the agent process stops; a late answer is refused. Terminal sign-in never calls
@@ -1284,8 +1310,9 @@ The conformance suite (3.4) runs against both hosts with the mock agent (ACP v1 
 - **Queue:** a repeated `promptId` is ignored, also after the prompt was handed back (`returned`); queued prompts
   are shared by two clients; `queue/claim` is won by one, repeats with its `handoffId` return the same prompts, the
   owner's late `queue/ack` still works until another client claims them after the grace period, and then answers
-  `reassigned`; a handed-back prompt resent with a new `promptId` runs; a settings command answers `applied`; an
-  unrelated agent update doesn't mark a prompt `received`.
+  `reassigned`; prompts returned after a claim go to the next claim; `takeOver` reassigns prompts of a connected
+  owner; a retried `promptId` of a removed prompt answers `returned`; a handed-back prompt resent with a new
+  `promptId` runs; a settings command answers `applied`; an unrelated agent update doesn't mark a prompt `received`.
 - **Retries:** a repeated `session/create` or `prompts/run` with the same `requestId` starts one session; one that
   crashed after creating its worktree answers `RequestOutcomeUnknown` and the worktree shows in `worktree/list`.
 - **Host restart** (server host): with a turn running the session comes back idle and `interrupted`, its interaction
@@ -1293,12 +1320,12 @@ The conformance suite (3.4) runs against both hosts with the mock agent (ACP v1 
   only a pending async question asks first; `now` leaves interactions `expired`.
 - **Worktrees:** removal closes idle sessions first and refuses while a turn runs; a branch merged into its recorded
   base is deleted, one merged only into its upstream is kept.
-- **Files:** a paged read of a file that changes between parts fails with `StaleVersion`; a multi-byte character at
+- **Files:** a paged read of a file, or of `files/lastEdit` after a newer edit, that changes between parts fails
+  with `StaleVersion`; a multi-byte character at
   a part boundary is read whole.
 - **IDE routing:** a write to a file open in a client that hasn't reported it yet, including the routed client of a
   worktree session outside its folders, goes to that client; a write that times out, or whose client disconnects
-  after receiving it, is not redone on disk; a long tool isn't cut off by a fixed timeout; a probe started by a
-  `read` client is refused.
+  after receiving it, is not redone on disk; a long tool isn't cut off by a fixed timeout.
 - The in-memory transport with forced encode/decode passes the same suite.
 
 ## 14. Decided here
@@ -1316,13 +1343,14 @@ Small choices made in this spec (the issue's user decisions are in its header an
   limit of at least 64 MiB.
 - A reused `clientId` replaces a connection only for the same authenticated client, and carries nothing over.
 - Blobs for binary data over 64 KiB (keeping the original block's `uri` and encoding); byte budgets (4 MiB) on every
-  read that can grow, with `start` / `end` / `size` on every ranged read and a `version` for files; every transcript
+  read that can grow, with `start` / `end` / `size` on every ranged read, a `version` for files and frozen copies
+  for items read in parts; every transcript
   item and interaction bounded at 256 KiB (cut strings, or a stub) (§1, §1.1, §6.2, §8.10).
 - Terminal output addressed by absolute UTF-8 byte offsets, with a defined rule for joining overlapping events
   (§6.5); streamed text carries its byte offset.
 - Prompt acceptance saved before sending; `received` only on proof the agent took the prompt; every accepted
   `promptId` remembered, handed back or not; a new `promptId` for every send the user asks for; two-step handoff
-  (`queue/ack`) with a 5-minute grace period and `reassigned` status (§7.6).
+  (`queue/ack`) with a 5-minute grace period, `reassigned` status and a user-chosen `takeOver` (§7.6).
 - `requestId` on methods that start sessions or runs, saved before the work starts, with `RequestOutcomeUnknown` for
   work a crash left half done (§8.1).
 - Terminal sign-in run by an `ide` client with the `terminalAuth` feature, which fetches the command and environment
