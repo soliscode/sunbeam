@@ -899,24 +899,29 @@ Branch: `docs/396-hosts-decision`. Second task of epic E0 (#390, roadmap #318). 
   `workspaceState` key and transcript subfolder, so the embedded host never resumes a server session.
 - **Decided in the record (small choices):** working names for the core interfaces (`SessionPersistence`,
   `ConfigSource`, `SecretStore`, `TrustPolicy`, `FileAccess`, `GitProvider`, `IdeBridge`, `ProcessHost`, `LogSink`);
-  each config catalog keeps its store (settings, or `globalState` for the user prompt library and managed MCP
-  servers), and the first-connect import covers both; the embedded host is created only when needed in server mode,
-  including whenever the workspace has stored embedded sessions, which come back in every mode (`required` only
-  blocks new embedded sessions); a server started on demand exits when idle (no clients, turns, pending interactions
-  or queued prompts), one supervised by the desktop app does not; a role without its scope is accepted and the client
-  keeps its other roles, except `ide`, which needs `approve` (it could otherwise feed agents forged file contents);
-  IDE calls go first to the `ide` client with the session's workspace key, then by folder; `fs` reads and writes of
-  files open in that client's editor go through it, everything else (and everything with no client attached) through
-  the server's file system, and only IDE-only tools answer "no IDE attached"; windows with no folder get a generated key,
-  and sessions started outside VS Code show only in the dashboard; permission-mode changes, uncategorized config
-  options, sessions created with a non-default mode and "always allow" rules need `approve`; "Runs in" shows in the
+  each config catalog keeps its store (user and workspace settings, `globalState`, `.mcp.json` and
+  `.sunbeam/prompts/`), and the first-connect import covers user settings, `globalState`, the `.mcp.json` approvals
+  and remembered sign-in methods (kept as ordinary state, not in the keychain), never workspace settings; the
+  embedded host is created only when needed in server mode, including whenever the workspace has stored embedded
+  sessions, which come back in every mode (the mode only controls sessions the user starts); a server started on
+  demand exits when idle (no clients, turns, pending interactions or queued prompts), one supervised by the desktop
+  app does not; a role without its scope is accepted and the client keeps its other roles, except `ide`, which needs
+  `approve` (it could otherwise feed agents forged file contents); IDE calls go first to the `ide` client with the
+  session's workspace key, then by folder; `fs` requests go to whichever attached `ide` client has the file open
+  (writes saved before they count as done), otherwise to the server's file system, and only IDE-only tools answer
+  "no IDE attached"; any client may give a workspace key, windows with no folder get a generated one (also naming
+  their transcript subfolder), and sessions without a key show only in the dashboard; `prompt` covers an allowlist of
+  settings (`model`, `model_config`, `thought_level`, `speed`), and everything else needs `approve`: other config
+  options, the permission mode, sessions created beyond the allowlist (non-default mode, unknown options, preset
+  `_meta` or startup commands), settings commands typed as prompts, and "always allow" rules; "Runs in" shows in the
   tooltip and Session Info only when a window uses both hosts; in remote windows (Remote-SSH, WSL, containers) the
   hosts run on the remote machine.
 - **Rejected:** the embedded host as a child process (settings, secrets, trust, Git API and buffers would cross a
   process boundary); kept for the JVM IDE plugins only (4.13).
-- **Follow-up** (listed in the record): the workspace key's exact form, including windows with no folder (0.3, #397);
-  how an `ide` client reports its open files (4.6); local `approve` and `ide`
-  confirmation and folder registration (0.4, #398); the retry schedule and texts for an unreachable server (4.5, #68).
+- **Follow-up** (listed in the record): the workspace key's exact form, including windows with no folder, and how the
+  CLI finds one (0.3, #397); how the server applies workspace-level settings (0.5, #399); how `ide` clients report
+  their open files (4.6); local `approve` and `ide` confirmation and folder registration (0.4, #398); the retry
+  schedule and texts for an unreachable server (4.5, #68).
 
 ## #395 — Decision record: monorepo layout, release and versioning model (roadmap 0.1) ✅
 
