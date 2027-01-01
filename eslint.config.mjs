@@ -14,17 +14,20 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 /** Source folders of the webview UIs (run in the browser sandbox): the chat (and its prompt editor, #97) and the New Session form (#32). */
-const WEBVIEW = ['src/chat/webview/**/*.ts', 'src/views/newSession/webview/**/*.ts'];
+const WEBVIEW = [
+  'apps/vscode/src/chat/webview/**/*.ts',
+  'apps/vscode/src/views/newSession/webview/**/*.ts',
+];
 
 export default defineConfig(
   globalIgnores([
-    'dist/',
-    'out/',
-    '.vscode-test/',
-    'coverage/',
-    'node_modules/',
+    '**/dist/',
+    '**/out/',
+    '**/.vscode-test/',
+    '**/coverage/',
+    '**/node_modules/',
     '**/*.vsix',
-    'src/git/vendor/',
+    'apps/vscode/src/git/vendor/',
     // The project website (#289): a standalone Astro project with its own tooling.
     'site/',
   ]),
@@ -38,7 +41,7 @@ export default defineConfig(
   {
     languageOptions: {
       parserOptions: {
-        // Uses the nearest tsconfig.json per file: root (extension), test/, and each webview folder.
+        // Uses the nearest tsconfig.json per file: the extension, its tests, each webview folder and the mock agent.
         projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
@@ -123,8 +126,8 @@ export default defineConfig(
 
   // Only git/ may talk to the built-in Git extension or the git CLI (overview §4, §7).
   {
-    files: ['src/**/*.ts'],
-    ignores: ['src/git/**'],
+    files: ['apps/vscode/src/**/*.ts'],
+    ignores: ['apps/vscode/src/git/**'],
     rules: {
       'no-restricted-syntax': [
         'error',
@@ -162,7 +165,7 @@ export default defineConfig(
 
   // Tests and the mock agent: console output is fine.
   {
-    files: ['test/**/*.ts'],
+    files: ['test/**/*.ts', 'apps/*/test/**/*.ts'],
     rules: {
       'no-console': 'off',
       // In tests `!` states what the fixture guarantees; a wrong guess fails the test instead of misbehaving.

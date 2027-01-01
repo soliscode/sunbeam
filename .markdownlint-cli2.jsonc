@@ -2,16 +2,14 @@
 {
   "globs": ["**/*.md"],
   "ignores": [
-    "node_modules/**",
-    // The project website (#289) has its own node_modules and build output.
-    "site/node_modules/**",
-    "site/dist/**",
+    "**/node_modules/**",
+    // The project website (#289) has its own build output.
     "site/.astro/**",
-    "dist/**",
-    "out/**",
-    ".vscode-test/**",
+    "**/dist/**",
+    "**/out/**",
+    "**/.vscode-test/**",
     "skills/**",
-    "THIRD_PARTY_NOTICES.md",
+    "**/THIRD_PARTY_NOTICES.md",
   ],
   "config": {
     "default": true,

@@ -60,7 +60,7 @@ lychee is a standalone binary: `brew install lychee`. External links are checked
 - `astro.config.mjs`: `site`, `base: '/sunbeam'` and `outDir: './dist/sunbeam'`
 - `wrangler.jsonc`: the Cloudflare Worker `soliscode-sunbeam` and its routes
 
-The hero uses the extension's own icon, `../media/icon.svg`, so the two never drift apart.
+The hero uses the extension's own icon, `../apps/vscode/media/icon.svg`, so the two never drift apart.
 
 All text comes from the repository's `README.md`, `package.json` and `CHANGELOG.md`. When a feature changes there,
 update the matching page here.

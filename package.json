@@ -1,0 +1,66 @@
+{
+  "name": "sunbeam-monorepo",
+  "private": true,
+  "description": "The Sunbeam repository: npm workspaces. The VS Code extension is in apps/vscode.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/soliscode/sunbeam.git"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w sunbeam --",
+    "watch": "npm run watch -w sunbeam --",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p test/mock-agent",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "arch": "npm run arch --workspaces --if-present",
+    "arch:graph": "npm run arch:graph -w sunbeam --",
+    "knip": "knip",
+    "lint:md": "markdownlint-cli2",
+    "spell": "cspell --no-progress \"**/*.{ts,mjs,cjs,json,md,yml,yaml}\" \".*rc\"",
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm run arch && npm run knip && npm run lint:md && npm run spell",
+    "check:full": "npm run check && npm run vulns && npm run coverage && npm run package:check && npm run package:smoke",
+    "vulns": "node scripts/osv-check.mjs",
+    "secrets": "node scripts/secrets.mjs",
+    "sbom": "npm run sbom -w sunbeam --",
+    "mutation": "npm run mutation -w sunbeam --",
+    "release": "npm run secrets && npm run check:full && npm run mutation && npm run package && npm run sbom",
+    "test": "npm run test -w sunbeam --",
+    "test:unit": "npm run test:unit -w sunbeam --",
+    "test:integration": "npm run test:integration -w sunbeam --",
+    "test:real-agent": "npm run test:real-agent -w sunbeam --",
+    "package": "npm run package -w sunbeam --",
+    "notices": "npm run notices -w sunbeam --",
+    "package:check": "npm run package:check -w sunbeam --",
+    "package:smoke": "npm run package:smoke -w sunbeam --",
+    "coverage": "npm run coverage -w sunbeam --",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "2.13.2",
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.0.0",
+    "cspell": "^10.7.0",
+    "dependency-cruiser": "^18.9.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-headers": "^1.3.5",
+    "eslint-plugin-no-unsanitized": "^4.1.5",
+    "globals": "^17.15.0",
+    "knip": "^6.53.0",
+    "lefthook": "^2.3.2",
+    "markdownlint-cli2": "^0.24.2",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

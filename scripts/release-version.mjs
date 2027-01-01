@@ -11,7 +11,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const root = path.resolve(import.meta.dirname, '..');
+/** The released package: the VS Code extension. */
+const root = path.resolve(import.meta.dirname, '..', 'apps', 'vscode');
 const args = process.argv.slice(2);
 const notesAt = args.indexOf('--notes');
 const notesFile = notesAt === -1 ? undefined : args[notesAt + 1];

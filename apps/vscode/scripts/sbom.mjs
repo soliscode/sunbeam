@@ -20,11 +20,12 @@ const target = path.join(root, `sunbeam-${version}.cdx.json`);
 const shipped = new Set((await shippedPackages(root)).keys());
 
 /**
- * @typedef {{ 'bom-ref': string, group?: string, name: string, version?: string, components?: unknown[] }} Component
+ * @typedef {{ 'bom-ref': string, type?: string, group?: string, name: string, version?: string, purl?: string,
+ *   properties?: { name: string, value: string }[], components?: unknown[] }} Component
  * @typedef {{ ref: string, dependsOn?: string[] }} Dependency
  */
 /** @type {{ metadata: { component: Component }, components?: Component[], dependencies?: Dependency[] }} */
-const bom = JSON.parse(readFileSync(raw, 'utf8'));
+const bom = describeExtension(JSON.parse(readFileSync(raw, 'utf8')));
 const all = bom.components ?? [];
 if (all.some((c) => c.components !== undefined)) {
   throw new Error('Nested components: run cyclonedx-npm with --flatten-components.');
@@ -66,3 +67,46 @@ writeFileSync(target, `${JSON.stringify(bom, null, 2)}\n`, 'utf8');
 console.log(
   `Wrote ${path.basename(target)}: ${String(kept.length)} shipped packages (of ${String(all.length)} production dependencies).`,
 );
+
+/**
+ * cyclonedx-npm describes the repository, with the extension as one of its workspaces. Makes the extension the SBOM's
+ * main component again (#405), with the references the SBOMs had before the workspaces (`sunbeam@<version>|<package>`).
+ * @param {typeof bom} whole
+ * @returns {typeof bom}
+ */
+function describeExtension(whole) {
+  const repository = whole.metadata.component;
+  const prefix = `${repository['bom-ref']}|`;
+  const own = `sunbeam@${version}`;
+  const extension = whole.components?.find((c) => c['bom-ref'] === `${prefix}${own}`);
+  if (extension === undefined) throw new Error(`The cyclonedx-npm SBOM has no workspace ${own}.`);
+  /** @param {string} ref */
+  const rename = (ref) =>
+    ref === extension['bom-ref']
+      ? own
+      : ref.startsWith(prefix)
+        ? `${own}|${ref.slice(prefix.length)}`
+        : ref;
+  const query = repository.purl?.split('?')[1];
+  return {
+    ...whole,
+    metadata: {
+      ...whole.metadata,
+      component: {
+        ...extension,
+        type: 'application',
+        'bom-ref': own,
+        purl: `pkg:npm/${own}${query === undefined ? '' : `?${query}`}`,
+        properties: extension.properties?.map((p) =>
+          p.name === 'cdx:npm:package:path' ? { ...p, value: '' } : p,
+        ),
+      },
+    },
+    components: whole.components
+      ?.filter((c) => c !== extension)
+      .map((c) => ({ ...c, 'bom-ref': rename(c['bom-ref']) })),
+    dependencies: whole.dependencies
+      ?.filter((d) => d.ref !== repository['bom-ref'])
+      .map((d) => ({ ref: rename(d.ref), dependsOn: d.dependsOn?.map(rename) })),
+  };
+}
