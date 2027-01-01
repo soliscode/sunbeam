@@ -4,6 +4,19 @@ A VS Code extension (package `sunbeam`, display name "Sunbeam") for running
 and supervising several AI coding sessions (Claude Agent, Codex, Antigravity) through the
 Agent Client Protocol (ACP), with deep links into VS Code's own Git, diff and Explorer views.
 
+## Repository layout
+
+npm workspaces, decided in `docs/decisions/0001-monorepo-and-releases.md` (#405). Run every command from the root.
+
+- `apps/vscode/`: the extension (`src/`, `test/`, `media/`, its scripts, changelog and Marketplace README). In the
+  specs and in older `docs/STATUS.md` entries, `src/…`, `test/…`, `media/…` and the packaging, coverage and mutation
+  scripts and configs mean the ones in this folder.
+- `test/mock-agent/`: the mock ACP agent, shared by every package's tests.
+- `scripts/`, `docs/` and the shared configs (ESLint, Prettier, Knip, dependency-cruiser, cspell, lefthook): the root.
+- `site/`: the website, outside the workspaces, with its own install and checks.
+- Dependencies: what the extension's code, tests or scripts use goes in `apps/vscode/package.json`
+  (`npm install <package> -w sunbeam`); the shared tools go in the root `package.json`.
+
 ## Read first
 
 - `docs/specs/00-overview.md` is the single source of truth: decisions, ACP mapping, data model,
@@ -76,7 +89,7 @@ Where reality differs from the spec, follow reality and document it.
 - All command, setting, view and context-key IDs use the prefix `sunbeam`
   (e.g. `sunbeam.newSession`, `sunbeam.sessions`).
   Virtual document schemes: `sunbeam-plan:`, `sunbeam-edit:`.
-- Folder layout per overview §4: `harness/`, `acp/`, `model/`, `git/`, `views/`, `chat/`,
+- Folder layout of `apps/vscode/src/` per overview §4: `harness/`, `acp/`, `model/`, `git/`, `views/`, `chat/`,
   `links/`, `attention/`, `prompts/`.
 - UI reads only from `SessionStore`; views never call ACP connections directly.
 - Use the official ACP SDK; never hand-roll JSON-RPC. All v1/v2 differences live in the
@@ -108,12 +121,13 @@ Where reality differs from the spec, follow reality and document it.
   `npm run check:full` (`check` + vulnerability scan + tests with coverage + packaging gate). Tools and configs:
   `docs/STATUS.md` → Tooling.
 - `npm run coverage`: build, then the unit and integration tests under c8 (webview coverage comes over a loopback
-  DevTools port, `scripts/webviewCoverage.mjs`); fails below the line and branch floor in `.c8rc.json` (report in
-  `coverage/index.html`).
+  DevTools port, `apps/vscode/scripts/webviewCoverage.mjs`); fails below the line and branch
+  floor in `apps/vscode/.c8rc.json` (report in `apps/vscode/coverage/index.html`).
 - `npm run mutation`: StrykerJS mutation testing on the unit tests without the "mock agent" suites (about 3 min); fails
-  below the covered-code floor in `scripts/mutation-check.mjs` (report in `reports/mutation/mutation.html`).
-- `npm run release`: full-history secret scan, `check:full`, `mutation`, VSIX and CycloneDX SBOM. Needs
-  `brew install osv-scanner gitleaks`. Publishing: push a `vX.Y.Z` tag on `main` (`.github/workflows/release.yml`,
+  below the covered-code floor in `apps/vscode/scripts/mutation-check.mjs` (report in
+  `apps/vscode/reports/mutation/mutation.html`).
+- `npm run release`: full-history secret scan, `check:full`, `mutation`, VSIX and CycloneDX SBOM (both written to
+  `apps/vscode/`). Needs `brew install osv-scanner gitleaks`. Publishing: push a `vX.Y.Z` tag on `main` (`.github/workflows/release.yml`,
   #298); never publish or tag without the user asking.
 - In `site/` (the website, its own package): `npm run check` (Prettier, `astro check`, ESLint with the Astro and
   strict a11y rules, build, html-validate, offline lychee, pa11y-ci in both themes) | `npm run check:links` (adds
