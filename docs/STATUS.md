@@ -886,6 +886,104 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #397 — Sunbeam protocol v1 spec (roadmap 0.3) ✅
+
+Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Adds
+[`specs/protocol-v1.md`](specs/protocol-v1.md); no code changes.
+
+- **User decisions (2026-12-31, recorded on #397):** full message shapes for what the extension UI uses today, with
+  catalogs, trust, pairing and devices reserved for the security (0.4, #398) and config (0.5, #399) specs;
+  transcripts only to clients that subscribe to a session, fetched in pages; the workspace key is an opaque string
+  built from paths (`file:`, `folders:`, `window:`), with no re-keying after a rename or move; the draft goes through
+  the review committee before the pull request.
+- **Verified:** `@agentclientprotocol/sdk` 2.13.2 ships v1 and v2 schema types; v2 has open enums, `idempotencyKey`
+  on `session/prompt` and user `messageId`s, and replaces modes with a config option of category `mode`, and has no
+  `StopReason` type (stop reasons are strings on `IdleStateUpdate`). `vscode-jsonrpc` 10.0.2 frames streams with
+  `Content-Length` headers and has no WebSocket reader or writer (the SDK writes one on the abstract classes, 3.2).
+- **Decided in the spec (small choices, §14):** ACP v2 shapes for every reused type, v1 agents mapped up by the core;
+  `namespace/verb` requests and one `events` notification with dotted event types; one `seq` per run for all events,
+  transcript events only to subscribers; the snapshot in the `hello` result; event retention of at least 10,000
+  events and 10 minutes; returned prompts are claimed by one client; `ide` clients push their open documents (answers
+  record 0002's follow-up for 4.6); host restarts are confirmed through a `restart` interaction; scopes per method
+  follow record 0002 §8, with `admin` for worktree removal, logs and restarts, for 0.4 to confirm.
+- **Review committee fixes** (Claude, Antigravity and Codex reviewers; 30 findings):
+  - **Security:** a client without `read` gets no snapshot or events. A reused `clientId` replaces a connection only
+    for the same authenticated client and carries nothing over (`ClientIdInUse` otherwise). `session/reset`,
+    `session/duplicate` and `prompts/run` are checked like `session/create` on the settings they start with, and
+    Remote Control and a `firstPrompt` settings command need `approve`.
+  - **No lost or doubled work:**
+    - An IDE write that times out is never redone on disk, and disk writes wait until every eligible `ide` client has
+      said `notOpen`; the open-documents list is only a routing hint.
+    - IDE tools have per-tool timeouts only.
+    - `queue/claim` and `queue/take` hand prompts over in two steps (`handoffId`, `queue/ack`), and the handoff
+      survives a disconnect.
+    - A prompt's acceptance is saved before it is sent (`sending.stage = 'accepted'`). (The rule that an unchanged
+      resend reuses its `promptId` was replaced in the second round: every send gets a new one.)
+    - `requestId` makes `session/create`, `session/duplicate`, `session/reset`, `session/import` and `prompts/run`
+      safe to retry.
+    - A restart asks first unless the host is idle as record 0002 §4 defines it (no turns, pending interactions or
+      queued prompts), and `ServerState.restart` covers plain restarts.
+  - **Shapes:**
+    - Host-minted `sessionId`, with the agent's ID as `acpSessionId`.
+    - Blobs for binary data over 64 KiB, and 4 MiB byte budgets on file reads, patches, transcript pages (long strings
+      cut, read with `text/read`) and terminal output (absolute UTF-8 byte offsets).
+    - Transcript insert (`afterItemId`) and `transcript.removed`.
+    - The v2 permission `subject`; sign-in with `harnessId`, and terminal sign-in run by an `ide` client with
+      `terminalAuth`.
+    - v1→v2 conversions for diffs, sign-in methods and commands.
+    - `temporary/cancel` by `runId`; `worktree/remove` with `force` and `WorktreeDirty`; `harness/probe` for the New
+      Session form; an `applied` disposition for settings commands.
+    - `session/markViewed` only moves forward; `SessionSummary.start` holds the saved start settings.
+  - **Protocol details:** `sync/snapshot` drops only state events; WebSocket framing per message, with a `ping`
+    request for liveness; `minProtocolVersion` in `hello`; Sunbeam error codes moved to −33000 to −33999, clear of
+    `vscode-jsonrpc`'s codes; the ACP types come from the SDK's public exports; `agent` diffs use the merge-base.
+  - **CLI workspace key:** back to the recorded decision, `git rev-parse --show-toplevel`. The first draft's "main
+    working tree" broke in submodules and bare repositories and departed from the decision on #397.
+- **Second review committee fixes** (Claude, Antigravity and Codex reviewers; 29 findings):
+  - **Terminal sign-in** never calls `authenticate` (ACP forbids it for terminal methods): after the client's
+    `terminalCompleted: true`, the host retries the blocked request, as today. The command and environment (launch
+    environment with the method's `env` over it) go only to the client that runs it, through
+    `interaction/terminalCommand`.
+  - **Prompts:**
+    - Every accepted `promptId` is remembered, also after it is handed back; a late retry answers `returned` and
+      sends nothing. Every send the user asks for gets a new `promptId`, so a v2 agent doesn't drop a deliberate
+      resend.
+    - `received` needs proof the agent took the prompt (its answer, or an update of the new turn).
+    - Handoffs keep a 5-minute grace period after the owner's last connection; `queue/ack` answers `acknowledged`,
+      `reassigned` or `unknown`. Clients read a draft's blobs before they acknowledge it.
+  - **Starting agents:** `harness/probe` starts one only with `refresh` (`prompt`), never raises a sign-in
+    interaction, and returns `byModel` and MCP support. `session/listImportable` needs `prompt` and a trusted folder.
+  - **Event stream:** results that carry a `seq` sit at exactly that place in the stream; transcript pages return a
+    watermark; snapshots are paged at 4 MiB; event retention has a byte limit.
+  - **Bounded data:**
+    - Every transcript item and interaction is at most 256 KiB (cut strings, else a stub read with
+      `transcript/item`), so pages always advance; streamed text carries its byte offset, so gaps after a cut are
+      filled.
+    - Every ranged read returns `start`, `end` and `size`; file reads carry a `version` (`StaleVersion`).
+    - Terminal events have a defined joining rule.
+    - Blob stand-ins keep the original `uri` and encoding; large per-edit diff texts are blobs, so each tool call
+      keeps its own.
+  - **IDE writes:** a client that disconnects after receiving a write is an unknown outcome, like a timeout; the
+    session's routed client is always asked before the disk is written; `ide/readFile` reads in ranges and
+    `ide/writeFile` is limited to 8 MiB.
+  - **Worktrees:** removal refuses while work runs (`WorktreeInUse`), closes idle sessions and checks for changes
+    again; the branch is deleted only when it is an ancestor of the recorded base (`git merge-base --is-ancestor`).
+  - **Smaller fixes:**
+    - Start requests are saved before work starts; a crash answers `RequestOutcomeUnknown`.
+    - A never-prompted session started fresh keeps its `sessionId` and changes `acpSessionId`.
+    - `session/markViewed` names the turn end it showed.
+    - `ide` is withheld without `read`.
+    - "Restart now" expires interactions before it cancels turns.
+    - File-system roots keep their separator in workspace keys.
+- **Self-review fixes** (8 findings):
+  - Handoffs: a claim takes only free prompts (prompts returned after a handoff go to the next claim), and a user can
+    take over prompts a connected owner never acknowledged (`queue/claim` with `takeOver: true`).
+  - `transcript/item` and `text/read` read a frozen copy identified by `version` (kept 60 s after last use,
+    `StaleVersion` after); the item's events received meanwhile are applied afterwards. `files/lastEdit` carries a
+    `version` too.
+  - `TerminalChunk` has `size`; a repeated `promptId` reports its current disposition (`returned` once it left the
+    queue unsent); random IDs are 128 bits with a first character `0`–`7`; the probe scope test moved under Scopes.
+
 ## #396 — Decision record: headless core with embedded and server hosts (roadmap 0.2) ✅
 
 Branch: `docs/396-hosts-decision`. Second task of epic E0 (#390, roadmap #318). Adds record

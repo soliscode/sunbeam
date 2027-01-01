@@ -27,6 +27,7 @@ own Git, diff and Explorer views.
 | `06-chat-view.md` | Chat editor tab per session, rendered transcript, prompting, permissions, links out |
 | `07-new-session-worktrees-management.md` | New Session + new worktree, worktree cleanup, archive/group/filter (Pin removed, #102), attention signals |
 | `08-reconnect-and-hardening.md` | Reconnect after reload, resilience, packaging, roadmap |
+| `protocol-v1.md` | Sunbeam protocol v1 between clients and hosts: handshake, snapshot and events, resume, transcripts, interactions, prompt queue, methods, versioning, errors (roadmap 0.3, #397) |
 
 ## Things the coding session must verify (the spec flags these)
 
