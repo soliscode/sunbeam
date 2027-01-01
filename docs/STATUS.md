@@ -939,6 +939,42 @@ Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Ad
     `vscode-jsonrpc`'s codes; the ACP types come from the SDK's public exports; `agent` diffs use the merge-base.
   - **CLI workspace key:** back to the recorded decision, `git rev-parse --show-toplevel`. The first draft's "main
     working tree" broke in submodules and bare repositories and departed from the decision on #397.
+- **Second review committee fixes** (Claude, Antigravity and Codex reviewers; 29 findings):
+  - **Terminal sign-in** never calls `authenticate` (ACP forbids it for terminal methods): after the client's
+    `terminalCompleted: true`, the host retries the blocked request, as today. The command and environment (launch
+    environment with the method's `env` over it) go only to the client that runs it, through
+    `interaction/terminalCommand`.
+  - **Prompts:**
+    - Every accepted `promptId` is remembered, also after it is handed back; a late retry answers `returned` and
+      sends nothing. Every send the user asks for gets a new `promptId`, so a v2 agent doesn't drop a deliberate
+      resend.
+    - `received` needs proof the agent took the prompt (its answer, or an update of the new turn).
+    - Handoffs keep a 5-minute grace period after the owner's last connection; `queue/ack` answers `acknowledged`,
+      `reassigned` or `unknown`. Clients read a draft's blobs before they acknowledge it.
+  - **Starting agents:** `harness/probe` starts one only with `refresh` (`prompt`), never raises a sign-in
+    interaction, and returns `byModel` and MCP support. `session/listImportable` needs `prompt` and a trusted folder.
+  - **Event stream:** results that carry a `seq` sit at exactly that place in the stream; transcript pages return a
+    watermark; snapshots are paged at 4 MiB; event retention has a byte limit.
+  - **Bounded data:**
+    - Every transcript item and interaction is at most 256 KiB (cut strings, else a stub read with
+      `transcript/item`), so pages always advance; streamed text carries its byte offset, so gaps after a cut are
+      filled.
+    - Every ranged read returns `start`, `end` and `size`; file reads carry a `version` (`StaleVersion`).
+    - Terminal events have a defined joining rule.
+    - Blob stand-ins keep the original `uri` and encoding; large per-edit diff texts are blobs, so each tool call
+      keeps its own.
+  - **IDE writes:** a client that disconnects after receiving a write is an unknown outcome, like a timeout; the
+    session's routed client is always asked before the disk is written; `ide/readFile` reads in ranges and
+    `ide/writeFile` is limited to 8 MiB.
+  - **Worktrees:** removal refuses while work runs (`WorktreeInUse`), closes idle sessions and checks for changes
+    again; the branch is deleted only when it is an ancestor of the recorded base (`git merge-base --is-ancestor`).
+  - **Smaller fixes:**
+    - Start requests are saved before work starts; a crash answers `RequestOutcomeUnknown`.
+    - A never-prompted session started fresh keeps its `sessionId` and changes `acpSessionId`.
+    - `session/markViewed` names the turn end it showed.
+    - `ide` is withheld without `read`.
+    - "Restart now" expires interactions before it cancels turns.
+    - File-system roots keep their separator in workspace keys.
 
 ## #396 — Decision record: headless core with embedded and server hosts (roadmap 0.2) ✅
 

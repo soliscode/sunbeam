@@ -34,10 +34,16 @@ Words in **MUST**, **SHOULD** and **MAY** follow RFC 2119.
   MAY ping the host the same way. The in-memory and stdio transports don't ping.
 - **Message size:** a host MUST accept messages up to 16 MiB and MAY refuse larger ones (error `-32600`). Nothing the
   protocol defines needs more:
-  - Requests that return data that can grow (file contents, patches, transcript pages, terminal output, long texts)
-    take a byte budget and say when they cut (`truncated`), so a client fetches the rest with further requests.
-  - Binary data larger than 64 KiB never travels inline in snapshots, events, transcript items or queued prompts: it
-    is a **blob** (§1.1).
+  - Requests that return data that can grow (file contents, patches, transcript pages, terminal output, long texts,
+    snapshots) take a byte budget and say when they cut, so a client fetches the rest with further requests.
+  - Binary data larger than 64 KiB never travels inline in snapshots, events, transcript items, interactions or
+    queued prompts: it is a **blob** (§1.1).
+  - Every transcript item and interaction in a message is bounded (§6.2, **bounded objects**).
+- **Reading in parts.** Every ranged read (`blob/read`, `text/read`, `files/read`, `files/patch`, `files/lastEdit`,
+  `terminal/output`, `ide/readFile`) takes `offset` and `length` in bytes and answers with `start`, `end` and
+  `size`: the data covers `[start, end)`, the next read starts at `end`, and there is more when `end < size`. For
+  text, a host moves an `offset` that falls inside a character forward to the next character boundary (so `start`
+  may be greater than `offset`) and ends `end` on a boundary, so a chunk can be up to 3 bytes shorter than `length`.
 - **Values:**
   - Times: ISO 8601 strings in UTC with milliseconds (`2026-12-31T14:46:52.123Z`).
   - Paths: absolute paths in the host machine's native form. The protocol never uses `file:` URIs for paths.
@@ -61,15 +67,28 @@ ID:
 
 - **In content:** an ACP `image`, `audio` or `resource` block whose data would be larger than 64 KiB travels as a
   `resource_link` block with `uri: "sunbeam-blob:<blobId>"`, its `name`, `mimeType` and `size`, and
-  `_meta["dev.sunbeam/blob"] = {type: 'image' | 'audio' | 'resource'}` naming the block it stands for. The host turns
-  it back into the original block when it talks to the agent.
+  `_meta["dev.sunbeam/blob"]` holding what the host needs to rebuild the original block when it talks to the agent:
+
+  ```ts
+  interface BlobStandIn {
+    type: 'image' | 'audio' | 'resource';   // the block it stands for
+    uri?: string;                           // the original block's uri (required for 'resource': ACP requires it)
+    encoding?: 'text' | 'blob';             // 'resource': TextResourceContents or BlobResourceContents
+    annotations?: unknown;                  // the original block's annotations, if any
+  }
+  ```
+
+  A text resource is stored as the UTF-8 bytes of its `text`.
 - `blob/read` — `{blobId, offset?: number, length?: number}` (default and maximum length 4 MiB) → `{data: string;
-  offset: number; size: number; mimeType: string}`. Scope `read`.
+  start: number; end: number; size: number; mimeType: string}`. Scope `read`.
 - `blob/write` — `{blobId?: string, mimeType: string, offset: number, data: string, final: boolean}` → `{blobId}`.
   The first call (offset 0, no `blobId`) creates the blob; each call appends at most 4 MiB at `offset`; `final`
   closes it. A client sends images this way before it refers to them in `session/prompt`. Scope `prompt`.
-- Blobs live as long as something refers to them (a transcript item, a queued prompt, the record of a sent prompt).
-  An unreferenced blob the client wrote is dropped after one hour.
+- Blobs live as long as something on the host refers to them (a transcript item, an interaction, a queued or
+  returned prompt, the record of a sent prompt). An unreferenced blob is dropped after one hour.
+- **Blobs don't follow prompts into a client's draft.** A client that takes prompts into its composer (`queue/claim`,
+  `queue/take`, §7.6) reads their blobs with `blob/read` and keeps the data itself **before** it calls `queue/ack`;
+  when the user sends the draft, it writes them again with `blob/write`.
 
 ## 2. ACP types reused
 
@@ -92,7 +111,9 @@ client that renders ACP renders Sunbeam (roadmap §3.4).
   - **Diffs:** v1 `ToolCallContent` `{type: "diff", path, oldText?, newText}` becomes a v2 `Diff`:
     `changes: [{operation: oldText == null ? "add" : "modify", path}]`, `patch: {format: "git_patch", text}` computed by
     the host from the two texts, and the texts themselves in `_meta["dev.sunbeam/texts"] = {oldText, newText}` (for
-    per-edit diffs in chat). Texts over 64 KiB are left out of `_meta` and read with `files/lastEdit` (§8.10).
+    per-edit diffs in chat). Each text is a string, or, when it is over 64 KiB, a blob reference `{blobId: string,
+    size: number}` holding its UTF-8 bytes (§1.1), so every tool call's diff keeps its own texts. A `patch` over
+    64 KiB is a blob reference the same way (`_meta["dev.sunbeam/patch"]`), with `patch.text` left empty.
   - **Plans:** v1 `plan` becomes a `PlanUpdateContent` of type `items` with `planId` `__legacy`.
   - **Config options:** v1 `SessionConfigOption.id` is sent as `configId`.
   - **Sign-in methods:** a v1 `AuthMethod` `{id, name, description?}` becomes `{type: "agent", methodId: id, name,
@@ -131,6 +152,10 @@ client that renders ACP renders Sunbeam (roadmap §3.4).
   harnesses, so the protocol never uses them as keys. The host keeps the mapping from `sessionId` to
   `(harnessId, acpSessionId)`. Records from before the protocol (today's `SessionRecord.id` is the ACP ID) get a
   `sessionId` the first time the core loads them (E2), which is then saved with the record.
+- **`acpSessionId` changes in one case only:** a session that was never prompted (`neverPrompted`) and is started
+  fresh instead of resumed (#152, today's `startFresh`) gets a new ACP session from `session/new`. It keeps its
+  `sessionId`; the new `acpSessionId` arrives as a `session.updated` patch, and a prompt that caused the fresh start
+  goes to the new ACP session. Its `PromptResult` is the normal one.
 - A client that holds connections to two hosts (record 0002 §5) identifies a session by `(hostId, sessionId)`.
 
 ### 3.1 Workspace key
@@ -146,7 +171,8 @@ for equality, at most 4096 characters. Clients build it with one rule, provided 
 | The `sunbeam` CLI and other clients that run in a folder | `folders:` + the JSON array holding one path: the top folder of the git working tree that contains the current directory (`git rev-parse --show-toplevel`), or the current directory when it isn't inside a working tree (outside git, or in a bare repository). `--workspace <key or .code-workspace path>` overrides it |
 
 - **Paths are normalized** before they go into a key: `fs.realpath.native` (symlinks resolved, on-disk case), no
-  trailing separator. On Windows the drive letter is upper case.
+  trailing separator except on a file-system root (`/`, `C:\`, `\\server\share\`), which keeps it. On Windows the
+  drive letter is upper case.
 - **The CLI's key** follows the working tree it runs in (user decision, #397): in a submodule that is the submodule's
   folder; in a linked worktree it is the worktree's folder, so such a session shows in a window that opened that
   worktree, and otherwise only in the dashboard. `--workspace` puts it in another window's list.
@@ -196,18 +222,19 @@ interface Welcome {
   roles: Role[];                        // the roles granted
   withheldRoles?: { role: Role; reason: 'scope' | 'transport' | 'unknown' }[];
   scopes: Scope[];                      // granted: 'read' | 'prompt' | 'approve' | 'admin' | string (0.4)
-  eventRetention: { events: number; seconds: number };   // §4.4
+  eventRetention: { events: number; seconds: number; bytes: number };   // §4.4
   resume: 'events' | 'snapshot' | 'none';   // what follows (§4.4); 'none' without the read scope
-  snapshot?: Snapshot;                  // present when resume === 'snapshot'
+  snapshot?: Snapshot;                  // present when resume === 'snapshot'; its first page (§4.2)
   subscriptions?: { sessionId: string; status: 'resumed' | 'resubscribe' | 'unknown' }[];
   _meta?: Record<string, unknown>;
 }
 ```
 
 - **Roles and scopes** follow record 0002 §8: a role without its scope is granted, and the commands it can't use fail
-  with `ScopeRequired`. `ide` is withheld without `approve` or on a remote transport; the client keeps its other
-  roles. An unknown role is withheld with reason `unknown`. The embedded host grants its own window every role and
-  every scope.
+  with `ScopeRequired`. `ide` is withheld (reason `scope`) when the client lacks `approve` or `read`, since without
+  `read` nothing is routed to it, and (reason `transport`) on a remote transport; the client keeps its other roles.
+  An unknown role is withheld with reason `unknown`. The embedded host grants its own window every role and every
+  scope.
 - **State needs `read`.** A connection without the `read` scope gets no snapshot (`resume: 'none'`), no events of
   any kind (live or resumed), no subscriptions and no `ide` routing; it can only call the methods its scopes allow
   and read their results. Which scopes a client holds, and whether one implies another, is the security spec's (0.4).
@@ -230,18 +257,26 @@ interface Snapshot {
   harnesses: HarnessSummary[];          // §8.14
   prompts: PromptSummary[];             // library prompts a client can run (§8.14)
   server: ServerState;                  // §10
+  more?: string;                        // cursor: further sessions of the same snapshot (below)
   _meta?: Record<string, unknown>;
 }
 ```
 
 - The snapshot holds no transcripts (§6) and no inline binary data (§1.1). It holds every session of the host, not
-  only one workspace's; a window filters by `workspaceKey` itself (record 0002 §6).
-- **Pending interactions are always in it**, including those raised while no client was attached (§7.4).
+  only one workspace's; a window filters by `workspaceKey` itself (record 0002 §6). Its interactions are bounded
+  like transcript items (§6.2).
+- **Paged.** A snapshot message holds at most 4 MiB of JSON. When the sessions don't fit, the host puts the first
+  ones (unarchived sessions first, then archived, each session before its subagents) into `sessions`, the rest of the
+  snapshot (`interactions`, `harnesses`, `prompts`, `server`) in full, and a `more` cursor. `sync/snapshotPage`
+  `{cursor}` returns `{sessions: SessionSummary[]; more?: string}`, all **as of the same `seq`**. The host keeps a
+  cursor for at least 60 s after its last use; an expired one fails with `InvalidState`, and the client asks for a
+  new snapshot. While pages are outstanding, the client buffers the events it receives and applies those with `seq`
+  greater than the snapshot's once it has every page.
+- **Pending interactions are always in it**, including those raised while no client was attached (§7.5).
 - A client MAY ask for a fresh snapshot at any time with `sync/snapshot` (result: `Snapshot`), for example after a
-  reducer bug. The host sends every event up to the snapshot's `seq` before the result (§4.4, ordering). The client
-  replaces its state with the snapshot and then drops **state events** with `seq` ≤ the snapshot's. Transcript events
-  are not affected: they are checked against the `seq` of the subscription (§6.2), since the snapshot has no
-  transcripts.
+  reducer bug. The client replaces its state with the snapshot and then drops **state events** with `seq` ≤ the
+  snapshot's (§4.4, ordering). Transcript events are not affected: they are checked against the `seq` of the
+  subscription or page (§6.2), since the snapshot has no transcripts.
 
 ### 4.3 Reserved for the security spec
 
@@ -276,16 +311,23 @@ interface EventBase {
 - **Batching:** the host MAY put several events into one `events` notification (it SHOULD batch streaming chunks, at
   most every 50 ms per session). It never splits one event.
 - **Ordering:** a request's result is sent after the events that its effect caused, so a client that receives the
-  result has already applied them. The same holds for the results of `sync/snapshot` and `session/subscribe`: every
-  event with a lower `seq` the client may see has been sent before them.
+  result has already applied them.
+- **Results that carry a `seq`** (`hello` with a snapshot, `sync/snapshot`, `session/subscribe`, `transcript/page`)
+  are consistent at exactly that `seq`, and on the connection they sit **exactly there**: every event the client may
+  see with a lower or equal `seq` is sent before the result, and every event with a greater `seq` after it. The host
+  builds the result and queues it on the connection in one step, holding back later events until it is queued.
+  (`sync/snapshotPage` results are as of the snapshot's `seq` and need no place in the stream, §4.2.)
 - **Retention:** the host keeps the events of the current run in a buffer of at least the last 10,000 events and at
-  least the last 10 minutes, whichever holds more, and announces its real values in `welcome.eventRetention`. The
-  buffer is in memory only; a restart starts a new run.
+  least the last 10 minutes, whichever holds more, **within a byte limit** (at least 64 MiB of encoded events;
+  streaming chunks count by their size). When the byte limit is reached it drops the oldest events even if the
+  event and time minimums aren't met. It announces its real values in `welcome.eventRetention`. The buffer is in
+  memory only; a restart starts a new run.
 - **Resume** (`hello.resumeFrom = {run, seq}`):
   - Same run, and every event after `seq` still in the buffer: `welcome.resume = 'events'`; the host then sends the
     events after `seq` that the client may see (including transcript events for the `subscriptions` it resubscribes),
     then live events.
-  - Different run, or events after `seq` already dropped: `welcome.resume = 'snapshot'` with a full snapshot.
+  - Different run, or any event after `seq` already dropped (by count, age or the byte limit): `welcome.resume =
+    'snapshot'` with a full snapshot.
   - Each entry of `hello.subscriptions` is answered in `welcome.subscriptions`: `resumed` (its missed transcript
     events follow), `resubscribe` (the client calls `session/subscribe` again, §6.2; always the case after a
     snapshot) or `unknown` (no such session any more).
@@ -396,7 +438,8 @@ derives the same for push notifications (E6).
 | `session.removed` | `sessionId`, `reason: 'deleted' \| 'forgotten' \| 'moved' \| 'replaced' \| 'subagentRemoved'`, `replacedBy?: string` | the node is gone from this host |
 
 **Patch rule:** a field present in `patch` replaces the whole field (objects and arrays included); `null` clears an
-optional field; an omitted field is unchanged. `sessionId`, `acpSessionId` and `kind` never change. The host SHOULD
+optional field; an omitted field is unchanged. `sessionId` and `kind` never change; `acpSessionId` changes only on a
+fresh start (§3). The host SHOULD
 coalesce frequent changes (usage, `lastSeenAt`) to at most one `session.updated` per session per second.
 
 ## 6. Transcripts
@@ -412,8 +455,9 @@ decision, #397). A subscription is per node: a chat that shows a subagent's tran
 | --- | --- | --- | --- |
 | `session/subscribe` | `{sessionId, limit?: number}` (default 200, max 1000) | `TranscriptPage & {seq: number}` | `read` |
 | `session/unsubscribe` | `{sessionId}` | `{}` | `read` |
-| `transcript/page` | `{sessionId, before: string /* itemId */, limit?: number}` | `TranscriptPage` | `read` |
-| `transcript/text` | `{sessionId, itemId, path: (string \| number)[], offset: number, length?: number}` | `{text: string; offset: number; size: number}` | `read` |
+| `transcript/page` | `{sessionId, before: string /* itemId */, limit?: number}` | `TranscriptPage & {seq: number}` | `read` |
+| `transcript/item` | `{sessionId, itemId, offset?: number, length?: number}` | `{json: string; start: number; end: number; size: number}` (the whole item's JSON, in ranges) | `read` |
+| `text/read` | `{ref: {sessionId, itemId} \| {interactionId}, path: (string \| number)[], offset?: number, length?: number}` | `{text: string; start: number; end: number; size: number}` | `read` |
 | `terminal/output` | `{sessionId, terminalId, offset?: number, length?: number}` | `TerminalChunk` | `read` |
 
 ```ts
@@ -425,14 +469,23 @@ interface TranscriptPage {
 }
 ```
 
-- **Byte budget:** a page holds at most `limit` items and at most 4 MiB of JSON; the host stops early and sets
-  `hasMore` when the next item would not fit. An item that alone is larger than 256 KiB has its long strings (text
-  blocks, tool call `rawInput` / `rawOutput` serialized as text, content text) cut to 64 KiB each. The cut item carries
-  `truncated: {path: (string | number)[], size: number}[]`, the JSON paths of the cut strings and their full sizes;
-  `transcript/text` reads the rest of one of them (at most 4 MiB per call).
-- `session/subscribe` returns the newest items and the `seq` at which they are consistent. The client applies
-  transcript events for the session with a greater `seq` and drops those with a smaller or equal one. Subscribing
-  twice returns a fresh page and a new `seq`; it is not an error.
+- **Bounded objects.** Every transcript item and every interaction the host sends, in a page, an event, a snapshot
+  or an interaction event, is at most 256 KiB of JSON:
+  1. An object over 256 KiB first has its long strings (text blocks, tool call `rawInput` / `rawOutput` serialized
+     as text, content text, permission and elicitation text) cut to 64 KiB each. It then carries `truncated: {path:
+     (string | number)[], size: number}[]`, the JSON paths of the cut strings and their full sizes in bytes;
+     `text/read` reads any of them whole, in ranges.
+  2. If it is still over 256 KiB (many blocks, locations or entries), the host sends a **stub** instead: a transcript
+     item `{itemId, at, kind, stub: {size: number}}`, or an interaction with its `request` replaced by `{kind,
+     stub: {size: number}}`. `transcript/item` reads the full item's JSON in ranges; an interaction stub is read with
+     `text/read` and `path: []`.
+- **Pages always advance.** A page holds at most `limit` items and at most 4 MiB of JSON, but always at least one
+  item (bounded objects are at most 256 KiB); the host stops early and sets `hasMore` when the next item would not
+  fit.
+- **Watermarks.** `session/subscribe` and `transcript/page` return the `seq` at which their items are consistent, and
+  sit at that `seq` in the event stream (§4.4). For items in a result, the client drops transcript events with a
+  `seq` ≤ the result's (already included) and applies those with a greater one. Subscribing twice returns a fresh
+  page and a new `seq`; it is not an error.
 - Subscriptions end with the connection. A resumed connection gets them back through `hello.subscriptions` (§4.4).
 
 ### 6.3 `TranscriptItem`
@@ -443,7 +496,8 @@ Each item carries its data, so a client needs no other map to render it:
 type TranscriptItem = {
   itemId: string;
   at: string;
-  truncated?: { path: (string | number)[]; size: number }[];   // §6.2
+  truncated?: { path: (string | number)[]; size: number }[];   // §6.2, bounded objects
+  stub?: { size: number };              // §6.2: only itemId, at, kind and stub are present
 } & (
   | { kind: 'message'; role: 'user' | 'agent' | 'thought'; messageId?: string; content: acp.ContentBlock[];
       promptId?: string;               // user messages sent through session/prompt
@@ -476,14 +530,18 @@ the agent's.
 | --- | --- | --- |
 | `transcript.appended` | `sessionId`, `item: TranscriptItem`, `afterItemId?: string` | a new item: right after `afterItemId` (files placed after their tool call, today's `addSentFiles`), or at the end when it is absent |
 | `transcript.updated` | `sessionId`, `itemId`, `item: TranscriptItem` | the item replaced whole (a tool call's status, a plan, an interaction's outcome) |
-| `transcript.textAppended` | `sessionId`, `itemId`, `text: string` | streamed text added to the last text block of a `message` item (or a new text block when the last block isn't text) |
+| `transcript.textAppended` | `sessionId`, `itemId`, `blockIndex: number`, `offset: number`, `text: string` | streamed text for the text block at `blockIndex` of a `message` item (a new text block when `blockIndex` is one past the last), starting at byte `offset` of that block's full text |
 | `transcript.removed` | `sessionId`, `itemId` | the item is gone (a steer the agent didn't take, today's `removeMessage`) |
 | `transcript.reset` | `sessionId`, `reason: 'replay' \| 'clear' \| 'reconnect' \| 'moved'` | the transcript was replaced; subscribers call `session/subscribe` again |
 | `terminal.updated` | `sessionId`, `terminal: TerminalState` | a terminal's command, cwd, exit status or retained range changed |
 | `terminal.output` | `sessionId`, `terminalId`, `start: number`, `end: number`, `data: string` | output appended: the bytes from `start` to `end` (§6.5) |
 
-A `transcript.updated` whose item is larger than 256 KiB is cut as in §6.2. A `transcript.textAppended` carries at
-most 64 KiB; longer text arrives as several events.
+- `transcript.appended` and `transcript.updated` carry bounded items (§6.2), cut or stubbed like pages.
+- A `transcript.textAppended` carries at most 64 KiB; longer text arrives as several events. The client keeps, per
+  text block, how many bytes it has (`have`): when `offset` equals `have` it appends; when `offset` is greater (the
+  block was cut, or an event was dropped) it reads `[have, offset)` with `text/read` and then appends; when `offset +
+  length` ≤ `have` it ignores the event; when it overlaps, it appends only the bytes past `have`. A client that holds
+  a stub ignores text events for it until it has read the item.
 
 ### 6.5 Terminals
 
@@ -509,8 +567,14 @@ interface TerminalChunk {
   `retainedStart` forward.
 - `terminal/output` without `offset` reads from `retainedStart`; with an `offset` below `retainedStart` it reads from
   `retainedStart` and sets `truncated`. It returns at most `length` bytes (default and maximum 4 MiB); a client reads
-  on from `end` until `end` equals `TerminalState.end`, then follows `terminal.output` events, ignoring any with
-  `end` ≤ what it has.
+  on from `end` until `end` equals `TerminalState.end`.
+- **Joining events.** The client keeps `have`, the offset after its last byte, and for each `terminal.output`
+  event:
+  - `end` ≤ `have`: ignores it (already there);
+  - `start` ≤ `have` < `end`: appends only the bytes from `have` to `end` (drops the first `have - start` bytes of
+    `data`; `have` is on a character boundary);
+  - `start` > `have`: a gap; it reads `[have, start)` with `terminal/output` (which may report `truncated` if that
+    output is gone), then appends the event.
 
 ## 7. Interactions
 
@@ -533,7 +597,7 @@ interface Interaction {
         options: acp.PermissionOption[] }
     | { kind: 'elicitation'; elicitation: acp.CreateElicitationRequest }
     | { kind: 'authentication'; harnessId: string; harnessName: string; methods: acp.AuthMethod[];
-        during: 'session' | 'create' | 'import' | 'probe'; reason?: string }
+        during: 'session' | 'create' | 'import'; reason?: string }   // probes never ask (§8.5)
     | { kind: 'restart'; reason: 'update' | 'restart'; version?: string;
         runningSessions: string[]; pendingInteractions: number; queuedPrompts: number };
   resolution?: {
@@ -554,7 +618,7 @@ interface ClientRef { clientId: string; name: string; kind: string }
 type InteractionAnswer =
   | { kind: 'permission'; outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' } }
   | { kind: 'elicitation'; response: acp.CreateElicitationResponse }   // accept (with content) / decline / cancel
-  | { kind: 'authentication'; methodId: string; terminalCompleted?: boolean }
+  | { kind: 'authentication'; methodId: string; terminalCompleted?: true }   // required for terminal methods (§7.3)
   | { kind: 'authentication'; cancelled: true }
   | { kind: 'restart'; choice: 'now' | 'whenIdle' | 'cancel' };
 ```
@@ -575,13 +639,22 @@ type InteractionAnswer =
 - **Agent methods** (`type: "agent"`): the host calls ACP `authenticate` with the chosen `methodId`, as today; the
   remembered method is tried first and the user is asked only when it fails or is no longer offered (record 0002 §3).
 - **Terminal methods** (`type: "terminal"`) run the agent's login command in a terminal the user can type into, which
-  a headless host doesn't have. The host adds to each such method `_meta["dev.sunbeam/terminal"] = {command: string,
-  args: string[], cwd: string}`: the harness's launch command with the method's `args`, to run with the method's
-  `env`. Only a client with the `ide` role and the client feature `terminalAuth` (§9.2) may answer with a terminal
-  method: it runs the command in its own terminal and answers `{kind: 'authentication', methodId, terminalCompleted:
-  true}` once the command exited with code 0. The host then calls `authenticate` with that method. Other clients show
-  terminal methods as unavailable ("Sign in from VS Code"). A terminal method chosen without `terminalAuth` fails with
-  `NotSupported`.
+  a headless host doesn't have. ACP forbids passing a terminal method to `authenticate` / `auth/login`, so the host
+  never does; as today, a successful login is followed by **retrying the request that was blocked** (`session/new`,
+  `session/load`, `session/resume` and so on), starting the agent again first when its process ended.
+  - Only a client with the `ide` role, `approve` and the client feature `terminalAuth` (§9.2) may choose a terminal
+    method. Other clients show such methods as unavailable ("Sign in from VS Code"); choosing one without them fails
+    with `NotSupported`.
+  - The command is not in the interaction, which every `read` client receives: it includes the harness's launch
+    environment, which may hold secrets. The chosen client asks for it with `interaction/terminalCommand`
+    `{interactionId, methodId}` → `{command: string; args: string[]; cwd: string; env: acp.EnvVariable[]}`: the
+    harness's launch command with the method's `args`, and its launch environment with the method's `env` laid over
+    it (`{...launch.env, ...method.env}`, as today). Scope `approve`, role `ide`, feature `terminalAuth`; only while
+    the interaction is pending.
+  - The client runs the command in its own terminal and answers `{kind: 'authentication', methodId,
+    terminalCompleted: true}` once it exited with code 0. A terminal method answered without `terminalCompleted:
+    true` fails with `-32602`. If the retried request fails again for sign-in, the host raises a new interaction.
+  - Terminal methods are never remembered (only agent methods are, record 0002 §3).
 
 ### 7.4 Lifecycle
 
@@ -591,7 +664,9 @@ type InteractionAnswer =
 | `cancelled` | the turn was cancelled (`session/cancel`, archive, close), or the agent withdrew it (URL elicitation completed: `elicitation/complete`, or the ACP request was cancelled) | `host` with `turnCancelled` / `sessionClosed`, or `agent` |
 | `expired` | the agent process that asked stopped (exit, crash, host restart) | `host` with `agentStopped` / `hostRestart` |
 
-There is no timeout: an interaction never ends because time passed.
+There is no timeout: an interaction never ends because time passed. When a restart stops a session (§10.3), its
+pending interactions are expired **before** its turn is cancelled, so they always end as `expired` with
+`hostRestart`, never as `cancelled`.
 
 ### 7.5 With nobody connected
 
@@ -646,13 +721,27 @@ Event (state event, every client with `read`): `queue.changed` with `sessionId` 
   prompt, as today (#47).
 - **Acceptance is saved before sending.** The host saves the prompt's acceptance (its `promptId`, content and
   `sending.stage = 'accepted'`) in its store, and only then sends `session/prompt` to the agent and answers the
-  client; it moves the stage to `requested` once the ACP request is out and to `received` when the agent reports an
-  update after it. A host that stops while a prompt is `accepted` or `requested` doesn't know whether the agent got
-  it: on restart that prompt goes to `returned` with `maybeSent: true` (§10.2), never sent again by itself.
-- **Repeats are ignored.** The host remembers every `promptId` it accepted for a session (saved with the acceptance,
-  across restarts) for at least 7 days and at least the last 1000 per session. A repeat returns the first call's
-  result with `duplicate: true` and changes nothing; its content isn't compared. v2 agents get the `promptId` as
-  `idempotencyKey`, so a repeat that reaches the agent after a lost answer is also ignored there.
+  client; it moves the stage to `requested` once the ACP request is out.
+- **`received` needs proof that the agent took this prompt**, not just any update after the request (a title, usage,
+  config or commands update can come first):
+  - v2: the `session/prompt` answer (which v2 sends once the message is inserted) or a `user_message` update with the
+    answer's `messageId`;
+  - v1: the `session/prompt` answer, or an update that belongs to the new turn: an agent message or thought chunk, a
+    tool call or a plan.
+
+  A host that stops while a prompt is `accepted` or `requested` doesn't know whether the agent got it: on restart
+  that prompt goes to `returned` with `maybeSent: true` (§10.2), never sent again by itself.
+- **Repeats are ignored, always.** The host remembers every `promptId` it accepted for a session (saved with the
+  acceptance, across restarts) for at least 7 days and at least the last 1000 per session, **including prompts it
+  later handed back**. A repeat changes nothing and starts nothing; its content isn't compared. It returns the first
+  call's result with `duplicate: true`, except that a prompt now in `returned` or handed to a client answers with
+  `disposition: 'returned'`, so a late transport retry after a cancel, a `queue/take` or a host restart never sends
+  a handed-back prompt by itself.
+- **One `promptId` per user send.** A client reuses a `promptId` only to retry the same call after a lost answer.
+  Every send the user asks for gets a new `promptId`, including a resend of a handed-back prompt, changed or not.
+  v2 agents get the `promptId` as `idempotencyKey`, so the agent ignores a transport retry that reaches it twice, but
+  still runs a prompt the user sends again on purpose after its turn was lost. Resending a `maybeSent` prompt can
+  therefore run it twice; the composer says "may have been sent" so the user decides (#316).
 
 **Handing prompts back:**
 
@@ -661,20 +750,20 @@ Event (state event, every client with `read`): `queue.changed` with `sessionId` 
   Returned prompts are **never sent by themselves**.
 - **Two-step handoff.** A client takes returned prompts with `queue/claim`, or one queued prompt with `queue/take`,
   giving a client-generated `handoffId`. The host marks the prompts with `handoff` (they stay in `returned`, a taken
-  prompt moves there) and returns them. The client puts them into its composer, saves its draft, and then calls
-  `queue/ack` with the `handoffId`; only then does the host remove them. Until the ack:
+  prompt moves there) and returns them. The client puts them into its composer, reads their blobs (§1.1), saves its
+  draft, and then calls `queue/ack` with the `handoffId`; only then does the host remove them. Until the ack:
   - The same client repeating the call with the same `handoffId` gets the same prompts (a retry after a lost answer).
-  - Another client gets nothing for them while the claiming client is connected. Once it has no open connection, the
-    handoff lapses and any client may claim them (a window that closed before it saved its draft gives them back, as
-    today's `handedDraft` does).
-  - The saved handoff survives host restarts.
-- **Resending a handed-back prompt.** The host forgets a `promptId` when it hands the prompt back, so it accepts that
-  `promptId` once more without treating it as a repeat:
-  - A client that sends the prompt **unchanged** MUST reuse its `promptId`. A v2 agent that already has a
-    `maybeSent` prompt then ignores it by its `idempotencyKey`; a v1 agent may get it twice, which is why the
-    composer says "may have been sent" (#316).
-  - A client that sends it **edited** MUST use a new `promptId`, so a v2 agent doesn't drop the edit as a repeat of
-    the original.
+  - No other client can claim them while the owner is connected, **and for 5 minutes after its last connection
+    closed** (long enough for a window reload). The owner can still `queue/ack` during that time, and afterwards too,
+    as long as no other client has claimed them.
+  - After the 5 minutes the handoff **lapses**: the prompts stay marked with the old handoff until another client
+    claims them, which **reassigns** them (a window that closed before it saved its draft gives them back, as today's
+    `handedDraft` does). Reassigning ends the old handoff.
+  - The saved handoff survives host restarts; the 5 minutes count from the restart when the owner hasn't reconnected.
+- **`queue/ack` answers with a status:** `acknowledged` (the prompts are removed; also for a repeat of an ack the host
+  remembers, for 24 hours), `reassigned` (another client has them now: the old owner drops those prompts from its
+  composer if they are unchanged there, and otherwise keeps them and tells the user they were also given to another
+  window), or `unknown`.
 - The user message a queued prompt becomes carries its `promptId` (`TranscriptItem` `message.promptId`), so clients
   can match it.
 
@@ -693,7 +782,8 @@ Common errors, in addition to those listed per method: `SessionNotFound`, `Scope
 | `hello` | `Hello` | `Welcome` | — |
 | `ping` | `{}` | `{}` | — |
 | `sync/snapshot` | `{}` | `Snapshot` | `read` |
-| `session/subscribe`, `session/unsubscribe`, `transcript/page`, `transcript/text`, `terminal/output` | §6.2 | | `read` |
+| `sync/snapshotPage` | `{cursor}` | `{sessions: SessionSummary[]; more?: string}` (§4.2) | `read` |
+| `session/subscribe`, `session/unsubscribe`, `transcript/page`, `transcript/item`, `text/read`, `terminal/output` | §6.2 | | `read` |
 | `blob/read`, `blob/write` | §1.1 | | `read`, `prompt` |
 
 **Retrying methods that start something.** `session/create`, `session/duplicate`, `session/reset`,
@@ -701,6 +791,18 @@ Common errors, in addition to those listed per method: `SessionNotFound`, `Scope
 calling client and the result for at least 24 hours (saved, across restarts). A repeat from the same client returns
 the first result (or, while the first call still runs, waits for it) and starts nothing new. `session/prompt` and the
 queue methods are retried safely through `promptId` and `handoffId` instead.
+
+**Work a crash left half done.** The host saves the request (its `requestId`, params and `state: 'started'`)
+**before** it starts any work, and records each side effect as it completes it (worktree created, agent session
+created, session record saved, first prompt accepted). After a restart, a request still `started` is settled, never
+run again:
+
+- A session record that was saved: the request ended well; a retry returns its `sessionId` (and the first prompt's
+  result if that was accepted; an unaccepted first prompt is not sent).
+- No session record: anything created on the way is kept, not deleted: a worktree and branch stay owned by Sunbeam and
+  show in `worktree/list` with no sessions, for the user to remove; an agent session is left to the agent. A retry
+  fails with `RequestOutcomeUnknown`, data `{created: {worktree?: string; branch?: string; acpSessionId?: string}}`,
+  and the client offers to start again (with a new `requestId`).
 
 ### 8.2 Session lifecycle and turns
 
@@ -713,14 +815,14 @@ queue methods are retried safely through `promptId` and `handoffId` instead.
 | `session/rename` | `{sessionId, title: string \| null}` (`null` or empty: back to the agent's title or the folder name) | `{}` | `prompt` |
 | `session/setArchived` | `{sessionId, archived: boolean}` (archiving a working session cancels its turn, #303) | `{}` | `prompt` |
 | `session/setGroup` | `{sessionId, group: string \| null}` | `{}` | `prompt` |
-| `session/markViewed` | `{sessionId, at?: string}` (below) | `{lastViewedTurnAt: string}` | `read` |
+| `session/markViewed` | `{sessionId, turnEndedAt: string}` (below) | `{lastViewedTurnAt: string}` | `read` |
 | `session/reconnect` | `{sessionId}` | `{}` | `prompt` |
 | `session/close` | `{sessionId}` (stops the agent's session; the record stays) | `{}` | `prompt` |
 | `session/delete` | `{sessionId}` (ACP delete where supported, then removes the record) | `{}` | `prompt` |
 | `session/forget` | `{sessionId}` (removes the record only) | `{}` | `prompt` |
 | `session/reset` | `{requestId, sessionId, firstPrompt?: {promptId, content, title?}}` (`/clear`: a new session in its place with the old one's start settings; `session.removed` with `replaced`) | `{sessionId; prompt?: PromptResult}` | as `session/create` with the settings it copies (below) |
 | `session/duplicate` | `{requestId, sessionId, workspaceKey?}` (New session from this one: same harness, folder, preset and settings) | `{sessionId}` | as `session/create` with the settings it copies |
-| `session/listImportable` | `{harnessId, cwd}` | `{sessions: {acpSessionId, title?, updatedAt?, cwd}[]}` | `read` |
+| `session/listImportable` | `{harnessId, cwd}` (starts the agent to ask it; `cwd` must pass the trust check, `NotTrusted`) | `{sessions: {acpSessionId, title?, updatedAt?, cwd}[]}` | `prompt` |
 | `session/import` | `{requestId, harnessId, acpSessionId, cwd, workspaceKey?, title?}` | `{sessionId}` | `prompt` |
 | `subagent/remove` | `{sessionId}` (a finished subagent's node) | `{}` | `prompt` |
 | `session/dismissInterrupted` | `{sessionId}` (§10.2) | `{}` | `prompt` |
@@ -742,7 +844,8 @@ interface SessionCreate {
 }
 type PromptResult = {
   promptId: string;
-  disposition: 'sent' | 'queued' | 'steered' | 'applied';   // 'applied': a settings command, no turn (below)
+  disposition: 'sent' | 'queued' | 'steered' | 'applied' | 'returned';
+  // 'applied': a settings command, no turn (below); 'returned': a repeat of a prompt since handed back (§7.6)
   duplicate?: boolean;                  // a repeat of an accepted promptId (§7.6)
 };
 ```
@@ -767,8 +870,10 @@ type PromptResult = {
   run it fails with `SessionNotConnected`.
 - `mode: 'steer'` on an idle session sends the prompt as a normal turn; on an agent without steering it fails with
   `NotSupported`.
-- **`session/markViewed`** only moves forward and never past the host's clock: the host sets `lastViewedTurnAt =
-  max(current, min(at ?? now, now))`, using its own time `now`, and returns the value.
+- **`session/markViewed`** names the finished turn the client actually showed: `turnEndedAt` is the
+  `lastTurnEndedAt` the client had when the user saw the result. The marker moves only forward and never past the
+  host's last turn end: the host sets `lastViewedTurnAt = max(current, min(turnEndedAt, lastTurnEndedAt))` and
+  returns the value. A call that arrives late, after a newer turn ended, therefore never marks the newer turn seen.
 
 ### 8.3 Queue
 
@@ -777,15 +882,15 @@ type PromptResult = {
 | `queue/remove` | `{sessionId, promptId}` (from `queued` or `returned`) | `{}` | `prompt` |
 | `queue/take` | `{sessionId, promptId, handoffId}` (hands a queued prompt to this client to edit, §7.6) | `{prompt: QueuedPrompt}` | `prompt` |
 | `queue/claim` | `{sessionId, handoffId}` (hands the returned prompts to this client, §7.6) | `{prompts: QueuedPrompt[]}` (empty when another connected client holds them) | `prompt` |
-| `queue/ack` | `{sessionId, handoffId}` (the client saved them: the host removes them) | `{}` | `prompt` |
+| `queue/ack` | `{sessionId, handoffId}` (the client saved them: the host removes them) | `{status: 'acknowledged' \| 'reassigned' \| 'unknown'}` (§7.6) | `prompt` |
 | `queue/steer` | `{sessionId, promptId}` (sends a queued prompt into the running turn) | `PromptResult` | `prompt` |
 
 `queue/remove`, `queue/take` and `queue/steer` on a prompt that is no longer in the queue, or that another client is
-being handed, fail with `PromptNotQueued`. `queue/ack` for an unknown `handoffId` succeeds and does nothing (a repeat).
+being handed, fail with `PromptNotQueued`.
 
 ### 8.4 Interactions
 
-`interaction/answer` (§7.2).
+`interaction/answer` (§7.2), and `interaction/terminalCommand` for terminal sign-in (§7.3).
 
 ### 8.5 Harness settings before a session
 
@@ -794,25 +899,32 @@ extension gets them by probing the agent (`HarnessProbes`); the host does the sa
 
 | Method | Params | Result | Scope |
 | --- | --- | --- | --- |
-| `harness/probe` | `{harnessId, presetId?: string, refresh?: boolean}` | `HarnessProbe` | `read` |
+| `harness/probe` | `{harnessId, presetId?: string, refresh?: boolean}` | `HarnessProbe` | `read` for the cached result; `prompt` with `refresh: true` (and as `session/create` for the preset, §8.2) |
 
 ```ts
-interface HarnessProbe {
+interface HarnessProbe {                // today's HarnessProbeResult and HarnessProbeState
   harnessId: string;
   presetId?: string;
-  state: 'ready' | 'probing' | 'failed' | 'signInRequired';
+  state: 'ready' | 'probing' | 'failed' | 'signInRequired' | 'none';   // 'none': never probed
+  agent?: { name: string; title?: string; version?: string; protocolVersion: 1 | 2 };
   configOptions: acp.SessionConfigOption[];   // modes as category 'mode' (§2)
+  byModel?: Record<string, acp.SessionConfigOption[]>;   // the options valid with each model value
   commands: acp.AvailableCommand[];
+  mcp?: { stdio: boolean; http: boolean; sse: boolean; acp: boolean };   // MCP transports the agent accepts
   probedAt?: string;
   error?: string;
 }
 ```
 
-- The host answers from its cache; `refresh: true` (the form's Retry) probes again. While a probe runs, the result
-  has `state: 'probing'` and the finished probe arrives as the state event `harness.probed` with `{probe:
-  HarnessProbe}`.
-- A probe that needs sign-in raises an `authentication` interaction with `during: 'probe'` and reports
-  `signInRequired` until it is answered.
+- **Only `refresh` starts an agent.** Without it the host answers from its cache and starts nothing, so `read` is
+  enough. `refresh: true` (the form's Retry, or a harness never probed) starts the agent and needs `prompt`, plus
+  `approve` for a preset beyond the allowlist, as `session/create` does. While a probe runs, the result has `state:
+  'probing'`, and the finished probe arrives as the state event `harness.probed` with `{probe: HarnessProbe}`.
+- **Probes never ask anyone.** As today, a probe signs in only with the remembered method; when that isn't enough it
+  ends with `state: 'signInRequired'` and raises no interaction, so a probe can never hold up idle shutdown or a
+  restart. The user signs in when starting a session.
+- The New Session form offers the options of `byModel[model]` once a model is chosen, so it never sends options the
+  chosen model doesn't accept.
 
 ### 8.6 Temporary runs and reviews
 
@@ -847,13 +959,23 @@ Turn summaries are part of `turnEnd` items (§6.3).
 | Method | Params | Result | Scope |
 | --- | --- | --- | --- |
 | `worktree/list` | `{repo?: string}` | `{worktrees: {path, branch?, repo, sessionIds: string[], dirty: boolean, merged?: boolean}[]}` (only worktrees Sunbeam created) | `read` |
-| `worktree/remove` | `{path, deleteBranch: boolean, force?: boolean}` | `{branch: 'deleted' \| 'kept' \| 'none'; keptReason?: 'unmerged' \| 'checkedOut' \| 'notOwned'}` | `admin` |
+| `worktree/remove` | `{path, deleteBranch: boolean, force?: boolean}` | `{closedSessions: string[]; branch: 'deleted' \| 'kept' \| 'none'; keptReason?: 'unmerged' \| 'checkedOut' \| 'notOwned' \| 'noBase'}` | `admin` |
 
-- A worktree with uncommitted or untracked changes is removed only with `force: true` (`git worktree remove
-  --force`); without it the call fails with `WorktreeDirty` (data `{path, files: number}`) and removes nothing. A
-  client asks the user a second time before it sends `force`, as today's cleanup does.
-- `deleteBranch` deletes the branch Sunbeam created with the worktree only when it is merged (`git branch -d`);
-  otherwise the branch is kept and the result says why.
+- **Sessions using the worktree** (cwd or an additional directory inside it, subagents included):
+  - If any of them runs a turn, has a pending interaction or a queued or sending prompt, the call fails with
+    `WorktreeInUse` (data `{sessionIds}`) and changes nothing; the user ends that work first.
+  - Otherwise the host closes every connected one (`session/close`) and waits until their agent processes have
+    stopped, before it looks at the worktree. The closed sessions are listed in `closedSessions`, as today's cleanup
+    does.
+- **Then it checks for changes again**, after the sessions stopped: a worktree with uncommitted or untracked changes
+  is removed only with `force: true` (`git worktree remove --force`); without it the call fails with
+  `WorktreeDirty` (data `{path, files: number}`) and removes nothing (the sessions stay closed). A client asks the
+  user a second time before it sends `force`, as today's cleanup does.
+- **`deleteBranch`** deletes the branch Sunbeam created with the worktree only when it is merged into the session's
+  **recorded base**: `git merge-base --is-ancestor <branch> <baseRef>` succeeds, as today's
+  `deleteBranchIfMerged`. Then it deletes with `git branch -D` (the check is already done, and `-d` would compare
+  against the branch's upstream or `HEAD` instead). Otherwise the branch is kept and the result says why (`noBase`
+  when the recorded base no longer exists).
 - The host never removes a worktree or branch it did not create (`NotOwned`). Confirmation is the client's job: a
   client MUST ask the user before calling `worktree/remove`, `session/delete` or `session/forget`.
 
@@ -865,9 +987,9 @@ editCount, firstToolCallId?, lastToolCallId?, sources: string[]}`.
 | Method | Params | Result | Scope |
 | --- | --- | --- | --- |
 | `files/changes` | `{sessionId, scope: DiffScope}` | `{files: {path, oldPath?, kind: 'added' \| 'modified' \| 'deleted' \| 'renamed'}[]; base?: string /* commit */}` | `read` |
-| `files/patch` | `{sessionId, scope: DiffScope, paths?: string[], offset?: number, length?: number}` | `{patch: string; offset: number; size: number; truncated: boolean}` (unified diff) | `read` |
-| `files/read` | `{sessionId, path, at: FileVersion, offset?: number, length?: number}` | `{exists: boolean; size?: number; offset?: number; text?: string; data?: string; mimeType?: string; truncated?: boolean}` | `read` |
-| `files/lastEdit` | `{sessionId, path}` | `{oldText?: string \| null; newText?: string; patch?: string; truncated?: boolean}` (the last per-edit texts, for per-edit diffs in chat; each cut at 4 MiB) | `read` |
+| `files/patch` | `{sessionId, scope: DiffScope, paths?: string[], offset?: number, length?: number, version?: string}` | `{patch: string; start: number; end: number; size: number; version: string}` (unified diff) | `read` |
+| `files/read` | `{sessionId, path, at: FileVersion, offset?: number, length?: number, version?: string}` | `{exists: boolean; size?: number; start?: number; end?: number; text?: string; data?: string; mimeType?: string; version?: string}` | `read` |
+| `files/lastEdit` | `{sessionId, path, field: 'oldText' \| 'newText' \| 'patch', offset?: number, length?: number}` | `{exists: boolean; text?: string \| null; start?: number; end?: number; size?: number}` (the last edit's texts, for the Modified Files fallback outside git) | `read` |
 
 ```ts
 type DiffScope = 'branch' | 'agent' | 'uncommitted' | 'lastTurn' | { commit: string };
@@ -881,10 +1003,18 @@ type FileVersion = 'mergeBase' | 'start' | 'head' | 'working' | { commit: string
     Modified Files view shows it.
   - `uncommitted`: the working tree against `HEAD`.
   - `lastTurn`: the files of the last turn's summary, against the merge-base.
-- **Reading in parts:** `offset` and `length` count bytes; `length` defaults to, and is at most, 4 MiB. `files/read`
-  returns `text` for UTF-8 text and `data` (base64) otherwise, `size` the whole file's size, and `truncated` when
-  bytes remain after `offset + length`; a client reads on from the next offset. `files/patch` works the same way on
-  the patch text.
+- **Reading in parts** follows §1: `length` defaults to, and is at most, 4 MiB; the result covers `[start, end)`,
+  there is more when `end < size`, and the next read starts at `end`. `files/read` returns `text` for UTF-8 text and
+  `data` (base64) otherwise, and `size`, the whole file's size. `files/patch` and `files/lastEdit` work the same way
+  on their text.
+- **One version across parts.** `files/read` and `files/patch` return a `version`: the commit for a committed
+  version, and for the working tree (or a patch against it) a hash of the whole content the host read. A client
+  reading further parts sends that `version`; when the content has changed since, the call fails with
+  `StaleVersion` and the client starts over from offset 0. The host keeps nothing between calls: it recomputes and
+  compares.
+- **Per-edit diffs in chat** don't use `files/lastEdit`: each tool call keeps its own texts in its `Diff`, large ones
+  as blobs (§2). `files/lastEdit` serves only the Modified Files view's fallback for files outside git (today's
+  `lastOldText` / `lastNewText` / `lastPatch`).
 - Paths MUST be inside the session's roots (cwd and `additionalDirectories`) or the git repository of the cwd
   (`OutsideRoots`).
 - VS Code's `sunbeam-edit:` documents read through `files/read` (record 0002 §9).
@@ -925,22 +1055,36 @@ Requests **host → client** (the client answers them):
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `ide/readFile` | `{sessionId, path, line?: number, limit?: number}` | `{text: string} \| {notOpen: true}` (the buffer, unsaved changes included) |
-| `ide/writeFile` | `{sessionId, path, text: string}` | `{} \| {notOpen: true}` (through `WorkspaceEdit`, saved before it answers) |
+| `ide/readFile` | `{sessionId, path, offset?: number, length?: number, version?: string}` | `{text: string; start: number; end: number; size: number; version: string} \| {notOpen: true}` (the buffer, unsaved changes included; in ranges, §1) |
+| `ide/writeFile` | `{sessionId, path, text: string}` | `{} \| {notOpen: true} \| {tooLarge: true}` (through `WorkspaceEdit`, saved before it answers) |
 | `ide/tool` | `{sessionId, tool: string, arguments: unknown}` | `{content: acp.ContentBlock[]; isError?: boolean}` (the MCP tool result) |
 
-**Falling back to the host's file system:**
+- **Sizes:** `ide/readFile` returns at most 4 MiB per call; the host reads a larger buffer in parts, passing the
+  `version` (the client's document version) so the parts match, and starts over when it changed. `ide/writeFile`
+  carries at most 8 MiB of text; the host never sends a larger write to an editor: it fails the agent's
+  `fs/write_text_file` for a file open in an editor with an error saying the file is too large to write through the
+  editor, and never writes it to disk behind the editor either. A client answers `tooLarge` when it can't apply
+  the edit for size.
+- **Line ranges:** ACP's `line` and `limit` on `fs/read_text_file` are applied by the host to the text it read.
 
-- **Reads:** when no client lists the file as open, or every client asked answers `notOpen`, the host reads the
-  disk. A read that a client doesn't answer within 10 s fails the agent's request with an error ("the editor did not
-  answer"); the host does not read the disk instead, since the buffer may differ.
-- **Writes:** the host writes the disk only after **every** connected `ide` client whose folders contain the path (or
-  that lists it as open) has answered `notOpen`, or has disconnected. A client that lists nothing for the file is
-  still asked, so a document opened a moment ago is never overwritten on disk behind its editor.
-- **A write that times out is never redone on disk.** If a client doesn't answer `ide/writeFile` within 30 s, the
-  host sends `$/cancelRequest` and fails the agent's `fs/write_text_file` with an error saying the outcome is unknown.
-  The client may still apply the edit; the host must not write over it. The next write to that path goes through the
-  same routing again.
+**Which clients must be asked before the host's file system is used** (the **eligible** clients, for a path): every
+connected `ide` client that lists the path as open, whose folders contain the path, **or** that is the session's
+routed client (by `workspaceKey`, §6 of record 0002). The routed client counts even when the path is outside its
+folders (a worktree next to the repository, an `additionalDirectories` entry, a window with no folder), so a file it
+opened a moment ago, whose `ide/documentsChanged` is still on its way, is never missed.
+
+- **Reads:** the host asks the eligible clients, the ones listing the file first. When none is eligible, or every
+  one answered `notOpen`, it reads the disk. A read that a client doesn't answer within 10 s fails the agent's
+  request with an error ("the editor did not answer"); the host does not read the disk instead, since the buffer may
+  differ.
+- **Writes:** the host writes the disk only after **every** eligible client has answered `notOpen`. A client that
+  had disconnected **before** the host sent it the request doesn't count. A client that answered with `{}` has
+  written the file, and the host is done.
+- **A write with an unknown outcome is never redone on disk.** When a client that was sent `ide/writeFile` doesn't
+  answer within 30 s, or **its connection closes before it answers**, the client may have applied and saved the edit.
+  The host sends `$/cancelRequest` (when the connection is still open) and fails the agent's `fs/write_text_file`
+  with an error saying the outcome is unknown; it must not write over it. The next write to that path goes through
+  the same routing again.
 
 **Tools:**
 
@@ -1043,8 +1187,8 @@ On start after an unplanned stop (or any stop with work in progress), the server
 - **Expires** every interaction that was pending (`resolution.by = {kind: 'host', reason: 'hostRestart'}`); a late
   answer is refused (§7.2).
 - **Returns queued prompts** to `queue.returned`, with `maybeSent` on the one that was `accepted` or `requested`
-  (§7.6). Handoffs that weren't acknowledged stay as they were and lapse, since no client is connected yet. Nothing
-  is sent until a user sends it.
+  (§7.6). Handoffs that weren't acknowledged stay with their owner, whose 5-minute grace period counts from the
+  restart. Nothing is sent until a user sends it.
 
 ### 10.3 Updates and restarts
 
@@ -1056,8 +1200,9 @@ On start after an unplanned stop (or any stop with work in progress), the server
   sessions and the numbers of pending interactions and queued prompts, offered to every `interactive` client with
   `admin`. It sets `ServerState.restart` to `askingUser` and answers `state: 'waiting'` with the `interactionId`. The
   first answer wins:
-  - `now` cancels the running turns, expires the pending interactions (`hostRestart`), returns the queued prompts
-    (§7.6), and restarts.
+  - `now`, in this order: expires the pending interactions (`hostRestart`), then cancels the running turns, returns
+    the queued prompts (§7.6), and restarts. Expiring first means those interactions end as `expired`, never as
+    `cancelled` (§7.4).
   - `whenIdle` sets `restart.state = 'waitingForIdle'` and restarts once the host is idle.
   - `cancel` drops the request and clears `restart`.
 - The desktop app (E5) is an ordinary client: it calls `host/restart` and answers the interaction like any other.
@@ -1097,6 +1242,9 @@ ranges JSON-RPC and `vscode-jsonrpc` reserve (−32768 to −32000 and the LSP r
 | -33051 | `OutsideRoots` | a path outside the session's roots | `path` |
 | -33052 | `NotOwned` | a worktree or branch Sunbeam didn't create | `path` |
 | -33053 | `WorktreeDirty` | §8.9 | `path`, `files` |
+| -33054 | `WorktreeInUse` | §8.9 | `sessionIds` |
+| -33055 | `StaleVersion` | a ranged read whose content changed since its first part (§8.10) | |
+| -33056 | `RequestOutcomeUnknown` | a retried start request that a crash left half done (§8.1) | `created` |
 | -33060 | `HostStopping` | the host is stopping for an update or restart | |
 | -33070 | `BlobNotFound` | an unknown or dropped `blobId` | `blobId` |
 
@@ -1118,53 +1266,78 @@ New codes are a minor change. Clients treat an unknown code by its `message`.
 The conformance suite (3.4) runs against both hosts with the mock agent (ACP v1 and v2) and covers at least:
 
 - **Handshake:** `hello` negotiation (matching, previous minor, a client whose oldest version is newer than the
-  host's newest, incompatible major); roles withheld for missing scope; a client without `read` gets no snapshot and
-  no events; a `hello` reusing another client's `clientId` is refused, and a same-client reconnect keeps no old
-  subscriptions.
-- **Events:** snapshot, then events in `seq` order; resume within a run (events), across runs (snapshot), after the
-  buffer was exceeded (snapshot); resubscribing; `sync/snapshot` while text streams into a subscribed session loses
-  no text.
+  host's newest, incompatible major); roles withheld for missing scope, `ide` withheld without `read`; a client
+  without `read` gets no snapshot and no events; a `hello` reusing another client's `clientId` is refused, and a
+  same-client reconnect keeps no old subscriptions.
+- **Events:** snapshot, then events in `seq` order; a paged snapshot is consistent across its pages; resume within
+  a run (events), across runs (snapshot), after the buffer was exceeded by count or bytes (snapshot); resubscribing;
+  `sync/snapshot`, `session/subscribe` and `transcript/page` while text streams into a subscribed session lose and
+  duplicate no text, and no event with a greater `seq` arrives before their result.
 - **Transcripts:** items inserted after a tool call and removed steers reach subscribers; a page over the byte
-  budget stops early; a cut item is read whole with `transcript/text`; terminal output read across a truncation.
+  budget stops early but always returns an item; a cut item is read whole with `text/read`, a stub with
+  `transcript/item`; streamed text after a cut fills the gap; terminal output read across a truncation and joined
+  with overlapping events.
 - **Interactions:** two clients, first answer wins, the second gets `InteractionNotPending`; `interaction.resolved`
   names the answering client. An interaction raised with no client attached appears in the next client's first
-  snapshot; it expires when the agent process stops; a late answer is refused.
-- **Queue:** a repeated `promptId` is ignored; queued prompts are shared by two clients; `queue/claim` is won by one,
-  repeats with its `handoffId` return the same prompts, and the prompts come back if that client disconnects before
-  `queue/ack`; a taken prompt resent unchanged with its `promptId` is sent once, and an edited one with a new
-  `promptId` is sent; a settings command answers `applied`.
-- **Retries:** a repeated `session/create` or `prompts/run` with the same `requestId` starts one session.
+  snapshot; it expires when the agent process stops; a late answer is refused. Terminal sign-in never calls
+  `authenticate` and retries the blocked request.
+- **Queue:** a repeated `promptId` is ignored, also after the prompt was handed back (`returned`); queued prompts
+  are shared by two clients; `queue/claim` is won by one, repeats with its `handoffId` return the same prompts, the
+  owner's late `queue/ack` still works until another client claims them after the grace period, and then answers
+  `reassigned`; a handed-back prompt resent with a new `promptId` runs; a settings command answers `applied`; an
+  unrelated agent update doesn't mark a prompt `received`.
+- **Retries:** a repeated `session/create` or `prompts/run` with the same `requestId` starts one session; one that
+  crashed after creating its worktree answers `RequestOutcomeUnknown` and the worktree shows in `worktree/list`.
 - **Host restart** (server host): with a turn running the session comes back idle and `interrupted`, its interaction
   expired, its queue returned; a prompt accepted but not yet answered comes back with `maybeSent`; `host/restart` with
-  only a pending async question asks first.
-- **IDE routing:** a write to a file open in a client that hasn't reported it yet goes to that client; a timed-out
-  write is not redone on disk; a long tool isn't cut off by a fixed timeout.
+  only a pending async question asks first; `now` leaves interactions `expired`.
+- **Worktrees:** removal closes idle sessions first and refuses while a turn runs; a branch merged into its recorded
+  base is deleted, one merged only into its upstream is kept.
+- **Files:** a paged read of a file that changes between parts fails with `StaleVersion`; a multi-byte character at
+  a part boundary is read whole.
+- **IDE routing:** a write to a file open in a client that hasn't reported it yet, including the routed client of a
+  worktree session outside its folders, goes to that client; a write that times out, or whose client disconnects
+  after receiving it, is not redone on disk; a long tool isn't cut off by a fixed timeout; a probe started by a
+  `read` client is refused.
 - The in-memory transport with forced encode/decode passes the same suite.
 
 ## 14. Decided here
 
 Small choices made in this spec (the issue's user decisions are in its header and on #397):
 
-- ACP v2 shapes for every reused type, with v1 agents mapped up by the core, including diffs, sign-in methods and
-  commands (§2).
-- Host-minted Sunbeam session IDs, with the agent's ID kept as `acpSessionId` (§3).
+- ACP v2 shapes for every reused type, with v1 agents mapped up by the core, including diffs (large per-edit texts as
+  blobs), sign-in methods and commands (§2).
+- Host-minted Sunbeam session IDs, with the agent's ID kept as `acpSessionId`, which changes only when a never-prompted
+  session starts fresh (§3).
 - `namespace/verb` request names, as ACP and LSP use; events have dotted types inside one `events` notification.
 - One `seq` counter per run for all events, with transcript events delivered only to subscribers (§4.4); no state for
-  a client without `read`.
-- Snapshot inside the `hello` result; retention of at least 10,000 events and 10 minutes.
+  a client without `read`; results that carry a `seq` sit at exactly that place in the event stream.
+- Snapshot inside the `hello` result, paged at 4 MiB; retention of at least 10,000 events and 10 minutes within a byte
+  limit of at least 64 MiB.
 - A reused `clientId` replaces a connection only for the same authenticated client, and carries nothing over.
-- Blobs for binary data over 64 KiB, and byte budgets (4 MiB) on every read that can grow (§1.1, §6.2, §8.10).
-- Terminal output addressed by absolute UTF-8 byte offsets (§6.5).
-- Prompt acceptance saved before sending; two-step handoff of returned and taken prompts (`queue/ack`); a handed-back
-  `promptId` is reused only for an unchanged resend (§7.6).
-- `requestId` on methods that start sessions or runs (§8.1).
-- Terminal sign-in run by an `ide` client with the `terminalAuth` feature (§7.3).
+- Blobs for binary data over 64 KiB (keeping the original block's `uri` and encoding); byte budgets (4 MiB) on every
+  read that can grow, with `start` / `end` / `size` on every ranged read and a `version` for files; every transcript
+  item and interaction bounded at 256 KiB (cut strings, or a stub) (§1, §1.1, §6.2, §8.10).
+- Terminal output addressed by absolute UTF-8 byte offsets, with a defined rule for joining overlapping events
+  (§6.5); streamed text carries its byte offset.
+- Prompt acceptance saved before sending; `received` only on proof the agent took the prompt; every accepted
+  `promptId` remembered, handed back or not; a new `promptId` for every send the user asks for; two-step handoff
+  (`queue/ack`) with a 5-minute grace period and `reassigned` status (§7.6).
+- `requestId` on methods that start sessions or runs, saved before the work starts, with `RequestOutcomeUnknown` for
+  work a crash left half done (§8.1).
+- Terminal sign-in run by an `ide` client with the `terminalAuth` feature, which fetches the command and environment
+  itself; the host then retries the blocked request and never calls `authenticate` for it (§7.3).
+- `harness/probe` starts an agent only with `refresh` (`prompt` scope) and never raises an interaction;
+  `session/listImportable` needs `prompt` and a trusted folder (§8.2, §8.5).
+- `session/markViewed` names the turn end the client showed (§8.2).
 - The `agent` diff scope uses the merge-base, filtered to the agent's files, as the Modified Files view does (§8.10).
+- Worktree removal refuses while work runs, closes idle sessions first, and deletes the branch only when it is an
+  ancestor of the recorded base (§8.9).
 - IDE clients push their open documents (`ide/documentsChanged`) as a routing hint, answering record 0002's follow-up
-  for 4.6; writes fall back to disk only after every eligible client said `notOpen`, never after a timeout; IDE tools
-  have per-tool timeouts only (§8.13).
-- Host restarts are confirmed through an interaction of kind `restart` unless the host is idle in record 0002's sense
-  (§10.3).
+  for 4.6; writes fall back to disk only after every eligible client, the session's routed client included, said
+  `notOpen`, never after a timeout or a disconnect; IDE tools have per-tool timeouts only (§8.13).
+- Host restarts are confirmed through an interaction of kind `restart` unless the host is idle in record 0002's sense;
+  "restart now" expires interactions before it cancels turns (§10.3).
 - Sunbeam error codes in −33000 to −33999, clear of JSON-RPC's and `vscode-jsonrpc`'s reserved ranges (§11).
 - Scopes per method as record 0002 §8 implies, with `admin` for worktree removal, logs and restarts; the security
   spec (0.4) confirms or changes them.
