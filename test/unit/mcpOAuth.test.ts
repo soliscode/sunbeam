@@ -111,7 +111,11 @@ suite('MCP OAuth sign-in (#388): OAuth client', () => {
       },
       [`GET ${AS}/.well-known/openid-configuration/tenant`]: {
         status: 200,
-        body: { authorization_endpoint: `${AS}/a`, token_endpoint: `${AS}/t` },
+        body: {
+          issuer: `${AS}/tenant`,
+          authorization_endpoint: `${AS}/a`,
+          token_endpoint: `${AS}/t`,
+        },
       },
     });
     const info = await discover(MCP, fetchFn);
@@ -174,6 +178,7 @@ suite('MCP OAuth sign-in (#388): OAuth client', () => {
       'GET http://localhost:9/.well-known/oauth-authorization-server': {
         status: 200,
         body: {
+          issuer: 'http://localhost:9',
           authorization_endpoint: 'http://localhost:9/a',
           token_endpoint: 'http://localhost:9/t',
         },
@@ -443,7 +448,13 @@ suite('MCP OAuth sign-in (#388): token store', () => {
     assert.equal(y, 'a2');
     assert.equal(calls.length, 1);
     assert.equal(await store.accessToken(SERVER), 'a2', 'fresh now: no refresh');
-    assert.equal(await store.accessToken(SERVER, true), 'a3', 'forced (the server refused a2)');
+    assert.equal(await store.accessToken(SERVER, 'a2'), 'a3', 'the server refused a2');
+    assert.equal(
+      await store.accessToken(SERVER, 'a2'),
+      'a3',
+      'a2 was replaced already: no refresh',
+    );
+    assert.equal(calls.length, 2);
     const saved = JSON.parse([...s.kv.values()][0] ?? '{}') as { tokens: { refreshToken: string } };
     assert.equal(saved.tokens.refreshToken, 'r3');
   });
@@ -478,7 +489,7 @@ suite('MCP OAuth sign-in (#388): token store', () => {
     sneak = true;
     assert.equal(await store.accessToken(SERVER), 'b');
     sneak = false;
-    await assert.rejects(store.accessToken(SERVER, true), (e: unknown) => {
+    await assert.rejects(store.accessToken(SERVER, 'b'), (e: unknown) => {
       assert.ok(e instanceof NeedsSignInError);
       assert.equal(e.reason, 'sign-in expired');
       return true;
@@ -487,9 +498,16 @@ suite('MCP OAuth sign-in (#388): token store', () => {
     assert.equal(await store.needsSignInReason(SERVER), 'sign-in expired');
     assert.equal(changes.length, 2, 'saved, then expired');
     await assert.rejects(store.accessToken(SERVER), /sign-in expired/);
-    // Another window's change reaches listeners as undefined.
-    store.changedElsewhere();
-    assert.equal(changes.at(-1), undefined);
+    // SecretStorage reports this store's own writes too: they are not news.
+    const key = McpOAuthTokens.keyOf(SERVER);
+    await store.changedElsewhere(key);
+    assert.equal(changes.length, 2);
+    // Another window's change reaches listeners as that server; foreign keys are ignored.
+    await other.signOut(SERVER);
+    await store.changedElsewhere(key);
+    assert.deepEqual(changes.at(-1), { url: MCP, clientId: 'c', scopes: [] });
+    await store.changedElsewhere('other.key');
+    assert.equal(changes.length, 3);
   });
 
   test('sign out forgets and revokes; a broken record counts as signed out', async () => {

@@ -17,7 +17,7 @@
  */
 import type { LoopbackHandler } from '../LoopbackMcpServer';
 import { type McpOAuthTokens, NeedsSignInError, type OAuthServerKey } from './McpOAuthTokens';
-import { OAuthError } from './oauthClient';
+import { OAuthError, secureUrl } from './oauthClient';
 
 /** The `fetch` used upstream (global `fetch`; fakes in tests). */
 export type RelayFetch = (request: Request) => Promise<Response>;
@@ -71,7 +71,13 @@ function rpcError(status: number, message: string): Response {
 
 export function createOAuthRelay(o: OAuthRelayOptions): LoopbackHandler {
   const fetchFn: RelayFetch = o.fetchFn ?? ((r) => fetch(r));
-  const upstream = new URL(o.server.url);
+  // The token goes only over https (or to a loopback test server): over http anyone on the way could read it.
+  const upstream = secureUrl(o.server.url);
+  if (!upstream) {
+    const refusal = `The MCP server "${o.name}" signs in, so its URL must be an https URL; Sunbeam does not send it a token.`;
+    o.warn(refusal);
+    return { fetch: () => Promise.resolve(rpcError(502, refusal)), close: () => Promise.resolve() };
+  }
   let reported = false;
 
   const needsSignIn = (reason: string): Response => {
@@ -93,9 +99,10 @@ export function createOAuthRelay(o: OAuthRelayOptions): LoopbackHandler {
     });
     headers.set('authorization', `Bearer ${token}`);
     const target = new URL(upstream);
-    // The route path is the relay's own; only a query string the client added is kept.
-    const query = new URL(request.url).search;
-    if (query) target.search = query;
+    // The route path is the relay's own; a query string the client added joins the server URL's own.
+    new URL(request.url).searchParams.forEach((value, name) => {
+      target.searchParams.append(name, value);
+    });
     return fetchFn(
       new Request(target, {
         method: request.method,
@@ -114,12 +121,16 @@ export function createOAuthRelay(o: OAuthRelayOptions): LoopbackHandler {
           ? undefined
           : await request.arrayBuffer();
       let response: Response;
+      let token: string;
       try {
-        response = await forward(request, body, await o.tokens.accessToken(o.server));
+        token = await o.tokens.accessToken(o.server);
+        response = await forward(request, body, token);
         if (response.status === 401) {
-          // Refused though valid by its expiry: revoked, or rotated elsewhere. Refresh once and retry.
+          // Refused though valid by its expiry: revoked, or rotated elsewhere. Refresh once (unless another request
+          // did already) and retry.
           await response.body?.cancel();
-          response = await forward(request, body, await o.tokens.accessToken(o.server, true));
+          token = await o.tokens.accessToken(o.server, token);
+          response = await forward(request, body, token);
         }
       } catch (err) {
         if (err instanceof NeedsSignInError) return needsSignIn(err.reason);
@@ -136,7 +147,7 @@ export function createOAuthRelay(o: OAuthRelayOptions): LoopbackHandler {
       }
       if (response.status === 401) {
         await response.body?.cancel();
-        await o.tokens.expire(o.server);
+        await o.tokens.expire(o.server, token);
         return needsSignIn('the server refused the sign-in');
       }
       reported = false;

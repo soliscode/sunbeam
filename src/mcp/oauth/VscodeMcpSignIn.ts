@@ -39,7 +39,7 @@ export class VscodeMcpSignIn implements vscode.Disposable {
     this.tokens = new McpOAuthTokens(secrets, fetchFn);
     this.subscriptions.push(
       secrets.onDidChange((e) => {
-        if (McpOAuthTokens.owns(e.key)) this.tokens.changedElsewhere();
+        if (McpOAuthTokens.owns(e.key)) void this.tokens.changedElsewhere(e.key);
       }),
     );
     const sub = this.tokens.onDidChange((key) => {
@@ -85,6 +85,13 @@ export class VscodeMcpSignIn implements vscode.Disposable {
                 this.testHooks.openBrowser?.(url) ??
                 vscode.env.openExternal(vscode.Uri.parse(url, true)),
               ...(this.testHooks.port !== undefined ? { port: this.testHooks.port } : {}),
+              // A remote window (SSH, containers) listens on the remote machine: forward the callback port.
+              ...(vscode.env.remoteName
+                ? {
+                    exposeCallback: async (uri: string) =>
+                      (await vscode.env.asExternalUri(vscode.Uri.parse(uri, true))).toString(),
+                  }
+                : {}),
               report: (message) => {
                 progress.report({ message });
               },
@@ -99,12 +106,21 @@ export class VscodeMcpSignIn implements vscode.Disposable {
       if (result.warning) {
         this.logger.warn(`MCP server "${server.name}": ${result.warning}`);
         const link = /https:\/\/\S+[^\s.,;)]/.exec(result.warning)?.[0];
-        const choice = await vscode.window.showWarningMessage(
-          `Signed in to "${server.name}", but the server refused the sign-in: ${result.warning}`,
-          ...(link ? [OPEN_LINK] : []),
-        );
-        if (choice === OPEN_LINK && link)
-          await vscode.env.openExternal(vscode.Uri.parse(link, true));
+        // Not awaited: the sign-in is done, and a new one must not wait for this notification to close.
+        void vscode.window
+          .showWarningMessage(
+            `Signed in to "${server.name}", but the server refused the sign-in: ${result.warning}`,
+            ...(link ? [OPEN_LINK] : []),
+          )
+          .then(async (choice) => {
+            if (choice === OPEN_LINK && link)
+              await vscode.env.openExternal(vscode.Uri.parse(link, true));
+          })
+          .then(undefined, (err: unknown) => {
+            this.logger.warn(
+              `MCP server "${server.name}": could not open the link: ${errorMessage(err)}`,
+            );
+          });
       } else
         void vscode.window.showInformationMessage(`Signed in to the MCP server "${server.name}".`);
       return true;

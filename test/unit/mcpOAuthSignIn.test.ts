@@ -51,6 +51,7 @@ function remote(opts: { token?: unknown; mcpAuthed?: { status: number; body?: un
     if (url === `${AS}/rm`) return reply(200, { authorization_servers: [AS] });
     if (url === `${AS}/.well-known/oauth-authorization-server`)
       return reply(200, {
+        issuer: AS,
         authorization_endpoint: `${AS}/authorize`,
         token_endpoint: `${AS}/token`,
       });

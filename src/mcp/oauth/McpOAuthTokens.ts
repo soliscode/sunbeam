@@ -93,8 +93,17 @@ function parseStored(text: string | undefined): StoredSignIn | undefined {
   return v as unknown as StoredSignIn;
 }
 
+/** Whether two records hold the same tokens (so nothing replaced the one a refresh started from). */
+const sameTokens = (a: OAuthTokens, b: OAuthTokens): boolean =>
+  a.accessToken === b.accessToken && a.refreshToken === b.refreshToken;
+
 export class McpOAuthTokens {
-  private readonly refreshing = new Map<string, Promise<string>>();
+  /** Running refreshes per key, with the access token they replace: only callers refreshing that token join one. */
+  private readonly refreshing = new Map<string, { from: string; promise: Promise<string> }>();
+  /** Writes per key run one at a time (sign-in, sign-out, expiry, a refresh's result). */
+  private readonly writes = new Map<string, Promise<unknown>>();
+  /** What this store last wrote per key (`null`: deleted), to tell its own writes from other windows'. */
+  private readonly written = new Map<string, string | null>();
   private readonly listeners = new Set<(key: OAuthServerKey | undefined) => void>();
 
   constructor(
@@ -113,19 +122,59 @@ export class McpOAuthTokens {
     return secretKey.startsWith(KEY_PREFIX);
   }
 
-  /** Called after a sign-in, sign-out or expiry here (`undefined`: changed in another window). */
+  /** The server a SecretStorage key belongs to (scopes unknown: empty), or undefined for a foreign key. */
+  private static serverOf(secretKey: string): OAuthServerKey | undefined {
+    if (!McpOAuthTokens.owns(secretKey)) return undefined;
+    try {
+      const v: unknown = JSON.parse(secretKey.slice(KEY_PREFIX.length));
+      if (Array.isArray(v) && typeof v[0] === 'string' && typeof v[1] === 'string')
+        return { url: v[0], clientId: v[1], scopes: [] };
+    } catch {
+      // Not ours after all.
+    }
+    return undefined;
+  }
+
+  /** Called after a sign-in, sign-out or expiry of the server (`undefined`: not known which). */
   onDidChange(listener: (key: OAuthServerKey | undefined) => void): { dispose(): void } {
     this.listeners.add(listener);
     return { dispose: () => this.listeners.delete(listener) };
   }
 
-  /** Tells listeners that another window changed a sign-in. */
-  changedElsewhere(): void {
-    for (const l of this.listeners) l(undefined);
+  /**
+   * SecretStorage reported a change of `secretKey` (it does for this window's own writes too): tells listeners when
+   * the value is not the one this store wrote last, that is, another window changed the sign-in.
+   */
+  async changedElsewhere(secretKey: string): Promise<void> {
+    const server = McpOAuthTokens.serverOf(secretKey);
+    if (!server) return;
+    const value = (await this.secrets.get(secretKey)) ?? null;
+    if (this.written.has(secretKey) && this.written.get(secretKey) === value) return;
+    this.written.delete(secretKey);
+    this.changed(server);
   }
 
   private changed(key: OAuthServerKey): void {
     for (const l of this.listeners) l(key);
+  }
+
+  /** Runs `fn` after the key's earlier writes finished. */
+  private locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const before = this.writes.get(key) ?? Promise.resolve();
+    const run = before.then(fn, fn);
+    const settled = run.catch(() => undefined);
+    this.writes.set(key, settled);
+    void settled.then(() => {
+      if (this.writes.get(key) === settled) this.writes.delete(key);
+    });
+    return run;
+  }
+
+  private async write(key: string, record: StoredSignIn | undefined): Promise<void> {
+    const value = record ? JSON.stringify(record) : null;
+    this.written.set(key, value);
+    if (value === null) await this.secrets.delete(key);
+    else await this.secrets.store(key, value);
   }
 
   private async read(server: OAuthServerKey): Promise<StoredSignIn | undefined> {
@@ -134,15 +183,15 @@ export class McpOAuthTokens {
 
   /** Whether sessions can get the server now. */
   async state(server: OAuthServerKey): Promise<SignInState> {
-    const stored = await this.read(server);
-    return stored && !stored.expired && sameScopes(stored.requested, server.scopes)
-      ? 'signed-in'
-      : 'needs-sign-in';
+    return (await this.needsSignInReason(server)) ? 'needs-sign-in' : 'signed-in';
   }
 
   /** Why a server needs a sign-in (for "not sent" reasons and notifications). */
   async needsSignInReason(server: OAuthServerKey): Promise<string | undefined> {
-    const stored = await this.read(server);
+    return this.reasonOf(await this.read(server), server);
+  }
+
+  private reasonOf(stored: StoredSignIn | undefined, server: OAuthServerKey): string | undefined {
     if (!stored) return 'needs sign-in';
     if (stored.expired) return 'sign-in expired';
     if (!sameScopes(stored.requested, server.scopes)) return 'scopes changed: sign in again';
@@ -151,80 +200,104 @@ export class McpOAuthTokens {
 
   /** Keeps the tokens of a completed sign-in. */
   async save(server: OAuthServerKey, info: OAuthServerInfo, tokens: OAuthTokens): Promise<void> {
-    const record: StoredSignIn = { requested: [...server.scopes], info, tokens };
-    await this.secrets.store(McpOAuthTokens.keyOf(server), JSON.stringify(record));
+    const key = McpOAuthTokens.keyOf(server);
+    await this.locked(key, () => this.write(key, { requested: [...server.scopes], info, tokens }));
     this.changed(server);
   }
 
   /** Forgets the tokens, revoking them first when the server can. Returns whether they were revoked there. */
   async signOut(server: OAuthServerKey): Promise<boolean> {
-    const stored = await this.read(server);
-    await this.secrets.delete(McpOAuthTokens.keyOf(server));
+    const key = McpOAuthTokens.keyOf(server);
+    const stored = await this.locked(key, async () => {
+      const before = await this.read(server);
+      await this.write(key, undefined);
+      return before;
+    });
     this.changed(server);
     return stored ? revokeTokens(this.fetchFn, stored.info, server.clientId, stored.tokens) : false;
   }
 
-  /** Marks the sign-in as expired: the server refused even a freshly refreshed token. */
-  async expire(server: OAuthServerKey): Promise<void> {
-    const stored = await this.read(server);
-    if (!stored || stored.expired) return;
-    await this.secrets.store(
-      McpOAuthTokens.keyOf(server),
-      JSON.stringify({ ...stored, expired: true }),
-    );
-    this.changed(server);
+  /**
+   * Marks the sign-in as expired: the server refused even a freshly refreshed token. Only when `rejected` is still
+   * the stored access token: a newer one (another refresh, a new sign-in) is left alone.
+   */
+  async expire(server: OAuthServerKey, rejected: string): Promise<void> {
+    const key = McpOAuthTokens.keyOf(server);
+    const marked = await this.locked(key, async () => {
+      const stored = await this.read(server);
+      if (!stored || stored.expired || stored.tokens.accessToken !== rejected) return false;
+      await this.write(key, { ...stored, expired: true });
+      return true;
+    });
+    if (marked) this.changed(server);
   }
 
   /**
-   * A valid access token for the server, refreshed first when it expires within a minute (or `force`: the server
-   * refused the current one). Throws `NeedsSignInError` when only a new sign-in helps, `OAuthError` for other
-   * failures (network, server errors), which leave the sign-in as it is.
+   * A valid access token for the server, refreshed first when it expires within a minute, or when it is `rejected`
+   * (the server refused it; a token other than the stored one was replaced already and is not refreshed again).
+   * Throws `NeedsSignInError` when only a new sign-in helps, `OAuthError` for other failures (network, server
+   * errors), which leave the sign-in as it is.
    */
-  accessToken(server: OAuthServerKey, force = false): Promise<string> {
-    const key = McpOAuthTokens.keyOf(server);
-    const running = this.refreshing.get(key);
-    if (running) return running;
-    const p = this.validToken(server, force).finally(() => this.refreshing.delete(key));
-    this.refreshing.set(key, p);
-    return p;
-  }
-
-  private async validToken(server: OAuthServerKey, force: boolean): Promise<string> {
+  async accessToken(server: OAuthServerKey, rejected?: string): Promise<string> {
     const stored = await this.read(server);
-    const reason = await this.needsSignInReason(server);
+    const reason = this.reasonOf(stored, server);
     if (!stored || reason) throw new NeedsSignInError(reason ?? 'needs sign-in');
     const { tokens } = stored;
     const fresh =
       tokens.expiresAt === undefined || tokens.expiresAt - this.now() > REFRESH_MARGIN_MS;
-    if (fresh && !force) return tokens.accessToken;
+    if (fresh && (rejected === undefined || rejected !== tokens.accessToken))
+      return tokens.accessToken;
+    const key = McpOAuthTokens.keyOf(server);
+    const running = this.refreshing.get(key);
+    if (running?.from === tokens.accessToken) return running.promise;
+    const promise = this.refresh(server, stored).finally(() => {
+      if (this.refreshing.get(key)?.promise === promise) this.refreshing.delete(key);
+    });
+    this.refreshing.set(key, { from: tokens.accessToken, promise });
+    return promise;
+  }
+
+  /** Refreshes `stored`'s tokens; the result is kept only when nothing replaced or removed the record meanwhile. */
+  private async refresh(server: OAuthServerKey, stored: StoredSignIn): Promise<string> {
+    const key = McpOAuthTokens.keyOf(server);
+    const { tokens } = stored;
+    // undefined: the refresh was refused, only a new sign-in helps.
+    let next: OAuthTokens | undefined;
     try {
-      const next = await refreshTokens(
-        this.fetchFn,
-        stored.info,
-        server.clientId,
-        tokens,
-        this.now,
-      );
-      await this.secrets.store(
-        McpOAuthTokens.keyOf(server),
-        JSON.stringify({ ...stored, tokens: next }),
-      );
-      return next.accessToken;
+      next = await refreshTokens(this.fetchFn, stored.info, server.clientId, tokens, this.now);
     } catch (err) {
       if (!(err instanceof OAuthError) || !err.reauthenticate) throw err;
-      // Another window may have refreshed (and so rotated the refresh token) meanwhile.
-      const again = await this.read(server);
-      if (again && !again.expired && again.tokens.refreshToken !== tokens.refreshToken) {
-        const t = again.tokens;
-        if (t.expiresAt === undefined || t.expiresAt - this.now() > REFRESH_MARGIN_MS)
-          return t.accessToken;
+    }
+    type Outcome =
+      | { kind: 'token'; token: string }
+      | { kind: 'retry' }
+      | { kind: 'gone' }
+      | {
+          kind: 'expired';
+        };
+    const outcome = await this.locked(key, async (): Promise<Outcome> => {
+      const current = await this.read(server);
+      // Signed out meanwhile: the new tokens are dropped, not written back.
+      if (!current) return { kind: 'gone' };
+      // A new sign-in, or another window's refresh (refresh tokens rotate): use that record instead.
+      if (current.expired || !sameTokens(current.tokens, tokens)) return { kind: 'retry' };
+      if (next) {
+        await this.write(key, { ...current, tokens: next });
+        return { kind: 'token', token: next.accessToken };
       }
-      await this.secrets.store(
-        McpOAuthTokens.keyOf(server),
-        JSON.stringify({ ...stored, expired: true }),
-      );
-      this.changed(server);
-      throw new NeedsSignInError('sign-in expired');
+      await this.write(key, { ...current, expired: true });
+      return { kind: 'expired' };
+    });
+    switch (outcome.kind) {
+      case 'token':
+        return outcome.token;
+      case 'retry':
+        return this.accessToken(server);
+      case 'gone':
+        throw new NeedsSignInError('needs sign-in');
+      case 'expired':
+        this.changed(server);
+        throw new NeedsSignInError('sign-in expired');
     }
   }
 }

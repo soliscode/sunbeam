@@ -23,23 +23,54 @@ export interface BridgeOptions {
   fetch?: typeof fetch;
 }
 
+/** The JSON-RPC message of one SSE event (its `data:` lines, joined), or undefined (no data, not JSON). */
+function sseEvent(event: string): unknown {
+  const data = event
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith('data:'))
+    .map((l) => l.slice(5).replace(/^ /, ''))
+    .join('\n');
+  if (!data) return undefined;
+  try {
+    return JSON.parse(data) as unknown;
+  } catch {
+    return undefined; // Not JSON (e.g. a priming event); skip.
+  }
+}
+
 /** JSON-RPC messages in an SSE body: the `data:` lines of each event, joined. */
 export function sseMessages(body: string): unknown[] {
-  const out: unknown[] = [];
-  for (const event of body.split(/\r?\n\r?\n/)) {
-    const data = event
-      .split(/\r?\n/)
-      .filter((l) => l.startsWith('data:'))
-      .map((l) => l.slice(5).replace(/^ /, ''))
-      .join('\n');
-    if (!data) continue;
-    try {
-      out.push(JSON.parse(data));
-    } catch {
-      // Not JSON (e.g. a priming event); skip.
+  return body
+    .split(/\r?\n\r?\n/)
+    .map(sseEvent)
+    .filter((m) => m !== undefined);
+}
+
+/**
+ * The JSON-RPC messages of an SSE stream as each event arrives (#388 review): a server may keep the stream open, or
+ * wait on it for the client's reply, so nothing may wait for the stream to end.
+ */
+async function* sseStream(body: ReadableStream<Uint8Array>): AsyncGenerator {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      for (let end = buffer.search(/\r?\n\r?\n/); end >= 0; end = buffer.search(/\r?\n\r?\n/)) {
+        const event = buffer.slice(0, end);
+        buffer = buffer.slice(end).replace(/^\r?\n\r?\n/, '');
+        const message = sseEvent(event);
+        if (message !== undefined) yield message;
+      }
+      if (done) break;
     }
+    const last = sseEvent(buffer);
+    if (last !== undefined) yield last;
+  } finally {
+    reader.releaseLock();
   }
-  return out;
 }
 
 /** The `_meta` key a 2026-07-28 (modern) request names its protocol version under. */
@@ -134,6 +165,11 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
     const message = parsed as Json;
     const id = message['id'];
     const isRequest = id !== undefined && typeof message['method'] === 'string';
+    // A new `initialize` starts a new MCP session: the old session ID must not go with it.
+    if (message['method'] === 'initialize') sessionId = undefined;
+    // Whether the request's reply was written: a stream that breaks after it needs no error reply.
+    // (Set inside `emit`; the cast keeps TypeScript from narrowing it to `false` here.)
+    let answered = false as boolean;
     try {
       const res = await doFetch(o.url, {
         method: 'POST',
@@ -146,18 +182,11 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
         },
         body: line,
       });
-      sessionId = res.headers.get('mcp-session-id') ?? sessionId;
+      // 404: the server ended the session (Streamable HTTP); the next `initialize` starts without it.
+      if (res.status === 404) sessionId = undefined;
+      else sessionId = res.headers.get('mcp-session-id') ?? sessionId;
       const type = res.headers.get('content-type') ?? '';
-      const text = await res.text();
-      let replies: unknown[] = [];
-      if (type.includes('text/event-stream')) replies = sseMessages(text);
-      else if (type.includes('application/json') && text) {
-        const parsed = JSON.parse(text) as unknown;
-        replies = Array.isArray(parsed) ? parsed : [parsed];
-      }
-      if (!replies.length && isRequest && !res.ok)
-        replies = [errorReply(id, `Sunbeam MCP: HTTP ${res.status} ${text.slice(0, 200)}`.trim())];
-      for (const r of replies) {
+      const emit = (r: unknown) => {
         // #388: the relay answers a refusal with `id: null` (it does not parse requests); give it the request's id.
         const reply = asObject(r);
         if (isRequest && reply?.['id'] === null && reply['error'] !== undefined) reply['id'] = id;
@@ -166,9 +195,25 @@ export async function runBridge(o: BridgeOptions): Promise<void> {
           if (typeof v === 'string') protocolVersion = v;
         }
         o.write(JSON.stringify(r));
+        if (reply && reply['id'] === id && ('result' in reply || 'error' in reply)) answered = true;
+      };
+      let text = '';
+      if (type.includes('text/event-stream') && res.body) {
+        for await (const r of sseStream(res.body)) emit(r);
+      } else {
+        text = await res.text();
+        let replies: unknown[] = [];
+        if (type.includes('text/event-stream')) replies = sseMessages(text);
+        else if (type.includes('application/json') && text) {
+          const parsed = JSON.parse(text) as unknown;
+          replies = Array.isArray(parsed) ? parsed : [parsed];
+        }
+        for (const r of replies) emit(r);
       }
+      if (!answered && isRequest && !res.ok)
+        emit(errorReply(id, `Sunbeam MCP: HTTP ${res.status} ${text.slice(0, 200)}`.trim()));
     } catch (err) {
-      if (isRequest)
+      if (isRequest && !answered)
         o.write(JSON.stringify(errorReply(id, `Sunbeam MCP unreachable: ${String(err)}`)));
     }
   };

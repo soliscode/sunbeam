@@ -26,17 +26,23 @@ export type OAuthFetch = (
     headers: Record<string, string>;
     body?: string;
     signal: AbortSignal;
+    /** Always `'error'`: a redirect must not carry a code, verifier or token to another URL. */
+    redirect: 'error';
   },
-) => Promise<{
+) => Promise<OAuthResponse>;
+
+/** The part of a fetch Response this module reads; `body` is streamed (and size-limited) when present. */
+export interface OAuthResponse {
   status: number;
   headers: { get(name: string): string | null };
+  body?: ReadableStream<Uint8Array> | null;
   text(): Promise<string>;
-}>;
+}
 
 /** How long one discovery, exchange, refresh or revocation request may take. */
 const REQUEST_TIMEOUT_MS = 15_000;
-/** Largest metadata or token response read. */
-const MAX_RESPONSE_CHARS = 256 * 1024;
+/** Largest metadata or token response read, in bytes. */
+const MAX_RESPONSE_BYTES = 256 * 1024;
 
 /** What a sign-in needs to know about a server, found by `discover`. */
 export interface OAuthServerInfo {
@@ -91,34 +97,77 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
-/** An https URL, or http on a loopback host (local test servers). */
-function safeEndpoint(raw: unknown, what: string): string {
+/** The URL when it is https, or http on a loopback host (local test servers); else undefined. */
+export function secureUrl(raw: unknown): URL | undefined {
   const value = str(raw);
   let url: URL | undefined;
   try {
     url = value ? new URL(value) : undefined;
   } catch {
-    url = undefined;
+    return undefined;
   }
   const loopback = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (!url || !(url.protocol === 'https:' || (url.protocol === 'http:' && loopback)))
-    throw new OAuthError(`The server's ${what} is missing or not an https URL.`);
+  return url && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback))
+    ? url
+    : undefined;
+}
+
+/** An https URL, or http on a loopback host (local test servers). */
+function safeEndpoint(raw: unknown, what: string): string {
+  const url = secureUrl(raw);
+  if (!url) throw new OAuthError(`The server's ${what} is missing or not an https URL.`);
   return url.toString();
+}
+
+/**
+ * Reads a response body up to `max` bytes; the rest is cancelled and left out (a body that large is not metadata, a
+ * token answer or an error message worth reading).
+ */
+export async function readLimited(res: OAuthResponse, max: number): Promise<string> {
+  if (!res.body) return (await res.text()).slice(0, max);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const room = max - size;
+    size += value.byteLength;
+    text += decoder.decode(value.byteLength > room ? value.subarray(0, room) : value, {
+      stream: true,
+    });
+    if (size >= max) {
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+  }
+  return text + decoder.decode();
 }
 
 async function request(
   fetchFn: OAuthFetch,
   url: string,
-  init: { method: 'GET' | 'POST'; headers?: Record<string, string>; body?: string },
+  init: {
+    method: 'GET' | 'POST';
+    headers?: Record<string, string>;
+    body?: string;
+    /** false: only the status and headers matter; the body is cancelled unread. */
+    readBody?: boolean;
+  },
 ): Promise<{ status: number; headers: { get(name: string): string | null }; text: string }> {
-  let res: Awaited<ReturnType<OAuthFetch>>;
   try {
-    res = await fetchFn(url, {
+    const res = await fetchFn(url, {
       method: init.method,
       headers: { accept: 'application/json', ...init.headers },
       ...(init.body !== undefined ? { body: init.body } : {}),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      redirect: 'error',
     });
+    let text = '';
+    if (init.readBody === false) await res.body?.cancel().catch(() => undefined);
+    else text = await readLimited(res, MAX_RESPONSE_BYTES);
+    return { status: res.status, headers: res.headers, text };
   } catch (err) {
     const timedOut = err instanceof Error && err.name === 'TimeoutError';
     throw new OAuthError(
@@ -127,8 +176,6 @@ async function request(
         : `Could not reach ${new URL(url).host}.`,
     );
   }
-  const text = (await res.text()).slice(0, MAX_RESPONSE_CHARS);
-  return { status: res.status, headers: res.headers, text };
 }
 
 function json(text: string): unknown {
@@ -154,13 +201,32 @@ export function resourceMetadataUrl(wwwAuthenticate: string | null): string | un
   return /resource_metadata="([^"]+)"/i.exec(wwwAuthenticate ?? '')?.[1];
 }
 
-/** RFC 8414 / RFC 9728 well-known URLs: the suffix goes between the host and the path. */
-function wellKnown(base: string, suffix: string): string[] {
+/**
+ * Well-known URLs: RFC 8414 / RFC 9728 put the suffix between the host and the path; OpenID Connect Discovery
+ * (`appended`) puts it after the path. The host root comes last.
+ */
+function wellKnown(base: string, suffix: string, appended = false): string[] {
   const url = new URL(base);
   const path = url.pathname.replace(/\/$/, '');
   const urls = [`${url.origin}/.well-known/${suffix}${path}`];
+  if (path && appended) urls.push(`${url.origin}${path}/.well-known/${suffix}`);
   if (path) urls.push(`${url.origin}/.well-known/${suffix}`);
   return urls;
+}
+
+/** Without a trailing slash, for comparing issuers and resources. */
+const trimSlash = (u: string): string => u.replace(/\/+$/, '');
+
+/**
+ * Whether the protected resource `resource` covers the MCP server URL (RFC 9728 §3.3, §7.3): same origin, and the
+ * server's path is the resource's path or below it. Stops another host from claiming a resource it does not serve.
+ */
+function covers(resource: string, serverUrl: URL): boolean {
+  const r = secureUrl(resource);
+  if (r?.origin !== serverUrl.origin) return false;
+  const base = trimSlash(r.pathname);
+  const path = serverUrl.pathname;
+  return !base || path === base || path.startsWith(`${base}/`);
 }
 
 /**
@@ -168,7 +234,13 @@ function wellKnown(base: string, suffix: string): string[] {
  * resource metadata, then the authorization server metadata. Throws an `OAuthError` saying what is missing.
  */
 export async function discover(serverUrl: string, fetchFn: OAuthFetch): Promise<OAuthServerInfo> {
+  const server = secureUrl(serverUrl);
+  if (!server)
+    throw new OAuthError(
+      'The MCP server URL must be an https URL (or http on localhost) to sign in: a token sent over http can be read on the way.',
+    );
   const probe = await request(fetchFn, serverUrl, {
+    readBody: false,
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({
@@ -202,16 +274,26 @@ export async function discover(serverUrl: string, fetchFn: OAuthFetch): Promise<
       `${new URL(serverUrl).host} has no OAuth resource metadata naming an authorization server.`,
     );
   const resource = str(resourceMeta['resource']) ?? serverUrl;
+  if (!covers(resource, server))
+    throw new OAuthError(
+      `${server.host} claims to be the protected resource ${resource}, which it is not; not signing in.`,
+    );
   let asMeta: Record<string, unknown> | undefined;
   for (const url of [
     ...wellKnown(safeEndpoint(issuer, 'authorization server'), 'oauth-authorization-server'),
-    ...wellKnown(issuer, 'openid-configuration'),
+    ...wellKnown(issuer, 'openid-configuration', true),
   ]) {
-    asMeta = await getJson(fetchFn, url);
-    if (asMeta) break;
+    const meta = await getJson(fetchFn, url);
+    // RFC 8414 §3.3: metadata naming another issuer is not this server's (a shared host, another tenant).
+    if (meta && trimSlash(str(meta['issuer']) ?? '') === trimSlash(issuer)) {
+      asMeta = meta;
+      break;
+    }
   }
   if (!asMeta)
-    throw new OAuthError(`No authorization server metadata found at ${new URL(issuer).host}.`);
+    throw new OAuthError(
+      `No authorization server metadata for the issuer ${issuer} found at ${new URL(issuer).host}.`,
+    );
   const methods = asMeta['code_challenge_methods_supported'];
   if (Array.isArray(methods) && !methods.includes('S256'))
     throw new OAuthError(
@@ -222,7 +304,10 @@ export async function discover(serverUrl: string, fetchFn: OAuthFetch): Promise<
     issuer,
     authorizationEndpoint: safeEndpoint(asMeta['authorization_endpoint'], 'authorization endpoint'),
     tokenEndpoint: safeEndpoint(asMeta['token_endpoint'], 'token endpoint'),
-    ...(asMeta['revocation_endpoint'] !== undefined
+    // Optional: absent, null and "" all mean none.
+    ...(asMeta['revocation_endpoint'] !== undefined &&
+    asMeta['revocation_endpoint'] !== null &&
+    asMeta['revocation_endpoint'] !== ''
       ? { revocationEndpoint: safeEndpoint(asMeta['revocation_endpoint'], 'revocation endpoint') }
       : {}),
   };

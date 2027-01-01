@@ -20,6 +20,7 @@ import {
   OAuthError,
   type OAuthFetch,
   pkcePair,
+  readLimited,
 } from './oauthClient';
 
 /** The fixed sign-in port (#388, user decision): not VS Code's own 33418, below the ephemeral port ranges. */
@@ -37,6 +38,12 @@ export interface SignInDeps {
   openBrowser(url: string): PromiseLike<boolean>;
   /** Progress text for the user. */
   report?(message: string): void;
+  /**
+   * Makes the callback reachable from the user's browser and returns the URL it is reachable at
+   * (`vscode.env.asExternalUri` in a remote window: SSH, containers). The sign-in goes on only when that is the
+   * registered Redirect URL itself.
+   */
+  exposeCallback?(redirectUri: string): PromiseLike<string>;
   /** Port to listen on (tests: 0 for any free port). */
   port?: number;
   timeoutMs?: number;
@@ -76,23 +83,29 @@ async function listen(
         resolve(s);
       });
     });
+  const busy = (p: number) =>
+    new OAuthError(
+      `Port ${p} is in use by another program, so the sign-in cannot receive the browser's answer. ` +
+        'Close the other program (or another sign-in) and try again.',
+    );
   let first: http.Server;
   try {
     first = await start('127.0.0.1', port);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE')
-      throw new OAuthError(
-        `Port ${port} is in use by another program, so the sign-in cannot receive the browser's answer. ` +
-          'Close the other program (or another sign-in) and try again.',
-      );
+    if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') throw busy(port);
     throw err;
   }
   servers.push(first);
   const actual = (first.address() as { port: number }).port;
   try {
     servers.push(await start('::1', actual));
-  } catch {
-    // No IPv6 loopback: browsers fall back to 127.0.0.1.
+  } catch (err) {
+    // Only a missing IPv6 loopback is fine (browsers fall back to 127.0.0.1). Another program on [::1] would get
+    // the browser's answer, code and all.
+    if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      first.close();
+      throw busy(actual);
+    }
   }
   return {
     port: actual,
@@ -147,7 +160,13 @@ function awaitCallback(
     cancel.addEventListener('abort', onAbort);
     let redirectUri = '';
     listen(port, (req, res) => {
-      const url = new URL(req.url ?? '/', 'http://localhost');
+      let url: URL;
+      try {
+        url = new URL(req.url ?? '/', 'http://localhost');
+      } catch {
+        res.writeHead(400).end();
+        return;
+      }
       if (req.method !== 'GET' || url.pathname !== '/callback') {
         res.writeHead(404).end();
         return;
@@ -222,9 +241,10 @@ export async function checkServer(
   url: string,
   token: string,
 ): Promise<string | undefined> {
-  let res: Awaited<ReturnType<OAuthFetch>>;
+  let status: number;
+  let text = '';
   try {
-    res = await fetchFn(url, {
+    const res = await fetchFn(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -242,12 +262,15 @@ export async function checkServer(
         },
       }),
       signal: AbortSignal.timeout(15_000),
+      redirect: 'error',
     });
+    status = res.status;
+    if (status === 200) await res.body?.cancel().catch(() => undefined);
+    else text = await readLimited(res, 4096);
   } catch {
     return `Could not reach ${new URL(url).host} to check the sign-in.`;
   }
-  if (res.status === 200) return undefined;
-  const text = (await res.text()).slice(0, 4096);
+  if (status === 200) return undefined;
   let message: string | undefined;
   try {
     const body = JSON.parse(text) as { error?: { message?: unknown } };
@@ -255,7 +278,7 @@ export async function checkServer(
   } catch {
     // Not JSON.
   }
-  return `${new URL(url).host} refused the new sign-in (HTTP ${res.status})${message ? `: ${message}` : '.'}`;
+  return `${new URL(url).host} refused the new sign-in (HTTP ${status})${message ? `: ${message}` : '.'}`;
 }
 
 /**
@@ -278,6 +301,19 @@ export async function signIn(
     deps.timeoutMs ?? SIGN_IN_TIMEOUT_MS,
     cancel,
     async (redirect) => {
+      if (deps.exposeCallback) {
+        // A remote window listens on the remote machine: the browser reaches it only through a forwarded port, and
+        // only the registered Redirect URL (this exact port) is accepted by the authorization server.
+        const reachable = new URL(await deps.exposeCallback(redirect));
+        const expected = new URL(redirect);
+        const local = ['localhost', '127.0.0.1'].includes(reachable.hostname);
+        if (!local || reachable.protocol !== 'http:' || reachable.port !== expected.port)
+          throw new OAuthError(
+            `This window runs on a remote machine, and VS Code could only make the sign-in reachable at ` +
+              `${reachable.origin}, not at ${expected.origin} as registered in your app. Free port ` +
+              `${expected.port} on this computer and try again, or sign in from a local window.`,
+          );
+      }
       const url = authorizeUrl(info, {
         clientId: server.clientId,
         scopes: server.scopes,
