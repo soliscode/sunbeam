@@ -79,11 +79,30 @@ export class VscodeMcpSignIn implements vscode.Disposable {
           token.onCancellationRequested(() => {
             abort.abort();
           });
+          const trace = (message: string) => {
+            this.logger.info(`MCP server "${server.name}": sign-in: ${message}`);
+          };
+          // Each request of the sign-in in the log (method, URL without query, status, time; never bodies).
+          const traced: OAuthFetch = async (url, init) => {
+            const u = new URL(url);
+            const what = `${init.method} ${u.origin}${u.pathname}`;
+            const started = Date.now();
+            trace(`${what} …`);
+            try {
+              const res = await fetchFn(url, init);
+              trace(`${what} → HTTP ${res.status} (${Date.now() - started} ms)`);
+              return res;
+            } catch (err) {
+              trace(`${what} → failed after ${Date.now() - started} ms: ${errorMessage(err)}`);
+              throw err;
+            }
+          };
           return signIn(
             server,
             {
               tokens: this.tokens,
-              fetchFn,
+              fetchFn: traced,
+              trace,
               openBrowser: (url) =>
                 this.testHooks.openBrowser?.(url) ??
                 vscode.env.openExternal(vscode.Uri.parse(url, true)),
@@ -97,6 +116,7 @@ export class VscodeMcpSignIn implements vscode.Disposable {
                 : {}),
               report: (message) => {
                 progress.report({ message });
+                trace(message);
               },
             },
             abort.signal,

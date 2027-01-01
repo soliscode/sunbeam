@@ -124,6 +124,30 @@ function safeEndpoint(raw: unknown, what: string): string {
 }
 
 /**
+ * Runs `run` with a signal that aborts after `ms`, and rejects with a `TimeoutError` at that moment even when `run`
+ * ignores the signal: a fetch patched by the host (proxy lookup) has been seen to hang past its own abort (#388).
+ */
+export async function withDeadline<T>(
+  ms: number,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new DOMException(`No answer within ${ms} ms.`, 'TimeoutError');
+      abort.abort(err);
+      reject(err);
+    }, ms);
+  });
+  try {
+    return await Promise.race([run(abort.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Reads a response body up to `max` bytes; the rest is cancelled and left out (a body that large is not metadata, a
  * token answer or an error message worth reading).
  */
@@ -161,17 +185,19 @@ async function request(
   },
 ): Promise<{ status: number; headers: { get(name: string): string | null }; text: string }> {
   try {
-    const res = await fetchFn(url, {
-      method: init.method,
-      headers: { accept: 'application/json', ...init.headers },
-      ...(init.body !== undefined ? { body: init.body } : {}),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      redirect: init.method === 'GET' ? 'manual' : 'error',
+    return await withDeadline(REQUEST_TIMEOUT_MS, async (signal) => {
+      const res = await fetchFn(url, {
+        method: init.method,
+        headers: { accept: 'application/json', ...init.headers },
+        ...(init.body !== undefined ? { body: init.body } : {}),
+        signal,
+        redirect: init.method === 'GET' ? 'manual' : 'error',
+      });
+      let text = '';
+      if (init.readBody === false) await res.body?.cancel().catch(() => undefined);
+      else text = await readLimited(res, MAX_RESPONSE_BYTES);
+      return { status: res.status, headers: res.headers, text };
     });
-    let text = '';
-    if (init.readBody === false) await res.body?.cancel().catch(() => undefined);
-    else text = await readLimited(res, MAX_RESPONSE_BYTES);
-    return { status: res.status, headers: res.headers, text };
   } catch (err) {
     const timedOut = err instanceof Error && err.name === 'TimeoutError';
     throw new OAuthError(

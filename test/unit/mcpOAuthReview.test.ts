@@ -22,6 +22,7 @@ import {
   type OAuthResponse,
   type OAuthServerInfo,
   readLimited,
+  withDeadline,
 } from '../../src/mcp/oauth/oauthClient';
 import { createOAuthRelay, type RelayFetch } from '../../src/mcp/oauth/oauthRelay';
 import { signIn } from '../../src/mcp/oauth/signIn';
@@ -868,5 +869,27 @@ suite('MCP OAuth sign-in (#388 second review): fixes of the fixes', () => {
       /runs on a remote machine/,
     );
     assert.equal(opened, 0);
+  });
+});
+
+suite('MCP OAuth sign-in (#388 Slack check): request deadline', () => {
+  test('a fetch that ignores its abort signal still ends at the deadline', async () => {
+    let aborted = false;
+    const started = Date.now();
+    await assert.rejects(
+      withDeadline(50, (signal) => {
+        signal.addEventListener('abort', () => {
+          aborted = true;
+        });
+        return new Promise<never>(() => undefined);
+      }),
+      (err: unknown) => err instanceof Error && err.name === 'TimeoutError',
+    );
+    assert.ok(aborted, 'the signal is aborted too');
+    assert.ok(Date.now() - started < 1000);
+  });
+
+  test('an answer before the deadline is returned and clears the timer', async () => {
+    assert.equal(await withDeadline(10_000, () => Promise.resolve('ok')), 'ok');
   });
 });

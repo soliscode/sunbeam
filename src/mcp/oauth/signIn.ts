@@ -21,6 +21,7 @@ import {
   type OAuthFetch,
   pkcePair,
   readLimited,
+  withDeadline,
 } from './oauthClient';
 
 /** The fixed sign-in port (#388, user decision): not VS Code's own 33418, below the ephemeral port ranges. */
@@ -38,6 +39,8 @@ export interface SignInDeps {
   openBrowser(url: string): PromiseLike<boolean>;
   /** Progress text for the user. */
   report?(message: string): void;
+  /** Steps for the log (no secrets): where a sign-in that seems stuck got to. */
+  trace?(message: string): void;
   /**
    * Makes the callback reachable from the user's browser and returns the URL it is reachable at
    * (`vscode.env.asExternalUri` in a remote window: SSH, containers). The sign-in goes on only when that is the
@@ -243,31 +246,32 @@ export async function checkServer(
   token: string,
 ): Promise<string | undefined> {
   let status: number;
-  let text = '';
+  let text: string;
   try {
-    const res = await fetchFn(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-06-18',
-          capabilities: {},
-          clientInfo: { name: 'sunbeam', version: '0' },
+    [status, text] = await withDeadline(15_000, async (signal) => {
+      const res = await fetchFn(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: `Bearer ${token}`,
         },
-      }),
-      signal: AbortSignal.timeout(15_000),
-      redirect: 'error',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'sunbeam', version: '0' },
+          },
+        }),
+        signal,
+        redirect: 'error',
+      });
+      if (res.status === 200) await res.body?.cancel().catch(() => undefined);
+      return [res.status, res.status === 200 ? '' : await readLimited(res, 4096)] as const;
     });
-    status = res.status;
-    if (status === 200) await res.body?.cancel().catch(() => undefined);
-    else text = await readLimited(res, 4096);
   } catch {
     return `Could not reach ${new URL(url).host} to check the sign-in.`;
   }
@@ -293,6 +297,7 @@ export async function signIn(
 ): Promise<SignInResult> {
   deps.report?.('Finding the sign-in page…');
   const info = await discover(server.url, deps.fetchFn);
+  deps.trace?.(`authorization server ${info.issuer}; waiting for the browser's answer`);
   if (cancel.aborted) throw new SignInCancelledError();
   const { verifier, challenge } = pkcePair();
   const state = newState();
@@ -330,6 +335,7 @@ export async function signIn(
         challenge,
         state,
       });
+      deps.trace?.(`listening on ${redirect}`);
       deps.report?.('Waiting for the sign-in in your browser…');
       if (!(await deps.openBrowser(url))) throw new OAuthError('Could not open the browser.');
     },

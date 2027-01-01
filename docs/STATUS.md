@@ -974,6 +974,13 @@ Branch: `feat/388-mcp-oauth-signin`. Requirements and the spike results are reco
     (`http:host` counts). `set_mcp_server` refuses a plain http URL for a server that keeps its sign-in.
 - `npm run check:full` passes after the second review: 1161 unit and 293 integration tests, coverage 91.38%
   lines and 87.13% branches, packaging gate passes.
+- **Real Slack check (2027-01-01, by hand):** with the branch's VSIX installed, Sign In on `mcp.slack.com` (a new
+  internal Slack app, PKCE on, MCP toggled on in the Agents section, redirect `http://localhost:29170/callback`)
+  completes, and a session posts to Slack through the relay. In the Extension Development Host every `fetch` and
+  `https` request hung (example.com too; a raw TLS socket answered in 143 ms), so the stuck part was VS Code's proxy
+  layer in that host, not Sunbeam; a separate test VS Code did not show it. Since a hung `fetch` also ignored its
+  abort signal, each sign-in request now has a hard 15 s deadline (`withDeadline`), and the sign-in logs each
+  request (method, URL without query, status, time; never bodies).
 
 ## #395 — Decision record: monorepo layout, release and versioning model (roadmap 0.1) ✅
 
