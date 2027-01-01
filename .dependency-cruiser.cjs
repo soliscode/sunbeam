@@ -77,7 +77,8 @@ module.exports = {
       severity: 'error',
       comment: 'Production code must not depend on test code.',
       from: { path: '^src/' },
-      to: { path: '^test/' },
+      // The extension's own tests, and the mock agent at the repository root.
+      to: { path: '^(\\.\\./\\.\\./)?test/' },
     },
     {
       name: 'not-to-dev-dep',
