@@ -903,11 +903,42 @@ Branch: `docs/397-protocol-spec`. Third task of epic E0 (#390, roadmap #318). Ad
 - **Decided in the spec (small choices, §14):** ACP v2 shapes for every reused type, v1 agents mapped up by the core;
   `namespace/verb` requests and one `events` notification with dotted event types; one `seq` per run for all events,
   transcript events only to subscribers; the snapshot in the `hello` result; event retention of at least 10,000
-  events and 10 minutes; the CLI's key uses the repository's main working tree, so CLI sessions in linked worktrees
-  show in the repository's window; returned prompts are claimed by one client; `ide` clients push their open
-  documents (answers record 0002's follow-up for 4.6); host restarts with running turns are confirmed through a
-  `restart` interaction; scopes per method follow record 0002 §8, with `admin` for worktree removal, logs and
-  restarts, for 0.4 to confirm.
+  events and 10 minutes; returned prompts are claimed by one client; `ide` clients push their open documents (answers
+  record 0002's follow-up for 4.6); host restarts are confirmed through a `restart` interaction; scopes per method
+  follow record 0002 §8, with `admin` for worktree removal, logs and restarts, for 0.4 to confirm.
+- **Review committee fixes** (Claude, Antigravity and Codex reviewers; 30 findings):
+  - **Security:** a client without `read` gets no snapshot or events. A reused `clientId` replaces a connection only
+    for the same authenticated client and carries nothing over (`ClientIdInUse` otherwise). `session/reset`,
+    `session/duplicate` and `prompts/run` are checked like `session/create` on the settings they start with, and
+    Remote Control and a `firstPrompt` settings command need `approve`.
+  - **No lost or doubled work:**
+    - An IDE write that times out is never redone on disk, and disk writes wait until every eligible `ide` client has
+      said `notOpen`; the open-documents list is only a routing hint.
+    - IDE tools have per-tool timeouts only.
+    - `queue/claim` and `queue/take` hand prompts over in two steps (`handoffId`, `queue/ack`), and the handoff
+      survives a disconnect.
+    - A prompt's acceptance is saved before it is sent (`sending.stage = 'accepted'`). A handed-back `promptId` is
+      reused only for an unchanged resend; an edited resend gets a new ID.
+    - `requestId` makes `session/create`, `session/duplicate`, `session/reset`, `session/import` and `prompts/run`
+      safe to retry.
+    - A restart asks first unless the host is idle as record 0002 §4 defines it (no turns, pending interactions or
+      queued prompts), and `ServerState.restart` covers plain restarts.
+  - **Shapes:**
+    - Host-minted `sessionId`, with the agent's ID as `acpSessionId`.
+    - Blobs for binary data over 64 KiB, and 4 MiB byte budgets on file reads, patches, transcript pages (long strings
+      cut, read with `transcript/text`) and terminal output (absolute UTF-8 byte offsets).
+    - Transcript insert (`afterItemId`) and `transcript.removed`.
+    - The v2 permission `subject`; sign-in with `harnessId`, and terminal sign-in run by an `ide` client with
+      `terminalAuth`.
+    - v1→v2 conversions for diffs, sign-in methods and commands.
+    - `temporary/cancel` by `runId`; `worktree/remove` with `force` and `WorktreeDirty`; `harness/probe` for the New
+      Session form; an `applied` disposition for settings commands.
+    - `session/markViewed` only moves forward; `SessionSummary.start` holds the saved start settings.
+  - **Protocol details:** `sync/snapshot` drops only state events; WebSocket framing per message, with a `ping`
+    request for liveness; `minProtocolVersion` in `hello`; Sunbeam error codes moved to −33000 to −33999, clear of
+    `vscode-jsonrpc`'s codes; the ACP types come from the SDK's public exports; `agent` diffs use the merge-base.
+  - **CLI workspace key:** back to the recorded decision, `git rev-parse --show-toplevel`. The first draft's "main
+    working tree" broke in submodules and bare repositories and departed from the decision on #397.
 
 ## #396 — Decision record: headless core with embedded and server hosts (roadmap 0.2) ✅
 
