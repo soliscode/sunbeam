@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { closeRepositories } from '../support/gitClose';
 import { type AttentionNotification } from '../../src/attention/AttentionService';
 import { type SunbeamApi } from '../../src/extension';
-import { RECORDS_KEY } from '@soliscode/sunbeam-core/model/persistence';
+import { RECORDS_KEY } from '../../src/persistence/RecordPersistence';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { type PickItem } from '../../src/views/sessionPresentation';
 import { defaultViewState, VIEW_STATE_KEY } from '../../src/views/sessionFilters';

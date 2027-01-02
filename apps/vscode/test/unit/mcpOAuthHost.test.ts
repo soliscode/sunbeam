@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { runBridge } from '../../src/mcp/bridge/stdioBridge';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
-import { McpOAuthTokens, type SecretStore } from '../../src/mcp/oauth/McpOAuthTokens';
+import { McpOAuthTokens, type TokenSecrets } from '../../src/mcp/oauth/McpOAuthTokens';
 import { OAuthMcpHost } from '../../src/mcp/oauth/OAuthMcpHost';
 import { type OAuthServerInfo } from '../../src/mcp/oauth/oauthClient';
 import { type RelayFetch } from '../../src/mcp/oauth/oauthRelay';
@@ -30,7 +30,7 @@ const INFO: OAuthServerInfo = {
   tokenEndpoint: 'https://auth.example.com/t',
 };
 
-function secrets(): SecretStore {
+function secrets(): TokenSecrets {
   const kv = new Map<string, string>();
   return {
     get: (k) => Promise.resolve(kv.get(k)),

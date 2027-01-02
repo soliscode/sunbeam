@@ -16,12 +16,9 @@ import {
   modelLabel,
 } from '@soliscode/sunbeam-core/model/config';
 import { ModifiedFilesTracker } from '@soliscode/sunbeam-core/model/ModifiedFilesTracker';
-import {
-  cacheSnapshot,
-  RECORDS_KEY,
-  RecordPersistence,
-  TranscriptCache,
-} from '@soliscode/sunbeam-core/model/persistence';
+import { cacheSnapshot } from '@soliscode/sunbeam-core/model/persistence';
+import { RECORDS_KEY, RecordPersistence } from '../../src/persistence/RecordPersistence';
+import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import {
   emptySessionData,
   type ModifiedFile,

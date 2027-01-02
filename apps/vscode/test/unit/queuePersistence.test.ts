@@ -8,12 +8,11 @@ import {
   imagesNotSavedNotice,
   MAYBE_SENT_NOTICE,
   parseSavedQueues,
-  QUEUED_PROMPTS_KEY,
-  QueuePersistence,
   restoreNotices,
   savedPrompts,
   showsTurn,
 } from '@soliscode/sunbeam-core/model/queuePersistence';
+import { QUEUED_PROMPTS_KEY, QueuePersistence } from '../../src/persistence/QueuePersistence';
 import type { Logger } from '@soliscode/sunbeam-core/util/logger';
 import { emptySessionData, type SessionLive } from '@soliscode/sunbeam-core/model/types';
 
@@ -35,6 +34,11 @@ function session(extra: Partial<SessionLive> = {}): SessionLive {
     queuedPrompts: [],
     ...extra,
   };
+}
+
+/** Saves what `node` would give back, as `SessionService` does. */
+function save(queues: QueuePersistence, node: SessionLive): void {
+  queues.save(node.record.id, savedPrompts(node));
 }
 
 const image = (name: string) => ({
@@ -116,11 +120,11 @@ suite('Queued prompts saved across reloads (#316)', () => {
         warn: (m) => warnings.push(m),
       },
     );
-    queues.save(session({ queuedPrompts: [{ id: 'q', text: 'secret', attachments: [] }] }));
+    save(queues, session({ queuedPrompts: [{ id: 'q', text: 'secret', attachments: [] }] }));
     assert.equal(await queues.flush(), false, '#369: flush says the write failed');
     assert.deepEqual(warnings, ['Could not save queued prompts: disk full']);
     fail = false;
-    queues.save(session({ queuedPrompts: [{ id: 'q', text: 'later', attachments: [] }] }));
+    save(queues, session({ queuedPrompts: [{ id: 'q', text: 'later', attachments: [] }] }));
     assert.equal(await queues.flush(), true);
     assert.deepEqual(kv.get(QUEUED_PROMPTS_KEY), { s: [{ text: 'later', attachments: [] }] });
   });
@@ -164,16 +168,16 @@ suite('Queued prompts saved across reloads (#316)', () => {
         return Promise.resolve();
       },
     });
-    queues.save(session());
+    save(queues, session());
     assert.equal(writes.length, 0, 'nothing saved, nothing to remove');
-    queues.save(session({ queuedPrompts: [{ id: 'q', text: 'one', attachments: [] }] }));
+    save(queues, session({ queuedPrompts: [{ id: 'q', text: 'one', attachments: [] }] }));
     await queues.flush();
     assert.deepEqual(kv.get(QUEUED_PROMPTS_KEY), {
       old: [{ text: 'orphan', attachments: [] }],
       s: [{ text: 'one', attachments: [] }],
     });
     queues.prune((id) => id === 's');
-    queues.save(session());
+    save(queues, session());
     await queues.flush();
     assert.deepEqual(kv.get(QUEUED_PROMPTS_KEY), {});
     queues.remove('s');
@@ -215,15 +219,15 @@ suite('Queued prompts saved across reloads (#316)', () => {
     const prompt = { id: 'q', text: 'moving', attachments: [] };
     const node = (id: string, queuedPrompts: (typeof prompt)[]) =>
       session({ record: { ...session().record, id }, queuedPrompts });
-    queues.save(node('old', [prompt]));
+    save(queues, node('old', [prompt]));
     await queues.flush();
     let storeRecord: (value?: unknown) => void = () => undefined;
     const recordStored = new Promise((res) => {
       storeRecord = res;
     });
     queues.after(() => recordStored);
-    queues.save(node('old', []));
-    queues.save(node('new', [prompt]));
+    save(queues, node('old', []));
+    save(queues, node('new', [prompt]));
     await new Promise((res) => setTimeout(res, 10));
     assert.equal(writes.length, 1, 'held until the record is stored');
     storeRecord();
@@ -249,11 +253,11 @@ suite('Queued prompts saved across reloads (#316)', () => {
     let storeFirst: () => void = () => undefined;
     let storeSecond: () => void = () => undefined;
     queues.after(() => new Promise<void>((res) => (storeFirst = res)));
-    queues.save(node('one', [prompt]));
+    save(queues, node('one', [prompt]));
     await new Promise((res) => setTimeout(res, 5));
     // A second replacement while the write waits for the first record.
     queues.after(() => new Promise<void>((res) => (storeSecond = res)));
-    queues.save(node('two', [prompt]));
+    save(queues, node('two', [prompt]));
     storeFirst();
     await new Promise((res) => setTimeout(res, 10));
     assert.equal(writes.length, 0, 'the second record is not stored yet: nothing written');
@@ -279,15 +283,15 @@ suite('Queued prompts saved across reloads (#316)', () => {
     const prompt = { id: 'q', text: 'moving', attachments: [] };
     const node = (id: string, queuedPrompts: (typeof prompt)[]) =>
       session({ record: { ...session().record, id }, queuedPrompts });
-    queues.save(node('old', [prompt]));
+    save(queues, node('old', [prompt]));
     await queues.flush();
     let attempts = 0;
     queues.after(() => {
       attempts++;
       return attempts === 1 ? Promise.reject(new Error('disk full')) : Promise.resolve();
     });
-    queues.save(node('old', []));
-    queues.save(node('new', [prompt]));
+    save(queues, node('old', []));
+    save(queues, node('new', [prompt]));
     assert.equal(await queues.flush(), false, 'not written');
     assert.deepEqual(
       kv.get(QUEUED_PROMPTS_KEY),
@@ -295,7 +299,7 @@ suite('Queued prompts saved across reloads (#316)', () => {
       'the stored queue stays under the session that has a record',
     );
     assert.equal(warnings.length, 1);
-    queues.save(node('new', [prompt, { ...prompt, id: 'r', text: 'next' }]));
+    save(queues, node('new', [prompt, { ...prompt, id: 'r', text: 'next' }]));
     assert.equal(await queues.flush(), true);
     assert.equal(attempts, 2, 'the record was stored again first');
     assert.deepEqual(Object.keys(kv.get(QUEUED_PROMPTS_KEY) as object), ['new']);
@@ -323,10 +327,10 @@ suite('Queued prompts saved across reloads (#316)', () => {
     queues.after(store, 'a'); // the same session again: nothing added
     queues.after(store, 'b');
     assert.equal(attempts, 2, 'one attempt per key');
-    queues.save(node('a'));
+    save(queues, node('a'));
     assert.equal(await queues.flush(), false);
     failing = false;
-    queues.save(node('b'));
+    save(queues, node('b'));
     assert.equal(await queues.flush(), true, 'b failed with a: tried again, not a stale failure');
     assert.deepEqual(Object.keys(kv.get(QUEUED_PROMPTS_KEY) as object).sort(), ['a', 'b']);
   });

@@ -40,11 +40,10 @@ import { LEGACY_MODE_OPTION_ID, recordStartConfig, recordStartMcpServers } from 
 import {
   cacheSnapshot,
   DEFAULT_TRANSCRIPT_CACHE_ITEMS,
-  type RecordPersistence,
-  type TranscriptCache,
+  type SessionPersistence,
 } from './persistence';
 import { type SessionStore } from './SessionStore';
-import { type QueuePersistence, showsTurn } from './queuePersistence';
+import { savedPrompts, showsTurn } from './queuePersistence';
 import { turnActive } from './stateDeriver';
 import { replacementPatches, type SessionOrigin } from './replaceSession';
 import {
@@ -195,10 +194,10 @@ export interface BaseRefSource {
 export interface SessionServiceOptions {
   store: SessionStore;
   connections: ConnectionProvider;
-  records: RecordPersistence;
-  transcripts?: TranscriptCache | undefined;
+  records: SessionPersistence['records'];
+  transcripts?: SessionPersistence['transcripts'] | undefined;
   /** #316: queued prompts saved across window reloads (none in tests that do not need them). */
-  queues?: QueuePersistence | undefined;
+  queues?: SessionPersistence['queues'] | undefined;
   /** Records base branch and start commit at session creation (phase 5 `GitService`). */
   baseRefs?: BaseRefSource | undefined;
   logger: Logger;
@@ -369,7 +368,7 @@ export class SessionService {
         // in between would leave prompts the next start drops as a removed session's.
         // #379 review: one barrier per session while it is waited for, also after a failed attempt.
         if (!records.isStored(id)) queues.after(() => records.flush(), id);
-        queues.save(node);
+        queues.save(id, savedPrompts(node));
       }),
       store.onDidChangeSession((c) => {
         // A replay in progress must not overwrite the cache: if it fails, the cache is shown again.

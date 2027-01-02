@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
-import { McpOAuthTokens, type SecretStore } from '../../src/mcp/oauth/McpOAuthTokens';
+import { McpOAuthTokens, type TokenSecrets } from '../../src/mcp/oauth/McpOAuthTokens';
 import { type OAuthFetch, type OAuthServerInfo } from '../../src/mcp/oauth/oauthClient';
 import { createOAuthRelay, type RelayFetch } from '../../src/mcp/oauth/oauthRelay';
 import { MemoryLogger } from '../support/fakes';
@@ -19,7 +19,7 @@ const INFO: OAuthServerInfo = {
   tokenEndpoint: 'https://auth.example.com/token',
 };
 
-function secrets(): SecretStore {
+function secrets(): TokenSecrets {
   const kv = new Map<string, string>();
   return {
     get: (k) => Promise.resolve(kv.get(k)),

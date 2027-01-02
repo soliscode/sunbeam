@@ -11,6 +11,7 @@
  */
 import * as vscode from 'vscode';
 import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
+import { type SecretStore } from '@soliscode/sunbeam-core/util/secretStore';
 import { McpOAuthTokens, type OAuthServerKey } from './McpOAuthTokens';
 import { type OAuthFetch } from './oauthClient';
 import { signIn, SignInCancelledError } from './signIn';
@@ -28,19 +29,19 @@ export class VscodeMcpSignIn implements vscode.Disposable {
   private readonly running = new Map<string, Promise<boolean>>();
   /** Servers already announced as needing a sign-in (by token key). */
   private readonly announced = new Set<string>();
-  private readonly subscriptions: vscode.Disposable[] = [];
+  private readonly subscriptions: { dispose(): void }[] = [];
   /** Tests: a browser stand-in and a free port instead of `openExternal` and 29170. */
   testHooks: { openBrowser?: (url: string) => Promise<boolean>; port?: number } = {};
 
   constructor(
-    secrets: vscode.SecretStorage,
+    secrets: SecretStore,
     private readonly logger: Logger,
   ) {
     this.tokens = new McpOAuthTokens(secrets, fetchFn);
     this.subscriptions.push(
-      secrets.onDidChange((e) => {
-        if (McpOAuthTokens.owns(e.key))
-          this.tokens.changedElsewhere(e.key).catch((err: unknown) => {
+      secrets.onDidChange((key) => {
+        if (McpOAuthTokens.owns(key))
+          this.tokens.changedElsewhere(key).catch((err: unknown) => {
             this.logger.warn(`MCP sign-in: could not read a changed sign-in: ${errorMessage(err)}`);
           });
       }),

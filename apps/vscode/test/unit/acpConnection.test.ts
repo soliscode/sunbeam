@@ -11,7 +11,8 @@ import {
   AcpConnection,
   type AcpConnectionOptions,
 } from '@soliscode/sunbeam-core/acp/AcpConnection';
-import { mementoAuthStore, rememberingAuthHandler } from '@soliscode/sunbeam-core/acp/authMemory';
+import { rememberingAuthHandler } from '@soliscode/sunbeam-core/acp/authMemory';
+import { mementoAuthStore } from '../../src/persistence/authMethodStore';
 import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import { type TrafficLevel } from '@soliscode/sunbeam-core/acp/trafficFormat';
 import { type SessionUpdateEvent } from '@soliscode/sunbeam-core/acp/types';

@@ -37,7 +37,8 @@ import {
   type TerminalRun,
 } from '../../src/mcp/ide/ideContext';
 import { createSunbeamMcpServer } from '../../src/mcp/ide/ideServer';
-import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { RecordPersistence } from '../../src/persistence/RecordPersistence';
+import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';

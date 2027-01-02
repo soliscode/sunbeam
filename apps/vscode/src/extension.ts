@@ -39,8 +39,8 @@ import { LoopbackMcpServer } from './mcp/LoopbackMcpServer';
 import { OAuthMcpHost } from './mcp/oauth/OAuthMcpHost';
 import { VscodeMcpSignIn } from './mcp/oauth/VscodeMcpSignIn';
 import { VscodeIdeContext } from './mcp/ide/VscodeIdeContext';
-import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
-import { QueuePersistence } from '@soliscode/sunbeam-core/model/queuePersistence';
+import { createVscodePersistence } from './persistence/vscodePersistence';
+import { vscodeSecretStore } from './persistence/vscodeSecretStore';
 import { QuotaTracker } from '@soliscode/sunbeam-core/model/QuotaTracker';
 import {
   type ReconnectOutcome,
@@ -225,12 +225,15 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       store.dispose();
     },
   });
-  const records = new RecordPersistence(context.workspaceState);
-  const queues = new QueuePersistence(context.workspaceState, log);
-  const transcripts = new TranscriptCache(
-    vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'transcripts').fsPath,
-    log,
-  );
+  const persistence = createVscodePersistence({
+    workspaceState: context.workspaceState,
+    globalState,
+    transcriptDir: vscode.Uri.joinPath(
+      context.storageUri ?? context.globalStorageUri,
+      'transcripts',
+    ).fsPath,
+    logger: log,
+  });
   // Requests wait for the chat cards; QuickPicks serve session-less requests and the fallback command.
   const broker = new TrackingBroker(
     store,
@@ -244,10 +247,10 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     logger: log,
     files: new VscodeFileAccess(),
     broker,
-    authHandler: createAuthHandler(globalState, (message) => {
+    authHandler: createAuthHandler(persistence.authMethods, (message) => {
       log.info(message);
     }),
-    probeAuthHandler: createProbeAuthHandler(globalState, (message) => {
+    probeAuthHandler: createProbeAuthHandler(persistence.authMethods, (message) => {
       log.info(message);
     }),
     clientInfo: { name: 'sunbeam', title: 'Sunbeam', version },
@@ -302,7 +305,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     env: { ELECTRON_RUN_AS_NODE: '1' },
   };
   // #388: MCP servers that sign in with OAuth: tokens in SecretStorage, sessions reach them through a relay.
-  const mcpSignIn = new VscodeMcpSignIn(context.secrets, log);
+  const mcpSignIn = new VscodeMcpSignIn(vscodeSecretStore(context.secrets), log);
   const oauthMcp = new OAuthMcpHost({
     tokens: mcpSignIn.tokens,
     loopback,
@@ -378,9 +381,9 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   sessions = new SessionService({
     store,
     connections: manager,
-    records,
-    transcripts,
-    queues,
+    records: persistence.records,
+    transcripts: persistence.transcripts,
+    queues: persistence.queues,
     baseRefs: gitService,
     logger: log,
     cacheItems: () => settings().get<number>('transcript.cacheItems', 500),
@@ -961,7 +964,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       );
     }),
     vscode.commands.registerCommand('sunbeam.forgetAuthMethods', () =>
-      forgetAuthMethods(globalState, (id) => registry.get(id)?.displayName),
+      forgetAuthMethods(persistence.authMethods, (id) => registry.get(id)?.displayName),
     ),
     vscode.commands.registerCommand('sunbeam.refreshRegistry', async () => {
       const result = await registry.refresh(true);
@@ -1026,8 +1029,8 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       const ids = store.topLevel().map((s) => s.id);
       await Promise.all(ids.map((id) => sessionService.close(id).catch(() => undefined)));
       store.flush();
-      await records.flush();
-      await transcripts.flush();
+      await persistence.records.flush();
+      await persistence.transcripts.flush();
       for (const id of ids) store.removeSession(id);
       store.flush();
       const registryRefreshed = options?.resetRegistry ? registry.resetForTests() : undefined;

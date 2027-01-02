@@ -13,19 +13,12 @@ import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import { type TrafficLevel } from '@soliscode/sunbeam-core/acp/trafficFormat';
 import { ErrorThrottle, statusBarText, summarize } from '../../src/attention/attentionModel';
 import { chatItems, chatView } from '../../src/chat/chatPresentation';
-import {
-  cacheSnapshot,
-  RECORDS_KEY,
-  RecordPersistence,
-  TranscriptCache,
-} from '@soliscode/sunbeam-core/model/persistence';
+import { cacheSnapshot } from '@soliscode/sunbeam-core/model/persistence';
+import { RECORDS_KEY, RecordPersistence } from '../../src/persistence/RecordPersistence';
+import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { type InternalEvent } from '@soliscode/sunbeam-core/model/events';
-import {
-  MAYBE_SENT_NOTICE,
-  QUEUED_PROMPTS_KEY,
-  QueuePersistence,
-  restoreNotices,
-} from '@soliscode/sunbeam-core/model/queuePersistence';
+import { MAYBE_SENT_NOTICE, restoreNotices } from '@soliscode/sunbeam-core/model/queuePersistence';
+import { QUEUED_PROMPTS_KEY, QueuePersistence } from '../../src/persistence/QueuePersistence';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';

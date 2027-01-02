@@ -37,7 +37,8 @@ import {
   type ResolveMcpInput,
   type SignInMcpServer,
 } from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
-import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { RecordPersistence } from '../../src/persistence/RecordPersistence';
+import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';

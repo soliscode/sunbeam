@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import {
   McpOAuthTokens,
   NeedsSignInError,
-  type SecretStore,
+  type TokenSecrets,
 } from '../../src/mcp/oauth/McpOAuthTokens';
 import {
   authorizeUrl,
@@ -362,7 +362,7 @@ suite('MCP OAuth sign-in (#388): OAuth client', () => {
   });
 });
 
-function secrets(): SecretStore & { kv: Map<string, string> } {
+function secrets(): TokenSecrets & { kv: Map<string, string> } {
   const kv = new Map<string, string>();
   return {
     kv,

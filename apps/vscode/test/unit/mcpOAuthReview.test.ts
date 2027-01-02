@@ -12,7 +12,7 @@ import { runBridge } from '../../src/mcp/bridge/stdioBridge';
 import {
   McpOAuthTokens,
   NeedsSignInError,
-  type SecretStore,
+  type TokenSecrets,
 } from '../../src/mcp/oauth/McpOAuthTokens';
 import {
   discover,
@@ -94,7 +94,7 @@ function protectedAt(server: string, resource: string, asMeta: Record<string, un
 
 function secrets() {
   const kv = new Map<string, string>();
-  const store: SecretStore = {
+  const store: TokenSecrets = {
     get: (k) => Promise.resolve(kv.get(k)),
     store: (k, v) => {
       kv.set(k, v);
