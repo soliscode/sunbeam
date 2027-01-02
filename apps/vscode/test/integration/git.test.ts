@@ -11,9 +11,10 @@ import * as vscode from 'vscode';
 import { closeRepositories } from '../support/gitClose';
 import { type SunbeamApi } from '../../src/extension';
 import { type SessionRecord, type SubagentNode } from '@soliscode/sunbeam-core/model/types';
+import { VscodeGitProvider } from '../../src/git/VscodeGitProvider';
 import { infoFileUri } from '../../src/views/FileDecorations';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
-import { waitFor } from '../support/fakes';
+import { MemoryLogger, waitFor } from '../support/fakes';
 import { commitFile, git } from '../support/gitRepo';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
@@ -299,6 +300,14 @@ suite('Git integration and links (integration, temp repositories)', function () 
     assert.match((diff as { diff: string }).diff, /-1\n\+2/);
     assert.deepEqual(await api.git.fileChange(at('loose.txt')), { content: 'loose\n' });
     assert.equal(await api.git.fileChange(at('new-name.txt')), undefined, 'unchanged');
+  });
+
+  test('a provider disposed before the Git extension answered has no git and watches nothing (#410)', async () => {
+    const provider = new VscodeGitProvider(() => Promise.resolve(true), new MemoryLogger());
+    provider.dispose();
+    assert.equal(await provider.available(), false);
+    assert.equal(await provider.cli(), undefined);
+    assert.equal(await provider.repository(repo), undefined);
   });
 
   test('file diff opens against the merge-base; added and deleted files get an empty side', async () => {

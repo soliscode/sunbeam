@@ -136,8 +136,7 @@ export class SessionGitService implements SessionGit {
         this.background(this.refreshRepo(repo), 'refresh');
       }),
       provider.onDidChangeRefs((repo) => {
-        this.refsEmitter.fire(repo.root);
-        this.background(this.refreshRepo(repo), 'refresh');
+        this.background(this.refreshRepo(repo, true), 'refresh');
       }),
     );
   }
@@ -149,11 +148,15 @@ export class SessionGitService implements SessionGit {
     });
   }
 
-  /** A changed repository: drop its cached merge-bases and refresh the sessions in it. */
-  private async refreshRepo(repo: GitRepository): Promise<void> {
+  /**
+   * A changed repository: drop its cached merge-bases, report changed refs (so a listener never gets a stale
+   * merge-base) and refresh the sessions in it.
+   */
+  private async refreshRepo(repo: GitRepository, refsChanged = false): Promise<void> {
     const root = await realpath(repo.root);
     for (const key of [...this.mergeBaseCache.keys()])
       if (key.startsWith(`${root}|`)) this.mergeBaseCache.delete(key);
+    if (refsChanged) this.refsEmitter.fire(repo.root);
     for (const session of this.store.topLevel()) {
       for (const id of this.store.subtree(session.id)) {
         const cwd = this.store.effectiveRoots(id)?.cwd;

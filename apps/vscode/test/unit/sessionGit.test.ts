@@ -8,6 +8,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { GitCli } from '@soliscode/sunbeam-core/git/cli/gitCli';
+import { logCommits } from '@soliscode/sunbeam-core/git/log';
+import { isInside } from '@soliscode/sunbeam-core/git/paths';
 import { type GitProvider, type GitRepository } from '@soliscode/sunbeam-core/git/GitProvider';
 import { SessionGitService, sessionWorksIn } from '@soliscode/sunbeam-core/git/SessionGitService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
@@ -154,11 +156,16 @@ suite('SessionGitService on a host without VS Code (#410)', () => {
           { name: 'origin/trunk', commit: PUSHED },
         ]),
     });
-    provider.refs.fire(provider.repo); // drops the cached merge-base
-    const deadline = Date.now() + 2000;
-    while ((await service.branchInfo('gone'))?.baseRef === 'origin/HEAD' && Date.now() < deadline)
-      await new Promise((r) => setTimeout(r, 5));
-    assert.equal((await service.branchInfo('gone'))?.baseRef, 'origin/trunk');
+    // The event comes after the cached merge-base is dropped: a listener gets the new answer at once.
+    const asked = new Promise<string | undefined>((resolve, reject) => {
+      service.onDidChangeRefs(() => {
+        service.branchInfo('gone').then((info) => {
+          resolve(info?.baseRef);
+        }, reject);
+      });
+    });
+    provider.refs.fire(provider.repo);
+    assert.equal(await asked, 'origin/trunk');
   });
 
   test('a ref change reports the root first, then refreshes the sessions in that repository only', async () => {
@@ -224,6 +231,44 @@ suite('SessionGitService on a host without VS Code (#410)', () => {
     assert.equal(await service.fileChange(file), undefined, 'diff failed');
     provider.repo = fakeRepo(dir, { head: {} });
     assert.deepEqual(await service.fileChange(file), { content: 'text\n' }, 'no commits yet');
+  });
+});
+
+suite('Git helpers of the core (#410)', () => {
+  test('a folder whose name starts with two dots is inside its parent', () => {
+    const root = path.resolve('/r');
+    assert.equal(isInside(root, root), true);
+    assert.equal(isInside(root, path.join(root, '..wt', 'a')), true);
+    assert.equal(isInside(root, path.resolve('/r2')), false);
+    assert.equal(isInside(root, path.dirname(root)), false);
+  });
+
+  test('commits of a range: newest first, whole messages, at most `max`', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sunbeam-log-'));
+    try {
+      git(dir, 'init', '-q', '-b', 'main');
+      const first = commitFile(dir, 'a.txt', '1\n', 'one');
+      const second = commitFile(dir, 'a.txt', '2\n', 'two\n\nbody\n\nend');
+      const third = commitFile(dir, 'a.txt', '3\n', 'three');
+      const cli = new GitCli('git');
+      const all = await logCommits(cli, dir, `${first}..HEAD`, 10);
+      assert.deepEqual(
+        all.map((c) => [c.sha, c.message, c.authorName]),
+        [
+          [third, 'three', 'Test'],
+          [second, 'two\n\nbody\n\nend', 'Test'],
+        ],
+      );
+      const age = Date.now() - (all[0]?.authorDate?.getTime() ?? 0);
+      assert.ok(age >= 0 && age < 60_000, `the author date: ${age} ms ago`);
+      assert.deepEqual(
+        (await logCommits(cli, dir, `${first}..HEAD`, 1)).map((c) => c.sha),
+        [third],
+      );
+      assert.deepEqual(await logCommits(cli, dir, 'HEAD..HEAD', 10), []);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

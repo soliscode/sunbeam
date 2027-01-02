@@ -13,6 +13,7 @@ import {
   type GitProvider,
   type GitRepository,
 } from '@soliscode/sunbeam-core/git/GitProvider';
+import { logCommits } from '@soliscode/sunbeam-core/git/log';
 import { commonDirOf } from '@soliscode/sunbeam-core/git/mergeBase';
 import { isInside, realpath } from '@soliscode/sunbeam-core/git/paths';
 import { Emitter } from '@soliscode/sunbeam-core/util/emitter';
@@ -64,7 +65,10 @@ class VscodeGitRepository implements GitRepository {
   readonly createWorktree?: NonNullable<GitRepository['createWorktree']>;
   readonly deleteWorktree?: NonNullable<GitRepository['deleteWorktree']>;
 
-  constructor(private readonly repo: Repository & WorktreeApi) {
+  constructor(
+    private readonly repo: Repository & WorktreeApi,
+    private readonly cli: () => Promise<GitCli | undefined>,
+  ) {
     if (typeof repo.fetch === 'function')
       this.fetch = async (remote, refspec) => {
         try {
@@ -131,13 +135,10 @@ class VscodeGitRepository implements GitRepository {
   }
 
   async log(range: string, max: number): Promise<GitCommit[]> {
-    // The Git extension ignores `maxEntries` when a range is given.
-    return (await this.repo.log({ range, maxEntries: max })).slice(0, max).map((c) => ({
-      sha: c.hash,
-      message: c.message,
-      authorName: c.authorName,
-      authorDate: c.authorDate,
-    }));
+    // Not the Git extension's `log`: it ignores `maxEntries` when a range is given and reads every commit.
+    const cli = await this.cli();
+    if (!cli) throw new Error('Git is not available.');
+    return logCommits(cli, this.root, range, max);
   }
 
   async changesSince(ref: string): Promise<ChangedFile[]> {
@@ -161,6 +162,7 @@ export class VscodeGitProvider implements GitProvider, vscode.Disposable {
   private api: API | undefined;
   private ready: Promise<API | undefined> | undefined;
   private warned = false;
+  private disposed = false;
   /** Watchers of each open repository, disposed when the Git extension closes it (#26). */
   private readonly watched = new Map<Repository, { dispose(): void }[]>();
   private readonly disposables: { dispose(): void }[] = [];
@@ -209,14 +211,19 @@ export class VscodeGitProvider implements GitProvider, vscode.Disposable {
       const api = exports.getAPI(1);
       if (api.state !== 'initialized') {
         await new Promise<void>((resolve) => {
+          const done = () => {
+            sub.dispose();
+            resolve();
+          };
           const sub = api.onDidChangeState((s) => {
-            if (s === 'initialized') {
-              sub.dispose();
-              resolve();
-            }
+            if (s === 'initialized') done();
           });
+          this.disposables.push({ dispose: done });
+          if (this.disposed) done();
         });
       }
+      // Disposed while the Git extension started: watch nothing.
+      if (this.disposed) return;
       this.api = api;
       for (const repo of api.repositories) this.watch(repo);
       this.disposables.push(
@@ -251,7 +258,7 @@ export class VscodeGitProvider implements GitProvider, vscode.Disposable {
 
   /** Repository state changes (commits, branch switches) → `onDidChangeState`, debounced. */
   private watch(repo: Repository): void {
-    if (this.watched.has(repo)) return;
+    if (this.disposed || this.watched.has(repo)) return;
     const own: { dispose(): void }[] = [];
     this.watched.set(repo, own);
     this.background(this.watchGitDir(repo, own), 'watch');
@@ -262,7 +269,7 @@ export class VscodeGitProvider implements GitProvider, vscode.Disposable {
           repo,
           setTimeout(() => {
             this.refreshTimers.delete(repo);
-            this.stateEmitter.fire(new VscodeGitRepository(repo));
+            this.stateEmitter.fire(this.wrap(repo));
           }, 100),
         );
       }),
@@ -321,7 +328,7 @@ export class VscodeGitProvider implements GitProvider, vscode.Disposable {
       timer = setTimeout(() => {
         if (refsChanged) {
           refsChanged = false;
-          this.refsEmitter.fire(new VscodeGitRepository(repo));
+          this.refsEmitter.fire(this.wrap(repo));
         }
         // A deleted repository (a worktree removed outside VS Code, or the delete that fired this event): its
         // status would only spawn git in a missing folder (#26).
@@ -425,7 +432,11 @@ export class VscodeGitProvider implements GitProvider, vscode.Disposable {
 
   async repository(dir: string): Promise<GitRepository | undefined> {
     const repo = await this.repoFor(dir);
-    return repo && new VscodeGitRepository(repo);
+    return repo && this.wrap(repo);
+  }
+
+  private wrap(repo: Repository): GitRepository {
+    return new VscodeGitRepository(repo, () => this.cli());
   }
 
   /** The git executable the Git extension found, as a CLI wrapper; undefined when git is unavailable. */
@@ -455,6 +466,7 @@ export class VscodeGitProvider implements GitProvider, vscode.Disposable {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const timer of this.refreshTimers.values()) clearTimeout(timer);
     for (const repo of [...this.watched.keys()]) this.unwatch(repo);
     for (const d of this.disposables) d.dispose();

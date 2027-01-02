@@ -927,12 +927,14 @@ Branch: `feat/410-git-provider`.
 - **`WorktreeService`** now takes a `GitProvider` and is free of `vscode`; it moves to the core with #411, like
   `ShellChangeTracker` and `changePoller`.
 - **Found and fixed:** the Git extension ignores `maxEntries` when a range is given (checked in VS Code 1.151), so the
-  commit picker could list more than its 100 commits.
+  commit picker could list more than its 100 commits. `logCommits` now asks the git CLI for at most that many.
 - **Tests:** unit `sessionGit.test.ts` runs the core logic and the worktrees on a fake provider, including the fallbacks
   without a git CLI that nothing covered; a new integration test pins the queries against the real Git extension and was
   written before the split.
+- **Review fixes:** a folder whose name starts with `..` counts as inside its repository; a ref change is reported after
+  the cached merge-bases are dropped; a provider disposed while the Git extension starts watches nothing.
 - **Checks:** every `check:full` step passes (1189 unit, 298 integration; lines 91.57 %, branches 87.27 %; smoke VSIX);
-  `mutation` 77.78 %.
+  `mutation` 77.78 %. After the review fixes: `check`, the unit tests (1191) and the integration tests (299).
 
 ### Pending interactions
 
