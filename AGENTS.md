@@ -95,7 +95,8 @@ Where reality differs from the spec, follow reality and document it.
   (e.g. `sunbeam.newSession`, `sunbeam.sessions`).
   Virtual document schemes: `sunbeam-plan:`, `sunbeam-edit:`.
 - Folder layout of `apps/vscode/src/` per overview §4: `harness/`, `acp/`, `model/`, `git/`, `views/`, `chat/`,
-  `links/`, `attention/`, `prompts/`.
+  `links/`, `attention/`, `prompts/`, and `persistence/` (the extension's side of the core's `SessionPersistence` and
+  `SecretStore`, #410).
 - UI reads only from `SessionStore`; views never call ACP connections directly.
 - Use the official ACP SDK; never hand-roll JSON-RPC. All v1/v2 differences live in the
   protocol adapters.
