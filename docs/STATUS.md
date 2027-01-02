@@ -928,6 +928,9 @@ Branch: `feat/410-pending-interactions`.
   was none before).
 - **Not saved separately:** open requests are saved as cards in the transcript, as before. Keeping them answerable across
   a server restart is the server's task (4.2).
+- **Found, not changed:** the elicitation picker opens links of any scheme, the chat card only `http(s)` (#440).
+- **Checks:** every `check:full` step passes (1173 unit, 295 integration; lines 91.51 %, branches 87.18 %; smoke VSIX);
+  `mutation` 77.61 %.
 
 ### Saved data and secrets
 
