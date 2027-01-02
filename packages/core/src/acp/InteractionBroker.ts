@@ -11,8 +11,8 @@ import {
 } from './types';
 
 /**
- * Answers agent → user interactions. Phase 1 uses QuickPicks/InputBoxes (`QuickPickInteractionBroker`);
- * phase 6 replaces it with chat cards. Implementations must resolve (never reject) when `signal` aborts:
+ * Where a connection takes its agent → user requests: `PendingInteractions` (the user answers through a client) or
+ * `ProbeInteractionBroker` (nobody is asked). Implementations must resolve (never reject) when `signal` aborts:
  * permission → `cancelled`, elicitation → `cancel`. Permissions are never auto-approved.
  */
 export interface InteractionBroker {

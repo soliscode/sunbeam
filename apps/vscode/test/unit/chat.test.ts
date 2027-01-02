@@ -15,10 +15,9 @@ import {
 } from '../../src/chat/chatPresentation';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { BOTTOM_SLOP, followingHides, ScrollPin } from '../../src/chat/webview/scrollPin';
-import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
 import { normalizeConfigOptions } from '@soliscode/sunbeam-core/model/adapters/common';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { MemoryLogger } from '../support/fakes';
 
@@ -656,11 +655,7 @@ suite('chat walkthrough and plan settings (#120, #122)', () => {
   });
 });
 
-suite('interaction broker (chat cards)', () => {
-  const never: InteractionBroker = {
-    requestPermission: () => new Promise(() => undefined),
-    elicit: () => new Promise(() => undefined),
-  };
+suite('pending interactions (chat cards)', () => {
   const request = {
     sessionId: 's',
     title: 'Run tests?',
@@ -673,9 +668,9 @@ suite('interaction broker (chat cards)', () => {
 
   test('a card answers with an offered option; the transcript keeps the outcome', async () => {
     const { store } = setup();
-    const broker = new TrackingBroker(store, never);
+    const broker = new PendingInteractions(store);
     const answer = broker.requestPermission(request, new AbortController().signal);
-    const [key] = broker.pendingKeys;
+    const [key] = broker.pending.map((p) => p.key);
     assert.ok(key);
     assert.equal(store.get('s')?.state, 'requires_action');
     assert.equal(broker.answerPermission(key, 'not-offered'), false, 'unknown options are refused');
@@ -688,7 +683,7 @@ suite('interaction broker (chat cards)', () => {
 
   test('turn cancellation answers pending requests with cancelled', async () => {
     const { store } = setup();
-    const broker = new TrackingBroker(store, never);
+    const broker = new PendingInteractions(store);
     const abort = new AbortController();
     const answer = broker.requestPermission(request, abort.signal);
     const elicit = broker.elicit(
@@ -704,7 +699,7 @@ suite('interaction broker (chat cards)', () => {
 
   test('accepted elicitation answers are kept and shown with labels (#95)', async () => {
     const { store, ctx } = setup();
-    const broker = new TrackingBroker(store, never);
+    const broker = new PendingInteractions(store);
     const signal = new AbortController().signal;
     const schema = {
       type: 'object',
@@ -725,7 +720,7 @@ suite('interaction broker (chat cards)', () => {
       { sessionId: 's', mode: 'form', message: 'Again?', requestedSchema: schema, raw: {} },
       signal,
     );
-    const [k1, k2] = broker.pendingKeys;
+    const [k1, k2] = broker.pending.map((p) => p.key);
     assert.ok(k1 && k2);
     const content = { color: 'b', tags: ['x', 'y'], loud: false, count: 3, bogus: { a: 1 } };
     broker.answerElicitation(k1, { action: 'accept', content });
@@ -745,27 +740,6 @@ suite('interaction broker (chat cards)', () => {
         ['Accepted', { color: 'Blue', tags: 'Ex, y', loud: 'No', count: '3' }],
         ['Declined', undefined],
       ],
-    );
-  });
-
-  test('requests of unknown sessions go to the fallback broker', async () => {
-    const { store } = setup();
-    const fallback: InteractionBroker = {
-      requestPermission: () => Promise.resolve({ outcome: 'selected', optionId: 'no' }),
-      elicit: () => Promise.resolve({ action: 'decline' }),
-    };
-    const broker = new TrackingBroker(store, fallback);
-    assert.deepEqual(
-      await broker.requestPermission(
-        { ...request, sessionId: 'other' },
-        new AbortController().signal,
-      ),
-      { outcome: 'selected', optionId: 'no' },
-    );
-    assert.deepEqual(
-      await broker.elicit({ mode: 'form', message: 'x', raw: {} }, new AbortController().signal),
-      { action: 'decline' },
-      'session-less elicitation',
     );
   });
 });

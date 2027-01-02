@@ -7,6 +7,7 @@ import os from 'node:os';
 import * as vscode from 'vscode';
 import { createAuthHandler, createProbeAuthHandler, forgetAuthMethods } from './acp/authentication';
 import { ConnectionManager } from './acp/ConnectionManager';
+import { InteractionPrompts } from './acp/InteractionPrompts';
 import { QuickPickInteractionBroker } from './acp/QuickPickInteractionBroker';
 import { VscodeFileAccess } from './acp/VscodeFileAccess';
 import { registerDevCommands } from './devCommands';
@@ -50,7 +51,7 @@ import {
   DEFAULT_MAX_TERMINAL_OUTPUT,
   SessionStore,
 } from '@soliscode/sunbeam-core/model/SessionStore';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionBroker';
 import { ChatPanelManager } from './chat/ChatPanels';
 import { registerChatCommands } from './chat/chatCommands';
@@ -99,7 +100,7 @@ export interface SunbeamApi {
   connections: ConnectionManager;
   store: SessionStore;
   sessions: SessionService;
-  /** Replaces the user-facing broker; pending requests are still tracked in the store. */
+  /** Answers requests instead of the user (cards and pickers); pending requests are still tracked in the store. */
   setInteractionBroker(broker: InteractionBroker | undefined): void;
   sessionsPanel: SessionsPanel;
   git: GitService;
@@ -234,19 +235,22 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     ).fsPath,
     logger: log,
   });
-  // Requests wait for the chat cards; QuickPicks serve session-less requests and the fallback command.
-  const broker = new TrackingBroker(
-    store,
+  // Requests wait for the chat cards; pickers serve those without a card and "Respond to Pending Request…".
+  const interactions = new PendingInteractions(store);
+  const interactionPrompts = new InteractionPrompts(
+    interactions,
     new QuickPickInteractionBroker((sessionId) => {
       return store.get(sessionId) ? nodeTitle(store, sessionId) : sessionId.slice(0, 8);
     }),
+    log,
   );
+  context.subscriptions.push(interactionPrompts);
 
   manager = new ConnectionManager({
     registry,
     logger: log,
     files: new VscodeFileAccess(),
-    broker,
+    broker: interactions,
     authHandler: createAuthHandler(persistence.authMethods, (message) => {
       log.info(message);
     }),
@@ -583,7 +587,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
   const chat = new ChatPanelManager({
     store,
     sessions,
-    broker,
+    interactions,
     links,
     log,
     extensionUri: context.extensionUri,
@@ -919,7 +923,13 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     review,
     ideActions,
     selection,
-    registerChatCommands({ store, broker, chat, selectedSession: () => selection.sessionId }),
+    registerChatCommands({
+      store,
+      interactions,
+      respond: (key) => interactionPrompts.respond(key),
+      chat,
+      selectedSession: () => selection.sessionId,
+    }),
   );
 
   context.subscriptions.push(
@@ -988,7 +998,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
     store,
     sessions,
     setInteractionBroker: (b) => {
-      broker.setInner(b);
+      interactions.setInner(b);
     },
     sessionsPanel,
     infoPanel,

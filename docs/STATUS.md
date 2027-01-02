@@ -909,7 +909,31 @@ not an error.
 ## #410 — Core interfaces with VS Code implementations (roadmap 2.2) 🚧
 
 Within decision record [0002](decisions/0002-hosts-and-clients.md) §3. Decisions are recorded on #410. Three pull
-requests: saved data and secrets (this one), pending interactions, git. No behavior change.
+requests: saved data and secrets (#439), pending interactions, git. No behavior change.
+
+### Pending interactions
+
+Branch: `feat/410-pending-interactions`.
+
+- **`PendingInteractions`** (`packages/core/src/model/`, was `TrackingBroker`) only holds the agents' requests: it announces
+  them (`onDidRequest`, `onDidSettle`), lists them (`pending`) and takes the first answer. It opens no pickers.
+- **Requests of no known session** (v2 `requestId` elicitations) are held like the others, without a card (`sessionId` is
+  undefined). Without a client they keep waiting until the agent or the turn cancels them; nothing approves them.
+- **`InteractionPrompts`** (`apps/vscode/src/acp/`) is the extension's client side for pickers: it asks about requests
+  without a card at once (dismissing cancels them, as before) and serves "Respond to Pending Request…" (dismissing keeps
+  them). A picker that fails is now logged and cancels the request; the agent used to get an error.
+- **`InteractionBroker`** stays as the port of a connection (`PendingInteractions`, `ProbeInteractionBroker`), and
+  `setInner` as the test hook behind `setInteractionBroker`.
+- **Tests:** unit `interactionPrompts.test.ts`; integration `respondCommand.test.ts` runs the command and
+  the requests without a card with the real pickers (there was none before).
+- **Review fixes:** pickers open one after the other (a second one used to dismiss, and so cancel, the first); the
+  multi-select picker closes with its request; a cancellation takes effect at once, before any later answer; the card is
+  updated before `onDidSettle`; requests are plain data.
+- **Not saved separately:** open requests are saved as cards in the transcript, as before. Keeping them answerable across
+  a server restart is the server's task (4.2).
+- **Found, not changed:** the elicitation picker opens links of any scheme, the chat card only `http(s)` (#440).
+- **Checks:** every `check:full` step passes (1173 unit, 295 integration; lines 91.51 %, branches 87.18 %; smoke VSIX);
+  `mutation` 77.61 %. After the review fixes: `check`, the unit tests (1179) and the integration tests (297).
 
 ### Saved data and secrets
 

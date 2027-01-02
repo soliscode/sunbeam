@@ -24,7 +24,7 @@ import { RecordPersistence } from '../../src/persistence/RecordPersistence';
 import { LEGACY_MODE_OPTION_ID } from '@soliscode/sunbeam-core/model/config';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { DEFAULTS_PRESET, presetItems } from '../../src/views/newSessionPresentation';
 import {
   MemoryLogger,
@@ -422,7 +422,7 @@ function rig(
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
   const broker = new ScriptedBroker();
-  const tracking = new TrackingBroker(store, broker);
+  const tracking = new PendingInteractions(store);
   tracking.setInner(broker);
   const sink = new MemorySink();
   const r: Rig = {

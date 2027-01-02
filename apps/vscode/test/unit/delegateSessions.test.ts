@@ -18,7 +18,7 @@ import { RecordPersistence, RECORDS_KEY } from '../../src/persistence/RecordPers
 import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import {
   delegateOf,
   type SessionLive,
@@ -63,7 +63,7 @@ function rig(
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
   const broker = new ScriptedBroker();
-  const tracking = new TrackingBroker(store, broker);
+  const tracking = new PendingInteractions(store);
   tracking.setInner(broker);
   const connections: AcpConnection[] = [];
   const launches: string[] = [];

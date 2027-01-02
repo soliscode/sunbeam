@@ -20,7 +20,7 @@ import {
   type SessionServiceOptions,
 } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { type SubagentNode } from '@soliscode/sunbeam-core/model/types';
 import { FsWorktreeProbe } from '@soliscode/sunbeam-core/model/worktreeProbe';
 import {
@@ -37,7 +37,7 @@ interface Rig {
   service: SessionService;
   store: SessionStore;
   inner: ScriptedBroker;
-  broker: TrackingBroker;
+  broker: PendingInteractions;
   kv: Map<string, unknown>;
   connections: AcpConnection[];
 }
@@ -53,7 +53,7 @@ function rig(
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 5, worktreeProbe: new FsWorktreeProbe() });
   const inner = new ScriptedBroker();
-  const broker = new TrackingBroker(store, inner);
+  const broker = new PendingInteractions(store);
   broker.setInner(inner);
   const kv = new Map<string, unknown>();
   const connections: AcpConnection[] = [];

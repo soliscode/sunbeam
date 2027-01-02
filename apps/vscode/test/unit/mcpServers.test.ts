@@ -41,7 +41,7 @@ import { RecordPersistence } from '../../src/persistence/RecordPersistence';
 import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
@@ -589,7 +589,7 @@ function window(
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
   const broker = new ScriptedBroker();
-  const tracking = new TrackingBroker(store, broker);
+  const tracking = new PendingInteractions(store);
   tracking.setInner(broker);
   const connections: AcpConnection[] = [];
   const sinks: MemorySink[] = [];

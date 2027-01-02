@@ -22,7 +22,7 @@ import {
   TemporarySessions,
   temporaryToForget,
 } from '@soliscode/sunbeam-core/model/TemporarySessions';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { transcriptForPrompt } from '@soliscode/sunbeam-core/model/transcriptText';
 import {
   type SessionLive,
@@ -205,7 +205,7 @@ function tempRig(
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
   const broker = new ScriptedBroker();
-  const tracking = new TrackingBroker(store, broker);
+  const tracking = new PendingInteractions(store);
   tracking.setInner(broker);
   const connections: AcpConnection[] = [];
   const deleted: string[] = [];
