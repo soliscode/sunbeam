@@ -657,7 +657,8 @@ export class VscodeGitService implements GitService, vscode.Disposable {
     if (!base || !head || base.sha === head) return [];
     try {
       const commits = await repo.log({ range: `${base.sha}..${head}`, maxEntries: max });
-      return commits.map((c) => ({
+      // The Git extension ignores `maxEntries` when a range is given.
+      return commits.slice(0, max).map((c) => ({
         sha: c.hash,
         subject: c.message.split('\n')[0] ?? '',
         authorName: c.authorName,
