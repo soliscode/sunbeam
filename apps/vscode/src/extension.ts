@@ -66,9 +66,11 @@ import { VscodePrompter, type Prompter } from './views/Prompter';
 import { SelectionService } from './views/SelectionService';
 import { SessionsPanel } from './views/SessionsPanel';
 import { InfoPanel } from './views/InfoPanel';
+import { sessionWorksIn } from '@soliscode/sunbeam-core/git/SessionGitService';
 import { ShellChangeTracker } from './git/ShellChangeTracker';
 import { VscodeGitService, type GitService } from './git/GitService';
 import { DefaultLinkService, type LinkService } from './links/LinkService';
+import { VscodeGitProvider } from './git/VscodeGitProvider';
 import { WorktreeService } from './git/WorktreeService';
 import { AttentionService } from './attention/AttentionService';
 import { ErrorNotifier } from './attention/ErrorNotifier';
@@ -210,13 +212,14 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       isWorktreeRoot: (dir: string): Promise<boolean> => gitService.isWorktreeRoot(dir),
     },
   });
-  const gitService: VscodeGitService = new VscodeGitService(store, log);
-  context.subscriptions.push(gitService);
+  const gitProvider = new VscodeGitProvider((root) => sessionWorksIn(store, root), log);
+  const gitService: VscodeGitService = new VscodeGitService(store, gitProvider, log);
+  context.subscriptions.push(gitService, gitProvider);
   // Files changed by shell commands (#112): snapshots around each `execute` tool call.
   context.subscriptions.push(
     new ShellChangeTracker({
       store,
-      cli: () => gitService.cli(),
+      cli: () => gitProvider.cli(),
       enabled: () => settings().get<boolean>('chat.trackShellChanges', true),
       logger: log,
     }),
@@ -831,7 +834,7 @@ export function activate(context: vscode.ExtensionContext): SunbeamApi {
       quota.harnessesChanged();
     }),
   );
-  const worktrees = new WorktreeService(gitService, log);
+  const worktrees = new WorktreeService(gitProvider, log);
   late.delegation = new VscodeDelegation({
     store,
     registry,

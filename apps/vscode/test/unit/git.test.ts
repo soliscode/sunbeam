@@ -12,9 +12,9 @@ import {
   resolveMergeBase,
   scmStatus,
   shownBase,
-  statusLetter,
   type MergeBaseOps,
-} from '../../src/git/mergeBase';
+} from '@soliscode/sunbeam-core/git/mergeBase';
+import { statusLetter } from '../../src/git/status';
 import {
   BUILTIN_GRAPH_FOCUS,
   GITLENS_ID,
@@ -180,15 +180,14 @@ suite('merge-base resolution (overview §7)', () => {
   });
 
   test('Source Control letter from staged and unstaged status (#41)', () => {
-    // Status enum: 0 INDEX_MODIFIED, 1 INDEX_ADDED, 2 INDEX_DELETED, 3 INDEX_RENAMED, 5 MODIFIED, 6 DELETED, 7 UNTRACKED.
     assert.equal(scmStatus(undefined, undefined), undefined, 'clean');
-    assert.equal(scmStatus(undefined, 5), 'M', 'unstaged edit');
-    assert.equal(scmStatus(0, undefined), 'M', 'staged edit');
-    assert.equal(scmStatus(undefined, 7), 'U', 'untracked');
-    assert.equal(scmStatus(1, 5), 'A', 'staged new file edited again');
-    assert.equal(scmStatus(3, 5), 'R', 'staged rename edited again');
-    assert.equal(scmStatus(0, 6), 'D', 'deleted after a staged edit');
-    assert.equal(scmStatus(2, undefined), 'D', 'staged deletion');
+    assert.equal(scmStatus(undefined, 'M'), 'M', 'unstaged edit');
+    assert.equal(scmStatus('M', undefined), 'M', 'staged edit');
+    assert.equal(scmStatus(undefined, 'U'), 'U', 'untracked');
+    assert.equal(scmStatus('A', 'M'), 'A', 'staged new file edited again');
+    assert.equal(scmStatus('R', 'M'), 'R', 'staged rename edited again');
+    assert.equal(scmStatus('M', 'D'), 'D', 'deleted after a staged edit');
+    assert.equal(scmStatus('D', undefined), 'D', 'staged deletion');
   });
 
   test('untracked files from `git ls-files -z --others` (#109)', () => {

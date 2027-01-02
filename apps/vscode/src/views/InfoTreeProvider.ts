@@ -6,7 +6,8 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type ChangedFile, type GitService } from '../git/GitService';
+import { type ChangedFile } from '@soliscode/sunbeam-core/git/GitProvider';
+import { type GitService } from '../git/GitService';
 import { findPlan, isProposedPlanId } from '@soliscode/sunbeam-core/model/plans';
 import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { delegateOf, type Plan, type SessionNode } from '@soliscode/sunbeam-core/model/types';

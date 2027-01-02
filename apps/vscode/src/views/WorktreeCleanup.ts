@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { shortRef } from '../git/mergeBase';
+import { shortRef } from '@soliscode/sunbeam-core/git/mergeBase';
 import { type BranchDeletion, type WorktreeService } from '../git/WorktreeService';
 import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';

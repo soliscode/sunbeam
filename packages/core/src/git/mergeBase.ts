@@ -90,45 +90,14 @@ export function shortRef(ref: string): string {
 export type StatusLetter = 'A' | 'M' | 'D' | 'R' | 'C' | 'U';
 
 /**
- * Maps the Git extension's `Status` enum (numeric, see vendor/git.d.ts — const enums are not importable
- * under `isolatedModules`) to a status letter.
- */
-export function statusLetter(status: number): StatusLetter {
-  switch (status) {
-    case 1: // INDEX_ADDED
-    case 9: // INTENT_TO_ADD
-    case 13: // ADDED_BY_THEM
-    case 16: // BOTH_ADDED
-      return 'A';
-    case 2: // INDEX_DELETED
-    case 6: // DELETED
-    case 14: // DELETED_BY_US
-    case 15: // DELETED_BY_THEM
-    case 17: // BOTH_DELETED
-      return 'D';
-    case 3: // INDEX_RENAMED
-    case 10: // INTENT_TO_RENAME
-      return 'R';
-    case 4: // INDEX_COPIED
-      return 'C';
-    case 7: // UNTRACKED
-      return 'U';
-    default:
-      return 'M';
-  }
-}
-
-/**
- * The letter Source Control shows for a file from its staged (`index`) and unstaged (`workingTree`) statuses
+ * The letter Source Control shows for a file from its staged and unstaged letters
  * (#41): untracked is U; a deletion on either side wins; a staged add, rename or copy keeps its letter after
  * later edits; otherwise the unstaged letter, else the staged one. Undefined when the file is clean.
  */
 export function scmStatus(
-  index: number | undefined,
-  workingTree: number | undefined,
+  staged: StatusLetter | undefined,
+  unstaged: StatusLetter | undefined,
 ): StatusLetter | undefined {
-  const staged = index === undefined ? undefined : statusLetter(index);
-  const unstaged = workingTree === undefined ? undefined : statusLetter(workingTree);
   if (unstaged === 'U') return 'U';
   if (staged === 'D' || unstaged === 'D') return 'D';
   if (staged === 'A' || staged === 'R' || staged === 'C') return staged;

@@ -18,8 +18,8 @@ export class GitCliError extends Error {
 }
 
 /**
- * Runs the git executable the built-in Git extension found (`API.git.path`) without a shell. Used only where the
- * Git extension API of our minimum engine has no equivalent (worktrees, rev-list counts, ancestry checks).
+ * Runs the host's git executable (in VS Code the one the Git extension found) without a shell. Used only where the
+ * host's own git (`GitRepository`) has no equivalent (worktrees, rev-list counts, ancestry checks).
  */
 export class GitCli {
   constructor(private readonly gitPath: string) {}

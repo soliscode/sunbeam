@@ -246,7 +246,7 @@ suite('Git integration and links (integration, temp repositories)', function () 
     });
     await waitFor(() => api.store.get(Q)?.branch === 'work', 15_000, 'the branch');
 
-    // The Git extension may also give an unrenamed file its own path as the original one.
+    // The Git extension may also give a file that was not renamed its own path as the original one.
     assert.deepEqual(
       (await api.git.branchChanges(Q))?.map((c) => [c.path, c.status, c.originalPath ?? c.path]),
       [

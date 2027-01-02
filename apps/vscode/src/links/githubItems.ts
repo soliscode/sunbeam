@@ -14,7 +14,7 @@
  * shape that no longer fits gives undefined, never an exception.
  */
 
-import { shortRef } from '../git/mergeBase';
+import { shortRef } from '@soliscode/sunbeam-core/git/mergeBase';
 import { withoutFindingsFormat } from '@soliscode/sunbeam-core/prompts/variables';
 
 /** A GitHub repository: `owner/name` on `host`. */
