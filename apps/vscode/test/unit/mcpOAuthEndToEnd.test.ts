@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { runBridge } from '../../src/mcp/bridge/stdioBridge';
 import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
-import { McpOAuthTokens, type SecretStore } from '../../src/mcp/oauth/McpOAuthTokens';
+import { McpOAuthTokens, type TokenSecrets } from '../../src/mcp/oauth/McpOAuthTokens';
 import { OAuthMcpHost } from '../../src/mcp/oauth/OAuthMcpHost';
 import { type OAuthFetch } from '../../src/mcp/oauth/oauthClient';
 import { signIn, SignInCancelledError } from '../../src/mcp/oauth/signIn';
@@ -17,7 +17,7 @@ import { followSignIn, MockOAuthMcp } from '../support/mockOAuthMcp';
 
 const CLIENT_ID = '1234.5678';
 
-function secrets(): SecretStore & { values: () => string[] } {
+function secrets(): TokenSecrets & { values: () => string[] } {
   const kv = new Map<string, string>();
   return {
     values: () => [...kv.values()],

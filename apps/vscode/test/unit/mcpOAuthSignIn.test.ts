@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { McpOAuthTokens, type SecretStore } from '../../src/mcp/oauth/McpOAuthTokens';
+import { McpOAuthTokens, type TokenSecrets } from '../../src/mcp/oauth/McpOAuthTokens';
 import { OAuthError, type OAuthFetch } from '../../src/mcp/oauth/oauthClient';
 import {
   checkServer,
@@ -19,7 +19,7 @@ const MCP = 'https://mcp.example.com/mcp';
 const AS = 'https://auth.example.com';
 const SERVER = { url: MCP, clientId: 'client-1', scopes: ['chat:write'] };
 
-function secrets(): SecretStore {
+function secrets(): TokenSecrets {
   const kv = new Map<string, string>();
   return {
     get: (k) => Promise.resolve(kv.get(k)),

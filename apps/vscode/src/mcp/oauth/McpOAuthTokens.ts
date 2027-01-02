@@ -13,6 +13,7 @@
  * refresh the store is read again before giving up). When only a new sign-in can help, the record is marked as
  * needing one and `NeedsSignInError` is thrown. No VS Code API.
  */
+import { type SecretStore } from '@soliscode/sunbeam-core/util/secretStore';
 import {
   OAuthError,
   type OAuthFetch,
@@ -22,12 +23,8 @@ import {
   revokeTokens,
 } from './oauthClient';
 
-/** The part of `vscode.SecretStorage` used here. */
-export interface SecretStore {
-  get(key: string): PromiseLike<string | undefined>;
-  store(key: string, value: string): PromiseLike<void>;
-  delete(key: string): PromiseLike<void>;
-}
+/** The part of `SecretStore` used here (the owner passes changes on to `changedElsewhere`). */
+export type TokenSecrets = Omit<SecretStore, 'onDidChange'>;
 
 /** A server that signs in: its URL as configured (expanded) and its `oauth` fields. */
 export interface OAuthServerKey {
@@ -107,7 +104,7 @@ export class McpOAuthTokens {
   private readonly listeners = new Set<(key: OAuthServerKey | undefined) => void>();
 
   constructor(
-    private readonly secrets: SecretStore,
+    private readonly secrets: TokenSecrets,
     private readonly fetchFn: OAuthFetch,
     private readonly now: () => number = Date.now,
   ) {}

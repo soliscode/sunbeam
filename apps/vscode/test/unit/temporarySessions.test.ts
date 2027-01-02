@@ -12,7 +12,8 @@ import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
 import { REDACTED, redactSecrets } from '@soliscode/sunbeam-core/acp/redact';
 import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import { chatItems, delegationOf, reviewFinding } from '../../src/chat/chatPresentation';
-import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { RecordPersistence } from '../../src/persistence/RecordPersistence';
+import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import {

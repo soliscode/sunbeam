@@ -11,10 +11,9 @@
  */
 import { type AuthMethodInfo } from './types';
 
-export const AUTH_METHODS_KEY = 'sunbeam.authMethods';
-
-/** Persistent harness ID → method ID map (the extension's `globalState`). */
+/** Saved harness ID → method ID map (part of `SessionPersistence`; the extension keeps it in `globalState`). */
 export interface AuthMethodStore {
+  all(): Record<string, string>;
   get(harnessId: string): string | undefined;
   set(harnessId: string, methodId: string | undefined): Promise<void>;
 }
@@ -31,29 +30,14 @@ export interface AuthUi<C extends AuthConnection = AuthConnection> {
   run(connection: C, method: AuthMethodInfo): Promise<boolean>;
 }
 
-/** A `Memento` (or anything like it) as an `AuthMethodStore`; stored data is validated, not trusted. */
-export function mementoAuthStore(memento: {
-  get(key: string): unknown;
-  update(key: string, value: unknown): PromiseLike<void>;
-}): AuthMethodStore & { all(): Record<string, string> } {
-  const all = (): Record<string, string> => {
-    const raw = memento.get(AUTH_METHODS_KEY);
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-    return Object.fromEntries(
-      Object.entries(raw as Record<string, unknown>).filter(
-        (e): e is [string, string] => typeof e[1] === 'string',
-      ),
-    );
-  };
-  return {
-    all,
-    get: (harnessId) => all()[harnessId],
-    set: async (harnessId, methodId) => {
-      const next = Object.fromEntries(Object.entries(all()).filter(([id]) => id !== harnessId));
-      if (methodId !== undefined) next[harnessId] = methodId;
-      await memento.update(AUTH_METHODS_KEY, next);
-    },
-  };
+/** A stored harness ID → method ID map: the entries that are strings. */
+export function parseAuthMethods(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter(
+      (e): e is [string, string] => typeof e[1] === 'string',
+    ),
+  );
 }
 
 /**

@@ -5,12 +5,11 @@
 
 import assert from 'node:assert/strict';
 import {
-  AUTH_METHODS_KEY,
-  mementoAuthStore,
   rememberedOnlyAuthHandler,
   rememberingAuthHandler,
   type AuthUi,
 } from '@soliscode/sunbeam-core/acp/authMemory';
+import { AUTH_METHODS_KEY, mementoAuthStore } from '../../src/persistence/authMethodStore';
 import { type AuthMethodInfo } from '@soliscode/sunbeam-core/acp/types';
 
 const agent = (id: string): AuthMethodInfo => ({ id, name: id, type: 'agent' });

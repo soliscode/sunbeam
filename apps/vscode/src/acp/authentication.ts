@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 import { type AcpConnection, type AuthHandler } from '@soliscode/sunbeam-core/acp/AcpConnection';
 import {
-  mementoAuthStore,
+  type AuthMethodStore,
   rememberedOnlyAuthHandler,
   rememberingAuthHandler,
 } from '@soliscode/sunbeam-core/acp/authMemory';
@@ -21,11 +21,11 @@ const CONTINUE = 'I have logged in';
  * flow in a VS Code terminal. Credentials never pass through us; only the chosen method ID is remembered.
  */
 export function createAuthHandler(
-  globalState: vscode.Memento,
+  store: AuthMethodStore,
   log: (message: string) => void,
 ): AuthHandler {
   return rememberingAuthHandler<AcpConnection>(
-    mementoAuthStore(globalState),
+    store,
     { pick: pickAuthMethod, run: runAuthMethod },
     log,
   );
@@ -33,10 +33,10 @@ export function createAuthHandler(
 
 /** #212: harness probes sign in with the remembered method only; they never ask the user. */
 export function createProbeAuthHandler(
-  globalState: vscode.Memento,
+  store: AuthMethodStore,
   log: (message: string) => void,
 ): AuthHandler {
-  return rememberedOnlyAuthHandler(mementoAuthStore(globalState), log);
+  return rememberedOnlyAuthHandler(store, log);
 }
 
 async function pickAuthMethod(
@@ -100,10 +100,9 @@ async function runAuthMethod(connection: AcpConnection, method: AuthMethodInfo):
  * auth-required error asks again (e.g. to switch accounts).
  */
 export async function forgetAuthMethods(
-  globalState: vscode.Memento,
+  store: AuthMethodStore,
   displayName: (harnessId: string) => string | undefined,
 ): Promise<void> {
-  const store = mementoAuthStore(globalState);
   const entries = Object.entries(store.all());
   if (!entries.length) {
     void vscode.window.showInformationMessage('No sign-in methods are remembered.');

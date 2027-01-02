@@ -3,11 +3,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
-import { type Logger } from '../util/logger';
+import { type AuthMethodStore } from '../acp/authMemory';
 import { isRecord } from './adapters/common';
 import { withoutImageData } from './images';
+import { type SavedPrompt } from './queuePersistence';
 import {
   type CachedHistory,
   elicitationAnswers,
@@ -21,97 +20,95 @@ import {
   type TranscriptItem,
 } from './types';
 
-/** `vscode.Memento`-compatible key/value store (workspaceState). */
+/** A small key/value store (`vscode.Memento`-compatible): the harness probe cache and the extension's UI state. */
 export interface KeyValueStore {
   get(key: string): unknown;
   update(key: string, value: unknown): PromiseLike<void> | Promise<void>;
 }
 
-export const RECORDS_KEY = 'sunbeam.sessionRecords';
+/**
+ * Session records (one per top-level session; subagents are never saved). Reads answer from memory, with the changes
+ * made so far; a host may delay its writes until `flush`.
+ */
+export interface RecordStore {
+  load(): SessionRecord[];
+  get(id: string): SessionRecord | undefined;
+  /** Whether session `id`'s record is stored, not only waiting for a delayed write (#375). */
+  isStored(id: string): boolean;
+  upsert(record: SessionRecord): void;
+  remove(id: string): void;
+  /** Settles once the changes made so far are stored; rejects when they could not be. */
+  flush(): Promise<void>;
+}
 
-/** Top-level session records in `workspaceState`. Writes are debounced; subagents are never persisted. */
-export class RecordPersistence {
-  private records = new Map<string, SessionRecord>();
-  private timer?: ReturnType<typeof setTimeout> | undefined;
-  private writing: Promise<void> = Promise.resolve();
-  /** Ids in the last stored list (#375): a session missing here has no stored record yet. */
-  private stored = new Set<string>();
+/** The end of each session's transcript, shown when the agent cannot replay history. Failed writes are only logged. */
+export interface TranscriptStore {
+  /** Saves what `snapshot()` returns some time soon; it is read when the write runs. */
+  schedule(sessionId: string, snapshot: () => CachedHistory): void;
+  /** Saves it now and drops a scheduled write, so a crash right after keeps it (#317). */
+  writeNow(sessionId: string, snapshot: () => CachedHistory): Promise<void>;
+  /** Drops a scheduled write (e.g. a replay that failed half-way must not overwrite the cache). */
+  cancel(sessionId: string): void;
+  load(sessionId: string): Promise<SavedHistory | undefined>;
+  /** Forgets the session's transcript, also when a write is running. */
+  remove(sessionId: string): Promise<void>;
+  flush(): Promise<void>;
+}
 
-  constructor(
-    private readonly kv: KeyValueStore,
-    private readonly debounceMs = 300,
-  ) {
-    // Stored data is untrusted (older versions, manual edits): keep entries that have an id.
-    const stored = kv.get(RECORDS_KEY);
-    for (const r of Array.isArray(stored) ? (stored as unknown[]) : []) {
-      if (r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string') {
-        const raw = r as Record<string, unknown>;
-        const record = r as SessionRecord;
-        // Sorted by recency (Search Sessions, recent folders): a missing time sorts last instead of throwing.
-        if (typeof raw['lastSeenAt'] !== 'string')
-          record.lastSeenAt = typeof raw['createdAt'] === 'string' ? raw['createdAt'] : '';
-        this.records.set(record.id, record);
-      }
-    }
-    this.stored = new Set(this.records.keys());
-  }
+/**
+ * Queued prompts per top-level session (#316), saved at once on every change.
+ *
+ * Changes made together (in the same synchronous run) must be stored together, all or none, also across sessions
+ * (#369): when a queue moves to another session, the old entry is removed before the new one is saved, and a crash
+ * between two separate writes would lose the prompts.
+ */
+export interface QueueStore {
+  /** The prompts a closed window left for session `id`. */
+  get(id: string): SavedPrompt[];
+  /** Replaces what is saved for session `id` (none: its entry goes). Later changes to `prompts` have no effect. */
+  save(id: string, prompts: SavedPrompt[]): void;
+  remove(id: string): void;
+  /** Drops the entries of sessions `keep` refuses. */
+  prune(keep: (id: string) => boolean): void;
+  /** Settles once the changes made so far are stored: true, or false when that failed (logged, never thrown). */
+  flush(): Promise<boolean>;
+  /**
+   * The next writes wait for `store`, which stores a session's record (#369): prompts are never stored without it.
+   * While it fails, the writes are held and try it again (#375). `key`: asking again while it is waited for adds
+   * nothing.
+   */
+  after(store: () => Promise<unknown>, key?: string): void;
+}
 
-  /** Whether session `id`'s record is in the stored list, not only waiting for the debounced write (#375). */
-  isStored(id: string): boolean {
-    return this.stored.has(id);
-  }
+/**
+ * Everything the core saves about sessions (decision record 0002 §3). Each host has a permanent implementation: the
+ * extension's is `apps/vscode/src/persistence`. Stored data is untrusted (older versions, manual edits): hosts read it
+ * through the core's parsers (`parseSessionRecords`, `parseSavedHistory`, `parseSavedQueues`, `parseAuthMethods`).
+ */
+export interface SessionPersistence {
+  readonly records: RecordStore;
+  readonly transcripts: TranscriptStore;
+  readonly queues: QueueStore;
+  /** Remembered sign-in methods: method IDs only, never credentials. */
+  readonly authMethods: AuthMethodStore;
+}
 
-  load(): SessionRecord[] {
-    return [...this.records.values()].map((r) => ({ ...r }));
-  }
-
-  get(id: string): SessionRecord | undefined {
-    const r = this.records.get(id);
-    return r ? { ...r } : undefined;
-  }
-
-  upsert(record: SessionRecord): void {
-    this.records.set(record.id, { ...record });
-    this.schedule();
-  }
-
-  remove(id: string): void {
-    if (this.records.delete(id)) this.schedule();
-  }
-
-  private schedule(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), this.debounceMs);
-    this.timer.unref();
-  }
-
-  async flush(): Promise<void> {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    const snapshot = [...this.records.values()];
-    // #375: a failed write does not fail every later one (it rejects only its own callers).
-    this.writing = this.writing
-      .catch(() => undefined)
-      .then(() => this.kv.update(RECORDS_KEY, snapshot))
-      .then(() => {
-        this.stored = new Set(snapshot.map((r) => r.id));
-      });
-    await this.writing;
-  }
+/** Stored session records: the entries that have an id. */
+export function parseSessionRecords(raw: unknown): SessionRecord[] {
+  return (Array.isArray(raw) ? (raw as unknown[]) : []).flatMap((r) => {
+    if (!isRecord(r) || typeof r['id'] !== 'string') return [];
+    const record = { ...r } as unknown as SessionRecord;
+    // Sorted by recency (Search Sessions, recent folders): a missing time sorts last instead of throwing.
+    if (typeof r['lastSeenAt'] !== 'string')
+      record.lastSeenAt = typeof r['createdAt'] === 'string' ? r['createdAt'] : '';
+    return [record];
+  });
 }
 
 export const DEFAULT_TRANSCRIPT_CACHE_ITEMS = 500;
 
-interface CacheFile {
-  version: 2;
-  sessionId: string;
-  savedAt: string;
-  items: TranscriptItem[];
-  toolCalls: ToolCall[];
-  plans: Plan[];
-  interactions: Interaction[];
-  terminals?: TerminalState[] | undefined;
-}
+/** A cached history and when it was saved. */
+export type SavedHistory = CachedHistory & { savedAt: string };
 
 /**
  * The part of a node's history the cache keeps: the last `limit` transcript items and the tool calls, plans and
@@ -195,138 +192,31 @@ function cachedTerminal(v: unknown): TerminalState | undefined {
 const arrayOr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 /**
- * Bounded transcript cache per session (setting `sunbeam.transcript.cacheItems`, default 500 items) as
- * JSON files in the workspace `storageUri`, written debounced. Shown when the agent cannot replay history
- * (phase 8). Version 1 files (items only) are still read.
+ * A stored history (`SavedHistory` with a `version`), or undefined when it is not one. Version 1 (items only) is still
+ * read.
  */
-export class TranscriptCache {
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly latest = new Map<string, () => CachedHistory>();
-  /**
-   * The tail of each session's write chain: writes run one at a time (they share the `.tmp` file), and `remove`
-   * and `flush` wait for all of them, so a forgotten session's file is not written back.
-   */
-  private readonly writing = new Map<string, Promise<void>>();
-
-  constructor(
-    private readonly dir: string,
-    private readonly logger: Logger,
-    private readonly debounceMs = 1000,
-  ) {}
-
-  private file(sessionId: string): string {
-    return path.join(this.dir, `${sessionId.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
-  }
-
-  /** Writes the snapshot `snapshot()` returns at the end of the debounce window. */
-  schedule(sessionId: string, snapshot: () => CachedHistory): void {
-    this.latest.set(sessionId, snapshot);
-    if (this.timers.has(sessionId)) return;
-    const t = setTimeout(() => void this.track(sessionId), this.debounceMs);
-    t.unref();
-    this.timers.set(sessionId, t);
-  }
-
-  /**
-   * Writes the snapshot now instead of at the end of the debounce window (after a write already running), and
-   * drops the scheduled one: used when a request is answered, so a crash right after keeps the outcome (#317).
-   */
-  writeNow(sessionId: string, snapshot: () => CachedHistory): Promise<void> {
-    const t = this.timers.get(sessionId);
-    if (t) clearTimeout(t);
-    this.latest.set(sessionId, snapshot);
-    return this.track(sessionId);
-  }
-
-  /** Drops a scheduled write (e.g. a replay that failed half-way must not overwrite the cache). */
-  cancel(sessionId: string): void {
-    const t = this.timers.get(sessionId);
-    if (t) clearTimeout(t);
-    this.timers.delete(sessionId);
-    this.latest.delete(sessionId);
-  }
-
-  private track(sessionId: string): Promise<void> {
-    // A new schedule starts a new debounce window while this write waits for the previous one.
-    this.timers.delete(sessionId);
-    const previous = this.writing.get(sessionId) ?? Promise.resolve();
-    const done = previous
-      .then(() => this.write(sessionId))
-      .finally(() => {
-        if (this.writing.get(sessionId) === done) this.writing.delete(sessionId);
-      });
-    this.writing.set(sessionId, done);
-    return done;
-  }
-
-  private async write(sessionId: string): Promise<void> {
-    const snapshot = this.latest.get(sessionId);
-    this.latest.delete(sessionId);
-    if (!snapshot) return;
-    try {
-      const data: CacheFile = {
-        version: 2,
-        sessionId,
-        savedAt: new Date().toISOString(),
-        ...snapshot(),
-      };
-      await fs.mkdir(this.dir, { recursive: true });
-      const target = this.file(sessionId);
-      await fs.writeFile(`${target}.tmp`, JSON.stringify(data), 'utf8');
-      await fs.rename(`${target}.tmp`, target);
-    } catch (err) {
-      this.logger.warn(
-        `Could not write transcript cache for ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
-  /** The cached history, or undefined when there is none or the file is unreadable. */
-  async load(sessionId: string): Promise<(CachedHistory & { savedAt: string }) | undefined> {
-    try {
-      const data = JSON.parse(await fs.readFile(this.file(sessionId), 'utf8')) as Record<
-        string,
-        unknown
-      > | null;
-      if (!data || (data['version'] !== 1 && data['version'] !== 2)) return undefined;
-      if (typeof data['savedAt'] !== 'string' || !Array.isArray(data['items'])) return undefined;
-      return {
-        savedAt: data['savedAt'],
-        items: arrayOr<TranscriptItem>(data['items']).filter(
-          (t) => typeof t === 'object' && typeof (t as { kind?: unknown }).kind === 'string',
-        ),
-        toolCalls: arrayOr<ToolCall>(data['toolCalls']).filter(
-          (t) => typeof (t as { toolCallId?: unknown } | null)?.toolCallId === 'string',
-        ),
-        plans: arrayOr<Plan>(data['plans']).filter(
-          (p) => typeof (p as { planId?: unknown } | null)?.planId === 'string',
-        ),
-        interactions: arrayOr<Interaction>(data['interactions'])
-          .filter((i) => typeof (i as { key?: unknown } | null)?.key === 'string')
-          .map(({ answers, ...i }) => {
-            const valid = answers === undefined ? undefined : elicitationAnswers(answers);
-            return valid ? { ...i, answers: valid } : i;
-          }),
-        terminals: arrayOr<unknown>(data['terminals'])
-          .map(cachedTerminal)
-          .filter((t) => t !== undefined),
-      };
-    } catch {
-      return undefined;
-    }
-  }
-
-  async remove(sessionId: string): Promise<void> {
-    this.cancel(sessionId);
-    await this.writing.get(sessionId);
-    await fs.rm(this.file(sessionId), { force: true });
-  }
-
-  /** Writes every pending cache file now and waits for writes already running. */
-  async flush(): Promise<void> {
-    const ids = [...this.timers.keys()];
-    for (const id of ids) clearTimeout(this.timers.get(id));
-    for (const id of ids) void this.track(id);
-    await Promise.all(this.writing.values());
-  }
+export function parseSavedHistory(data: unknown): SavedHistory | undefined {
+  if (!isRecord(data) || (data['version'] !== 1 && data['version'] !== 2)) return undefined;
+  if (typeof data['savedAt'] !== 'string' || !Array.isArray(data['items'])) return undefined;
+  return {
+    savedAt: data['savedAt'],
+    items: arrayOr<TranscriptItem>(data['items']).filter(
+      (t) => typeof (t as { kind?: unknown } | null)?.kind === 'string',
+    ),
+    toolCalls: arrayOr<ToolCall>(data['toolCalls']).filter(
+      (t) => typeof (t as { toolCallId?: unknown } | null)?.toolCallId === 'string',
+    ),
+    plans: arrayOr<Plan>(data['plans']).filter(
+      (p) => typeof (p as { planId?: unknown } | null)?.planId === 'string',
+    ),
+    interactions: arrayOr<Interaction>(data['interactions'])
+      .filter((i) => typeof (i as { key?: unknown } | null)?.key === 'string')
+      .map(({ answers, ...i }) => {
+        const valid = answers === undefined ? undefined : elicitationAnswers(answers);
+        return valid ? { ...i, answers: valid } : i;
+      }),
+    terminals: arrayOr<unknown>(data['terminals'])
+      .map(cachedTerminal)
+      .filter((t) => t !== undefined),
+  };
 }

@@ -11,15 +11,9 @@ import { AcpConnection } from '@soliscode/sunbeam-core/acp/AcpConnection';
 import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import { chatView, composerDisabledReason } from '../../src/chat/chatPresentation';
 import { LEGACY_MODE_OPTION_ID } from '@soliscode/sunbeam-core/model/config';
-import {
-  RECORDS_KEY,
-  RecordPersistence,
-  TranscriptCache,
-} from '@soliscode/sunbeam-core/model/persistence';
-import {
-  QUEUED_PROMPTS_KEY,
-  QueuePersistence,
-} from '@soliscode/sunbeam-core/model/queuePersistence';
+import { RECORDS_KEY, RecordPersistence } from '../../src/persistence/RecordPersistence';
+import { TranscriptCache } from '../../src/persistence/TranscriptCache';
+import { QUEUED_PROMPTS_KEY, QueuePersistence } from '../../src/persistence/QueuePersistence';
 import { dumpStore } from '@soliscode/sunbeam-core/model/serialize';
 import {
   SessionService,

@@ -20,7 +20,7 @@ import {
   type StartOptions,
   type StartPreset,
 } from '@soliscode/sunbeam-core/harness/startOptions';
-import { RecordPersistence } from '@soliscode/sunbeam-core/model/persistence';
+import { RecordPersistence } from '../../src/persistence/RecordPersistence';
 import { LEGACY_MODE_OPTION_ID } from '@soliscode/sunbeam-core/model/config';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';

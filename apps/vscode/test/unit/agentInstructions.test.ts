@@ -14,7 +14,8 @@ import {
   resolveAgentInstructions,
 } from '../../src/harness/agentInstructions';
 import { buildHarnessDefinitions } from '@soliscode/sunbeam-core/harness/resolve';
-import { RecordPersistence, TranscriptCache } from '@soliscode/sunbeam-core/model/persistence';
+import { RecordPersistence } from '../../src/persistence/RecordPersistence';
+import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
