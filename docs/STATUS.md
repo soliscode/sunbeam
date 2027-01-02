@@ -909,7 +909,25 @@ not an error.
 ## #410 — Core interfaces with VS Code implementations (roadmap 2.2) 🚧
 
 Within decision record [0002](decisions/0002-hosts-and-clients.md) §3. Decisions are recorded on #410. Three pull
-requests: saved data and secrets (this one), pending interactions, git. No behavior change.
+requests: saved data and secrets (#439), pending interactions, git. No behavior change.
+
+### Pending interactions
+
+Branch: `feat/410-pending-interactions`.
+
+- **`PendingInteractions`** (`packages/core/src/model/`, was `TrackingBroker`) only holds the agents' requests: it announces
+  them (`onDidRequest`, `onDidSettle`), lists them (`pending`) and takes the first answer. It opens no pickers.
+- **Requests of no known session** (v2 `requestId` elicitations) are held like the others, without a card (`sessionId` is
+  undefined). Without a client they keep waiting until the agent or the turn cancels them; nothing approves them.
+- **`InteractionPrompts`** (`apps/vscode/src/acp/`) is the extension's client side for pickers: it asks about requests
+  without a card at once (dismissing cancels them, as before) and serves "Respond to Pending Request…" (dismissing keeps
+  them). A picker that fails is now logged and cancels the request; the agent used to get an error.
+- **`InteractionBroker`** stays as the port of a connection (`PendingInteractions`, `ProbeInteractionBroker`), and
+  `setInner` as the test hook behind `setInteractionBroker`.
+- **Tests:** unit `interactionPrompts.test.ts`; integration `respondCommand.test.ts` runs the command with the real picker (there
+  was none before).
+- **Not saved separately:** open requests are saved as cards in the transcript, as before. Keeping them answerable across
+  a server restart is the server's task (4.2).
 
 ### Saved data and secrets
 
