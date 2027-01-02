@@ -929,6 +929,8 @@ Branch: `feat/410-persistence-secrets`.
   of `SessionPersistence`.
 - **Already in place:** `FileAccess` with `VscodeFileAccess`, and interaction IDs that are unique across restarts (#315).
 - **`ConnectionManager`** stays in the extension until the config interface exists (#413).
+- **Checks:** every `check:full` step passes (1167 unit, 294 integration; lines 91.38 %, branches 87.19 %; smoke VSIX);
+  `mutation` 77.58 %.
 
 ## #409 — Core package: `model/` and the `vscode`-free `acp/` files (roadmap 2.1) ✅
 
