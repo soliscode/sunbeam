@@ -916,8 +916,8 @@ noted.
 
 Branch: `feat/410-git-provider`.
 
-- **`GitProvider` and `GitRepository`** (`packages/core/src/git/GitProvider.ts`) are what a host offers: the repository of
-  a folder with its last known state, queries, the git CLI, and change events. `fetch`, `createWorktree` and
+- **`GitProvider` and `GitRepository`** (`packages/core/src/git/GitProvider.ts`) are what a host offers: the repository
+  of a folder with its last known state, queries, the git CLI, and change events. `fetch`, `createWorktree` and
   `deleteWorktree` are optional: without them the CLI does the work, as before.
 - **`SessionGitService`** (core, was most of `GitService`) is what Sunbeam makes of it: bases, merge-bases, branches of
   sessions and subagents, and changes. `mergeBase.ts`, `snapshots.ts` and `cli/gitCli.ts` moved along, in a rename-only
@@ -931,7 +931,8 @@ Branch: `feat/410-git-provider`.
 - **Tests:** unit `sessionGit.test.ts` runs the core logic and the worktrees on a fake provider, including the fallbacks
   without a git CLI that nothing covered; a new integration test pins the queries against the real Git extension and was
   written before the split.
-- **Checks:** CHECKS_PENDING
+- **Checks:** every `check:full` step passes (1189 unit, 298 integration; lines 91.57 %, branches 87.27 %; smoke VSIX);
+  `mutation` 77.78 %.
 
 ### Pending interactions
 
