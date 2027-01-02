@@ -923,6 +923,8 @@ Branch: `feat/410-persistence-secrets`.
 - **The parsers of stored data stay in the core** (`parseSessionRecords`, `parseSavedHistory`, `parseSavedQueues`,
   `parseAuthMethods`), with the trimming (`cacheSnapshot`, `savedPrompts`), so every host checks untrusted data the same
   way. One malformed (`null`) transcript item is now skipped; it used to drop that session's whole cached transcript.
+- **Queue moves are all or nothing:** the interface requires that changes made together are stored together, as the VS Code
+  implementation already did (#369, review finding). `save` keeps a copy of the prompts.
 - **`SecretStore`** (`packages/core/src/util/secretStore.ts`) is the interface from #388 plus change events;
   `vscodeSecretStore` wraps `SecretStorage`. Record 0002 said no secrets were stored yet: corrected (#388 stores tokens).
 - **`KeyValueStore` stays in the core** for the harness probe cache, which can be rebuilt at any time, so it is not part
@@ -930,7 +932,7 @@ Branch: `feat/410-persistence-secrets`.
 - **Already in place:** `FileAccess` with `VscodeFileAccess`, and interaction IDs that are unique across restarts (#315).
 - **`ConnectionManager`** stays in the extension until the config interface exists (#413).
 - **Checks:** every `check:full` step passes (1167 unit, 294 integration; lines 91.38 %, branches 87.19 %; smoke VSIX);
-  `mutation` 77.58 %.
+  `mutation` 77.58 %. After the review fixes: `check`, the unit tests (1169) and the integration tests (294).
 
 ## #409 — Core package: `model/` and the `vscode`-free `acp/` files (roadmap 2.1) ✅
 

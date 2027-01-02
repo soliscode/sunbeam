@@ -55,11 +55,17 @@ export interface TranscriptStore {
   flush(): Promise<void>;
 }
 
-/** Queued prompts per top-level session (#316), saved at once on every change. */
+/**
+ * Queued prompts per top-level session (#316), saved at once on every change.
+ *
+ * Changes made together (in the same synchronous run) must be stored together, all or none, also across sessions
+ * (#369): when a queue moves to another session, the old entry is removed before the new one is saved, and a crash
+ * between two separate writes would lose the prompts.
+ */
 export interface QueueStore {
   /** The prompts a closed window left for session `id`. */
   get(id: string): SavedPrompt[];
-  /** Replaces what is saved for session `id` (none: its entry goes). */
+  /** Replaces what is saved for session `id` (none: its entry goes). Later changes to `prompts` have no effect. */
   save(id: string, prompts: SavedPrompt[]): void;
   remove(id: string): void;
   /** Drops the entries of sessions `keep` refuses. */
@@ -91,7 +97,7 @@ export interface SessionPersistence {
 export function parseSessionRecords(raw: unknown): SessionRecord[] {
   return (Array.isArray(raw) ? (raw as unknown[]) : []).flatMap((r) => {
     if (!isRecord(r) || typeof r['id'] !== 'string') return [];
-    const record = r as unknown as SessionRecord;
+    const record = { ...r } as unknown as SessionRecord;
     // Sorted by recency (Search Sessions, recent folders): a missing time sorts last instead of throwing.
     if (typeof r['lastSeenAt'] !== 'string')
       record.lastSeenAt = typeof r['createdAt'] === 'string' ? r['createdAt'] : '';

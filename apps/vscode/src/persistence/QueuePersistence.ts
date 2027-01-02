@@ -47,7 +47,8 @@ export class QueuePersistence implements QueueStore {
   /** Saves what session `id` would give back now (nothing: its entry goes). */
   save(id: string, prompts: SavedPrompt[]): void {
     if (!prompts.length && !this.saved.has(id)) return;
-    if (prompts.length) this.saved.set(id, prompts);
+    // A copy: the write reads it later, and the caller may change its list meanwhile.
+    if (prompts.length) this.saved.set(id, structuredClone(prompts));
     else this.saved.delete(id);
     this.write();
   }

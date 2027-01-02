@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type * as vscode from 'vscode';
-import { parseSavedHistory } from '@soliscode/sunbeam-core/model/persistence';
+import { parseSavedHistory, parseSessionRecords } from '@soliscode/sunbeam-core/model/persistence';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 import { createVscodePersistence } from '../../src/persistence/vscodePersistence';
@@ -82,6 +82,32 @@ suite('The VS Code host saves session data and secrets (#410)', () => {
     assert.deepEqual(parseSavedHistory(saved)?.items, [divider]);
     for (const bad of [null, 'x', [], {}, { ...saved, version: 3 }, { ...saved, items: 'x' }])
       assert.equal(parseSavedHistory(bad), undefined);
+  });
+
+  test('stored records are read as copies, with a missing time filled in', () => {
+    const stored = Object.freeze({ id: 'a', createdAt: '2027-01-01T00:00:00Z' });
+    const [record] = parseSessionRecords([stored, null, { id: 1 }]);
+    assert.deepEqual(record, { ...stored, lastSeenAt: '2027-01-01T00:00:00Z' });
+    assert.equal('lastSeenAt' in stored, false);
+  });
+
+  test('queued prompts are saved as they were at save, whatever the caller does with its list', async () => {
+    const workspaceState = memento();
+    const { queues } = createVscodePersistence({
+      workspaceState,
+      globalState: memento(),
+      transcriptDir: os.tmpdir(),
+      logger,
+    });
+    const attachments = [{ uri: 'file:///w/a.ts', name: 'a.ts' }];
+    const prompts = [{ text: 'keep', attachments }];
+    queues.save('s', prompts);
+    attachments.length = 0;
+    prompts.length = 0;
+    assert.equal(await queues.flush(), true);
+    assert.deepEqual(workspaceState.data.get('sunbeam.queuedPrompts'), {
+      s: [{ text: 'keep', attachments: [{ uri: 'file:///w/a.ts', name: 'a.ts' }] }],
+    });
   });
 
   test('secrets go to SecretStorage, and its changes arrive as keys until disposed', async () => {
