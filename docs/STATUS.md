@@ -925,7 +925,8 @@ Branch: `feat/411-worktrees`.
 - **Shared test helpers** (`fakes`, `mockAgent`, `gitRepo`, `openHandles`) moved to `test/support/` at the root, next to
   the mock agent.
 - **`npm run watch`** rebuilds the extension and its tests, not the core's tests.
-- **Checks:** CHECKS_PENDING
+- **Checks:** every `check:full` step passes (1191 unit, 132 of them in the core, as many as before; 299 integration; lines
+  91.56 %, branches 87.27 %; smoke VSIX); `mutation` 77.39 %.
 
 ## #410 — Core interfaces with VS Code implementations (roadmap 2.2) ✅
 
