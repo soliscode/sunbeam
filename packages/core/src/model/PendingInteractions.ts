@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { whenAborted, type InteractionBroker } from '../acp/InteractionBroker';
+import { type InteractionBroker } from '../acp/InteractionBroker';
 import {
   type ElicitationRequest,
   type ElicitationResult,
@@ -20,7 +20,7 @@ import {
   type InteractionDetail,
 } from './types';
 
-/** A request waiting for the user's answer. */
+/** A request waiting for the user's answer: plain data, so a host can send it to its clients. */
 export interface PendingInteraction {
   /** Unique, also across restarts (#315). */
   readonly key: string;
@@ -34,7 +34,8 @@ export interface PendingInteraction {
   readonly sessionId: string | undefined;
 }
 
-interface Waiting extends PendingInteraction {
+interface Waiting {
+  readonly pending: PendingInteraction;
   resolve(answer: PermissionOutcome | ElicitationResult): void;
 }
 
@@ -94,7 +95,7 @@ export class PendingInteractions implements InteractionBroker {
   /** A request started to wait for an answer. */
   readonly onDidRequest = this.requestEmitter.event;
   private readonly settleEmitter = new Emitter<string>();
-  /** The request with this key was answered or cancelled: whatever still shows it can go. */
+  /** The request with this key was answered or cancelled (its card already says so): whatever still shows it can go. */
   readonly onDidSettle = this.settleEmitter.event;
 
   constructor(
@@ -109,18 +110,18 @@ export class PendingInteractions implements InteractionBroker {
 
   /** The requests waiting for an answer, oldest first. */
   get pending(): PendingInteraction[] {
-    return [...this.waiting.values()];
+    return [...this.waiting.values()].map((w) => w.pending);
   }
 
   get(key: string): PendingInteraction | undefined {
-    return this.waiting.get(key);
+    return this.waiting.get(key)?.pending;
   }
 
   /** Answers a permission request with one of its options. False when not pending or not an option. */
   answerPermission(key: string, optionId: string): boolean {
     const w = this.waiting.get(key);
-    if (w?.request.kind !== 'permission') return false;
-    if (!w.request.value.options.some((o) => o.optionId === optionId)) return false;
+    if (w?.pending.request.kind !== 'permission') return false;
+    if (!w.pending.request.value.options.some((o) => o.optionId === optionId)) return false;
     w.resolve({ outcome: 'selected', optionId });
     return true;
   }
@@ -128,7 +129,7 @@ export class PendingInteractions implements InteractionBroker {
   /** Answers an elicitation. False when not pending. */
   answerElicitation(key: string, result: ElicitationResult): boolean {
     const w = this.waiting.get(key);
-    if (w?.request.kind !== 'elicitation') return false;
+    if (w?.pending.request.kind !== 'elicitation') return false;
     w.resolve(result);
     return true;
   }
@@ -137,12 +138,14 @@ export class PendingInteractions implements InteractionBroker {
   cancel(key: string): boolean {
     const w = this.waiting.get(key);
     if (!w) return false;
-    w.resolve(w.request.kind === 'permission' ? { outcome: 'cancelled' } : { action: 'cancel' });
+    w.resolve(
+      w.pending.request.kind === 'permission' ? { outcome: 'cancelled' } : { action: 'cancel' },
+    );
     return true;
   }
 
   /** Holds `request` until it is answered; `card`: recorded in the store for its session, with its outcome. */
-  private async track<T extends PermissionOutcome | ElicitationResult>(
+  private track<T extends PermissionOutcome | ElicitationResult>(
     request: PendingInteraction['request'],
     signal: AbortSignal,
     ask: (inner: InteractionBroker) => Promise<T>,
@@ -174,37 +177,45 @@ export class PendingInteractions implements InteractionBroker {
         card.detail,
       );
     }
-    let answer: T = cancelled;
-    try {
-      answer = await new Promise<T>((resolve) => {
-        const settle = (value: T) => {
-          // Only the first answer counts.
-          if (!this.waiting.delete(key)) return;
-          resolve(value);
-          this.settleEmitter.fire(key);
-        };
-        const waiting: Waiting = {
-          key,
-          request,
-          sessionId: card?.sessionId,
-          resolve: (a) => {
-            settle(a as T);
-          },
-        };
-        this.waiting.set(key, waiting);
-        void whenAborted(signal).then(() => {
-          settle(cancelled);
-        });
-        if (this.inner) {
-          void ask(this.inner).then(settle, () => {
-            settle(cancelled);
-          });
-        } else this.requestEmitter.fire(waiting);
-      });
-      return answer;
-    } finally {
+    const record = (answer: T) => {
       if (card) this.store.removePending(key, card.label(answer), card.answers?.(answer));
+    };
+    // Cancelled before anyone could be asked: nobody is told, and the card says so.
+    if (signal.aborted) {
+      record(cancelled);
+      return Promise.resolve(cancelled);
     }
+    return new Promise<T>((resolve) => {
+      const settle = (value: T) => {
+        // Only the first answer counts.
+        if (!this.waiting.delete(key)) return;
+        signal.removeEventListener('abort', abort);
+        record(value);
+        resolve(value);
+        this.settleEmitter.fire(key);
+      };
+      // At once, not in a later microtask: an answer given after the cancellation must not win.
+      const abort = () => {
+        settle(cancelled);
+      };
+      const pending: PendingInteraction = { key, request, sessionId: card?.sessionId };
+      this.waiting.set(key, {
+        pending,
+        resolve: (a) => {
+          settle(a as T);
+        },
+      });
+      signal.addEventListener('abort', abort, { once: true });
+      if (!this.inner) {
+        this.requestEmitter.fire(pending);
+        return;
+      }
+      try {
+        void ask(this.inner).then(settle, abort);
+      } catch {
+        abort();
+      }
+    });
   }
 
   requestPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionOutcome> {

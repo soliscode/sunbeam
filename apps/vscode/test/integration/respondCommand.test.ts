@@ -5,8 +5,12 @@
 
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
+import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
+import { InteractionPrompts } from '../../src/acp/InteractionPrompts';
+import { QuickPickInteractionBroker } from '../../src/acp/QuickPickInteractionBroker';
 import { type SunbeamApi } from '../../src/extension';
-import { waitFor } from '../support/fakes';
+import { MemoryLogger, waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
 suite('Respond to Pending Request (integration, #410)', function () {
@@ -30,6 +34,14 @@ suite('Respond to Pending Request (integration, #410)', function () {
       'the picker closed',
     );
     await command;
+  }
+
+  /** The extension's pickers over a store of their own (the extension's has no requests without a session). */
+  function pickers() {
+    const logger = new MemoryLogger();
+    const interactions = new PendingInteractions(new SessionStore({ logger }));
+    const broker = new QuickPickInteractionBroker((id) => id);
+    return { interactions, prompts: new InteractionPrompts(interactions, broker, logger) };
   }
 
   suiteSetup(async () => {
@@ -69,8 +81,56 @@ suite('Respond to Pending Request (integration, #410)', function () {
     await respondWith('workbench.action.acceptSelectedQuickOpenItem');
     await waitFor(() => !pending().some((p) => p.key === key), 5000, 'answered');
     assert.equal(api.store.interaction(key)?.outcome, detail.options[0]?.name);
-    // The scenario goes on with a question: not part of this test.
+    // The scenario goes on with a question, not part of this test. Cancelling before it arrives would miss it.
+    await waitFor(() => pending().length === 1, 10_000, 'the next question');
     await api.sessions.cancel(sessionId);
     await turn;
+  });
+
+  test('requests without a card are asked one after the other with real pickers', async () => {
+    const { interactions, prompts } = pickers();
+    const request = (title: string) =>
+      interactions.requestPermission(
+        {
+          sessionId: 'unknown',
+          title,
+          options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
+          raw: {},
+        },
+        new AbortController().signal,
+      );
+    const answers = [request('First?'), request('Second?')];
+    await waitFor(
+      () => {
+        if (interactions.pending.length)
+          void vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+        return interactions.pending.length === 0;
+      },
+      10_000,
+      'both answered',
+    );
+    prompts.dispose();
+    const yes = { outcome: 'selected', optionId: 'yes' };
+    assert.deepEqual(await Promise.all(answers), [yes, yes], 'neither cancelled the other');
+  });
+
+  test('a multi-select picker closes when its request is cancelled', async () => {
+    const abort = new AbortController();
+    const asked = new QuickPickInteractionBroker(() => 'Mock').elicit(
+      {
+        mode: 'form',
+        message: 'Tags?',
+        requestedSchema: {
+          properties: { tags: { type: 'array', items: { enum: ['a', 'b'] } } },
+        },
+        raw: {},
+      },
+      abort.signal,
+    );
+    setTimeout(() => {
+      abort.abort();
+    }, 300);
+    const late = new Promise((r) => setTimeout(r, 5000, 'still open'));
+    assert.deepEqual(await Promise.race([asked, late]), { action: 'cancel' });
   });
 });

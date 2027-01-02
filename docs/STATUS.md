@@ -924,14 +924,16 @@ Branch: `feat/410-pending-interactions`.
   them). A picker that fails is now logged and cancels the request; the agent used to get an error.
 - **`InteractionBroker`** stays as the port of a connection (`PendingInteractions`, `ProbeInteractionBroker`), and
   `setInner` as the test hook behind `setInteractionBroker`.
-- **Tests:** unit `interactionPrompts.test.ts`; integration `respondCommand.test.ts` runs the command with the real
-  picker (there
-  was none before).
+- **Tests:** unit `interactionPrompts.test.ts`; integration `respondCommand.test.ts` runs the command and
+  the requests without a card with the real pickers (there was none before).
+- **Review fixes:** pickers open one after the other (a second one used to dismiss, and so cancel, the first); the
+  multi-select picker closes with its request; a cancellation takes effect at once, before any later answer; the card is
+  updated before `onDidSettle`; requests are plain data.
 - **Not saved separately:** open requests are saved as cards in the transcript, as before. Keeping them answerable across
   a server restart is the server's task (4.2).
 - **Found, not changed:** the elicitation picker opens links of any scheme, the chat card only `http(s)` (#440).
 - **Checks:** every `check:full` step passes (1173 unit, 295 integration; lines 91.51 %, branches 87.18 %; smoke VSIX);
-  `mutation` 77.61 %.
+  `mutation` 77.61 %. After the review fixes: `check`, the unit tests (1179) and the integration tests (297).
 
 ### Saved data and secrets
 

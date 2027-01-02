@@ -188,11 +188,15 @@ export class QuickPickInteractionBroker implements InteractionBroker {
       const choices = items.anyOf
         ? items.anyOf.map((o) => ({ label: o.title ?? String(o.const), value: String(o.const) }))
         : (items.enum ?? []).map((v) => ({ label: String(v), value: String(v) }));
-      const picked = await vscode.window.showQuickPick(choices, {
-        title,
-        canPickMany: true,
-        ignoreFocusOut: true,
+      const closed = new vscode.CancellationTokenSource();
+      void whenAborted(signal).then(() => {
+        closed.cancel();
       });
+      const picked = await vscode.window.showQuickPick(
+        choices,
+        { title, canPickMany: true, ignoreFocusOut: true },
+        closed.token,
+      );
       return picked ? picked.map((p) => p.value) : CANCELLED;
     }
     const numeric = type === 'number' || type === 'integer';

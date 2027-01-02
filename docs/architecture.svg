@@ -767,8 +767,8 @@
 <!-- packages/core/src/model/PendingInteractions.ts&#45;&gt;packages/core/src/acp/InteractionBroker.ts -->
 <g id="edge802" class="edge">
 <title>packages/core/src/model/PendingInteractions.ts&#45;&gt;packages/core/src/acp/InteractionBroker.ts</title>
-<path fill="none" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" d="M787.58,-3903.25C799.82,-3908.81 815.59,-3916.12 829.4,-3923 939.71,-3977.96 1008.67,-4083.31 1096.65,-3997 1110.15,-3983.75 1105.74,-3334.51 1109.65,-3316 1138.94,-3177.35 1153.48,-3139.28 1233.02,-3022 1281.09,-2951.12 1335.71,-2965.25 1370.52,-2887 1378.32,-2869.46 1367.83,-2739.69 1380.46,-2701.27"/>
-<polygon fill="#000000" fill-opacity="0.200000" stroke="#000000" stroke-width="2" stroke-opacity="0.200000" points="1382.28,-2702.33 1383.08,-2696.02 1378.52,-2700.45 1382.28,-2702.33"/>
+<path fill="none" stroke="#000000" stroke-opacity="0.200000" d="M787.58,-3903.25C799.82,-3908.81 815.59,-3916.12 829.4,-3923 939.71,-3977.96 1008.67,-4083.31 1096.65,-3997 1110.15,-3983.75 1105.74,-3334.51 1109.65,-3316 1138.94,-3177.35 1153.48,-3139.28 1233.02,-3022 1281.09,-2951.12 1335.71,-2965.25 1370.52,-2887 1379.02,-2867.9 1365.81,-2715.6 1378.52,-2699 1378.73,-2698.73 1378.95,-2698.46 1379.17,-2698.19"/>
+<polygon fill="none" stroke="#000000" stroke-opacity="0.200000" points="1380.35,-2699.96 1383.32,-2694.34 1377.49,-2696.88 1380.35,-2699.96"/>
 </g>
 <!-- packages/core/src/model/PendingInteractions.ts&#45;&gt;packages/core/src/util/emitter.ts -->
 <g id="edge804" class="edge">
