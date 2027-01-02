@@ -34,7 +34,7 @@ import { cacheSnapshot } from '@soliscode/sunbeam-core/model/persistence';
 import { promptContent } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { emptySessionData, type SessionNode } from '@soliscode/sunbeam-core/model/types';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const PNG = 'iVBORw0KGgo=';
 

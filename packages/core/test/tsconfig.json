@@ -1,0 +1,9 @@
+{
+  // The core's unit tests. Imports from src/ are type-checked as part of this program, without "vscode" types.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node", "mocha"]
+  },
+  "include": ["**/*.ts"]
+}

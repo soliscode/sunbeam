@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { type RenderedManager } from '../../src/chat/webview/harnessManagerProtocol';
 import { type RegistryDocument } from '@soliscode/sunbeam-core/harness/types';
-import { waitFor } from '../support/fakes';
+import { waitFor } from '../../../../test/support/fakes';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 

@@ -27,7 +27,7 @@ import {
   type TranscriptItem,
   type TurnSummary,
 } from '@soliscode/sunbeam-core/model/types';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const record = (id: string): SessionRecord => ({
   id,

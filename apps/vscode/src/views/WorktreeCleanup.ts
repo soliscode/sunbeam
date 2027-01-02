@@ -5,7 +5,10 @@
 
 import * as vscode from 'vscode';
 import { shortRef } from '@soliscode/sunbeam-core/git/mergeBase';
-import { type BranchDeletion, type WorktreeService } from '../git/WorktreeService';
+import {
+  type BranchDeletion,
+  type WorktreeService,
+} from '@soliscode/sunbeam-core/git/WorktreeService';
 import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';

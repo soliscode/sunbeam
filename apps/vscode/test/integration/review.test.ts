@@ -10,9 +10,9 @@ import * as vscode from 'vscode';
 import { findingFingerprint, parseReview } from '../../src/chat/reviewFindings';
 import { type SunbeamApi } from '../../src/extension';
 import { FINDING_FORMAT_INTRO } from '@soliscode/sunbeam-core/prompts/variables';
-import { waitFor } from '../support/fakes';
-import { commitFile, git } from '../support/gitRepo';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { commitFile, git } from '../../../../test/support/gitRepo';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

@@ -2,7 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs", "test/mock-agent/mockAgent.ts", "scripts/stryker/*.mjs"],
+      "entry": [
+        "scripts/*.mjs",
+        "test/mock-agent/mockAgent.ts",
+        "test/support/openHandles.ts",
+        "scripts/stryker/*.mjs"
+      ],
       "project": ["scripts/**/*.mjs", "test/**/*.ts"]
     },
     "apps/vscode": {
@@ -18,7 +23,6 @@
         "src/chat/webview/quotaPanel.ts!",
         "src/chat/webview/mermaidChunk.ts!",
         "test/unit/**/*.test.ts",
-        "test/support/openHandles.ts",
         "test/integration/index.ts",
         "test/integration/**/*.test.ts",
         "test/smoke/index.ts",
@@ -29,7 +33,8 @@
     },
     "packages/core": {
       "includeEntryExports": true,
-      "project": ["src/**/*.ts!"]
+      "project": ["src/**/*.ts!", "test/**/*.ts", "scripts/**/*.mjs"],
+      "entry": ["test/unit/**/*.test.ts", "scripts/*.mjs"]
     }
   },
   "ignoreBinaries": ["dot", "gitleaks", "osv-scanner"]

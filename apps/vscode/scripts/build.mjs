@@ -11,8 +11,9 @@ import { nodeOptions, repoRoot, shippedBundles } from './bundles.mjs';
 
 const watch = process.argv.includes('--watch');
 const production = process.argv.includes('--production');
-/** The mock ACP agent is shared by every package's tests, so it lives at the repository root. */
-const mockAgent = path.join(repoRoot, 'test', 'mock-agent');
+/** The mock ACP agent and some helpers are shared by every package's tests, so they live at the repository root. */
+const sharedTests = path.join(repoRoot, 'test');
+const mockAgent = path.join(sharedTests, 'mock-agent');
 
 const common = nodeOptions(production);
 
@@ -28,7 +29,6 @@ if (!production) {
   rmSync('out', { recursive: true, force: true });
   const testEntries = [
     ...globSync('test/unit/**/*.test.ts'),
-    'test/support/openHandles.ts',
     ...globSync('test/integration/**/*.ts'),
     ...globSync('test/smoke/**/*.ts'),
   ];
@@ -47,6 +47,11 @@ if (!production) {
     ...common,
     entryPoints: [path.join(mockAgent, 'mockAgent.ts')],
     outfile: 'out/test/mock-agent/mockAgent.js',
+  });
+  builds.push({
+    ...common,
+    entryPoints: [path.join(sharedTests, 'support', 'openHandles.ts')],
+    outfile: 'out/test/support/openHandles.js',
   });
 }
 

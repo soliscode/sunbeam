@@ -12,10 +12,10 @@ import { type SessionUpdateEvent } from '@soliscode/sunbeam-core/acp/types';
 import { type SunbeamApi } from '../../src/extension';
 import { dumpStore } from '@soliscode/sunbeam-core/model/serialize';
 import { type SubagentNode } from '@soliscode/sunbeam-core/model/types';
-import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
-import { ensureRepo, ensureWorktree } from '../support/gitRepo';
+import { MemorySink, ScriptedBroker, waitFor } from '../../../../test/support/fakes';
+import { ensureRepo, ensureWorktree } from '../../../../test/support/gitRepo';
 import { assertGolden, normalizeDump } from '../support/golden';
-import { mockLaunch } from '../support/mockAgent';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 

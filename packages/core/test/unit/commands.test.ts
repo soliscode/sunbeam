@@ -13,7 +13,7 @@ import {
   settingsCommandArgument,
 } from '@soliscode/sunbeam-core/model/commands';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 function session(commands: string[]) {
   const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });

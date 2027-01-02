@@ -42,8 +42,13 @@ import { TranscriptCache } from '../../src/persistence/TranscriptCache';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
-import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import {
+  MemoryLogger,
+  MemorySink,
+  NodeFileAccess,
+  ScriptedBroker,
+} from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const P = path.posix;
 const at = (line: number) => ({ line, column: 1 });

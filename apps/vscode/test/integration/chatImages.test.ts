@@ -9,8 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { waitFor } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { solidPng } from '../support/png';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

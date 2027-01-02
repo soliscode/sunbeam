@@ -40,8 +40,8 @@ import {
   NodeFileAccess,
   ScriptedBroker,
   waitFor,
-} from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+} from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 function record(id: string, cwd = '/w', extra: Partial<SessionRecord> = {}): SessionRecord {
   return {

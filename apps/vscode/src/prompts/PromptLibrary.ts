@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ChangePoller, type PollHandle } from '../util/changePoller';
+import { ChangePoller, type PollHandle } from '@soliscode/sunbeam-core/util/changePoller';
 import { type Logger } from '@soliscode/sunbeam-core/util/logger';
 import {
   deleteUserPrompt,

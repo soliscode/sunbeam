@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { type RenderedMcpManager } from '../../src/chat/webview/mcpManagerProtocol';
 import { type SunbeamApi } from '../../src/extension';
-import { waitFor } from '../support/fakes';
+import { waitFor } from '../../../../test/support/fakes';
 import { followSignIn, MockOAuthMcp } from '../support/mockOAuthMcp';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

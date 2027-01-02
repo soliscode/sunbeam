@@ -27,7 +27,7 @@ import {
   statusIconFile,
   statusOf,
 } from '../../src/views/sessionPresentation';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const logger = new MemoryLogger();
 

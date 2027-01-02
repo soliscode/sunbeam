@@ -5,11 +5,11 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { type GitCli } from '@soliscode/sunbeam-core/git/cli/gitCli';
-import { type GitProvider } from '@soliscode/sunbeam-core/git/GitProvider';
-import { realpath } from '@soliscode/sunbeam-core/git/paths';
-import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
-import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
+import { type GitCli } from './cli/gitCli';
+import { type GitProvider } from './GitProvider';
+import { realpath } from './paths';
+import { type SessionRecord } from '../model/types';
+import { errorMessage, type Logger } from '../util/logger';
 import {
   countStatusLines,
   parseAheadBehind,

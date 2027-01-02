@@ -165,7 +165,7 @@ export default defineConfig(
 
   // Tests and the mock agent: console output is fine.
   {
-    files: ['test/**/*.ts', 'apps/*/test/**/*.ts'],
+    files: ['test/**/*.ts', '{apps,packages}/*/test/**/*.ts'],
     rules: {
       'no-console': 'off',
       // In tests `!` states what the fixture guarantees; a wrong guess fails the test instead of misbehaving.

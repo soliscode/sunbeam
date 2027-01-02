@@ -24,7 +24,7 @@ import {
   quotaStatusEntries,
 } from '../../src/views/quotaPresentation';
 import { fieldRows } from '../../src/views/sessionPresentation';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
 

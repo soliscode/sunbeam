@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const record: SessionRecord = {
   id: 's',

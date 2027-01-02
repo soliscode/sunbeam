@@ -11,8 +11,8 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import * as vscode from 'vscode';
-import { type WorktreeService } from '../../git/WorktreeService';
-import { worktreePath } from '../../git/worktrees';
+import { type WorktreeService } from '@soliscode/sunbeam-core/git/WorktreeService';
+import { worktreePath } from '@soliscode/sunbeam-core/git/worktrees';
 import { readDesignations } from '../../harness/designationStore';
 import { type HarnessRegistry } from '../../harness/HarnessRegistry';
 import {

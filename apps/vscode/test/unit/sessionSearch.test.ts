@@ -26,7 +26,7 @@ import {
   searchEmptyItem,
   searchPickItems,
 } from '../../src/views/sessionSearch';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const logger = new MemoryLogger();
 

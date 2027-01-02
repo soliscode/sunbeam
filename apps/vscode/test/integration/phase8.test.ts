@@ -13,9 +13,9 @@ import { type SunbeamApi } from '../../src/extension';
 import { platformKey } from '@soliscode/sunbeam-core/harness/resolve';
 import { type ImportResult } from '../../src/views/ImportSessions';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
-import { ScriptedBroker, waitFor } from '../support/fakes';
+import { ScriptedBroker, waitFor } from '../../../../test/support/fakes';
 import { codiconOf } from '../support/treeIcons';
-import { mockLaunch } from '../support/mockAgent';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

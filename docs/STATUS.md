@@ -906,6 +906,28 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
+## #411 — Services that are not UI move to the core (roadmap 2.3) 🚧
+
+Three pull requests: worktrees and change tracking, attention and the prompt library, delegation. No behavior change.
+Already in the core since #409 and #410: modified files, temporary sessions, quota, transcript search, turn summaries and
+the saved prompt queue.
+
+### Worktrees and change tracking
+
+Branch: `feat/411-worktrees`.
+
+- **Moved to `packages/core/src`:** `git/WorktreeService.ts`, `git/worktrees.ts`, `git/ShellChangeTracker.ts` and
+  `util/changePoller.ts`, in a rename-only commit that does not build on its own (ESLint hook skipped): merge with a
+  merge commit. None of them needed a new interface after #410.
+- **The core has its own unit tests** (`packages/core/test/unit`, built by `scripts/build-tests.mjs` into the package's
+  `out/`): the ones that need only the core. The others stay in the extension until what they use has moved.
+  `npm test -w @soliscode/sunbeam-core` runs them alone; the root commands, coverage and mutation testing run both.
+- **Shared test helpers** (`fakes`, `mockAgent`, `gitRepo`, `openHandles`) moved to `test/support/` at the root, next to
+  the mock agent.
+- **`npm run watch`** rebuilds the extension and its tests, not the core's tests.
+- **Checks:** every `check:full` step passes (1191 unit, 132 of them in the core, as many as before; 299 integration; lines
+  91.56 %, branches 87.27 %; smoke VSIX); `mutation` 77.39 %.
+
 ## #410 — Core interfaces with VS Code implementations (roadmap 2.2) ✅
 
 Within decision record [0002](decisions/0002-hosts-and-clients.md) §3. Decisions are recorded on #410. Three pull

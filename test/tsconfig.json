@@ -1,0 +1,9 @@
+{
+  // Helpers shared by every package's tests. The mock agent has its own tsconfig.json.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node", "mocha"]
+  },
+  "include": ["support/**/*.ts"]
+}

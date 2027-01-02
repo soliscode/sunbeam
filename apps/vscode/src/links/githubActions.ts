@@ -6,7 +6,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type ChatPanelManager } from '../chat/ChatPanels';
-import { type RepoInfo } from '../git/WorktreeService';
+import { type RepoInfo } from '@soliscode/sunbeam-core/git/WorktreeService';
 import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { type SessionLive, userDriven } from '@soliscode/sunbeam-core/model/types';
 import { GITHUB_PROMPT_IDS } from '../prompts/builtins';

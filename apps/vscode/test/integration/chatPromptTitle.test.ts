@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { waitFor } from '../support/fakes';
+import { waitFor } from '../../../../test/support/fakes';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 

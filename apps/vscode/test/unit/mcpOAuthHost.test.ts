@@ -15,7 +15,7 @@ import {
   resolveMcpServers,
   type ResolveMcpDeps,
 } from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const SLACK = {
   name: 'slack',

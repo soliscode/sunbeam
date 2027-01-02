@@ -9,7 +9,7 @@ import { type ElicitationResult, type PermissionOutcome } from '@soliscode/sunbe
 import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { InteractionPrompts } from '../../src/acp/InteractionPrompts';
-import { MemoryLogger, ScriptedBroker } from '../support/fakes';
+import { MemoryLogger, ScriptedBroker } from '../../../../test/support/fakes';
 
 /** Pickers the test answers by hand; `closed` counts those closed by their signal. */
 class FakePickers implements InteractionBroker {

@@ -12,8 +12,8 @@ import {
 } from '../../src/chat/promptEditor';
 import { matchesWebviewType } from '../../src/chat/serializedTabs';
 import { type SunbeamApi } from '../../src/extension';
-import { waitFor } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 

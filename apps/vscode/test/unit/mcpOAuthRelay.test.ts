@@ -8,7 +8,7 @@ import { LoopbackMcpServer } from '../../src/mcp/LoopbackMcpServer';
 import { McpOAuthTokens, type TokenSecrets } from '../../src/mcp/oauth/McpOAuthTokens';
 import { type OAuthFetch, type OAuthServerInfo } from '../../src/mcp/oauth/oauthClient';
 import { createOAuthRelay, type RelayFetch } from '../../src/mcp/oauth/oauthRelay';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const MCP = 'https://mcp.example.com/mcp';
 const SERVER = { url: MCP, clientId: 'c', scopes: [] };

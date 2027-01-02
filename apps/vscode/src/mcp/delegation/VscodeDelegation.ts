@@ -11,8 +11,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { type WorktreeService } from '../../git/WorktreeService';
-import { defaultBranchName, worktreePath } from '../../git/worktrees';
+import { type WorktreeService } from '@soliscode/sunbeam-core/git/WorktreeService';
+import { defaultBranchName, worktreePath } from '@soliscode/sunbeam-core/git/worktrees';
 import { type HarnessRegistry } from '../../harness/HarnessRegistry';
 import {
   delegatesOf,

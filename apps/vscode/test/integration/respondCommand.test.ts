@@ -10,8 +10,8 @@ import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { InteractionPrompts } from '../../src/acp/InteractionPrompts';
 import { QuickPickInteractionBroker } from '../../src/acp/QuickPickInteractionBroker';
 import { type SunbeamApi } from '../../src/extension';
-import { MemoryLogger, waitFor } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import { MemoryLogger, waitFor } from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 suite('Respond to Pending Request (integration, #410)', function () {
   this.timeout(60_000);

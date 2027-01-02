@@ -21,7 +21,7 @@ import { coreAlias } from './apps/vscode/scripts/bundles.mjs';
 /** The src/ files of the extension and the core that the unit test bundles include (type-only imports have no mutants either way). */
 async function unitTestedSources() {
   const { metafile } = await esbuild.build({
-    entryPoints: globSync('apps/vscode/test/unit/**/*.test.ts'),
+    entryPoints: globSync('{apps/vscode,packages/core}/test/unit/**/*.test.ts'),
     bundle: true,
     platform: 'node',
     format: 'cjs',
@@ -55,7 +55,7 @@ export default {
   // Each sandbox runs the normal dev build (under a second): some unit tests use dist/mcpBridge.js and the mock agent.
   buildCommand: 'npm run build',
   mochaOptions: {
-    spec: ['apps/vscode/out/test/unit/**/*.test.js'],
+    spec: ['apps/vscode/out/test/unit/**/*.test.js', 'packages/core/out/test/unit/**/*.test.js'],
     ui: 'tdd',
     require: ['apps/vscode/out/test/support/openHandles.js'],
     // Mocha reads a string grep as a regular expression; it has no invert option here.

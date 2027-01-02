@@ -13,7 +13,7 @@ import {
 import { SessionLogSinks } from '@soliscode/sunbeam-core/acp/SessionLogSinks';
 import { TrafficLog } from '@soliscode/sunbeam-core/acp/TrafficLog';
 import { type TrafficLevel } from '@soliscode/sunbeam-core/acp/trafficFormat';
-import { MemorySink } from '../support/fakes';
+import { MemorySink } from '../../../../test/support/fakes';
 import { errorMessage } from '@soliscode/sunbeam-core/util/logger';
 
 suite('redaction', () => {

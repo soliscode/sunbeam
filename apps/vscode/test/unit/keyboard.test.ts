@@ -16,7 +16,7 @@ import { nextMode } from '@soliscode/sunbeam-core/model/config';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { type InternalEvent as SessionEvent } from '@soliscode/sunbeam-core/model/events';
 import { type TranscriptItem } from '@soliscode/sunbeam-core/model/types';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 function session(events: SessionEvent[]) {
   const store = new SessionStore({ logger: new MemoryLogger(), debounceMs: 1 });

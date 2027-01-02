@@ -11,7 +11,7 @@ import {
   type HarnessProbeResult,
   type HarnessProbeState,
 } from '@soliscode/sunbeam-core/model/harnessProbe';
-import { type RepoInfo } from '../../src/git/WorktreeService';
+import { type RepoInfo } from '@soliscode/sunbeam-core/git/WorktreeService';
 import { describeStartOptions } from '../../src/views/newSessionPresentation';
 import {
   type FormContext,

@@ -14,7 +14,7 @@ import { removeProbeLeftovers } from '../../src/harness/probeLeftovers';
 import { launchFingerprint } from '@soliscode/sunbeam-core/harness/resolve';
 import { HarnessProbes, modelOption } from '@soliscode/sunbeam-core/model/harnessProbe';
 import { type ConfigOption } from '@soliscode/sunbeam-core/model/types';
-import { ScriptedBroker } from '../support/fakes';
+import { ScriptedBroker } from '../../../../test/support/fakes';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 const home = os.homedir();

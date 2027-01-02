@@ -12,7 +12,7 @@ import { OAuthMcpHost } from '../../src/mcp/oauth/OAuthMcpHost';
 import { type OAuthFetch } from '../../src/mcp/oauth/oauthClient';
 import { signIn, SignInCancelledError } from '../../src/mcp/oauth/signIn';
 import { type SignInMcpServer } from '@soliscode/sunbeam-core/mcp/resolveMcpServers';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 import { followSignIn, MockOAuthMcp } from '../support/mockOAuthMcp';
 
 const CLIENT_ID = '1234.5678';

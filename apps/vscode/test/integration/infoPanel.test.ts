@@ -17,11 +17,11 @@ import { infoFileUri, InfoFileDecorations } from '../../src/views/FileDecoration
 import { type InfoElement, InfoTreeProvider } from '../../src/views/InfoTreeProvider';
 import { SelectionService } from '../../src/views/SelectionService';
 import { INTERNAL_CLICK, type SessionsElement } from '../../src/views/SessionsTreeProvider';
-import { MemoryLogger, MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
+import { MemoryLogger, MemorySink, ScriptedBroker, waitFor } from '../../../../test/support/fakes';
 import { infoRows, infoSection, settingsRows } from '../support/infoTree';
 import { codiconOf } from '../support/treeIcons';
-import { ensureRepo, ensureWorktree } from '../support/gitRepo';
-import { mockLaunch } from '../support/mockAgent';
+import { ensureRepo, ensureWorktree } from '../../../../test/support/gitRepo';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 

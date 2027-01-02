@@ -21,7 +21,7 @@ import {
   type UiControlPort,
 } from '../../src/mcp/ui/uiControl';
 import { ProposalTracker } from '../../src/mcp/ui/proposals';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 import { connect, type ToolResult } from '../support/mcpClient';
 
 const IDE_TOOLS = [
