@@ -924,7 +924,8 @@ Branch: `feat/410-pending-interactions`.
   them). A picker that fails is now logged and cancels the request; the agent used to get an error.
 - **`InteractionBroker`** stays as the port of a connection (`PendingInteractions`, `ProbeInteractionBroker`), and
   `setInner` as the test hook behind `setInteractionBroker`.
-- **Tests:** unit `interactionPrompts.test.ts`; integration `respondCommand.test.ts` runs the command with the real picker (there
+- **Tests:** unit `interactionPrompts.test.ts`; integration `respondCommand.test.ts` runs the command with the real
+  picker (there
   was none before).
 - **Not saved separately:** open requests are saved as cards in the transcript, as before. Keeping them answerable across
   a server restart is the server's task (4.2).
