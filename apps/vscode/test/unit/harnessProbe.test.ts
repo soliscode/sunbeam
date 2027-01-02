@@ -21,8 +21,8 @@ import {
 import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { chosenOptions, settingsFields } from '../../src/views/newSession/settingsFields';
-import { MemoryLogger, MemorySink, NodeFileAccess, waitFor } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import { MemoryLogger, MemorySink, NodeFileAccess, waitFor } from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 interface ProbeRig {
   probes: HarnessProbes;

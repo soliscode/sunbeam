@@ -9,8 +9,8 @@ import { type AddressInfo } from 'node:net';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { VSCODE_BROWSER_TOOLS } from '../../src/mcp/browser/browserControl';
-import { waitFor } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

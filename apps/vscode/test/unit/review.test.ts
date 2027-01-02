@@ -24,7 +24,7 @@ import {
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { expandVariables } from '@soliscode/sunbeam-core/prompts/variables';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 suite('Review commands (#82, #131)', () => {
   test('review prompts are recognized, other prompts are not', () => {

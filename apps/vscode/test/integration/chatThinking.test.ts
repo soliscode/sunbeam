@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { waitFor } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 const HARNESS = 'mock-thinking';

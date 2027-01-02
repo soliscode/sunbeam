@@ -11,9 +11,9 @@ import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { delegateOf, type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
-import { waitFor } from '../support/fakes';
+import { waitFor } from '../../../../test/support/fakes';
 import { infoRows, infoSection, settingsRows } from '../support/infoTree';
-import { mockLaunch } from '../support/mockAgent';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

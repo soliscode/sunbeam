@@ -14,6 +14,7 @@ What the extension does, its settings and its privacy notes are in the
 | [`apps/vscode/`](apps/vscode) | The VS Code extension: sources, tests, build and packaging scripts, changelog |
 | [`packages/core/`](packages/core) | The headless core, without VS Code: agent connections, protocol adapters and the session model |
 | [`test/mock-agent/`](test/mock-agent) | The scriptable mock ACP agent the tests run against |
+| [`test/support/`](test/support) | Test helpers shared by the packages |
 | [`scripts/`](scripts) | Repository-wide scripts: secret scan, vulnerability scan, release checks |
 | [`docs/`](docs) | Specifications, decision records and the status log |
 | [`site/`](site) | The website, a separate package with its own install and checks |

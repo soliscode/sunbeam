@@ -15,7 +15,12 @@ import {
   sliceLines,
 } from '@soliscode/sunbeam-core/util/roots';
 import { TerminalManager, truncateFromStart } from '@soliscode/sunbeam-core/acp/TerminalManager';
-import { MemoryLogger, NodeFileAccess, ScriptedBroker, waitFor } from '../support/fakes';
+import {
+  MemoryLogger,
+  NodeFileAccess,
+  ScriptedBroker,
+  waitFor,
+} from '../../../../test/support/fakes';
 
 suite('session roots', () => {
   test('only `..` and `..` plus a separator leave the base', () => {

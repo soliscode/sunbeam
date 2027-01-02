@@ -32,8 +32,8 @@ import {
   NodeFileAccess,
   ScriptedBroker,
   waitFor,
-} from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+} from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 suite('session start options (#28): settings and merging', () => {
   test('templates in start options are reported, field by field, and passed through', () => {

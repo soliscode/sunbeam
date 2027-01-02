@@ -15,9 +15,9 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w sunbeam --",
+    "build": "npm run build:test -w @soliscode/sunbeam-core && npm run build -w sunbeam --",
     "watch": "npm run watch -w sunbeam --",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p test/mock-agent",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p test && tsc -p test/mock-agent",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
@@ -34,8 +34,8 @@
     "sbom": "npm run sbom -w sunbeam --",
     "mutation": "stryker run && node scripts/mutation-check.mjs",
     "release": "npm run secrets && npm run check:full && npm run mutation && npm run package && npm run sbom",
-    "test": "npm run test -w sunbeam --",
-    "test:unit": "npm run test:unit -w sunbeam --",
+    "test": "npm run build && npm run test:unit && npm run test:integration",
+    "test:unit": "npm run test:unit -w @soliscode/sunbeam-core && npm run test:unit -w sunbeam --",
     "test:integration": "npm run test:integration -w sunbeam --",
     "test:real-agent": "npm run test:real-agent -w sunbeam --",
     "package": "npm run package -w sunbeam --",

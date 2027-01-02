@@ -52,7 +52,7 @@ import {
   NodeFileAccess,
   ScriptedBroker,
   waitFor,
-} from '../support/fakes';
+} from '../../../../test/support/fakes';
 import {
   formatDuration,
   runTargetItems,
@@ -64,7 +64,7 @@ import {
   temporaryStatus,
   temporaryTooltipLines,
 } from '../../src/views/temporaryPresentation';
-import { mockLaunch } from '../support/mockAgent';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const msg = (role: 'user' | 'agent' | 'thought', text: string): TranscriptItem => ({
   kind: 'message',

@@ -22,10 +22,10 @@ import {
   SKIP_DIRTY,
   type CleanupResult,
 } from '../../src/views/WorktreeCleanup';
-import { ScriptedBroker, waitFor } from '../support/fakes';
+import { ScriptedBroker, waitFor } from '../../../../test/support/fakes';
 import { codiconOf } from '../support/treeIcons';
-import { commitFile, git } from '../support/gitRepo';
-import { mockLaunch } from '../support/mockAgent';
+import { commitFile, git } from '../../../../test/support/gitRepo';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 

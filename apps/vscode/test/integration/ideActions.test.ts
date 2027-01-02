@@ -8,9 +8,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
-import { waitFor } from '../support/fakes';
-import { commitFile, git } from '../support/gitRepo';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { commitFile, git } from '../../../../test/support/gitRepo';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 

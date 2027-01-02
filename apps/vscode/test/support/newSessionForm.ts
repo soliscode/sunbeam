@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { type RenderedForm } from '../../src/views/newSession/NewSessionForms';
 import { type FieldName, type TestAction } from '../../src/views/newSession/webview/protocol';
-import { waitFor } from './fakes';
+import { waitFor } from '../../../../test/support/fakes';
 
 /**
  * Drives the New Session form (#32) through its webview, like a user: fields are set in the DOM (firing

@@ -18,7 +18,7 @@ import { commonDirOf } from '@soliscode/sunbeam-core/git/mergeBase';
 import { isInside, realpath } from '@soliscode/sunbeam-core/git/paths';
 import { Emitter } from '@soliscode/sunbeam-core/util/emitter';
 import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
-import { ChangePoller } from '../util/changePoller';
+import { ChangePoller } from '@soliscode/sunbeam-core/util/changePoller';
 import { statusLetter } from './status';
 import { type API, type Change, type GitExtension, type Repository } from './vendor/git';
 

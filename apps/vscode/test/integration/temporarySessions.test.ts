@@ -11,9 +11,9 @@ import { type SunbeamApi } from '../../src/extension';
 import { temporaryOf } from '@soliscode/sunbeam-core/model/types';
 import { type PickItem } from '../../src/views/sessionPresentation';
 import { TEMPORARY_GROUP } from '../../src/views/SessionsTreeProvider';
-import { waitFor } from '../support/fakes';
-import { commitFile, git } from '../support/gitRepo';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { commitFile, git } from '../../../../test/support/gitRepo';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { ScriptedPrompter } from '../support/prompter';
 
 const EXTENSION_ID = 'soliscode.sunbeam';

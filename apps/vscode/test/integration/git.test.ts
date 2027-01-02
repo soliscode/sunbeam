@@ -14,8 +14,8 @@ import { type SessionRecord, type SubagentNode } from '@soliscode/sunbeam-core/m
 import { VscodeGitProvider } from '../../src/git/VscodeGitProvider';
 import { infoFileUri } from '../../src/views/FileDecorations';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
-import { MemoryLogger, waitFor } from '../support/fakes';
-import { commitFile, git } from '../support/gitRepo';
+import { MemoryLogger, waitFor } from '../../../../test/support/fakes';
+import { commitFile, git } from '../../../../test/support/gitRepo';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 

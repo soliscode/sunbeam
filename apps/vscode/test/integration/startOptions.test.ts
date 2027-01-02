@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { DEFAULTS_PRESET } from '../../src/views/newSessionPresentation';
-import { ScriptedBroker, waitFor } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import { ScriptedBroker, waitFor } from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 

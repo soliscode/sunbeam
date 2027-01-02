@@ -14,8 +14,9 @@ npm workspaces, decided in `docs/decisions/0001-monorepo-and-releases.md` (#405,
 - `packages/core/` (`@soliscode/sunbeam-core`): the headless core (decision record 0002): `model/`, `acp/`, `git/`
   and the helpers they use. Never imports `vscode` or anything from `apps/`; what it needs from the editor goes behind an
   interface that `apps/vscode` implements. Imported by path (`@soliscode/sunbeam-core/model/types`) and bundled by
-  esbuild, not built on its own. Its unit tests are still in `apps/vscode/test/unit` (#411).
-- `test/mock-agent/`: the mock ACP agent, shared by every package's tests.
+  esbuild, not built on its own. Tests that need only the core go in `packages/core/test/unit`; the ones that also use
+  the extension's code stay in `apps/vscode/test/unit` (#411).
+- `test/`: what every package's tests share: the mock ACP agent (`mock-agent/`) and helpers (`support/`).
 - `scripts/`, `docs/` and the shared configs (ESLint, Prettier, Knip, dependency-cruiser, cspell, c8,
   Stryker, lefthook): the root.
 - `site/`: the website, outside the workspaces, with its own install and checks.

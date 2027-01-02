@@ -8,8 +8,8 @@
  * resulting plan. Pure apart from the injected lookups (git, file system), so it is unit-tested in plain Node.
  */
 import path from 'node:path';
-import { type RepoInfo } from '../../git/WorktreeService';
-import { branchNameProblem, defaultBranchName } from '../../git/worktrees';
+import { type RepoInfo } from '@soliscode/sunbeam-core/git/WorktreeService';
+import { branchNameProblem, defaultBranchName } from '@soliscode/sunbeam-core/git/worktrees';
 import { shortRef } from '@soliscode/sunbeam-core/git/mergeBase';
 import { type PullRequestCheckout, shellArg } from '../../links/githubItems';
 import {

@@ -5,13 +5,13 @@
 
 import { promises as fs, watch as fsWatch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
-import type * as vscode from 'vscode';
-import { turnActive } from '@soliscode/sunbeam-core/model/stateDeriver';
-import { type SessionStore, type ToolCallChange } from '@soliscode/sunbeam-core/model/SessionStore';
-import { type ShellChangedFile } from '@soliscode/sunbeam-core/model/types';
-import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
-import { type GitCli } from '@soliscode/sunbeam-core/git/cli/gitCli';
-import { repoTopLevel, snapshotTree, treeChanges } from '@soliscode/sunbeam-core/git/snapshots';
+import { turnActive } from '../model/stateDeriver';
+import { type SessionStore, type ToolCallChange } from '../model/SessionStore';
+import { type ShellChangedFile } from '../model/types';
+import { type Disposable } from '../util/emitter';
+import { errorMessage, type Logger } from '../util/logger';
+import { type GitCli } from './cli/gitCli';
+import { repoTopLevel, snapshotTree, treeChanges } from './snapshots';
 
 // Files changed by a shell command (#112). Around each live `execute` tool call: a git snapshot of each
 // repository in the session's roots before and after (the exact diff), or, outside git, a file watcher (names
@@ -56,7 +56,7 @@ export interface ShellChangeTrackerOptions {
   now?: () => number;
 }
 
-export class ShellChangeTracker implements vscode.Disposable {
+export class ShellChangeTracker implements Disposable {
   private readonly running = new Map<string, Run>();
   private readonly finished: Run[] = [];
   /** Tool calls already measured or seen finished, so a late update does not start them again. */

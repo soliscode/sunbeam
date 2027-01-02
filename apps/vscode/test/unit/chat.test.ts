@@ -19,7 +19,7 @@ import { normalizeConfigOptions } from '@soliscode/sunbeam-core/model/adapters/c
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 function record(id: string): SessionRecord {
   return {

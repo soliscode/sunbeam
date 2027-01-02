@@ -9,10 +9,10 @@ import { type InteractionBroker } from '@soliscode/sunbeam-core/acp/InteractionB
 import { type PermissionOutcome } from '@soliscode/sunbeam-core/acp/types';
 import { type SunbeamApi } from '../../src/extension';
 import { type SessionsElement } from '../../src/views/SessionsTreeProvider';
-import { MemorySink, ScriptedBroker, waitFor } from '../support/fakes';
+import { MemorySink, ScriptedBroker, waitFor } from '../../../../test/support/fakes';
 import { infoRows, infoSection, settingsRows } from '../support/infoTree';
 import { codiconOf } from '../support/treeIcons';
-import { mockLaunch } from '../support/mockAgent';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 

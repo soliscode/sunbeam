@@ -54,7 +54,7 @@ import {
 import { cacheSnapshot } from '@soliscode/sunbeam-core/model/persistence';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { transcriptForPrompt } from '@soliscode/sunbeam-core/model/transcriptText';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const PNG = 'iVBORw0KGgo=';
 const LINK = { type: 'resource_link', uri: 'file:///repo/out/report.md', name: 'report.md' };

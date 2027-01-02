@@ -10,9 +10,9 @@ import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { GITHUB_COMMANDS } from '../../src/links/githubActions';
 import { FINDING_FORMAT_INTRO } from '@soliscode/sunbeam-core/prompts/variables';
-import { waitFor } from '../support/fakes';
-import { commitFile, git } from '../support/gitRepo';
-import { mockLaunch } from '../support/mockAgent';
+import { waitFor } from '../../../../test/support/fakes';
+import { commitFile, git } from '../../../../test/support/gitRepo';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 import { FormDriver } from '../support/newSessionForm';
 import { ScriptedPrompter } from '../support/prompter';
 

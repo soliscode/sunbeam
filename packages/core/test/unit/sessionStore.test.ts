@@ -12,7 +12,7 @@ import { SessionStore, type SessionChange } from '@soliscode/sunbeam-core/model/
 import { deriveState, mostUrgent, turnActive } from '@soliscode/sunbeam-core/model/stateDeriver';
 import { type SessionRecord, type SubagentNode } from '@soliscode/sunbeam-core/model/types';
 import { FsWorktreeProbe } from '@soliscode/sunbeam-core/model/worktreeProbe';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const record = (id: string, cwd = '/repo'): SessionRecord => ({
   id,

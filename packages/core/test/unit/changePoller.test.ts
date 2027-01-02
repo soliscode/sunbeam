@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { ChangePoller } from '../../src/util/changePoller';
+import { ChangePoller } from '@soliscode/sunbeam-core/util/changePoller';
 
 /** A repository whose refs the test sets; counts the reads and the change reports. */
 function repo(initial: string | undefined, label = '/repo') {

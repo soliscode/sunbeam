@@ -26,7 +26,7 @@ import {
   type SessionRecord,
   type ToolCall,
 } from '@soliscode/sunbeam-core/model/types';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 function node(extra: Partial<SessionNode> = {}): SessionNode {
   return {

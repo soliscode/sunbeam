@@ -17,7 +17,7 @@ import {
 import { FileExistenceCache, isFileInRoots } from '../../src/chat/fileExistence';
 import { parseWebviewMessage } from '../../src/chat/webviewMessages';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const ROOT = path.resolve('/repo');
 const EXTRA = path.resolve('/extra');

@@ -15,9 +15,9 @@ import { SessionGitService, sessionWorksIn } from '@soliscode/sunbeam-core/git/S
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { Emitter } from '@soliscode/sunbeam-core/util/emitter';
-import { WorktreeService } from '../../src/git/WorktreeService';
-import { MemoryLogger, waitFor } from '../support/fakes';
-import { commitFile, git } from '../support/gitRepo';
+import { WorktreeService } from '@soliscode/sunbeam-core/git/WorktreeService';
+import { MemoryLogger, waitFor } from '../../../../test/support/fakes';
+import { commitFile, git } from '../../../../test/support/gitRepo';
 
 const HEAD = 'a'.repeat(40);
 const PUSHED = 'b'.repeat(40);

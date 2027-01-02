@@ -7,7 +7,7 @@
  * Pure rules and QuickPick contents of worktree cleanup (phase 7 §2). No VS Code API; unit-tested.
  */
 import { shortRef } from '@soliscode/sunbeam-core/git/mergeBase';
-import { type WorktreeStatus } from '../git/WorktreeService';
+import { type WorktreeStatus } from '@soliscode/sunbeam-core/git/WorktreeService';
 import { type PickItem } from './sessionPresentation';
 
 /** The owning session: `active` = connected, `closed` = disconnected, `archived` wins over both. */

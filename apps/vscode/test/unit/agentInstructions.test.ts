@@ -24,8 +24,13 @@ import {
   type SessionRecord,
 } from '@soliscode/sunbeam-core/model/types';
 import { agentInstructionsRow, fieldRows } from '../../src/views/sessionPresentation';
-import { MemoryLogger, MemorySink, NodeFileAccess, ScriptedBroker } from '../support/fakes';
-import { mockLaunch } from '../support/mockAgent';
+import {
+  MemoryLogger,
+  MemorySink,
+  NodeFileAccess,
+  ScriptedBroker,
+} from '../../../../test/support/fakes';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 const TEXT = 'Keep a checklist.';
 const SENT = { mode: 'append', content: [{ type: 'text', text: TEXT }] };

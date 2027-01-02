@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { type SunbeamApi } from '../../src/extension';
 import { type PermissionOutcome, type PermissionRequest } from '@soliscode/sunbeam-core/acp/types';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
-import { ScriptedBroker, waitFor } from '../support/fakes';
+import { ScriptedBroker, waitFor } from '../../../../test/support/fakes';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
 

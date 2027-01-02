@@ -40,7 +40,7 @@ import {
   parseListedPages,
   realFileInRoots,
 } from '../../src/mcp/browser/browserTools';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 import { connect } from '../support/mcpClient';
 
 const BROWSER_TOOLS = [

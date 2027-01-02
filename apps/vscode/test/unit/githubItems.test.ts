@@ -19,7 +19,7 @@ import {
   titleSlug,
   type GitHubPullRequest,
 } from '../../src/links/githubItems';
-import { fetchFailure, parseRemotes } from '../../src/git/worktrees';
+import { parseRemotes } from '@soliscode/sunbeam-core/git/worktrees';
 import { FINDING_FORMAT_INTRO, FINDINGS_BLOCK } from '@soliscode/sunbeam-core/prompts/variables';
 
 /** Shaped like the GitHub Pull Requests extension's `IssueModel` (0.188.0). */
@@ -224,23 +224,6 @@ suite('GitHub Pull Requests items (#154)', () => {
     assert.equal(repoOfRemoteUrl('C:\\o\\n'), undefined);
     assert.equal(repoOfRemoteUrl('file:///o/n'), undefined);
     assert.equal(repoOfRemoteUrl('/local/path'), undefined);
-  });
-
-  test('fetchFailure names the sign-in cause (review)', () => {
-    assert.equal(
-      fetchFailure('origin', 'fatal: bad ref', 'cli'),
-      'Fetching from origin failed: fatal: bad ref',
-    );
-    const message =
-      "Command failed\nfatal: could not read Username for 'https://github.com': terminal prompts disabled";
-    const auth = fetchFailure('origin', message, 'cli');
-    assert.match(auth, /^Fetching from origin needs a sign-in/);
-    assert.match(auth, /gh auth setup-git/);
-    // The Git extension asks for credentials itself: its error is reported as is (review).
-    assert.equal(
-      fetchFailure('origin', message, 'extension'),
-      `Fetching from origin failed: ${message}`,
-    );
   });
 
   test('shellArg quotes only what a shell would read (review)', () => {

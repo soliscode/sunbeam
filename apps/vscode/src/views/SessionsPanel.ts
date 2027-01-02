@@ -14,7 +14,7 @@ import {
   type SearchHit,
 } from '@soliscode/sunbeam-core/model/transcriptSearch';
 import { searchEmptyItem, searchPickItems } from './sessionSearch';
-import { type WorktreeService } from '../git/WorktreeService';
+import { type WorktreeService } from '@soliscode/sunbeam-core/git/WorktreeService';
 import { type HarnessRegistry, showLaunchError } from '../harness/HarnessRegistry';
 import {
   recordRemoteControl,

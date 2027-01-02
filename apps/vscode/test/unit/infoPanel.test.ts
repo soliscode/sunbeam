@@ -28,7 +28,7 @@ import {
 } from '../../src/views/infoPresentation';
 import { SelectionService } from '../../src/views/SelectionService';
 import { subagentFinished, subagentRow, truncate } from '../../src/views/sessionPresentation';
-import { MemoryLogger } from '../support/fakes';
+import { MemoryLogger } from '../../../../test/support/fakes';
 
 const record = (id: string): SessionRecord => ({
   id,

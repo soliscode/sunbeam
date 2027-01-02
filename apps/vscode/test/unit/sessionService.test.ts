@@ -29,9 +29,9 @@ import {
   NodeFileAccess,
   ScriptedBroker,
   waitFor,
-} from '../support/fakes';
+} from '../../../../test/support/fakes';
 import { assertGolden, normalizeDump } from '../support/golden';
-import { mockLaunch } from '../support/mockAgent';
+import { mockLaunch } from '../../../../test/support/mockAgent';
 
 interface Rig {
   service: SessionService;
