@@ -8,8 +8,13 @@ import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GitCli } from '../../src/git/cli/gitCli';
-import { repoTopLevel, snapshotTree, textAt, treeChanges } from '../../src/git/snapshots';
+import { GitCli } from '@soliscode/sunbeam-core/git/cli/gitCli';
+import {
+  repoTopLevel,
+  snapshotTree,
+  textAt,
+  treeChanges,
+} from '@soliscode/sunbeam-core/git/snapshots';
 
 suite('shell change snapshots (#112)', () => {
   const cli = new GitCli('git');

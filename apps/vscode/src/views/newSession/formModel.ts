@@ -10,7 +10,7 @@
 import path from 'node:path';
 import { type RepoInfo } from '../../git/WorktreeService';
 import { branchNameProblem, defaultBranchName } from '../../git/worktrees';
-import { shortRef } from '../../git/mergeBase';
+import { shortRef } from '@soliscode/sunbeam-core/git/mergeBase';
 import { type PullRequestCheckout, shellArg } from '../../links/githubItems';
 import {
   type DesignationHarness,

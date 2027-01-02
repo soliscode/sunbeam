@@ -5,11 +5,11 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { type GitCli } from '@soliscode/sunbeam-core/git/cli/gitCli';
+import { type GitProvider } from '@soliscode/sunbeam-core/git/GitProvider';
+import { realpath } from '@soliscode/sunbeam-core/git/paths';
 import { type SessionRecord } from '@soliscode/sunbeam-core/model/types';
 import { errorMessage, type Logger } from '@soliscode/sunbeam-core/util/logger';
-import { type GitCli } from './cli/gitCli';
-import { type VscodeGitService } from './GitService';
-import { type Repository } from './vendor/git';
 import {
   countStatusLines,
   parseAheadBehind,
@@ -58,25 +58,11 @@ export interface WorktreeStatus {
 
 export type BranchDeletion = 'deleted' | 'notMerged' | 'missing' | 'none' | 'failed';
 
-/** Worktree operations of the Git extension API on newer VS Code (not in the 1.106 typings we vendor). */
-interface WorktreeApi {
-  createWorktree?(options: { path?: string; commitish?: string; branch?: string }): Promise<string>;
-  deleteWorktree?(path: string, options?: { force?: boolean }): Promise<void>;
-}
-
 /** #154: Sunbeam's own refs (a pull request's fetched head), deleted once a worktree started from them. */
 const SCRATCH_REFS = 'refs/sunbeam/';
 
 /** #154: how long one `git fetch` of a pull request's base or head may take. */
 const FETCH_TIMEOUT_MS = 5 * 60_000;
-
-async function realpath(p: string): Promise<string> {
-  try {
-    return await fs.realpath(p);
-  } catch {
-    return path.resolve(p);
-  }
-}
 
 async function exists(p: string): Promise<boolean> {
   try {
@@ -95,7 +81,7 @@ async function exists(p: string): Promise<boolean> {
  */
 export class WorktreeService {
   constructor(
-    private readonly git: VscodeGitService,
+    private readonly git: GitProvider,
     private readonly logger: Logger,
   ) {}
 
@@ -171,16 +157,12 @@ export class WorktreeService {
   ): Promise<void> {
     this.logger.info(`Fetching ${f.refspec} from ${f.remote}`);
     const repo = await this.git.repository(repoRoot).catch(() => undefined);
-    if (typeof repo?.fetch === 'function') {
+    if (repo?.fetch) {
       try {
-        await repo.fetch({ remote: f.remote, ref: f.refspec });
+        await repo.fetch(f.remote, f.refspec);
         return;
       } catch (err) {
-        // The Git extension's GitError has a generic message; git's own words are in `stderr`.
-        const stderr = (err as { stderr?: unknown } | undefined)?.stderr;
-        const detail =
-          typeof stderr === 'string' && stderr.trim() ? stderr.trim() : errorMessage(err);
-        throw new Error(fetchFailure(f.remote, detail, 'extension'), { cause: err });
+        throw new Error(fetchFailure(f.remote, errorMessage(err), 'extension'), { cause: err });
       }
     }
     try {
@@ -228,10 +210,10 @@ export class WorktreeService {
     try {
       for (const f of options.fetches ?? []) await this.fetch(cli, repoRoot, f);
       await fs.mkdir(path.dirname(target), { recursive: true });
-      const repo = (await this.git.repository(repoRoot)) as (Repository & WorktreeApi) | undefined;
-      if (typeof repo?.createWorktree === 'function') {
+      const repo = await this.git.repository(repoRoot);
+      if (repo?.createWorktree) {
         this.logger.info(`Creating worktree ${target} (${branch} from ${source}) via the Git API`);
-        await repo.createWorktree({ path: target, commitish: source, branch });
+        await repo.createWorktree({ path: target, branch, source });
       } else {
         this.logger.info(`Creating worktree ${target} (${branch} from ${source}) via the git CLI`);
         // --no-track: a remote-tracking start point would become the upstream (`branch.autoSetupMerge`).
@@ -448,9 +430,8 @@ export class WorktreeService {
       await cli.run(repoRoot, ['worktree', 'prune']);
       return;
     }
-    const repo = (await this.git.repository(repoRoot).catch(() => undefined)) as
-      (Repository & WorktreeApi) | undefined;
-    if (typeof repo?.deleteWorktree === 'function') {
+    const repo = await this.git.repository(repoRoot).catch(() => undefined);
+    if (repo?.deleteWorktree) {
       await repo.deleteWorktree(found.entry.path, { force: options.force });
     } else {
       await cli.run(repoRoot, [

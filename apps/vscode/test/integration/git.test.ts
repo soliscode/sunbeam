@@ -11,9 +11,10 @@ import * as vscode from 'vscode';
 import { closeRepositories } from '../support/gitClose';
 import { type SunbeamApi } from '../../src/extension';
 import { type SessionRecord, type SubagentNode } from '@soliscode/sunbeam-core/model/types';
+import { VscodeGitProvider } from '../../src/git/VscodeGitProvider';
 import { infoFileUri } from '../../src/views/FileDecorations';
 import { type InfoElement } from '../../src/views/InfoTreeProvider';
-import { waitFor } from '../support/fakes';
+import { MemoryLogger, waitFor } from '../support/fakes';
 import { commitFile, git } from '../support/gitRepo';
 
 const EXTENSION_ID = 'soliscode.sunbeam';
@@ -223,6 +224,90 @@ suite('Git integration and links (integration, temp repositories)', function () 
         ['u.txt', 'U'],
       ],
     );
+  });
+
+  test('renames, commits, Source Control letters and single-file changes of one repository (#410)', async () => {
+    const dir = path.join(base, 'queries');
+    await fs.mkdir(dir);
+    git(dir, 'init', '-q', '-b', 'main');
+    const long = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join('');
+    await fs.writeFile(path.join(dir, 'old-name.txt'), long);
+    await fs.writeFile(path.join(dir, 'both.txt'), 'base\n');
+    const start = commitFile(dir, 'edit.txt', '1\n', 'start');
+    git(dir, 'checkout', '-q', '-b', 'other');
+    commitFile(dir, 'both.txt', 'other\n', 'other side');
+    git(dir, 'checkout', '-q', '-b', 'work', 'main');
+    git(dir, 'mv', 'old-name.txt', 'new-name.txt');
+    git(dir, 'commit', '-q', '-m', 'rename it');
+    const tip = commitFile(dir, 'both.txt', 'work\n', 'this side\n\nwith a body');
+    const at = (name: string) => path.join(dir, name);
+    const Q = `${S}-queries`;
+    api.store.addSession(record(Q, dir, { baseRef: 'main', startCommit: start }), {
+      connected: false,
+    });
+    await waitFor(() => api.store.get(Q)?.branch === 'work', 15_000, 'the branch');
+
+    // The Git extension may also give a file that was not renamed its own path as the original one.
+    assert.deepEqual(
+      (await api.git.branchChanges(Q))?.map((c) => [c.path, c.status, c.originalPath ?? c.path]),
+      [
+        [at('both.txt'), 'M', at('both.txt')],
+        [at('new-name.txt'), 'R', at('old-name.txt')],
+      ],
+    );
+    const commits = await api.git.branchCommits(Q);
+    assert.deepEqual(
+      commits?.map((c) => [c.subject, c.authorName, c.authorDate instanceof Date]),
+      [
+        ['this side', 'Test', true],
+        ['rename it', 'Test', true],
+      ],
+      'newest first, the first line of each message',
+    );
+    assert.equal(commits[0]?.sha, tip);
+    assert.equal((await api.git.branchCommits(Q, 1))?.length, 1, 'at most `max`');
+
+    assert.equal(await api.git.existsAt(at('old-name.txt'), start), true);
+    assert.equal(await api.git.existsAt(at('new-name.txt'), start), false);
+    assert.equal(await api.git.repositoryRoot(at('edit.txt')), dir);
+    assert.equal(await api.git.repositoryRoot(at('deleted-file.txt')), dir, 'by its folder');
+    assert.equal(
+      await api.git.snapshotText(dir, git(dir, 'rev-parse', `${start}^{tree}`), at('both.txt')),
+      'base\n',
+    );
+
+    // Staged, unstaged, untracked and conflicted files at once.
+    assert.throws(() => git(dir, 'merge', '-q', 'other'), 'the merge conflicts');
+    await fs.writeFile(at('staged.txt'), 'staged\n');
+    git(dir, 'add', 'staged.txt');
+    await fs.writeFile(at('edit.txt'), '2\n');
+    await fs.writeFile(at('loose.txt'), 'loose\n');
+    const expected = [
+      [at('both.txt'), 'M'],
+      [at('edit.txt'), 'M'],
+      [at('loose.txt'), 'U'],
+      [at('staged.txt'), 'A'],
+    ];
+    let seen: unknown;
+    const deadline = Date.now() + 15_000;
+    do {
+      await new Promise((r) => setTimeout(r, 100));
+      seen = (await api.git.workingChanges(Q))?.map((c) => [c.path, c.status]);
+    } while (JSON.stringify(seen) !== JSON.stringify(expected) && Date.now() < deadline);
+    assert.deepEqual(seen, expected);
+
+    const diff = await api.git.fileChange(at('edit.txt'));
+    assert.match((diff as { diff: string }).diff, /-1\n\+2/);
+    assert.deepEqual(await api.git.fileChange(at('loose.txt')), { content: 'loose\n' });
+    assert.equal(await api.git.fileChange(at('new-name.txt')), undefined, 'unchanged');
+  });
+
+  test('a provider disposed before the Git extension answered has no git and watches nothing (#410)', async () => {
+    const provider = new VscodeGitProvider(() => Promise.resolve(true), new MemoryLogger());
+    provider.dispose();
+    assert.equal(await provider.available(), false);
+    assert.equal(await provider.cli(), undefined);
+    assert.equal(await provider.repository(repo), undefined);
   });
 
   test('file diff opens against the merge-base; added and deleted files get an empty side', async () => {
