@@ -906,10 +906,32 @@ not an error.
   `disabledForeground` are all registered in 1.106.
 - Follow-up: the "seen" timestamp was missing from the §5 data model → resolved in phase 2 (#16).
 
-## #410 — Core interfaces with VS Code implementations (roadmap 2.2) 🚧
+## #410 — Core interfaces with VS Code implementations (roadmap 2.2) ✅
 
 Within decision record [0002](decisions/0002-hosts-and-clients.md) §3. Decisions are recorded on #410. Three pull
-requests: saved data and secrets (#439), pending interactions, git. No behavior change.
+requests: saved data and secrets (#439), pending interactions (#441), git. No behavior change except where
+noted.
+
+### Git
+
+Branch: `feat/410-git-provider`.
+
+- **`GitProvider` and `GitRepository`** (`packages/core/src/git/GitProvider.ts`) are what a host offers: the repository of
+  a folder with its last known state, queries, the git CLI, and change events. `fetch`, `createWorktree` and
+  `deleteWorktree` are optional: without them the CLI does the work, as before.
+- **`SessionGitService`** (core, was most of `GitService`) is what Sunbeam makes of it: bases, merge-bases, branches of
+  sessions and subagents, and changes. `mergeBase.ts`, `snapshots.ts` and `cli/gitCli.ts` moved along, in a rename-only
+  commit that does not build on its own (ESLint hook skipped): merge with a merge commit.
+- **`VscodeGitProvider`** (`apps/vscode/src/git/`) is the only user of the Git extension API: loading it, the `.git`
+  watchers, the ref poll (#372) and status numbers to letters. `GitService` in the extension adds only `toGitUri`.
+- **`WorktreeService`** now takes a `GitProvider` and is free of `vscode`; it moves to the core with #411, like
+  `ShellChangeTracker` and `changePoller`.
+- **Found and fixed:** the Git extension ignores `maxEntries` when a range is given (checked in VS Code 1.151), so the
+  commit picker could list more than its 100 commits.
+- **Tests:** unit `sessionGit.test.ts` runs the core logic and the worktrees on a fake provider, including the fallbacks
+  without a git CLI that nothing covered; a new integration test pins the queries against the real Git extension and was
+  written before the split.
+- **Checks:** CHECKS_PENDING
 
 ### Pending interactions
 

@@ -39,8 +39,8 @@ module.exports = {
       name: 'only-git-accesses-git-api',
       severity: 'error',
       comment:
-        'Only git/ may use the vscode.git extension API typings or the git CLI wrapper (put them under ' +
-        'src/git/api/, src/git/vendor/ or src/git/cli/). Literal access is also blocked by ESLint.',
+        'Only git/ may use the vscode.git extension API typings (apps/vscode) or the git CLI wrapper (packages/core): ' +
+        'put them under src/git/api/, src/git/vendor/ or src/git/cli/. Literal access is also blocked by ESLint.',
       from: {
         path: '^(apps/vscode|packages/core)/src/',
         pathNot: '^(apps/vscode|packages/core)/src/git/',

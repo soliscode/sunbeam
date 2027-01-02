@@ -11,8 +11,8 @@ npm workspaces, decided in `docs/decisions/0001-monorepo-and-releases.md` (#405,
 - `apps/vscode/`: the extension (`src/`, `test/`, `media/`, its scripts, changelog and Marketplace README). In the
   specs and in older `docs/STATUS.md` entries, `src/…`, `test/…`, `media/…` and the packaging scripts mean the ones in
   this folder, or `packages/core/src/…` for what moved there.
-- `packages/core/` (`@soliscode/sunbeam-core`): the headless core (decision record 0002): `model/`, `acp/` and the
-  helpers they use. Never imports `vscode` or anything from `apps/`; what it needs from the editor goes behind an
+- `packages/core/` (`@soliscode/sunbeam-core`): the headless core (decision record 0002): `model/`, `acp/`, `git/`
+  and the helpers they use. Never imports `vscode` or anything from `apps/`; what it needs from the editor goes behind an
   interface that `apps/vscode` implements. Imported by path (`@soliscode/sunbeam-core/model/types`) and bundled by
   esbuild, not built on its own. Its unit tests are still in `apps/vscode/test/unit` (#411).
 - `test/mock-agent/`: the mock ACP agent, shared by every package's tests.
@@ -97,6 +97,8 @@ Where reality differs from the spec, follow reality and document it.
 - Folder layout of `apps/vscode/src/` per overview §4: `harness/`, `acp/`, `model/`, `git/`, `views/`, `chat/`,
   `links/`, `attention/`, `prompts/`, and `persistence/` (the extension's side of the core's `SessionPersistence` and
   `SecretStore`, #410).
+  Git: the host's side is `git/VscodeGitProvider.ts`; the logic on top is the core's `git/` (`GitProvider`,
+  `SessionGitService`, #410).
 - UI reads only from `SessionStore`; views never call ACP connections directly.
 - Use the official ACP SDK; never hand-roll JSON-RPC. All v1/v2 differences live in the
   protocol adapters.
