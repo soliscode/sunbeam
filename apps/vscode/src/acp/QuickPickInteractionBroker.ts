@@ -91,7 +91,7 @@ function input(
   });
 }
 
-/** Phase-1 broker: non-modal QuickPicks / InputBoxes. Dismissing a permission picker counts as cancelled. */
+/** Non-modal QuickPicks / InputBoxes for `InteractionPrompts`. A dismissed picker answers `cancelled` / `cancel`. */
 export class QuickPickInteractionBroker implements InteractionBroker {
   constructor(private readonly sessionLabel: (sessionId: string) => string) {}
 

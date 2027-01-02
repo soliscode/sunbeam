@@ -21,7 +21,7 @@ import { MAYBE_SENT_NOTICE, restoreNotices } from '@soliscode/sunbeam-core/model
 import { QUEUED_PROMPTS_KEY, QueuePersistence } from '../../src/persistence/QueuePersistence';
 import { SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { commandText } from '@soliscode/sunbeam-core/model/turnSummary';
 import {
   emptySessionData,
@@ -280,7 +280,7 @@ suite('phase 8: pure parts', () => {
     });
     const inner = new ScriptedBroker();
     inner.permissionAnswer = 'wait';
-    const broker = new TrackingBroker(store, inner);
+    const broker = new PendingInteractions(store);
     broker.setInner(inner);
     store.addSession(record('s'), { connected: true });
     const request = {
@@ -355,7 +355,7 @@ suite('phase 8: pure parts', () => {
       store.addSession(record('s'), { connected: true });
       return {
         store,
-        broker: new TrackingBroker(store, new ScriptedBroker()),
+        broker: new PendingInteractions(store),
         cache: new TranscriptCache(dir, new MemoryLogger(), 1),
       };
     };
@@ -369,7 +369,7 @@ suite('phase 8: pure parts', () => {
         broker.requestPermission({ sessionId: 's', title, options, raw: {} }, signal),
         broker.elicit({ sessionId: 's', mode: 'form', message: title, raw: {} }, signal),
       ];
-      const [permission, elicitation] = broker.pendingKeys;
+      const [permission, elicitation] = broker.pending.map((p) => p.key);
       assert.ok(permission && elicitation);
       return { permission, elicitation, answered: Promise.all(answers) };
     };
@@ -1099,7 +1099,7 @@ function window(
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 1 });
   const broker = new ScriptedBroker();
-  const tracking = new TrackingBroker(store, broker);
+  const tracking = new PendingInteractions(store);
   tracking.setInner(broker);
   const rig: Rig = {
     store,

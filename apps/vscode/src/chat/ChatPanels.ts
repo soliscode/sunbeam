@@ -11,7 +11,7 @@ import { getConfig, nextMode } from '@soliscode/sunbeam-core/model/config';
 import { type KeyValueStore } from '@soliscode/sunbeam-core/model/persistence';
 import { type SessionService } from '@soliscode/sunbeam-core/model/SessionService';
 import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { type TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { type PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import {
   type PromptAttachment,
   type QueuedPrompt,
@@ -176,7 +176,7 @@ type ScrollTarget =
 export interface ChatPanelDeps {
   store: SessionStore;
   sessions: SessionService;
-  broker: TrackingBroker;
+  interactions: PendingInteractions;
   links: LinkService;
   log: Logger;
   extensionUri: vscode.Uri;
@@ -1103,11 +1103,11 @@ class ChatPanel implements vscode.Disposable {
         return;
       }
       case 'answerPermission':
-        if (this.ownsRequest(msg.key)) deps.broker.answerPermission(msg.key, msg.optionId);
+        if (this.ownsRequest(msg.key)) deps.interactions.answerPermission(msg.key, msg.optionId);
         return;
       case 'answerElicitation':
         if (this.ownsRequest(msg.key))
-          deps.broker.answerElicitation(
+          deps.interactions.answerElicitation(
             msg.key,
             msg.action === 'accept'
               ? { action: 'accept', content: msg.content ?? {} }
@@ -1159,7 +1159,7 @@ class ChatPanel implements vscode.Disposable {
     );
     if (choice !== open) return;
     await vscode.env.openExternal(uri);
-    this.deps.broker.answerElicitation(key, { action: 'accept' });
+    this.deps.interactions.answerElicitation(key, { action: 'accept' });
   }
 
   /** A file's name relative to the session's cwd (or the workspace when it is outside). */

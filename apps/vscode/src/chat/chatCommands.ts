@@ -6,7 +6,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { type SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
-import { type TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { type PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { type ChatPanels } from './ChatPanels';
 import { selectionCandidates, selectionChatTarget } from './selectionTarget';
 import { nodeTitle } from './chatPresentation';
@@ -17,11 +17,13 @@ import { nodeTitle } from './chatPresentation';
  */
 export function registerChatCommands(deps: {
   store: SessionStore;
-  broker: TrackingBroker;
+  interactions: PendingInteractions;
+  /** Asks about a pending request with pickers. */
+  respond(key: string): Promise<unknown>;
   chat: ChatPanels;
   selectedSession(): string | undefined;
 }): vscode.Disposable {
-  const { store, broker, chat } = deps;
+  const { store, interactions, chat } = deps;
   /** The chat the keyboard commands go to (#62): the last active chat tab, else the selected session. */
   const chatTarget = () =>
     chat.lastActiveChat() ?? [deps.selectedSession()].find((id) => id && store.get(id));
@@ -49,9 +51,8 @@ export function registerChatCommands(deps: {
       });
     }),
     vscode.commands.registerCommand('sunbeam.respondToPendingRequest', async () => {
-      const items = broker.pendingKeys.flatMap((key) => {
+      const items = interactions.pending.flatMap(({ key, sessionId }) => {
         const interaction = store.interaction(key);
-        const sessionId = broker.sessionOf(key);
         if (!interaction || !sessionId) return [];
         const d = interaction.detail;
         return [
@@ -75,7 +76,7 @@ export function registerChatCommands(deps: {
               matchOnDescription: true,
             });
       if (!picked) return;
-      await broker.answerWithFallback(picked.key);
+      await deps.respond(picked.key);
     }),
     vscode.commands.registerCommand('sunbeam.addSelectionToChat', async () => {
       const editor = vscode.window.activeTextEditor;

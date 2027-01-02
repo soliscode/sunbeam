@@ -18,16 +18,10 @@ import {
   optionsForModel,
   PROBE_CACHE_KEY,
 } from '@soliscode/sunbeam-core/model/harnessProbe';
-import { TrackingBroker } from '@soliscode/sunbeam-core/model/TrackingBroker';
+import { PendingInteractions } from '@soliscode/sunbeam-core/model/PendingInteractions';
 import { SessionStore } from '@soliscode/sunbeam-core/model/SessionStore';
 import { chosenOptions, settingsFields } from '../../src/views/newSession/settingsFields';
-import {
-  MemoryLogger,
-  MemorySink,
-  NodeFileAccess,
-  ScriptedBroker,
-  waitFor,
-} from '../support/fakes';
+import { MemoryLogger, MemorySink, NodeFileAccess, waitFor } from '../support/fakes';
 import { mockLaunch } from '../support/mockAgent';
 
 interface ProbeRig {
@@ -58,8 +52,7 @@ function probeRig(
 ): ProbeRig {
   const logger = new MemoryLogger();
   const store = new SessionStore({ logger, debounceMs: 5 });
-  const inner = new ScriptedBroker();
-  const broker = new TrackingBroker(store, inner);
+  const broker = new PendingInteractions(store);
   const kv = new Map<string, unknown>();
   if (options.cached !== undefined) kv.set(PROBE_CACHE_KEY, options.cached);
   const sink = new MemorySink();

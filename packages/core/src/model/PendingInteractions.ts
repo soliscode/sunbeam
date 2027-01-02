@@ -11,6 +11,7 @@ import {
   type PermissionOutcome,
   type PermissionRequest,
 } from '../acp/types';
+import { Emitter } from '../util/emitter';
 import { type SessionStore } from './SessionStore';
 import {
   elicitationAnswers,
@@ -19,14 +20,22 @@ import {
   type InteractionDetail,
 } from './types';
 
-interface Waiting {
-  sessionId: string;
-  request:
-    | { kind: 'permission'; value: PermissionRequest }
-    | { kind: 'elicitation'; value: ElicitationRequest };
+/** A request waiting for the user's answer. */
+export interface PendingInteraction {
+  /** Unique, also across restarts (#315). */
+  readonly key: string;
+  readonly request:
+    | { readonly kind: 'permission'; readonly value: PermissionRequest }
+    | { readonly kind: 'elicitation'; readonly value: ElicitationRequest };
+  /**
+   * The session or subagent whose transcript shows the request as a card. Undefined when no known session asks (v2
+   * `requestId` elicitations, e.g. during sign-in): a client has to show it by itself.
+   */
+  readonly sessionId: string | undefined;
+}
+
+interface Waiting extends PendingInteraction {
   resolve(answer: PermissionOutcome | ElicitationResult): void;
-  /** Fallback QuickPicks showing this request; closed once it is answered elsewhere. */
-  readonly prompts: Set<AbortController>;
 }
 
 function permissionDetail(r: PermissionRequest): InteractionDetail {
@@ -73,35 +82,38 @@ function elicitationLabel(result: ElicitationResult): string {
 }
 
 /**
- * Agent → user requests (overview §3.4, phase 6 §5). Every request of a known session is recorded in the
- * store (→ `requires_action`, a card in that session's transcript) and waits until the chat card, the
- * "Respond to Pending Request…" QuickPick or turn cancellation answers it. Permissions are never answered
- * automatically. Requests without a session (v2 `requestId` elicitations) go to the fallback broker.
- * Tests replace the user-facing side with `setInner` (a scripted broker); pending requests are still tracked.
+ * Agent → user requests (overview §3.4, phase 6 §5), owned by the core (decision record 0002 §3): it holds each request
+ * until a client answers it or the turn is cancelled, and never asks the user itself. Requests of a known session are
+ * also recorded in the store (→ `requires_action`, a card in that session's transcript). The first answer wins.
+ * Permissions are never answered automatically: without a client, a request keeps waiting.
  */
-export class TrackingBroker implements InteractionBroker {
+export class PendingInteractions implements InteractionBroker {
   private inner: InteractionBroker | undefined;
   private readonly waiting = new Map<string, Waiting>();
+  private readonly requestEmitter = new Emitter<PendingInteraction>();
+  /** A request started to wait for an answer. */
+  readonly onDidRequest = this.requestEmitter.event;
+  private readonly settleEmitter = new Emitter<string>();
+  /** The request with this key was answered or cancelled: whatever still shows it can go. */
+  readonly onDidSettle = this.settleEmitter.event;
 
   constructor(
     private readonly store: SessionStore,
-    /** Asks the user without a chat card (QuickPick); used for session-less requests and the fallback command. */
-    private readonly fallback: InteractionBroker,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** Tests: answer through `broker` instead of the chat. `undefined` restores chat answering. */
+  /** Tests: answer through `broker` instead of the clients, which are not told. `undefined` restores them. */
   setInner(broker: InteractionBroker | undefined): void {
     this.inner = broker;
   }
 
-  /** Keys of the requests waiting for an answer, oldest first. */
-  get pendingKeys(): string[] {
-    return [...this.waiting.keys()];
+  /** The requests waiting for an answer, oldest first. */
+  get pending(): PendingInteraction[] {
+    return [...this.waiting.values()];
   }
 
-  sessionOf(key: string): string | undefined {
-    return this.waiting.get(key)?.sessionId;
+  get(key: string): PendingInteraction | undefined {
+    return this.waiting.get(key);
   }
 
   /** Answers a permission request with one of its options. False when not pending or not an option. */
@@ -121,74 +133,65 @@ export class TrackingBroker implements InteractionBroker {
     return true;
   }
 
-  /**
-   * Asks through the fallback broker (QuickPick; keyboard users, overview §6.3) and applies the answer.
-   * The QuickPick closes if the card or a cancellation answers first. Dismissing it leaves the request
-   * pending. False when the request is not pending or was not answered here.
-   */
-  async answerWithFallback(key: string): Promise<boolean> {
+  /** Ends a request without an answer, as cancelled. False when not pending. */
+  cancel(key: string): boolean {
     const w = this.waiting.get(key);
     if (!w) return false;
-    const controller = new AbortController();
-    w.prompts.add(controller);
-    try {
-      if (w.request.kind === 'permission') {
-        const outcome = await this.fallback.requestPermission(w.request.value, controller.signal);
-        return outcome.outcome === 'selected' && this.answerPermission(key, outcome.optionId);
-      }
-      const result = await this.fallback.elicit(w.request.value, controller.signal);
-      return result.action !== 'cancel' && this.answerElicitation(key, result);
-    } finally {
-      w.prompts.delete(controller);
-    }
+    w.resolve(w.request.kind === 'permission' ? { outcome: 'cancelled' } : { action: 'cancel' });
+    return true;
   }
 
+  /** Holds `request` until it is answered; `card`: recorded in the store for its session, with its outcome. */
   private async track<T extends PermissionOutcome | ElicitationResult>(
-    sessionId: string,
-    request: Waiting['request'],
-    title: string,
-    detail: InteractionDetail,
+    request: PendingInteraction['request'],
     signal: AbortSignal,
     ask: (inner: InteractionBroker) => Promise<T>,
     cancelled: T,
-    label: (answer: T) => string,
-    answers?: (answer: T) => ElicitationAnswers | undefined,
+    card:
+      | {
+          sessionId: string;
+          title: string;
+          detail: InteractionDetail;
+          label: (answer: T) => string;
+          answers?: (answer: T) => ElicitationAnswers | undefined;
+        }
+      | undefined,
   ): Promise<T> {
     // Cached cards keep their keys across restarts, so a key must never be used twice (#315).
     const key = `${request.kind}-${randomUUID()}`;
-    // Async questions (#84) do not block the turn: the session stays running while they are open.
-    const async = request.kind === 'elicitation' && request.value.async === true;
-    this.store.addPending(
-      {
-        key,
-        sessionId,
-        kind: request.kind,
-        title,
-        createdAt: this.now().toISOString(),
-        ...(async ? { async } : {}),
-      },
-      detail,
-    );
+    if (card) {
+      // Async questions (#84) do not block the turn: the session stays running while they are open.
+      const async = request.kind === 'elicitation' && request.value.async === true;
+      this.store.addPending(
+        {
+          key,
+          sessionId: card.sessionId,
+          kind: request.kind,
+          title: card.title,
+          createdAt: this.now().toISOString(),
+          ...(async ? { async } : {}),
+        },
+        card.detail,
+      );
+    }
     let answer: T = cancelled;
     try {
       answer = await new Promise<T>((resolve) => {
-        let settled = false;
-        const prompts = new Set<AbortController>();
         const settle = (value: T) => {
-          if (settled) return;
-          settled = true;
-          this.waiting.delete(key);
-          for (const p of prompts) p.abort();
+          // Only the first answer counts.
+          if (!this.waiting.delete(key)) return;
           resolve(value);
+          this.settleEmitter.fire(key);
         };
-        this.waiting.set(key, {
-          sessionId,
+        const waiting: Waiting = {
+          key,
           request,
-          prompts,
+          sessionId: card?.sessionId,
           resolve: (a) => {
             settle(a as T);
           },
-        });
+        };
+        this.waiting.set(key, waiting);
         void whenAborted(signal).then(() => {
           settle(cancelled);
         });
@@ -196,50 +199,53 @@ export class TrackingBroker implements InteractionBroker {
           void ask(this.inner).then(settle, () => {
             settle(cancelled);
           });
-        }
+        } else this.requestEmitter.fire(waiting);
       });
       return answer;
     } finally {
-      this.waiting.delete(key);
-      this.store.removePending(key, label(answer), answers?.(answer));
+      if (card) this.store.removePending(key, card.label(answer), card.answers?.(answer));
     }
   }
 
   requestPermission(request: PermissionRequest, signal: AbortSignal): Promise<PermissionOutcome> {
-    if (!this.store.get(request.sessionId))
-      return (this.inner ?? this.fallback).requestPermission(request, signal);
     return this.track<PermissionOutcome>(
-      request.sessionId,
       { kind: 'permission', value: request },
-      request.title,
-      permissionDetail(request),
       signal,
       (inner) => inner.requestPermission(request, signal),
       { outcome: 'cancelled' },
-      (o) => permissionLabel(request, o),
+      this.store.get(request.sessionId)
+        ? {
+            sessionId: request.sessionId,
+            title: request.title,
+            detail: permissionDetail(request),
+            label: (o) => permissionLabel(request, o),
+          }
+        : undefined,
     );
   }
 
   elicit(request: ElicitationRequest, signal: AbortSignal): Promise<ElicitationResult> {
     const sessionId = request.sessionId;
-    if (!sessionId || !this.store.get(sessionId))
-      return (this.inner ?? this.fallback).elicit(request, signal);
     return this.track<ElicitationResult>(
-      sessionId,
       { kind: 'elicitation', value: request },
-      request.message,
-      elicitationDetail(request),
       signal,
       (inner) => inner.elicit(request, signal),
       { action: 'cancel' },
-      elicitationLabel,
-      (r) => (r.action === 'accept' ? elicitationAnswers(r.content ?? {}) : undefined),
+      sessionId && this.store.get(sessionId)
+        ? {
+            sessionId,
+            title: request.message,
+            detail: elicitationDetail(request),
+            label: elicitationLabel,
+            answers: (r) =>
+              r.action === 'accept' ? elicitationAnswers(r.content ?? {}) : undefined,
+          }
+        : undefined,
     );
   }
 
   elicitationComplete(elicitationId: string): void {
     this.store.completeElicitation(elicitationId);
     this.inner?.elicitationComplete?.(elicitationId);
-    this.fallback.elicitationComplete?.(elicitationId);
   }
 }
